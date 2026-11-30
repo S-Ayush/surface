@@ -83,3 +83,22 @@
   width: var(--icon-md);
   height: var(--icon-md);
 }
+
+/* A sub-group's header (SPEC-020 §3.3): the same 36 px band, its content one step in. */
+.level2 .cell {
+  padding-left: var(--space-24);
+}
+
+/* The count as a toggle (SPEC-020 §3.3): reads as text until hovered. */
+.countToggle {
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.countToggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

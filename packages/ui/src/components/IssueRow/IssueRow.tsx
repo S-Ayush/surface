@@ -14,6 +14,33 @@ import styles from './IssueRow.module.css';
 export type IssueRowProperty =
   'priority' | 'status' | 'labels' | 'estimate' | 'dueDate' | 'assignee';
 
+/**
+ * The display properties that are list columns (SPEC-020 §3.8). Title is always shown and isn't
+ * one of them.
+ */
+export type IssueRowColumn =
+  | 'priority'
+  | 'id'
+  | 'status'
+  | 'labels'
+  | 'estimate'
+  | 'dueDate'
+  | 'assignee'
+  | 'createdAt'
+  | 'updatedAt';
+
+/** The M1 list's columns (SPEC-020 §3.8 defaults; `updatedAt` is off). */
+export const DEFAULT_ISSUE_ROW_COLUMNS: readonly IssueRowColumn[] = [
+  'priority',
+  'id',
+  'status',
+  'labels',
+  'estimate',
+  'dueDate',
+  'assignee',
+  'createdAt',
+];
+
 export type IssueRowProps = {
   /** 1-based position in the grid: `aria-rowindex`. */
   rowIndex: number;
@@ -29,8 +56,26 @@ export type IssueRowProps = {
   assignee?: { name: string; avatarUrl?: string } | null;
   /** The short created date ("Nov 6"). Hidden when undefined. For deleted issues, the deletion day. */
   createdLabel?: string;
-  /** Below 768 px: priority, identifier, title, status and assignee only. */
+  /** The short updated date ("2h ago"). Hidden when undefined or when `updatedAt` isn't a visible column. */
+  updatedLabel?: string;
+  /** The full time of `updatedLabel`, shown as a tooltip (SPEC-020 §3.8). */
+  updatedTitle?: string;
+  /**
+   * The visible columns (SPEC-020 §3.8). The order of the array is ignored: columns keep the
+   * order of §3.8. Title is always shown. Absent, the M1 set (`DEFAULT_ISSUE_ROW_COLUMNS`).
+   * Estimate also needs an `estimate` value (a team that uses estimates), created and updated need
+   * their labels. Ignored when `compact`.
+   */
+  columns?: readonly IssueRowColumn[];
+  /** Narrow row, below 768 px: priority, identifier, title, status and assignee, whatever `columns` says (SPEC-020 §7.3). */
   compact?: boolean;
+  /**
+   * Show the team key in the identifier ("ENG-42"). Default true, as in M1. False shows the
+   * number alone ("42"), for a view that is one team's.
+   */
+  showTeamKey?: boolean;
+  /** The row's key, group path and issue id (SPEC-020 §3.3): one issue can show in several groups. Rendered as `data-row-key`. */
+  rowKey?: string;
   /** Pending: the server hasn't confirmed the issue yet. */
   pending?: boolean;
   /** The row has keyboard focus (set by the list's focus model; the DOM focus follows tabIndex). */
@@ -73,6 +118,11 @@ export function IssueRow(props: IssueRowProps) {
     dueDate,
     assignee,
     createdLabel,
+    updatedLabel,
+    updatedTitle,
+    columns,
+    showTeamKey = true,
+    rowKey,
     compact = false,
     pending = false,
     focused = false,
@@ -86,6 +136,12 @@ export function IssueRow(props: IssueRowProps) {
     onPropertyClick,
     onContextMenu,
   } = props;
+
+  const visible = new Set<IssueRowColumn>(columns ?? DEFAULT_ISSUE_ROW_COLUMNS);
+  const has = (column: IssueRowColumn) => compact || visible.has(column);
+  const shownIdentifier = showTeamKey
+    ? identifier
+    : identifier.slice(identifier.lastIndexOf('-') + 1);
 
   const pill = (property: IssueRowProperty) =>
     onPropertyClick
@@ -133,6 +189,7 @@ export function IssueRow(props: IssueRowProps) {
       data-focus-visible={(focused && showFocus) || undefined}
       data-selected={selected === true ? true : undefined}
       aria-selected={selected}
+      data-row-key={rowKey}
       data-compact={compact || undefined}
       data-pending={pending || undefined}
       className={cx(styles.root, compact && styles.compact, className)}
@@ -140,19 +197,23 @@ export function IssueRow(props: IssueRowProps) {
       onClick={onOpen}
       onContextMenu={onContextMenu}
     >
-      <div role="gridcell" className={cx(styles.cell, styles.priority)}>
-        <PropertyPill
-          property="Priority"
-          value={priorityLabel(priority)}
-          iconOnly
-          icon={<PriorityIcon priority={priority} />}
-          {...pill('priority')}
-        />
-      </div>
-      <div role="gridcell" className={cx(styles.cell, styles.identifier)}>
-        {identifier}
-      </div>
-      {!compact && (
+      {has('priority') && (
+        <div role="gridcell" className={cx(styles.cell, styles.priority)}>
+          <PropertyPill
+            property="Priority"
+            value={priorityLabel(priority)}
+            iconOnly
+            icon={<PriorityIcon priority={priority} />}
+            {...pill('priority')}
+          />
+        </div>
+      )}
+      {has('id') && (
+        <div role="gridcell" className={cx(styles.cell, styles.identifier)}>
+          {shownIdentifier}
+        </div>
+      )}
+      {!compact && visible.has('status') && (
         <div role="gridcell" className={cx(styles.cell, styles.status)}>
           {statusPill}
         </div>
@@ -166,34 +227,36 @@ export function IssueRow(props: IssueRowProps) {
         </div>
       ) : (
         <>
-          <div role="gridcell" className={cx(styles.cell, styles.labels)}>
-            {labels.length > 0 &&
-              (onPropertyClick ? (
-                <button
-                  type="button"
-                  className={styles.labelsButton}
-                  tabIndex={-1}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onPropertyClick('labels', event.currentTarget);
-                  }}
-                >
-                  <VisuallyHidden>{`Labels: ${labels.map((label) => label.name).join(', ')}, change`}</VisuallyHidden>
-                  <span aria-hidden="true" className={styles.labelsInner}>
+          {visible.has('labels') && (
+            <div role="gridcell" className={cx(styles.cell, styles.labels)}>
+              {labels.length > 0 &&
+                (onPropertyClick ? (
+                  <button
+                    type="button"
+                    className={styles.labelsButton}
+                    tabIndex={-1}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onPropertyClick('labels', event.currentTarget);
+                    }}
+                  >
+                    <VisuallyHidden>{`Labels: ${labels.map((label) => label.name).join(', ')}, change`}</VisuallyHidden>
+                    <span aria-hidden="true" className={styles.labelsInner}>
+                      {labels.map((label) => (
+                        <LabelChip key={label.id} name={label.name} color={label.color} />
+                      ))}
+                    </span>
+                  </button>
+                ) : (
+                  <span className={styles.labelsInner}>
                     {labels.map((label) => (
                       <LabelChip key={label.id} name={label.name} color={label.color} />
                     ))}
                   </span>
-                </button>
-              ) : (
-                <span className={styles.labelsInner}>
-                  {labels.map((label) => (
-                    <LabelChip key={label.id} name={label.name} color={label.color} />
-                  ))}
-                </span>
-              ))}
-          </div>
-          {estimate !== undefined && (
+                ))}
+            </div>
+          )}
+          {visible.has('estimate') && estimate !== undefined && (
             <div role="gridcell" className={cx(styles.cell, styles.estimate)}>
               <PropertyPill
                 property="Estimate"
@@ -203,24 +266,33 @@ export function IssueRow(props: IssueRowProps) {
               />
             </div>
           )}
-          <div role="gridcell" className={cx(styles.cell, styles.date)}>
-            {dueDate && (
-              <PropertyPill
-                property="Due date"
-                value={dueDate.label}
-                className={dueDate.overdue ? styles.overdue : undefined}
-                {...pill('dueDate')}
-              />
-            )}
-          </div>
+          {visible.has('dueDate') && (
+            <div role="gridcell" className={cx(styles.cell, styles.date)}>
+              {dueDate && (
+                <PropertyPill
+                  property="Due date"
+                  value={dueDate.label}
+                  className={dueDate.overdue ? styles.overdue : undefined}
+                  {...pill('dueDate')}
+                />
+              )}
+            </div>
+          )}
         </>
       )}
-      <div role="gridcell" className={cx(styles.cell, styles.assignee)}>
-        {assigneePill}
-      </div>
-      {!compact && createdLabel !== undefined && (
+      {has('assignee') && (
+        <div role="gridcell" className={cx(styles.cell, styles.assignee)}>
+          {assigneePill}
+        </div>
+      )}
+      {!compact && visible.has('createdAt') && createdLabel !== undefined && (
         <div role="gridcell" className={cx(styles.cell, styles.created)}>
           {createdLabel}
+        </div>
+      )}
+      {!compact && visible.has('updatedAt') && updatedLabel !== undefined && (
+        <div role="gridcell" className={cx(styles.cell, styles.created)} title={updatedTitle}>
+          {updatedLabel}
         </div>
       )}
     </div>

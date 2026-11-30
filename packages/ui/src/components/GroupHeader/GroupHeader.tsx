@@ -7,6 +7,22 @@ export type GroupHeaderProps = {
   /** The group's name ("In Progress"). */
   name: string;
   count: number;
+  /**
+   * 1 for a group, 2 for a sub-group (SPEC-020 §3.3). `aria-level` follows it; rows under a
+   * sub-group are level 3. Default 1.
+   */
+  level?: 1 | 2;
+  /** What the count shows (SPEC-020 §3.3, `groupCount`): the number of issues, or their estimate sum. Default issues. */
+  countMode?: 'issues' | 'estimate';
+  /** The estimate sum as shown, "12 pts". Shown in `estimate` mode. */
+  estimateLabel?: string;
+  /**
+   * Clicking the count toggles issues and estimate sum. Leave it out where no team of the view
+   * has estimates: the count is then plain text.
+   */
+  onToggleCountMode?: () => void;
+  /** The header's key, its group path (SPEC-020 §3.3). Rendered as `data-row-key`. */
+  rowKey?: string;
   /** StatusIcon (or another group icon). */
   icon?: ReactNode;
   collapsed: boolean;
@@ -28,11 +44,17 @@ const plural = (count: number) => `${count} ${count === 1 ? 'issue' : 'issues'}`
 
 /**
  * A group's header row (design-system §5.3): icon, name, count, collapse (click, or `T` from the
- * list's keys) and add. It is a grid row named like "In Progress, 12 issues, collapsed" (SPEC-012 §7.4).
+ * list's keys) and add. Level 2 is a sub-group's header (SPEC-020 §3.3); the count toggles issues and
+ * estimate sum when `onToggleCountMode` is set. It is a grid row named like "In Progress, 12 issues, collapsed" (SPEC-012 §7.4).
  */
 export function GroupHeader({
   name,
   count,
+  level = 1,
+  countMode = 'issues',
+  estimateLabel,
+  onToggleCountMode,
+  rowKey,
   icon,
   collapsed,
   onToggle,
@@ -44,18 +66,21 @@ export function GroupHeader({
   style,
   className,
 }: GroupHeaderProps) {
+  const showEstimate = countMode === 'estimate' && estimateLabel !== undefined;
+  const countText = showEstimate ? estimateLabel : String(count);
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <div
       role="row"
       aria-rowindex={rowIndex}
-      aria-level={1}
+      aria-level={level}
+      data-row-key={rowKey}
       aria-expanded={!collapsed}
-      aria-label={`${name}, ${plural(count)}, ${collapsed ? 'collapsed' : 'expanded'}`}
+      aria-label={`${name}, ${plural(count)}${showEstimate ? `, ${estimateLabel}` : ''}, ${collapsed ? 'collapsed' : 'expanded'}`}
       tabIndex={tabIndex}
       data-focused={focused || undefined}
       data-focus-visible={(focused && showFocus) || undefined}
-      className={cx(styles.root, className)}
+      className={cx(styles.root, level === 2 && styles.level2, className)}
       style={style}
       onClick={onToggle}
     >
@@ -63,7 +88,26 @@ export function GroupHeader({
         <Chevron aria-hidden="true" className={styles.chevron} />
         {icon !== undefined && <span className={styles.icon}>{icon}</span>}
         <span className={styles.name}>{name}</span>
-        <span className={styles.count}>{count}</span>
+        {onToggleCountMode ? (
+          <button
+            type="button"
+            className={cx(styles.count, styles.countToggle)}
+            tabIndex={-1}
+            aria-label={
+              showEstimate
+                ? `${countText}. Show issue count`
+                : `${plural(count)}. Show estimate sum`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleCountMode();
+            }}
+          >
+            {countText}
+          </button>
+        ) : (
+          <span className={styles.count}>{countText}</span>
+        )}
         {onAdd && (
           <button
             type="button"

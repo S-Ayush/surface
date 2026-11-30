@@ -263,7 +263,7 @@ The tests that need Postgres. The leak tests and the sync property file are not 
 - **Covers:** AC-13 (the sync property half, real server and Postgres under network faults), AC-15 (integration half), AC-14 (re-space half), AC-25, AC-34 (integration half), E3, E34, E43.
 - **Docs:** permissions.md §5 and sync-protocol §10 were updated at the gate; check them.
 
-### S13: `packages/ui` list: visible columns, nested headers, count toggle · M
+### S13: `packages/ui` list: visible columns, nested headers, count toggle · M · ✅ Done 2026-11-30
 Presentational props, no store.
 - **`packages/ui/src/components/IssueRow/IssueRow.tsx`**: a `columns` prop (the visible set and the order of §3.8; Title always), the narrow-row set below 768 px, the identifier showing the team key on request, and a row key prop for the group path. **`GroupHeader/GroupHeader.tsx`**: a `level` (1 for groups, 2 for sub-groups; the 36 px header, inset by `--row-inset`), the estimate-sum toggle on the count (hidden when no team has estimates), `aria-level` and collapsed names that include the count. Stories (light and dark, axe) for both.
 - Migration: none. Operations: none.
@@ -271,6 +271,13 @@ Presentational props, no store.
 - **Done when:** the M1 list renders unchanged with no new props.
 - **Covers:** AC-16 (the row half), AC-7 (headers, with S14), AC-21 (header names, with S23).
 - **Docs:** design-system §5.3 inventory (applied at the gate; check it).
+
+> **As built (2026-11-30):**
+> - **`IssueRow`:** `columns?: readonly IssueRowColumn[]` (`priority`, `id`, `status`, `labels`, `estimate`, `dueDate`, `assignee`, `createdAt`, `updatedAt`, the names of SPEC-020 §4.1's `properties`). Absent, it is `DEFAULT_ISSUE_ROW_COLUMNS`, the M1 set, so the row renders as before. The array's order is ignored (§3.8's order stays). Estimate, created and updated also need their value or label, as in M1. `compact` still shows priority, id, title, status and assignee whatever `columns` says. New props: `updatedLabel`/`updatedTitle` (the tooltip with the full time), `showTeamKey` (default true; false shows the number alone) and `rowKey` (`data-row-key`).
+> - **`GroupHeader`:** `level` (1 or 2; `aria-level`; level 2 indents its content by `--space-24`), `countMode`, `estimateLabel` and `onToggleCountMode` (the count becomes a button only when the handler is set, so the web passes it only where a team of the view has estimates), and `rowKey`. The accessible name is "name, 12 issues, [24 pts,] collapsed"; the toggle's name starts with its visible text ("12 issues. Show estimate sum", axe's label-content-name rule).
+> - **Plan choices (not user decisions):** `showTeamKey` reads "the identifier showing the team key on request" as a flag that defaults to the M1 look; the estimate sum is a ready string from the caller (S14 formats "12 pts"); the count toggle stops the click from reaching the header's collapse.
+> - **Exports:** `DEFAULT_ISSUE_ROW_COLUMNS` and `IssueRowColumn` are appended at the end of `packages/ui/src/index.ts`. No token or shared CSS changed.
+> - **Checked:** `pnpm --filter @surface/ui typecheck`, the whole `@surface/ui` vitest run (unit and the Storybook light and dark projects with axe, 1024 tests; the two failures it showed were this slice's story, fixed and rerun green), and the gate (see the report). Not done: visual baselines (`pnpm test:visual`).
 
 ### S14: The list on view state · L
 The list and My issues read a `ViewState` and the S2 functions. No stored state yet: the value is `DEFAULT_VIEW_STATE`, so M1 users see no change.

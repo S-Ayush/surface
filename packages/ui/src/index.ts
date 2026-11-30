@@ -154,3 +154,7 @@ export type {
 } from './components/DisplayOptions/DisplayOptions.js';
 export { ViewToolbar } from './components/ViewToolbar/ViewToolbar.js';
 export type { ViewToolbarProps } from './components/ViewToolbar/ViewToolbar.js';
+
+// List columns (PLAN-020 S13)
+export { DEFAULT_ISSUE_ROW_COLUMNS } from './components/IssueRow/IssueRow.js';
+export type { IssueRowColumn } from './components/IssueRow/IssueRow.js';

@@ -131,3 +131,29 @@ export const Interactions: Story = {
     await expect(args.onOpen).toHaveBeenCalledOnce();
   },
 };
+
+/** PLAN-020 S13: visible columns (SPEC-020 §3.8), the `updatedAt` column and the narrow row. */
+export const Columns: Story = {
+  render: () => (
+    <Grid count={4}>
+      <IssueRow {...base} rowIndex={1} tabIndex={0} />
+      <IssueRow
+        {...base}
+        rowIndex={2}
+        updatedLabel="2h ago"
+        updatedTitle="Nov 30, 2026, 10:12"
+        columns={['priority', 'id', 'status', 'assignee', 'createdAt', 'updatedAt']}
+      />
+      <IssueRow {...base} rowIndex={3} columns={[]} showTeamKey={false} />
+      <IssueRow {...base} rowIndex={4} compact columns={[]} />
+    </Grid>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rows = canvas.getAllByRole('row');
+    // No columns: the title alone. The narrow row ignores the set.
+    await expect(within(rows[2] as HTMLElement).getAllByRole('gridcell')).toHaveLength(1);
+    await expect(within(rows[3] as HTMLElement).getAllByRole('gridcell')).toHaveLength(5);
+    await expect(canvas.getByTitle('Nov 30, 2026, 10:12')).toBeInTheDocument();
+  },
+};

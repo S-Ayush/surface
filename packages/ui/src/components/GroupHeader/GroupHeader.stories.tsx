@@ -96,3 +96,50 @@ export const Toggle: Story = {
     await expect(canvas.getByRole('row', { name: /collapsed/ })).toBeInTheDocument();
   },
 };
+
+/** PLAN-020 S13: a sub-group header (level 2) and the count that toggles the estimate sum. */
+export const SubGroupAndCount: Story = {
+  render: () => {
+    function Host() {
+      const [mode, setMode] = useState<'issues' | 'estimate'>('issues');
+      const toggle = () => setMode((value) => (value === 'issues' ? 'estimate' : 'issues'));
+      return (
+        <Grid>
+          <GroupHeader
+            name="In Progress"
+            count={12}
+            countMode={mode}
+            estimateLabel="24 pts"
+            onToggleCountMode={toggle}
+            icon={<StatusIcon category="started" color="amber" />}
+            collapsed={false}
+            onToggle={() => {}}
+            rowIndex={1}
+            tabIndex={0}
+          />
+          <GroupHeader
+            name="Ada Lovelace"
+            level={2}
+            count={5}
+            countMode={mode}
+            estimateLabel="9 pts"
+            onToggleCountMode={toggle}
+            collapsed={false}
+            onToggle={() => {}}
+            rowIndex={2}
+          />
+        </Grid>
+      );
+    }
+    return <Host />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole('row')[1]).toHaveAttribute('aria-level', '2');
+    const [first] = canvas.getAllByRole('button', { name: '12 issues. Show estimate sum' });
+    await userEvent.click(first as HTMLElement);
+    await expect(canvas.getByText('24 pts')).toBeInTheDocument();
+    // The count is not the header's toggle.
+    await expect(canvas.getAllByRole('row')[0]).toHaveAttribute('aria-expanded', 'true');
+  },
+};
