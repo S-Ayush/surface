@@ -481,8 +481,8 @@ Docs: the "not built yet" notes in SPEC-002, SPEC-003, SPEC-004, SPEC-005, SPEC-
 | AC-17 | `members-private-team.test.tsx` (S21), `profile-private-team.test.tsx` (S22), `prefill-private.test.ts` (S26), `search-private-team-purge.test.ts` (S15) |
 | AC-18 | `members-directory.test.tsx`, `members-directory-keys.test.tsx` (S21; `Enter` opens the profile in S22's `profile-page.test.tsx`) + story `MemberRow.stories.tsx` |
 | AC-19 | `profile-page.test.tsx` (S22), `profile-server-list.test.tsx` (S23) |
-| AC-20 | `packages/domain/src/prefill.test.ts`, `prefill-route.test.tsx` (S26) + ⏸ held (e2e) `e2e/prefill-url.spec.ts` |
-| AC-21 | `packages/domain/src/prefill-url.prop.test.ts`, `command-sources.test.ts` (S26) |
+| AC-20 | `packages/domain/src/prefill.test.ts`, `prefill-route.test.tsx` (S26; uploaded files left out: the `leaves out an uploaded file` table there) + ⏸ held (e2e) `e2e/prefill-url.spec.ts` |
+| AC-21 | `packages/domain/src/prefill-url.prop.test.ts`, `apps/web/test/prefill-files.prop.test.ts` (round trip without uploaded files), `command-sources.test.ts` (loaded or not loaded description, files left out) (S26) |
 | AC-22 | `preferences.test.ts` (the Home view select, **the Home team menu: when shown, its teams, saving `homeTeam`, an invisible saved team never named**), `app-router.test.tsx`, `packages/operations/src/ops/preferences.test.ts` (S25) |
 | AC-23 | `my-issues-tabs.test.tsx` (S24) |
 | AC-24 | `shortcuts-conflicts.test.ts`, `shortcut-help.test.tsx` (S14, S16; whole map at `M2` in S27), `search-shortcuts.test.tsx` (S16) |
@@ -518,7 +518,7 @@ Docs: the "not built yet" notes in SPEC-002, SPEC-003, SPEC-004, SPEC-005, SPEC-
 | E17 | `recents-source.test.ts` (S20) |
 | E18 | `search-snippet.test.ts` (S8), `search-page-rows.test.tsx` (S17) |
 | E19 | `search-leak.int.test.ts` (S7) |
-| E20, E21, E22, E23, E24 | `prefill.test.ts`, `prefill-route.test.tsx` (S26) |
+| E20, E21, E22, E23, E24 | `prefill.test.ts`, `prefill-route.test.tsx` (S26; E23 also the uploaded-file table and the no-request test) |
 | E25, E26 | `profile-page.test.tsx`, `profile-private-team.test.tsx` (S22) |
 | E27 | `app-router.test.tsx` (S25) |
 | E28 | `command-menu-modes.test.ts` (S14) |

@@ -15,7 +15,12 @@ import { operationSource } from '../src/command-menu/sources/operations.js';
 import { propertySource, type PropertyCommand } from '../src/command-menu/sources/properties.js';
 import { CommandRegistry } from '../src/commands/registry.js';
 import type { ComposerWorld } from '../src/features/issues/composer-model.js';
-import { planCreateUrlCopy, prefillStore } from '../src/features/issues/prefill.js';
+import {
+  CREATE_URL_DESCRIPTION_NOT_LOADED,
+  loadedDescriptionMarkdown,
+  planCreateUrlCopy,
+  prefillStore,
+} from '../src/features/issues/prefill.js';
 import { context, ENG, fixtureRegistry, noBoost } from './command-fixtures.js';
 
 const available = (commands: readonly Command[], ctx = context()) =>
@@ -339,5 +344,125 @@ describe('Copy pre-filled create issue URL', () => {
     };
     const plan = planCreateUrlCopy(gone, facts, null, 'https://surface.test');
     expect(plan.ok && plan.text).not.toContain('assignee');
+  });
+
+  // SPEC-023 §3.9 item 6 (the user's decisions of 2026-12-01): the description is read only when
+  // it is already on this device, and a link never carries an uploaded file.
+  describe('the description it copies', () => {
+    const FILE = '0192f0c1-7e5a-7b3c-9d4e-000000000001';
+    const ORIGIN = 'https://surface.test';
+    const doc = (text: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+    const content = (
+      state: 'loading' | 'ready' | 'offline',
+      description: unknown,
+      rows: boolean = true,
+    ) => ({
+      state: () => state,
+      rows: () =>
+        rows
+          ? {
+              IssueContent: [
+                {
+                  id: 'i1',
+                  issueId: 'i1',
+                  teamId: 't1',
+                  description,
+                  version: 1,
+                  createdAt: 0,
+                  updatedAt: 0,
+                },
+              ],
+            }
+          : {},
+    });
+
+    it('reads it only when the content is ready, for each state', () => {
+      const read = (state: 'loading' | 'ready' | 'offline') =>
+        loadedDescriptionMarkdown(content(state, doc('Steps')) as never, 'i1', ORIGIN);
+      expect(read('ready')).toBe('Steps');
+      expect(read('loading')).toBeUndefined();
+      expect(read('offline')).toBeUndefined();
+    });
+
+    it('a loaded empty description is not a missing one', () => {
+      expect(
+        loadedDescriptionMarkdown(content('ready', doc('')) as never, 'i1', ORIGIN)?.trim(),
+      ).toBe('');
+      expect(
+        loadedDescriptionMarkdown(content('ready', null, false) as never, 'i1', ORIGIN),
+      ).toBeNull();
+      const plan = planCreateUrlCopy(world, facts, '', ORIGIN);
+      expect(plan).toMatchObject({ ok: true, message: 'Copied create issue URL' });
+    });
+
+    it('says it was not loaded, and copies the link without the description', () => {
+      const plan = planCreateUrlCopy(world, facts, undefined, ORIGIN);
+      expect(plan).toMatchObject({
+        ok: true,
+        message: "Copied without the description: it isn't loaded.",
+      });
+      expect(CREATE_URL_DESCRIPTION_NOT_LOADED).toBe(
+        "Copied without the description: it isn't loaded.",
+      );
+      if (plan.ok) expect(plan.text).not.toContain('description=');
+    });
+
+    it('reads what the replica holds, which includes edits not yet sent', () => {
+      expect(
+        loadedDescriptionMarkdown(
+          content('ready', doc('Edited, not sent yet')) as never,
+          'i1',
+          ORIGIN,
+        ),
+      ).toBe('Edited, not sent yet');
+    });
+
+    it('leaves uploaded files out, so no file id is in the link', () => {
+      const withFiles = {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'See' }] },
+          { type: 'image', attrs: { src: `/files/${FILE}`, alt: 'shot' } },
+          {
+            type: 'paragraph',
+            content: [{ type: 'file', attrs: { src: `/files/${FILE}`, name: 'secret.pdf' } }],
+          },
+        ],
+      };
+      const md = loadedDescriptionMarkdown(content('ready', withFiles) as never, 'i1', ORIGIN);
+      expect(md?.trim()).toBe('See');
+      const plan = planCreateUrlCopy(world, facts, md, ORIGIN);
+      expect(plan).toMatchObject({ ok: true, message: 'Copied create issue URL' });
+      if (plan.ok) {
+        expect(plan.text.toLowerCase()).not.toContain('files');
+        expect(plan.text).not.toContain(FILE);
+        expect(plan.text).not.toContain('secret');
+      }
+    });
+
+    it('measures the 8,000 characters after the files are gone', () => {
+      // Lots of files, little text: it fits once they are removed.
+      const blocks = Array.from({ length: 50 }, (_, i) => ({
+        type: 'image',
+        attrs: { src: `/files/${FILE.slice(0, -2)}${String(10 + i)}`, alt: 'x'.repeat(100) },
+      }));
+      const mostlyFiles = { type: 'doc', content: [...blocks, ...doc('kept').content] };
+      const md = loadedDescriptionMarkdown(content('ready', mostlyFiles) as never, 'i1', ORIGIN);
+      expect(planCreateUrlCopy(world, facts, md, ORIGIN)).toMatchObject({
+        message: 'Copied create issue URL',
+      });
+      // Long text is still left out over the limit.
+      const long = loadedDescriptionMarkdown(
+        content('ready', doc('word '.repeat(3000))) as never,
+        'i1',
+        ORIGIN,
+      );
+      expect(planCreateUrlCopy(world, facts, long, ORIGIN)).toMatchObject({
+        message: "Copied without the description: it's too long for a link.",
+      });
+    });
   });
 });

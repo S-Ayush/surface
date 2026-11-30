@@ -21,7 +21,7 @@ import {
   readIssueFacts,
   type PickerKind,
 } from './issue-pickers.js';
-import { planCreateUrlCopy } from './prefill.js';
+import { docWithoutFiles, loadedDescriptionMarkdown, planCreateUrlCopy } from './prefill.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -154,10 +154,17 @@ export function useIssueCommands(
       if (current === undefined || store === null || me === undefined) return;
       const facts = readIssueFacts(store.pool, current.id);
       if (facts === undefined) return;
-      let description: string | null = null;
+      // undefined: not loaded on this device (the list rows hold no description, and the copy never
+      // makes a request for one); null: loaded and empty. Uploaded files are left out (§3.9 item 6).
+      let description: string | null | undefined;
       let unreadable = false;
       try {
-        description = current.description == null ? null : docToMarkdown(current.description);
+        const origin = window.location.origin;
+        description = loadedDescriptionMarkdown(store.content, current.id, origin);
+        // A read-only page holds the server's answer, not replica content.
+        if (description === undefined && current.description != null) {
+          description = docToMarkdown(docWithoutFiles(current.description, origin).doc);
+        }
       } catch {
         // A saved description that no longer matches the schema: the normal copy error, no crash.
         unreadable = true;

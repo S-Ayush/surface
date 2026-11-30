@@ -7,6 +7,7 @@
 // E21 (an assignee that doesn't resolve), E22 (the address is replaced), E23 (images and markup),
 // E24 (parameters of later milestones), and `next` after sign-in (only paths of this app).
 import type { DocNodeJSON } from '@surface/domain';
+import { docFileIds, validateDoc } from '@surface/editor/schema';
 import { overlayManager } from '@surface/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { guard, loginFor, safeNext } from '../src/app/guards.js';
@@ -323,37 +324,150 @@ describe('text from the link is plain data (E23)', () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it('converts as the API does: an image of /files/<uuid> is an image, and a link to it a file chip', () => {
-    const image = found(prefillDescription(`![x](/files/${FILE})`));
-    expect(image).toEqual({ hrefs: [], images: [`/files/${FILE}`], files: [] });
-    const chip = found(prefillDescription(`[x](/files/${FILE})`));
-    expect(chip).toEqual({ hrefs: [], images: [], files: [`/files/${FILE}`] });
-  });
+  // SPEC-023 §3.9 item 4, E23 (the user's decision, 2026-12-01): a link never brings in an
+  // uploaded file. Every way a reference could get through is a row here; none may leave an
+  // image or file node, a link to this server's /files, or anything `docFileIds` (what Create
+  // claims) would find.
+  const ORIGIN = 'http://localhost';
+  const UPPER = FILE.toUpperCase();
+  const REFERENCES: readonly (readonly [string, string])[] = [
+    ['an image', `![x](/files/${FILE})`],
+    ['a file chip', `[x](/files/${FILE})`],
+    ['a file chip with no label', `[](/files/${FILE})`],
+    ['upper-case id (an image)', `![x](/files/${UPPER})`],
+    ['upper-case id (a link)', `[x](/files/${UPPER})`],
+    ['reference-style link', `[x][r]\n\n[r]: /files/${FILE}`],
+    ['reference-style image', `![x][r]\n\n[r]: /files/${FILE}`],
+    ['autolink of this server', `<${ORIGIN}/files/${FILE}>`],
+    ['full URL of this server', `[x](${ORIGIN}/files/${FILE})`],
+    ['full URL, upper-case host and path', `[x](HTTP://LOCALHOST/FILES/${UPPER})`],
+    ['image of a full URL of this server', `![x](${ORIGIN}/files/${FILE})`],
+    ['a link around an image', `[![x](/files/${FILE})](https://example.com)`],
+    ['an image inside a link to this server', `[![x](/files/${FILE})](${ORIGIN}/files/${FILE})`],
+    ['raw HTML', `<img src="/files/${FILE}"> <a href="/files/${FILE}">x</a>`],
+    ['encoded path', `[x](/%66iles/${FILE})`],
+    ['encoded path (full URL)', `[x](${ORIGIN}/%66iles/${FILE})`],
+    ['encoded id', `[x](/files/%30192f0c1-7e5a-7b3c-9d4e-000000000001)`],
+    ['a query', `![x](/files/${FILE}?x=1)`],
+    ['a fragment', `[x](/files/${FILE}#top)`],
+    ['a query on a full URL', `[x](${ORIGIN}/files/${FILE}?download=1)`],
+    ['dot segments', `[x](/a/../files/${FILE})`],
+    ['inside a list and a quote', `- one\n  - ![x](/files/${FILE})\n\n> [y](/files/${FILE})`],
+    ['inside a task list', `- [ ] ![x](/files/${FILE})`],
+    ['inside a table-like line', `| a | ![x](/files/${FILE}) |\n|---|---|`],
+    ['inside a code span (just text)', `\`![x](/files/${FILE})\``],
+  ];
 
-  it('keeps the rest of the text when a file is in it (it does not fall back to plain text)', () => {
-    const doc = prefillDescription(`Before\n\n![x](/files/${FILE})\n\n**after**`);
-    expect(found(doc).images).toEqual([`/files/${FILE}`]);
+  it.each(REFERENCES)('leaves out an uploaded file: %s', (_name, md) => {
+    const { doc } = prefillDescription(`Before\n\n${md}\n\n**after**`, ORIGIN);
+    const result = found(doc);
+    expect(result.images).toEqual([]);
+    expect(result.files).toEqual([]);
+    for (const href of result.hrefs) {
+      expect(new URL(href).origin === ORIGIN && /files/i.test(href), href).toBe(false);
+    }
+    // What Create issue would claim: nothing.
+    expect(doc === null ? [] : docFileIds(doc)).toEqual([]);
+    // The rest of the description still works.
     expect(JSON.stringify(doc)).toContain('"type":"bold"');
   });
 
-  it('a file path that is not exactly /files/<uuid> is not a file', () => {
+  it('turns the file reference forms the schema knows into a count, not a name', () => {
+    expect(prefillDescription(`![x](/files/${FILE})`, ORIGIN)).toEqual({ doc: null, files: 1 });
+    expect(
+      prefillDescription(`[secret.pdf](/files/${FILE}) and ![y](/files/${FILE})`, ORIGIN),
+    ).toMatchObject({ files: 2 });
+    expect(
+      JSON.stringify(prefillDescription(`[secret.pdf](/files/${FILE})`, ORIGIN)),
+    ).not.toContain('secret');
+  });
+
+  it('drops a paragraph, list item or quote the removal leaves empty, and the document stays valid', () => {
     for (const md of [
-      `![x](/files/${FILE}/../other)`,
-      `![x](/files/${FILE.toUpperCase()})`,
-      `![x](//evil.example/files/${FILE})`,
-      `![x](/files/${FILE}?x=1)`,
-      `![x](https://evil.example/files/${FILE})`,
+      `![x](/files/${FILE})`,
+      `- ![x](/files/${FILE})`,
+      `- ![x](/files/${FILE})\n  - nested`,
+      `> ![x](/files/${FILE})`,
+      `1. ![x](/files/${FILE})\n2. kept`,
+      `- [ ] ![x](/files/${FILE})\n- [ ] kept`,
     ]) {
-      const result = found(prefillDescription(md));
-      expect(result.images).toEqual([]);
-      expect(result.files).toEqual([]);
-      // Any other image becomes a link, and only an absolute http(s) one stays a link.
-      for (const href of result.hrefs) expect(href).toMatch(/^https?:\/\//);
+      const { doc } = prefillDescription(md, ORIGIN);
+      expect(validateDoc(doc ?? { type: 'doc', content: [{ type: 'paragraph' }] }).ok, md).toBe(
+        true,
+      );
+      expect(JSON.stringify(doc)).not.toMatch(/"type":"(image|file)"/);
+    }
+    expect(prefillDescription(`- ![x](/files/${FILE})`, ORIGIN).doc).toBeNull();
+    expect(
+      JSON.stringify(prefillDescription(`1. ![x](/files/${FILE})\n2. kept`, ORIGIN).doc),
+    ).toContain('kept');
+  });
+
+  it('a link to another site that happens to hold /files stays a link', () => {
+    const { doc, files } = prefillDescription(`[x](https://example.com/files/${FILE})`, ORIGIN);
+    expect(found(doc).hrefs).toEqual([`https://example.com/files/${FILE}`]);
+    expect(files).toBe(0);
+  });
+
+  it('more than 50 files do not turn the whole text into plain text', () => {
+    const md = `keep **this**\n\n${Array.from({ length: 60 }, (_, i) => `![x](/files/${FILE.slice(0, -2)}${String(10 + i)})`).join('\n\n')}`;
+    const { doc, files } = prefillDescription(md, ORIGIN);
+    expect(files).toBe(60);
+    expect(JSON.stringify(doc)).toContain('"type":"bold"');
+  });
+
+  it('the plain-text fallback keeps no /files/<uuid> that could turn back into a file', () => {
+    // Nested far past the schema's depth limit, so the converted document is refused.
+    const deep = `${'> '.repeat(60)}![x](/files/${FILE}) text`;
+    const { doc, files } = prefillDescription(deep, ORIGIN);
+    expect(files).toBe(1);
+    expect(JSON.stringify(doc)).not.toContain(FILE);
+    expect(doc === null ? [] : docFileIds(doc)).toEqual([]);
+  });
+
+  it('opening the link makes no request for a file, and Create issue claims none; the note counts them', async () => {
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('no requests')));
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const app = new ComposerApp();
+      const description = encodeURIComponent(
+        `Steps\n\n![secret.png](/files/${FILE})\n\n[a.pdf](/files/${FILE})`,
+      );
+      await openLink(app, `/team/ENG/new?title=x&description=${description}`);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(composer()?.querySelector('img')).toBeNull();
+      expect(note()).toBe('Not applied from the link: 2 uploaded files.');
+      expect(composer()?.textContent).not.toContain('secret');
+      await click(buttonNamed('Create issue'));
+      const sent = app.dispatched[0]?.input as { description?: DocNodeJSON | null };
+      expect(sent.description == null ? [] : docFileIds(sent.description)).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
+  it('the note is the same for a file that exists, is hidden or is made up', async () => {
+    const notes: (string | undefined)[] = [];
+    for (const id of [
+      FILE,
+      '0192f0c1-7e5a-7b3c-9d4e-0000000000ff',
+      '00000000-0000-4000-8000-000000000000',
+    ]) {
+      await openLink(
+        new ComposerApp(),
+        `/team/ENG/new?title=x&description=${encodeURIComponent(`![n](/files/${id})`)}`,
+      );
+      notes.push(note());
+      mounted?.unmount();
+      mounted = undefined;
+      document.body.innerHTML = '';
+    }
+    expect(new Set(notes)).toEqual(new Set(['Not applied from the link: 1 uploaded file.']));
+  });
+
   it('turns an external image into a link and never keeps its address as an image', () => {
-    const result = found(prefillDescription('![cat](https://example.com/cat.png)'));
+    const result = found(prefillDescription('![cat](https://example.com/cat.png)').doc);
     expect(result.images).toEqual([]);
     expect(result.hrefs).toEqual(['https://example.com/cat.png']);
   });
@@ -378,7 +492,7 @@ describe('text from the link is plain data (E23)', () => {
         `[a]: ${target}\n\n[a]`,
         `text [x](${target}) and ![y](${target})`,
       ]) {
-        const result = found(prefillDescription(md));
+        const result = found(prefillDescription(md).doc);
         expect(result.images).toEqual([]);
         expect(result.files).toEqual([]);
         for (const href of result.hrefs) expect(href).toMatch(/^(https?:\/\/|mailto:)/i);
@@ -387,8 +501,8 @@ describe('text from the link is plain data (E23)', () => {
   });
 
   it('an empty or blank description is no description', () => {
-    expect(prefillDescription(null)).toBeNull();
-    expect(prefillDescription('   ')).toBeNull();
+    expect(prefillDescription(null).doc).toBeNull();
+    expect(prefillDescription('   ').doc).toBeNull();
   });
 });
 

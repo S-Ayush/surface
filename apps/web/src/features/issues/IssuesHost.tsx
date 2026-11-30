@@ -197,7 +197,12 @@ export function IssuesHost() {
         toast({ tone: 'danger', message: "The link couldn't be opened. Open it again." });
         return;
       }
-      const session = prefillSession(w, prefillTeam(w, undefined)?.id, request);
+      const session = prefillSession(
+        w,
+        prefillTeam(w, undefined)?.id,
+        request,
+        window.location.origin,
+      );
       if (session === undefined) return noTeam();
       const next = sessionOf({ state: session.state, dropped: [] }, undefined, true);
       const opened: Session = { ...next, note: session.note };
