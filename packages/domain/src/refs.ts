@@ -17,6 +17,23 @@ export const SURFACE_REF_ALLOW_INACTIVE_KEY = 'x-surface-ref-allow-inactive';
  * caller sees (SPEC-014 D28): only `attachment.createFile`'s `file`, for the undo of a removal.
  */
 export const SURFACE_REF_ALLOW_DETACHED_KEY = 'x-surface-ref-allow-detached';
+/**
+ * Metadata key marking a lenient reference (SPEC-003 §4, PLAN-020 S7). **The one marker for every
+ * lenient form**: PLAN-022 S4 adds `eachOrSkip` and `elementFail` to `REF_MODES`, never another
+ * key or a boolean. Where it may appear is pinned by `LENIENT_REF_OPERATIONS` (§11 rule 9).
+ */
+export const SURFACE_REF_MODE_KEY = 'x-surface-ref-mode';
+
+/**
+ * The values of `x-surface-ref-mode` the executor handles. The reference plan refuses any other
+ * value, so a new form can't be declared before the resolver handles it.
+ */
+export const REF_MODES = ['orAbsent'] as const;
+export type RefMode = (typeof REF_MODES)[number];
+
+export function isRefMode(value: unknown): value is RefMode {
+  return typeof value === 'string' && (REF_MODES as readonly string[]).includes(value);
+}
 
 export const REF_TYPES = [
   'TeamRef',
@@ -358,6 +375,16 @@ export const ViewRef = namedRef('ViewRef', 'view');
  */
 export function scopedTo<T extends z.ZodType>(ref: T, field: string): T {
   return ref.meta({ ...ref.meta(), [SURFACE_REF_SCOPE_KEY]: field });
+}
+
+/**
+ * Declares a single reference absent when it doesn't resolve (SPEC-003 §4, SPEC-020 §4.3 item 2):
+ * unknown, purged, in a team the actor can't see, or outside an API key's `teamIds` all leave it
+ * out of `ctx.refs`, the same way. Wrap the reference itself, before `.nullable()` or
+ * `.optional()`: `orAbsent(IssueRef).nullable().optional()`.
+ */
+export function orAbsent<T extends z.ZodType>(ref: T): T {
+  return ref.meta({ ...ref.meta(), [SURFACE_REF_MODE_KEY]: 'orAbsent' satisfies RefMode });
 }
 
 // ---------------------------------------------------------------------------------------------

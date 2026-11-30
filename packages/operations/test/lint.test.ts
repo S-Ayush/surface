@@ -1,10 +1,13 @@
 // AC-9: the registry lint catches each SPEC-003 §11 rule, one failing fixture per rule.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { IssueRef, orAbsent } from '@surface/domain';
 import { ALL_OPERATIONS, connectionOf, defineOperation, listInput } from '../src/index.js';
 import type { AnyOperation } from '../src/index.js';
 import {
   catalogSnapshot,
+  LENIENT_REF_OPERATIONS,
+  lenientRefProblems,
   lintOperations,
   OPAQUE_ID_OPERATIONS,
   parseSnapshot,
@@ -15,8 +18,8 @@ import committedSnapshot from '../catalog.snapshot.json' with { type: 'json' };
 import { LINT_FIXTURES } from './lint-fixtures/index.js';
 
 describe('one fixture per rule (AC-9)', () => {
-  it('has a fixture for each rule built so far (9 is M2’s)', () => {
-    expect(LINT_FIXTURES.map((f) => f.rule)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10]);
+  it('has a fixture for each rule', () => {
+    expect(LINT_FIXTURES.map((f) => f.rule)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   it('passes the valid operation the fixtures are made from', () => {
@@ -358,5 +361,98 @@ describe('the snapshot file format', () => {
     expect(() => parseSnapshot({ operations: { 'team.update': { kind: 'other' } } })).toThrow(
       /catalog\.snapshot\.json is malformed/,
     );
+  });
+});
+
+describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 §4 and §11)', () => {
+  const lenient = (name: string, input: z.ZodObject): AnyOperation => ({
+    ...teamUpdate,
+    name,
+    input,
+    examples: [{ team: 'ENG' }],
+  });
+  const position = lenient(
+    'team.place',
+    z.object({
+      team: TeamRef,
+      position: z
+        .object({
+          after: orAbsent(IssueRef).nullable().optional(),
+          before: orAbsent(IssueRef).nullable().optional(),
+        })
+        .optional(),
+    }),
+  );
+  const both = [
+    { operation: 'team.place', path: 'position.after', form: 'orAbsent' },
+    { operation: 'team.place', path: 'position.before', form: 'orAbsent' },
+  ] as const;
+
+  it('passes when every marked location and every entry match', () => {
+    expect(lenientRefProblems([position], both)).toEqual([]);
+  });
+
+  it('fails a marked location missing from the list, naming the path', () => {
+    const problems = lenientRefProblems([position], [both[0]]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ rule: 9, operation: 'team.place' });
+    expect(problems[0]?.message).toContain('input position.before');
+  });
+
+  it('fails an entry whose path has no marker', () => {
+    const plain = lenient(
+      'team.place',
+      z.object({ team: TeamRef, position: z.object({ after: IssueRef }) }),
+    );
+    const problems = lenientRefProblems([plain], [both[0]]);
+    expect(problems.map((p) => p.message)).toEqual([
+      expect.stringContaining('has no x-surface-ref-mode there'),
+    ]);
+  });
+
+  it('fails an entry for an operation that does not exist', () => {
+    const problems = lenientRefProblems(
+      [position],
+      [...both, { operation: 'issue.update', path: 'position.after', form: 'orAbsent' }],
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ rule: 9, operation: 'issue.update' });
+  });
+
+  it('fails a form that differs, and a path listed twice', () => {
+    const wrongForm = lenientRefProblems(
+      [position],
+      [{ ...both[0], form: 'eachOrSkip' as never }, both[1]],
+    );
+    expect(wrongForm.map((p) => p.message)).toEqual([
+      expect.stringContaining('is orAbsent, but LENIENT_REF_OPERATIONS lists it as eachOrSkip'),
+    ]);
+    const twice = lenientRefProblems([position], [...both, both[0]]);
+    expect(twice.map((p) => p.message)).toEqual([expect.stringContaining('twice')]);
+  });
+
+  it('finds a marker inside an array of references and inside a nested optional object', () => {
+    const op = lenient(
+      'team.many',
+      z.object({
+        team: TeamRef,
+        refs: z.array(orAbsent(IssueRef)).optional(),
+        deep: z.object({ inner: z.object({ ref: orAbsent(IssueRef).nullable() }) }).optional(),
+      }),
+    );
+    expect(lenientRefProblems([op], []).map((p) => p.message.split(' is a')[0])).toEqual([
+      'input refs[]',
+      'input deep.inner.ref',
+    ]);
+  });
+
+  it('leaves operations without the marker alone, and the real list matches the real registry', () => {
+    expect(lenientRefProblems([teamUpdate], [])).toEqual([]);
+    expect(lenientRefProblems(ALL_OPERATIONS, LENIENT_REF_OPERATIONS)).toEqual([]);
+  });
+
+  it('takes rule 9 problems through lintOperations with the list given in options', () => {
+    expect(lintOperations([position], { lenient: both })).toEqual([]);
+    expect(lintOperations([position], { lenient: [] }).map((p) => p.rule)).toEqual([9, 9]);
   });
 });

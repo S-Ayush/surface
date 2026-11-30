@@ -5,8 +5,11 @@ import {
   FileRef,
   InviteRef,
   IssueRef,
+  isRefMode,
   LabelRef,
+  orAbsent,
   parseCycleRef,
+  REF_MODES,
   parseIdRef,
   parseIssueRef,
   parseLabelRef,
@@ -17,6 +20,7 @@ import {
   scopedTo,
   StatusRef,
   SURFACE_REF_KEY,
+  SURFACE_REF_MODE_KEY,
   SURFACE_REF_SCOPE_KEY,
   TeamRef,
   UserRef,
@@ -152,5 +156,37 @@ describe('reference schemas', () => {
     });
     // The original is unchanged.
     expect(z.toJSONSchema(StatusRef)).toMatchObject({ [SURFACE_REF_SCOPE_KEY]: 'team' });
+  });
+});
+
+describe('orAbsent and the lenient reference marker (PLAN-020 S7)', () => {
+  it('uses one key, x-surface-ref-mode, and starts with one mode', () => {
+    expect(SURFACE_REF_MODE_KEY).toBe('x-surface-ref-mode');
+    expect([...REF_MODES]).toEqual(['orAbsent']);
+    expect(isRefMode('orAbsent')).toBe(true);
+    expect(isRefMode('eachOrSkip')).toBe(false);
+    expect(isRefMode(true)).toBe(false);
+  });
+
+  it('round-trips through the JSON Schema beside x-surface-ref, nullable and optional too', () => {
+    const json = z.toJSONSchema(
+      z.object({ plain: IssueRef, after: orAbsent(IssueRef).nullable().optional() }),
+    );
+    const after = JSON.stringify(json.properties?.after);
+    expect(after).toContain(`"${SURFACE_REF_KEY}":"IssueRef"`);
+    expect(after).toContain(`"${SURFACE_REF_MODE_KEY}":"orAbsent"`);
+    expect(json.properties?.plain).not.toHaveProperty(SURFACE_REF_MODE_KEY);
+  });
+
+  it('keeps the type, scope and description, and leaves the original reference unmarked', () => {
+    const marked = orAbsent(scopedTo(StatusRef, 'team'));
+    expect(z.toJSONSchema(marked)).toMatchObject({
+      [SURFACE_REF_KEY]: 'StatusRef',
+      [SURFACE_REF_SCOPE_KEY]: 'team',
+      [SURFACE_REF_MODE_KEY]: 'orAbsent',
+    });
+    expect(z.toJSONSchema(IssueRef)).not.toHaveProperty(SURFACE_REF_MODE_KEY);
+    expect(orAbsent(IssueRef).safeParse('ENG-1').success).toBe(true);
+    expect(orAbsent(IssueRef).safeParse('not a ref!').success).toBe(false);
   });
 });

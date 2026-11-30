@@ -5,16 +5,16 @@
  *
  * Not exported from the package index: only the scripts and tests use it.
  */
-import { SURFACE_REF_KEY } from '@surface/domain';
+import { SURFACE_REF_KEY, SURFACE_REF_MODE_KEY, type RefMode } from '@surface/domain';
 import { z } from 'zod';
 import { isPublicOperation } from './catalog.js';
 import { definitionChecks, type AnyOperation } from './define.js';
 import { connectionOf, listInput } from './list.js';
 import { toCompactSchema, toJsonSchema, type CompactField, type JsonSchema } from './schema.js';
 
-// Rule 9 is M2's (SPEC-003 §11: lenient references and `inverse`); it isn't built yet, so the
-// number stays unused here. Rule 10 is SPEC-060 §5.2's.
-export type LintRule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10;
+// Rule 9 is M2's (SPEC-003 §11). Here it covers lenient references only (PLAN-020 S7); PLAN-022
+// adds the `inverse` / `UNDOABLE_OPERATIONS` half. Rule 10 is SPEC-060 §5.2's.
+export type LintRule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export const LINT_RULES: Readonly<Record<LintRule, string>> = {
   1: 'required fields',
@@ -25,6 +25,7 @@ export const LINT_RULES: Readonly<Record<LintRule, string>> = {
   6: 'list conventions',
   7: 'naming and summary',
   8: 'no breaking changes',
+  9: 'lenient references only where listed',
   10: 'secret output is session-only',
 };
 
@@ -113,6 +114,8 @@ export function catalogSnapshot(operations: readonly AnyOperation[]): CatalogSna
 export interface LintOptions {
   /** The last released catalog; without one, rule 8 is skipped. */
   readonly snapshot?: CatalogSnapshot;
+  /** Rule 9's list; tests pass fixtures. Defaults to `LENIENT_REF_OPERATIONS`. */
+  readonly lenient?: readonly LenientRefEntry[];
 }
 
 /** Every problem with `operations`, in operation order, then rule order. */
@@ -137,6 +140,7 @@ export function lintOperations(
     listConventions(op, add);
     secretOutputSessionOnly(op, add);
   }
+  problems.push(...lenientRefProblems(operations, options.lenient ?? LENIENT_REF_OPERATIONS));
   if (options.snapshot) problems.push(...breakingChanges(operations, options.snapshot));
   return problems.sort(
     (a, b) =>
@@ -223,6 +227,105 @@ function referenceTypes(op: AnyOperation, add: Add): void {
       add(4, `opaqueIds names ${path}, which is not a uuid in the input. Remove it`);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule 9: lenient references (SPEC-003 §4 and §11, PLAN-020 S7)
+
+/** One place where an input may hold a lenient reference. */
+export interface LenientRefEntry {
+  readonly operation: string;
+  /** Input path as §11 names them: `position.after`, `updates[].issue`, `updates[].addLabels[]`. */
+  readonly path: string;
+  /** The value of `x-surface-ref-mode` at that path. */
+  readonly form: RefMode;
+}
+
+/**
+ * Every place an operation may declare a lenient reference, pinned like `OPAQUE_ID_OPERATIONS`.
+ * Empty until an operation uses one: S9 adds `issue.update` `position.after` and `position.before`
+ * (`orAbsent`) with the `position` input, PLAN-022 adds its bulk entries. Adding an entry is a
+ * reviewed decision, because a lenient reference changes what an invisible row answers.
+ */
+export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [];
+
+/**
+ * Rule 9, both ways: every location of `operations` that carries `x-surface-ref-mode` has an entry
+ * with the same operation, path and form, and every entry finds its marker at its path. A pure
+ * function so tests can feed it fixtures. It reads every operation, internal and `systemOnly` ones
+ * included, because the executor honours the marker for all of them.
+ */
+export function lenientRefProblems(
+  operations: readonly AnyOperation[],
+  entries: readonly LenientRefEntry[],
+): LintProblem[] {
+  const problems: LintProblem[] = [];
+  const add = (operation: string, message: string) =>
+    problems.push({ rule: 9, operation, message });
+  const marked = new Map<string, Map<string, unknown>>();
+  for (const op of operations) {
+    marked.set(String(op.name), markedPaths(toJsonSchema(op.input, 'input')));
+  }
+
+  for (const [operation, paths] of marked) {
+    for (const [path, mode] of paths) {
+      const entry = entries.find((e) => e.operation === operation && e.path === path);
+      if (entry === undefined) {
+        add(
+          operation,
+          `input ${path} is a lenient reference (${String(mode)}), which is not in LENIENT_REF_OPERATIONS. Use a plain reference type, or list it (§4, §11 rule 9)`,
+        );
+      } else if (entry.form !== mode) {
+        add(
+          operation,
+          `input ${path} is ${String(mode)}, but LENIENT_REF_OPERATIONS lists it as ${entry.form}. Make them match`,
+        );
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const id = `${entry.operation}\0${entry.path}`;
+    if (seen.has(id)) {
+      add(entry.operation, `LENIENT_REF_OPERATIONS lists ${entry.path} twice. Remove one`);
+    }
+    seen.add(id);
+    const paths = marked.get(entry.operation);
+    if (paths === undefined) {
+      add(
+        entry.operation,
+        `LENIENT_REF_OPERATIONS names ${entry.path}, but no operation is called ${entry.operation}. Remove the entry, or add it with the operation`,
+      );
+    } else if (paths.get(entry.path) === undefined) {
+      add(
+        entry.operation,
+        `LENIENT_REF_OPERATIONS names ${entry.path} as ${entry.form}, but the input has no ${SURFACE_REF_MODE_KEY} there. Add the marker, or remove the entry`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Input paths (`[]` for array items) whose schema carries the reference mode marker, with its value. */
+function markedPaths(root: JsonSchema): Map<string, unknown> {
+  const found = new Map<string, unknown>();
+  const visit = (node: unknown, path: string, depth: number): void => {
+    if (depth > 12 || !isSchema(node)) return;
+    const mode = node[SURFACE_REF_MODE_KEY];
+    if (mode !== undefined) found.set(path === '' ? ROOT : path, mode);
+    for (const [key, child] of Object.entries(node.properties ?? {})) {
+      visit(child, path === '' ? key : `${path}.${key}`, depth + 1);
+    }
+    visit(node.items, `${path}[]`, depth + 1);
+    for (const variant of [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) {
+      visit(variant, path, depth + 1);
+    }
+    const name = /^#\/\$defs\/([^/]+)$/.exec(node.$ref ?? '')?.[1];
+    if (name !== undefined) visit(root.$defs?.[name], path, depth + 1);
+  };
+  visit(root, '', 0);
+  return found;
 }
 
 /** Rule 10 (SPEC-060 §5.2): showing a secret to a script is how it leaks. */

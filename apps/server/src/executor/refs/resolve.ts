@@ -4,13 +4,14 @@
  * that use them; invisible rows are `NOT_FOUND`; ambiguous names are `INVALID_INPUT` with
  * candidates.
  */
-import type { RefEntity } from '@surface/domain';
+import { keyTeamLimit, type RefEntity } from '@surface/domain';
 import type { AnyOperation, ResolvedRef, ResolvedRefs } from '@surface/operations';
 import type { Queryable } from '../../db/pool.js';
 import { refPlan, type RefLocation } from './plan.js';
-import { lookup, type ResolveActor } from './sources.js';
+import { teamIdOf } from '../key-scope.js';
+import { isRefNotFound, lookup, type ResolveActor } from './sources.js';
 
-export { refNotFound, type ResolveActor } from './sources.js';
+export { isRefNotFound, refNotFound, type ResolveActor } from './sources.js';
 export { refPlan, RefPlanError, type RefLocation } from './plan.js';
 
 /**
@@ -47,6 +48,11 @@ export async function resolveRefs(
         );
       }
       resolved[location.key] = rows;
+    } else if (location.mode === 'orAbsent') {
+      // SPEC-003 §4: only a lookup that found nothing is absent. Every other failure (ambiguity,
+      // a database error, a bug) still fails the call, and one query runs whatever the cause.
+      const row = await lookupOrAbsent(location, value, context, actor);
+      if (row !== undefined) resolved[location.key] = row;
     } else {
       resolved[location.key] = await lookup(location.type, value, {
         ...context,
@@ -55,6 +61,30 @@ export async function resolveRefs(
     }
   }
   return resolved;
+}
+
+/**
+ * One lenient single reference. A row outside the key's `teamIds` is absent too, exactly like a
+ * row the lookup didn't find, so the executor's `refOutsideKeyTeams` backstop (which would answer
+ * `NOT_FOUND`) never sees it. The lookups already filter by `teamIds` in SQL, so this is defence in
+ * depth that keeps the two answers from ever differing.
+ */
+async function lookupOrAbsent(
+  location: RefLocation,
+  value: unknown,
+  context: Omit<Parameters<typeof lookup>[2], 'path'>,
+  actor: ResolveActor,
+): Promise<RefEntity | undefined> {
+  let row: RefEntity;
+  try {
+    row = await lookup(location.type, value, { ...context, path: location.path });
+  } catch (error) {
+    if (isRefNotFound(error)) return undefined;
+    throw error;
+  }
+  const teamIds = keyTeamLimit(actor);
+  const teamId = teamIdOf(location.type, row);
+  return teamIds !== null && teamId !== null && !teamIds.includes(teamId) ? undefined : row;
 }
 
 /**

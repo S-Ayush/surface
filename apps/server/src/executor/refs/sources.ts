@@ -102,6 +102,18 @@ function invalid(ctx: LookupContext, message: string, candidates?: ErrorCandidat
   });
 }
 
+/** The errors `refNotFound` made: the only failures a lenient reference may turn into "absent". */
+const LOOKUP_MISSES = new WeakSet<Error>();
+
+/**
+ * Whether `error` is a lookup that found nothing (`refNotFound`), as opposed to bad input, an
+ * ambiguous name, a database error or a bug, which a lenient reference still fails with
+ * (SPEC-003 §4).
+ */
+export function isRefNotFound(error: unknown): boolean {
+  return error instanceof SurfaceError && LOOKUP_MISSES.has(error);
+}
+
 /**
  * The `NOT_FOUND` for a reference. One template per type, shared with the executor's key-scope
  * backstop, so every path that hides a row says exactly the same thing (permissions.md §5).
@@ -144,7 +156,9 @@ export function refNotFound(
         return `${type.replace(/Ref$/, '')} "${value}" not found.`;
     }
   })();
-  return new SurfaceError('NOT_FOUND', message, { issues: [{ path, message }] });
+  const error = new SurfaceError('NOT_FOUND', message, { issues: [{ path, message }] });
+  LOOKUP_MISSES.add(error);
+  return error;
 }
 
 /**

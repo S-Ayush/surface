@@ -4,11 +4,14 @@
  * reference type carries `x-surface-ref`, and cached per operation.
  */
 import {
+  isRefMode,
   isRefType,
   SURFACE_REF_ALLOW_DETACHED_KEY,
   SURFACE_REF_ALLOW_INACTIVE_KEY,
   SURFACE_REF_KEY,
+  SURFACE_REF_MODE_KEY,
   SURFACE_REF_SCOPE_KEY,
+  type RefMode,
   type RefType,
 } from '@surface/domain';
 import { toJsonSchema, type AnyOperation, type JsonSchema } from '@surface/operations';
@@ -36,6 +39,8 @@ export interface RefLocation {
   readonly allowInactive: boolean;
   /** `FileRef` only: a detached attachment file of a visible issue resolves too (SPEC-014 D28). */
   readonly allowDetached: boolean;
+  /** Set only for a lenient reference (`x-surface-ref-mode`, SPEC-003 §4). Absent: unresolved fails. */
+  readonly mode?: RefMode;
 }
 
 /** A definition bug, found the first time the operation runs (and in its tests). */
@@ -62,6 +67,7 @@ interface Found {
   scopeField?: string;
   allowInactive: boolean;
   allowDetached: boolean;
+  mode?: RefMode;
 }
 
 export function buildPlan(opName: string, root: JsonSchema): readonly RefLocation[] {
@@ -80,6 +86,7 @@ export function buildPlan(opName: string, root: JsonSchema): readonly RefLocatio
       many: f.many,
       allowInactive: f.allowInactive,
       allowDetached: f.allowDetached,
+      ...(f.mode !== undefined ? { mode: f.mode } : {}),
     };
     if (!f.scopeField) return base;
 
@@ -98,6 +105,17 @@ export function buildPlan(opName: string, root: JsonSchema): readonly RefLocatio
     }
     return { ...base, scope: f.scopeField, scopeType: scope.type };
   });
+
+  // A lenient reference that another reference resolves within would leave that one unscoped
+  // (it would widen to workspace labels or fail differently), so no reference may take one as scope.
+  for (const location of locations) {
+    const scope = location.scope === undefined ? undefined : byKey.get(location.scope);
+    if (scope?.mode !== undefined) {
+      throw new RefPlanError(
+        `${opName}: ${location.key} is scoped to "${location.scope}", which is ${scope.mode}. A lenient reference can't be a scope.`,
+      );
+    }
+  }
 
   // Scopes are unscoped TeamRefs, so one pass ordering unscoped first is a valid topological order.
   return [...locations.filter((l) => !l.scope), ...locations.filter((l) => l.scope)];
@@ -154,14 +172,40 @@ function found(node: JsonSchema, path: string[], many: boolean): Found {
     typeof declared === 'string' && (TEAM_SCOPED.has(type) || OPTIONALLY_SCOPED.has(type))
       ? declared
       : undefined;
+  const mode = modeOf(node, path, many, declared !== undefined);
   return {
     path,
     type,
     many,
     scopeField,
+    ...(mode !== undefined ? { mode } : {}),
     allowInactive: node[SURFACE_REF_ALLOW_INACTIVE_KEY] === true,
     allowDetached: node[SURFACE_REF_ALLOW_DETACHED_KEY] === true,
   };
+}
+
+/**
+ * The lenient mode of a reference, or `undefined`. Anything the resolver doesn't handle is a plan
+ * error, so a new form (PLAN-022 S4) can't be declared before it is handled: an unknown value, a
+ * list, or a scoped reference (the or-absent form is for single, unscoped references).
+ */
+function modeOf(
+  node: JsonSchema,
+  path: readonly string[],
+  many: boolean,
+  scoped: boolean,
+): RefMode | undefined {
+  const mode = node[SURFACE_REF_MODE_KEY];
+  if (mode === undefined) return undefined;
+  const where = path.join('.');
+  if (!isRefMode(mode)) {
+    throw new RefPlanError(
+      `${where}: unknown reference mode ${JSON.stringify(mode)}. The resolver handles only the modes in REF_MODES.`,
+    );
+  }
+  if (many) throw new RefPlanError(`${where}: ${mode} is for a single reference, not a list.`);
+  if (scoped) throw new RefPlanError(`${where}: ${mode} is not supported on a scoped reference.`);
+  return mode;
 }
 
 /** The node carrying the ref annotation: the field itself, or its non-null branch. */
@@ -194,6 +238,11 @@ function assertAllConsumed(root: JsonSchema, consumed: Set<JsonSchema>, opName: 
     }
     if (!isSchema(value)) return;
     const type = value[SURFACE_REF_KEY];
+    if (value[SURFACE_REF_MODE_KEY] !== undefined && type === undefined) {
+      throw new RefPlanError(
+        `${opName}: ${SURFACE_REF_MODE_KEY} at ${where} is not on a reference type. Put it on the reference itself.`,
+      );
+    }
     if (type !== undefined && !consumed.has(value)) {
       throw new RefPlanError(
         `${opName}: a ${isRefType(type) ? type : 'reference'} at ${where} is in a position the resolver does not support (a union or an array of objects). Use a top-level, nested-object or array-of-references field.`,
