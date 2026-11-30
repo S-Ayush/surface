@@ -5,6 +5,7 @@
 // run the same handlers. A command whose subject isn't editable is unavailable, and its key shows
 // the reason ("ENG-42 is archived. Restore it to edit it.").
 import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
+import { docToMarkdown } from '@surface/editor/schema';
 import { User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
@@ -20,6 +21,7 @@ import {
   readIssueFacts,
   type PickerKind,
 } from './issue-pickers.js';
+import { planCreateUrlCopy } from './prefill.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -142,6 +144,29 @@ export function useIssueCommands(
   useCommand('issue:copy-title-link', copy('title-link'), anyIssue);
   useCommand('issue:copy-markdown', copy('markdown'), anyIssue);
   useCommand('issue:copy-branch', copy('branch'), anyIssue);
+  // SPEC-023 §3.9 item 6: the link that opens a composer with this issue's values.
+  useCommand(
+    'issue:copy-create-url',
+    () => {
+      const current = subject();
+      const store = app.readyStore;
+      const me = app.session?.userId;
+      if (current === undefined || store === null || me === undefined) return;
+      const facts = readIssueFacts(store.pool, current.id);
+      if (facts === undefined) return;
+      const description = current.description == null ? null : docToMarkdown(current.description);
+      void runCopy(
+        planCreateUrlCopy(
+          readComposerWorld(store.pool, me, null, []),
+          facts,
+          description,
+          window.location.origin,
+        ),
+        typeof navigator === 'undefined' ? undefined : navigator.clipboard,
+      );
+    },
+    anyIssue,
+  );
 
   useCommand(
     'issue:delete',

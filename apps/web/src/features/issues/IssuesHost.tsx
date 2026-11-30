@@ -38,8 +38,10 @@ import { readComposerWorld } from './composer-world.js';
 import { draftAdapterFor } from './draft-adapter.js';
 import { canonicalIssuePath } from './issue-url.js';
 import { routeTeamKey } from './IssueNavHost.js';
+import { prefillRequest, prefillSession, type PrefillRequest } from './prefill.js';
 
 export const NO_TEAM_MESSAGE = 'Create a team first. You can do it in Settings → Teams.';
+export const REPLACE_FOR_LINK = 'Replace what is in the composer with the issue from the link?';
 export const REPLACE_QUESTION = 'Replace what is in the composer with the rejected issue?';
 const CREATE_MORE_KEY = 'surface.composer.createMore';
 
@@ -101,6 +103,9 @@ export function IssuesHost() {
   const [replacing, setReplacing] = useState<{
     readonly adjusted: Adjusted;
     readonly reshow: () => void;
+    /** The note to show once replaced (a pre-filled link's "Not applied from the link"). */
+    readonly note?: string | undefined;
+    readonly question?: string;
   } | null>(null);
   /** The team whose saved draft **Save** would replace, while the replace prompt asks (§3.2). */
   const [clash, setClash] = useState<string | null>(null);
@@ -168,6 +173,48 @@ export function IssuesHost() {
       show(sessionOf(adjusted));
     },
     [readWorld, show],
+  );
+
+  /**
+   * A pre-filled link (SPEC-023 §3.9): opens the composer with the link's values over the page
+   * underneath. It creates and saves nothing; the team's saved draft isn't read or changed, and
+   * **Save** asks before replacing it (SPEC-012 D25). Composer content already open is asked about,
+   * like a rejected create.
+   */
+  const openPrefill = useCallback(
+    (request: PrefillRequest) => {
+      const w = readWorld();
+      if (w === null) return;
+      const session = prefillSession(w, prefillTeam(w, undefined)?.id, request);
+      if (session === undefined) return noTeam();
+      const next = sessionOf({ state: session.state, dropped: [] });
+      const opened: Session = { ...next, note: session.note };
+      const now = current.current;
+      if (now !== null && hasContent(now.state) && !sameContent(now.state, opened.state)) {
+        setReplacing({
+          adjusted: { state: opened.state, dropped: [] },
+          reshow: () => undefined,
+          note: opened.note,
+          question: REPLACE_FOR_LINK,
+        });
+        return;
+      }
+      show(opened);
+    },
+    [readWorld, show, noTeam],
+  );
+  useEffect(
+    () =>
+      reaction(
+        () => (app.readyStore !== null ? prefillRequest.peek() : undefined),
+        (request) => {
+          if (request === undefined) return;
+          prefillRequest.take();
+          openPrefill(request);
+        },
+        { fireImmediately: true },
+      ),
+    [app, openPrefill],
   );
 
   const openFor = useCallback(
@@ -411,7 +458,7 @@ export function IssuesHost() {
       <Dialog
         open={replacing !== null}
         size="sm"
-        title={REPLACE_QUESTION}
+        title={replacing?.question ?? REPLACE_QUESTION}
         onOpenChange={(next) => {
           if (!next) {
             replacing?.reshow();
@@ -431,7 +478,12 @@ export function IssuesHost() {
             <Button
               variant="primary"
               onClick={() => {
-                if (replacing !== null) show(sessionOf(replacing.adjusted));
+                if (replacing !== null) {
+                  show({
+                    ...sessionOf(replacing.adjusted),
+                    note: replacing.note ?? droppedNote(replacing.adjusted.dropped),
+                  });
+                }
                 setReplacing(null);
               }}
             >

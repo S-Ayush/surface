@@ -48,6 +48,8 @@ export const COMMANDS = {
   'issue:copy-title': { title: 'Copy title' },
   'issue:copy-title-link': { title: 'Copy title as link' },
   'issue:copy-markdown': { title: 'Copy issue as Markdown' },
+  // SPEC-023 §3.9 item 6: `Mod+K` only, no key.
+  'issue:copy-create-url': { title: 'Copy pre-filled create issue URL' },
   'issue:delete': { title: 'Delete issue' },
   'issue:restore': { title: 'Restore issue' },
   // The Permanently delete confirm (SPEC-015 §3.4, D14); PLAN-015 S4 registers its handler.

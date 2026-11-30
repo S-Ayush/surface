@@ -24,6 +24,7 @@ import {
   Outlet,
   RouterProvider,
   useLocation,
+  useParams,
 } from '@tanstack/react-router';
 import { observable, runInAction } from 'mobx';
 import { act, type ReactNode } from 'react';
@@ -37,6 +38,7 @@ import { DraftsPage } from '../src/features/issues/DraftsPage.js';
 import { IssueApiContext, type IssueApi } from '../src/features/issues/issue-api.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
 import { IssuesHost } from '../src/features/issues/IssuesHost.js';
+import { PrefillRoute } from '../src/features/issues/PrefillRoute.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
@@ -333,6 +335,19 @@ export async function mountComposer(
     createRoute({ getParentRoute: () => root, path: 'drafts', component: DraftsPage }),
     createRoute({ getParentRoute: () => root, path: 'issue/$ref/$slug', component: () => null }),
     createRoute({ getParentRoute: () => root, path: 'settings/teams', component: () => null }),
+    // The pre-filled create URL (PLAN-023 S26).
+    createRoute({
+      getParentRoute: () => root,
+      path: 'new',
+      component: () => <PrefillRoute teamKey={undefined} />,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: 'team/$key/new',
+      component: function TeamNew() {
+        return <PrefillRoute teamKey={useParams({ strict: false }).key} />;
+      },
+    }),
   ];
   const router = createRouter({
     routeTree: root.addChildren(routes),

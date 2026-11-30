@@ -22,6 +22,7 @@ import { ArchiveScreen } from '../features/archive/ArchiveScreen.js';
 import { IssueListPage } from '../features/issues/IssueListPage.js';
 import { DraftsPage } from '../features/issues/DraftsPage.js';
 import { MyIssuesPage } from '../features/issues/MyIssuesPage.js';
+import { PrefillRoute } from '../features/issues/PrefillRoute.js';
 import { NotFoundPage, StandaloneNotFoundPage } from '../pages/NotFoundPage.js';
 import { LoginPage } from '../pages/LoginPage.js';
 import { PublicPage } from '../pages/PublicPage.js';
@@ -262,6 +263,23 @@ const issueSlugRoute = createRoute({
   component: IssueAddress,
 });
 
+// The pre-filled create URL (SPEC-023 §3.9): the composer opens over the page underneath.
+const newIssueRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'new',
+  component: function NewIssue() {
+    return <PrefillRoute teamKey={undefined} />;
+  },
+});
+
+const teamNewIssueRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/new',
+  component: function TeamNewIssue() {
+    return <PrefillRoute teamKey={useRouteParams().key} />;
+  },
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'settings',
@@ -300,6 +318,8 @@ const routeTree = rootRoute.addChildren([
     issueRoute,
     issueSlugRoute,
     membersRoute,
+    newIssueRoute,
+    teamNewIssueRoute,
     settingsRoute.addChildren([
       createRoute({
         getParentRoute: () => settingsRoute,

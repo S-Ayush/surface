@@ -24,6 +24,12 @@ const MENU_COMMANDS: readonly {
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
   { id: 'issue:copy-id', section: 'settings', keywords: ['identifier', 'clipboard'], issue: true },
   { id: 'issue:copy-url', section: 'settings', keywords: ['link', 'clipboard'], issue: true },
+  {
+    id: 'issue:copy-create-url',
+    section: 'settings',
+    keywords: ['link', 'new issue', 'template', 'clipboard'],
+    issue: true,
+  },
   { id: 'issue:copy-title', section: 'settings', keywords: ['name', 'clipboard'], issue: true },
   { id: 'issue:copy-title-link', section: 'settings', keywords: ['markdown link'], issue: true },
   {

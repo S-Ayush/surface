@@ -1,4 +1,4 @@
-import { userActor } from '@surface/domain';
+import { parsePrefillParams, userActor } from '@surface/domain';
 import { createRegistry, defineOperation, type OperationUi } from '@surface/operations';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -14,6 +14,8 @@ import { collect, rankCommands } from '../src/command-menu/ranking.js';
 import { operationSource } from '../src/command-menu/sources/operations.js';
 import { propertySource, type PropertyCommand } from '../src/command-menu/sources/properties.js';
 import { CommandRegistry } from '../src/commands/registry.js';
+import type { ComposerWorld } from '../src/features/issues/composer-model.js';
+import { planCreateUrlCopy, prefillStore } from '../src/features/issues/prefill.js';
 import { context, ENG, fixtureRegistry, noBoost } from './command-fixtures.js';
 
 const available = (commands: readonly Command[], ctx = context()) =>
@@ -243,5 +245,90 @@ describe('SPEC-003 §3.1: ui.available(target, store)', () => {
       throw new Error('store not ready');
     });
     expect(available(broken(ctx), ctx)).toEqual([]);
+  });
+});
+
+// PLAN-023 S26 (SPEC-023 §3.9 item 6, AC-21): "Copy pre-filled create issue URL".
+describe('Copy pre-filled create issue URL', () => {
+  const world: ComposerWorld = {
+    me: 'u1',
+    homeTeamId: null,
+    memberTeamIds: ['t1'],
+    members: {},
+    teams: [
+      {
+        id: 't1',
+        key: 'ENG',
+        name: 'Engineering',
+        private: false,
+        defaultStatusId: 's1',
+        estimate: { scale: 'linear', extended: false, allowZero: false },
+      },
+    ],
+    statuses: [
+      {
+        id: 's1',
+        teamId: 't1',
+        name: 'Todo',
+        category: 'unstarted',
+        position: 'a0',
+        color: 'gray',
+      },
+    ],
+    labels: [],
+    users: [{ id: 'u1', name: 'Ada', displayName: 'ada', email: 'a@example.com', active: true }],
+  };
+  const facts = {
+    teamId: 't1',
+    title: 'Fix login',
+    statusId: 's1',
+    priority: 2,
+    assigneeId: 'u1',
+    estimate: 3,
+    labelIds: [],
+  };
+
+  it('is a Mod+K command with no key, offered for an issue only while its handler is registered', () => {
+    const registry = new CommandRegistry(() => undefined);
+    const issueCtx = context({ target: { kind: 'issue', ids: ['i1'], label: 'ENG-1' } });
+    const commands = appSource(registry)(issueCtx);
+    expect(available(commands, issueCtx)).toEqual([]);
+    registry.register('issue:copy-create-url', { run: () => undefined });
+    expect(available(commands, issueCtx)).toEqual(['issue:copy-create-url']);
+    const command = commands.find((c) => c.id === 'issue:copy-create-url');
+    expect(command?.title).toBe('Copy pre-filled create issue URL');
+    expect(command?.shortcuts ?? []).toEqual([]);
+    expect(available(commands, context())).toEqual([]);
+  });
+
+  it('copies a link the parser reads back, and says "Copied create issue URL"', () => {
+    const plan = planCreateUrlCopy(world, facts, 'Steps to **repeat**', 'https://surface.test');
+    expect(plan).toMatchObject({ ok: true, message: 'Copied create issue URL' });
+    if (!plan.ok) return;
+    expect(plan.text.startsWith('https://surface.test/team/ENG/new?')).toBe(true);
+    const parsed = parsePrefillParams(
+      plan.text.slice(plan.text.indexOf('?')),
+      prefillStore(world, 't1'),
+      'ENG',
+    );
+    expect(parsed).toMatchObject({
+      teamId: 't1',
+      title: 'Fix login',
+      description: 'Steps to **repeat**',
+      statusId: 's1',
+      priority: 2,
+      assigneeId: 'u1',
+      estimate: 3,
+      dropped: [],
+    });
+  });
+
+  it('leaves the description out over 8,000 characters and says so', () => {
+    const plan = planCreateUrlCopy(world, facts, 'word '.repeat(3000), 'https://surface.test');
+    expect(plan).toMatchObject({
+      ok: true,
+      message: "Copied without the description: it's too long for a link.",
+    });
+    if (plan.ok) expect(plan.text.length).toBeLessThanOrEqual(8000);
   });
 });
