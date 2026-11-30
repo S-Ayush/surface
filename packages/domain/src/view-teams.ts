@@ -3,6 +3,8 @@
  * only a `team` condition with `eq` or `in` that is a filter itself or a direct child of its root
  * `and` narrows. `neq`, `nin`, an `or`, a nested group and every other condition don't. Ids that
  * aren't replica teams drop out, so it reads the replica only and never names an invisible team.
+ * That drop applies to workspace and personal views only: a team view is its own team, returned
+ * whether or not the replica lists it (a team page always loads its team, §5.4 item 5).
  */
 import type { Filter } from './filter/index.js';
 

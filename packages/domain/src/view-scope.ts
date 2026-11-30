@@ -17,7 +17,12 @@ import type { Filter, FilterValue } from './filter/index.js';
 import { ISSUE_FILTER_FIELDS } from './issue.js';
 import type { StatusCategory } from './status-category.js';
 import { parseGroupingKey, parseGroupKey } from './view-state-keys.js';
-import type { ViewGrouping, ViewState } from './view-state.js';
+import {
+  DEFAULT_VIEW_STATE,
+  sameGrouping,
+  type ViewGrouping,
+  type ViewState,
+} from './view-state.js';
 
 export const VIEW_SCOPE_UNKNOWN_MESSAGE =
   "This view names a team, status, label or user that doesn't exist or that you can't see.";
@@ -211,6 +216,12 @@ function displayRefs(display: ViewState, out: ViewScopeRef[]): void {
 /**
  * Every id and name of a filter and a display, with the path of each, in document order. The
  * server reads these once to load what the lookups will be asked about.
+ *
+ * This is only what the view names directly. The check also looks up the team of each status and
+ * label it finds, and the teams of everything a status or label name matches (`statusNameTeams`,
+ * `labelNameTeams`). A caller that preloads rows must load those teams too: a team the lookups
+ * lack makes the id or name unresolvable, so a valid view would be refused with `NOT_FOUND`. That
+ * is the safe direction (a missing team never accepts a view), but it is still a wrong refusal.
  */
 export function viewScopeReferences(
   filters: Filter | null | undefined,
@@ -349,21 +360,30 @@ export function viewScopeProblems(
 export interface DroppedStale {
   readonly filters: Filter | null;
   readonly display: ViewState | null;
-  /** Values and keys removed. */
+  /** Filter values and `hiddenColumns` keys removed; a reset grouping is not counted here. */
   readonly removed: number;
   /** Paths of conditions left with no value; the change isn't sent until the user fixes them. */
   readonly emptyConditions: readonly string[];
   /** "Removed 1 filter value that no longer exists.", or undefined when nothing was removed. */
   readonly note: string | undefined;
+  /**
+   * The groupings that named a label group the actor can't resolve and were reset in `display`
+   * (`grouping` to Status, `subGrouping` to none; SPEC-020 §4.1, E12). The page shows E12's note.
+   */
+  readonly resetGroupings: readonly ('grouping' | 'subGrouping')[];
 }
 
 /**
  * Items 4 and 6: drops the ids and names the actor can't resolve, at every level of a filter and
  * from `hiddenColumns`, and counts them. A condition whose list is left empty keeps `[]` and is
  * listed in `emptyConditions` (dropping it inside an `or` would change what the group matches); a
- * single value that can't resolve stays and is listed the same way. A label group named by
- * `grouping` or `subGrouping` can't be dropped and is left for the caller. Never mutates its
- * input. The filter must already pass `FilterSchema`: it recurses at most 8 levels.
+ * single value that can't resolve stays and is listed the same way. A `{labelGroup}` in
+ * `grouping` or `subGrouping` that can't resolve is reset in the returned value (Status; none) and
+ * reported in `resetGroupings`, so item 1 doesn't refuse the edit (item 4: "in `display`, at every
+ * level"); the stored value and `readViewState` are untouched (SPEC-020 §4.1, E12). If the reset
+ * grouping would equal the sub-grouping, the sub-grouping becomes none (SPEC-020 §4.1: never equal
+ * to `grouping`). Never mutates its input. The filter must already pass `FilterSchema`: it
+ * recurses at most 8 levels.
  */
 export function dropUnresolvable(
   filters: Filter | null | undefined,
@@ -372,6 +392,7 @@ export function dropUnresolvable(
 ): DroppedStale {
   let removed = 0;
   const emptyConditions: string[] = [];
+  const resetGroupings: ('grouping' | 'subGrouping')[] = [];
 
   const cleanFilter = (node: Filter, path: string): Filter => {
     if (!isCondition(node)) {
@@ -424,6 +445,21 @@ export function dropUnresolvable(
       });
     }
     cleaned = { ...cleaned, hiddenColumns: hidden };
+    const unresolved = (grouping: ViewGrouping): boolean =>
+      typeof grouping !== 'string' &&
+      resolve({ kind: 'label', id: grouping.labelGroup.toLowerCase(), path: '' }, lookups) ===
+        undefined;
+    if (unresolved(cleaned.grouping)) {
+      resetGroupings.push('grouping');
+      cleaned = { ...cleaned, grouping: DEFAULT_VIEW_STATE.grouping };
+    }
+    if (unresolved(cleaned.subGrouping)) {
+      resetGroupings.push('subGrouping');
+      cleaned = { ...cleaned, subGrouping: DEFAULT_VIEW_STATE.subGrouping };
+    }
+    if (cleaned.subGrouping !== 'none' && sameGrouping(cleaned.subGrouping, cleaned.grouping)) {
+      cleaned = { ...cleaned, subGrouping: 'none' };
+    }
   }
 
   const cleanedFilters =
@@ -433,6 +469,7 @@ export function dropUnresolvable(
     display: cleaned,
     removed,
     emptyConditions,
+    resetGroupings,
     note:
       removed === 0
         ? undefined

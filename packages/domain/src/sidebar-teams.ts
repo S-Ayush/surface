@@ -16,7 +16,7 @@ export function sidebarTeams<T extends { readonly id: string; readonly name: str
   const result: T[] = [];
   const placed = new Set<string>();
   if (Array.isArray(teamOrder)) {
-    for (const raw of teamOrder as unknown[]) {
+    for (const raw of teamOrder) {
       if (typeof raw !== 'string') continue;
       const id = raw.toLowerCase();
       const team = byId.get(id);
