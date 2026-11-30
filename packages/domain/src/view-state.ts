@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { COMPLETED_WINDOWS } from './completed-window.js';
 import { utf8Length } from './sha1.js';
-import { GROUP_KEY_MAX_LENGTH, parseGroupingKey, parseGroupKey } from './view-state-keys.js';
+import { GROUP_KEY_MAX_LENGTH, isStorableText, parseGroupingKey } from './view-state-keys.js';
 
 export const VIEW_LAYOUTS = ['list', 'board'] as const;
 
@@ -79,38 +79,40 @@ const propertiesSchema = z
     message: 'Display properties can be listed only once each',
   });
 
-const hiddenColumnsSchema = z
-  .record(z.string(), z.array(z.string()))
-  .superRefine((columns, ctx) => {
-    let total = 0;
-    for (const [grouping, keys] of Object.entries(columns)) {
-      if (parseGroupingKey(grouping).kind === 'unreadable') {
-        ctx.addIssue({ code: 'custom', message: `Unknown grouping "${grouping}"`, abort: true });
-        return;
-      }
-      if (new Set(keys).size !== keys.length) {
-        ctx.addIssue({ code: 'custom', message: 'A column can be hidden only once', abort: true });
-        return;
-      }
-      total += keys.length;
-      for (const key of keys) {
-        if (key.length > GROUP_KEY_MAX_LENGTH || parseGroupKey(key).kind === 'unreadable') {
-          ctx.addIssue({
-            code: 'custom',
-            message: `Hidden column keys must be tagged keys of at most ${GROUP_KEY_MAX_LENGTH} characters`,
-            abort: true,
-          });
-          return;
-        }
+/**
+ * Whether `value` is a valid `hiddenColumns`: a plain object from a known grouping name (or
+ * `labelGroup:<uuid>`) to lists of keys. A key is any text of at most 100 characters (UTF-16 units,
+ * like the name limits) that Postgres can store; one that names nothing is kept, so SPEC-021 §4.4's
+ * scope check can answer it like an unknown name (PLAN-020 S1). Repeats are allowed and count
+ * towards the 64 keys. `__proto__` is no grouping name, so it is refused here instead of being
+ * dropped by the parser, and this check never copies, so the size is measured on what was given.
+ */
+function isHiddenColumns(value: unknown): value is Record<string, string[]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  let total = 0;
+  for (const grouping of Reflect.ownKeys(value)) {
+    if (typeof grouping !== 'string' || parseGroupingKey(grouping).kind === 'unreadable') {
+      return false;
+    }
+    const keys: unknown = Reflect.get(value, grouping);
+    if (!Array.isArray(keys)) return false;
+    total += keys.length;
+    if (total > HIDDEN_COLUMNS_MAX_KEYS) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const key: unknown = keys[i];
+      if (typeof key !== 'string' || key.length > GROUP_KEY_MAX_LENGTH || !isStorableText(key)) {
+        return false;
       }
     }
-    if (total > HIDDEN_COLUMNS_MAX_KEYS) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `Hide at most ${HIDDEN_COLUMNS_MAX_KEYS} columns in all`,
-      });
-    }
-  });
+  }
+  return true;
+}
+
+const hiddenColumnsSchema = z.custom<Record<string, string[]>>(isHiddenColumns, {
+  message: `Hidden columns must name known groupings, at most ${HIDDEN_COLUMNS_MAX_KEYS} keys in all, each key at most ${GROUP_KEY_MAX_LENGTH} characters`,
+});
 
 /** The fields on their own: `readViewState` reads each with its schema, and falls back alone. */
 const FIELDS = {
@@ -185,7 +187,11 @@ function defaultState(): ViewState {
   };
 }
 
-/** Reads `properties` one by one: a property this version doesn't know is dropped (E22). */
+/**
+ * Reads `properties`: names this version doesn't know are dropped first (E22), so an empty result
+ * is valid; then a known name that repeats makes the field invalid, and it falls back to the
+ * default (AC-1; the strict schema refuses repeats the same way).
+ */
 function readProperties(
   value: unknown,
   fallback: ViewState['properties'],
@@ -194,7 +200,9 @@ function readProperties(
   const result: ViewState['properties'] = [];
   for (const item of value as unknown[]) {
     const property = FIELDS.properties.element.safeParse(item);
-    if (property.success && !result.includes(property.data)) result.push(property.data);
+    if (!property.success) continue;
+    if (result.includes(property.data)) return fallback;
+    result.push(property.data);
   }
   return result;
 }
@@ -203,7 +211,8 @@ function readProperties(
  * The view state in a JSON value. Never throws, and the result always passes `ViewStateSchema`:
  * each missing or invalid field falls back to its default, unknown fields and unknown properties
  * are dropped, and a `subGrouping` equal to `grouping` reads as `none` (SPEC-020 §4.1, E22).
- * An over-size `hiddenColumns` reads as `{}`, not as a cut-down list (PLAN-020 S1).
+ * An invalid `hiddenColumns` (wrong type, unknown grouping, a key over 100 characters, more than
+ * 64 keys, or a state over 4 KB) reads as `{}`, not as a cut-down list (AC-1, PLAN-020 S1).
  */
 export function readViewState(json: unknown): ViewState {
   const record = isRecord(json) ? json : {};
@@ -230,7 +239,10 @@ export function readViewState(json: unknown): ViewState {
   state.properties = readProperties(record['properties'], state.properties);
   const hidden = FIELDS.hiddenColumns.safeParse(record['hiddenColumns']);
   if (hidden.success) {
-    state.hiddenColumns = hidden.data;
+    // A copy: the caller may edit what it read, and the input must stay as it was.
+    state.hiddenColumns = Object.fromEntries(
+      Object.entries(hidden.data).map(([grouping, keys]) => [grouping, [...keys]]),
+    );
     // The 4 KB limit covers the whole state: hidden columns are the only field that can grow.
     if (utf8Length(JSON.stringify(state)) > VIEW_STATE_MAX_BYTES) state.hiddenColumns = {};
   }

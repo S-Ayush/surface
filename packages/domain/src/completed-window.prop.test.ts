@@ -50,7 +50,7 @@ const row = (
 const windowName = fc.constantFrom(...COMPLETED_WINDOWS);
 const edgeOffsets = [-1, 0, 1] as const;
 
-/** A date near the edge of a window, anywhere in the past two months, or missing. */
+/** A date near the edge of a window, anywhere from a month ahead to two months back, or missing. */
 const date = (window: (typeof COMPLETED_WINDOWS)[number]): fc.Arbitrary<string | null> => {
   const span =
     window === 'pastDay' || window === 'pastWeek' || window === 'pastMonth'
@@ -60,7 +60,7 @@ const date = (window: (typeof COMPLETED_WINDOWS)[number]): fc.Arbitrary<string |
     fc.constant(null),
     fc.constantFrom(...edgeOffsets).map((d) => new Date(NOW - span + d).toISOString()),
     fc
-      .integer({ min: 0, max: 60 * 24 * 3_600_000 })
+      .integer({ min: -30 * 24 * 3_600_000, max: 60 * 24 * 3_600_000 })
       .map((ago) => new Date(NOW - ago).toISOString()),
   );
 };

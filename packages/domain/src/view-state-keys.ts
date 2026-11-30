@@ -55,7 +55,8 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 const UUID = z.uuid();
 
 // Postgres jsonb holds neither NUL nor unpaired surrogates (the same rule as filter strings).
-const storable = (text: string): boolean => !text.includes('\u0000') && !LONE_SURROGATE.test(text);
+export const isStorableText = (text: string): boolean =>
+  !text.includes('\u0000') && !LONE_SURROGATE.test(text);
 
 /**
  * Splits a tagged key: `status:<category>:<name>` at the first two colons only, every other tag at
@@ -63,7 +64,7 @@ const storable = (text: string): boolean => !text.includes('\u0000') && !LONE_SU
  * the schema's job, not this parser's.
  */
 export function parseGroupKey(key: string): ParsedGroupKey {
-  if (!storable(key)) return UNREADABLE;
+  if (!isStorableText(key)) return UNREADABLE;
   if (key === NONE_KEY) return { kind: 'none' };
   const first = key.indexOf(':');
   if (first < 0) return UNREADABLE;

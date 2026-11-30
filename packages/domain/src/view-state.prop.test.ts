@@ -28,11 +28,13 @@ const groupKey = fc.oneof(
   fc.string({ minLength: 1, maxLength: 30 }).map(labelNameKey),
   fc.integer({ min: 0, max: 4 }).map(valueKey),
   fc.constant(NONE_KEY),
+  // Keys that name nothing: kept as they are, for the scope check to answer (SPEC-021 §4.4).
+  fc.string({ maxLength: 40 }),
 );
 
 const hiddenColumns = fc.dictionary(
   fc.constantFrom(...GROUPING_KEY_NAMES),
-  fc.uniqueArray(groupKey, { maxLength: 8 }),
+  fc.array(groupKey, { maxLength: 8 }),
   { maxKeys: 4 },
 );
 
