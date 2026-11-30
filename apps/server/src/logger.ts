@@ -13,6 +13,7 @@ import {
   type Logger,
   type LoggerOptions,
 } from 'pino';
+import { isServerPath } from '@surface/sync-protocol';
 import type { Config } from './config.js';
 
 export const REDACTED = '[REDACTED]';
@@ -44,7 +45,11 @@ const SENSITIVE_QUERY_PARAMS = new Set(['token', 'code', 'secret', 'password', '
 /** Path segments that carry a credential, e.g. `/invite/<token>`. */
 const SENSITIVE_PATH_PATTERNS: RegExp[] = [/^(\/(?:api\/)?invite\/)[^/?#]+/];
 
-/** Mask credentials in a request URL (path segments and query values). */
+/**
+ * The URL as it is logged: credentials masked in path segments and query values; and for the
+ * app's own routes (anything outside `SERVER_PREFIXES`) no query string at all, because filters,
+ * search text and pre-filled issue text travel in it (SPEC-023 §5.3 item 9, E47; SPEC-021 §3.3).
+ */
 export function redactUrl(url: string): string {
   const queryStart = url.indexOf('?');
   let path = queryStart === -1 ? url : url.slice(0, queryStart);
@@ -53,7 +58,7 @@ export function redactUrl(url: string): string {
   for (const pattern of SENSITIVE_PATH_PATTERNS) {
     path = path.replace(pattern, `$1${REDACTED}`);
   }
-  if (!query) return path;
+  if (!query || !isServerPath(path)) return path;
 
   const params = query.split('&').map((pair) => {
     const eq = pair.indexOf('=');

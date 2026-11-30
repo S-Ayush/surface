@@ -1,4 +1,6 @@
 // SPEC-004 §10 / AC-11: secrets, tokens and cookies never reach the logs.
+import fc from 'fast-check';
+import { propertyParameters } from '@surface/config/properties';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLogger, REDACTED, redactUrl } from '../src/logger.js';
 import { captureLogs, testApp, type TestApp } from './helpers.js';
@@ -13,11 +15,38 @@ describe('redactUrl', () => {
     ],
     ['/invite/inv_9f8e7d', `/invite/${REDACTED}`],
     ['/api/invite/inv_9f8e7d/accept', `/api/invite/${REDACTED}/accept`],
-    ['/team/ENG/issues?filter=open', '/team/ENG/issues?filter=open'],
+    // SPEC-023 §5.3 item 9, E47: an app route is logged as its path only.
+    ['/team/ENG/issues?filter=open', '/team/ENG/issues'],
+    ['/search?q=salary', '/search'],
+    ['/new?title=x&description=y', '/new'],
+    ['/team/ENG/new?title=x', '/team/ENG/new'],
+    ['/a?flag&token', '/a'],
+    ['/invite/abc?x=1', `/invite/${REDACTED}`],
+    // Server paths keep their query, with the credential masking.
+    ['/api/a?flag&token', '/api/a?flag&token'],
+    ['/api/ops/issue.list?token=x', `/api/ops/issue.list?token=${REDACTED}`],
+    ['/mcp?token=x', `/mcp?token=${REDACTED}`],
+    ['/healthz?a=1', '/healthz?a=1'],
+    ['/metrics?token=x', `/metrics?token=${REDACTED}`],
     ['/healthz', '/healthz'],
-    ['/a?flag&token', '/a?flag&token'],
   ])('%s → %s', (input, expected) => {
     expect(redactUrl(input)).toBe(expected);
+  });
+});
+
+describe('redactUrl on app paths', () => {
+  it('never lets the query text of an app path into the logged URL', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('/search', '/new', '/team/ENG/issues', '/my-issues', '/x/y'),
+        fc.string({ minLength: 1 }).filter((q) => !q.includes('#')),
+        (path, query) => {
+          const logged = redactUrl(`${path}?q=${query}`);
+          expect(logged).toBe(path);
+        },
+      ),
+      propertyParameters({ seed: 20261130, numRuns: 300 }),
+    );
   });
 });
 
