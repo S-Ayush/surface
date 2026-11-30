@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { cx } from '../../internal/cx.js';
 import styles from './GroupHeader.module.css';
 
@@ -38,6 +38,14 @@ export type GroupHeaderProps = {
   showFocus?: boolean;
   style?: CSSProperties;
   className?: string;
+};
+
+/**
+ * Enter and Space activate a button, so they stay with it: the document's shortcut handler would
+ * also collapse the group or open a row. Other keys keep reaching the shortcuts.
+ */
+const keepActivationKey = (event: KeyboardEvent<HTMLElement>) => {
+  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
 };
 
 const plural = (count: number) => `${count} ${count === 1 ? 'issue' : 'issues'}`;
@@ -93,6 +101,8 @@ export function GroupHeader({
             type="button"
             className={cx(styles.count, styles.countToggle)}
             tabIndex={-1}
+            onKeyDown={keepActivationKey}
+            onKeyUp={keepActivationKey}
             aria-label={
               showEstimate
                 ? `${countText}. Show issue count`
@@ -113,6 +123,8 @@ export function GroupHeader({
             type="button"
             className={styles.add}
             tabIndex={-1}
+            onKeyDown={keepActivationKey}
+            onKeyUp={keepActivationKey}
             aria-label={`Add issue to ${name}`}
             onClick={(event) => {
               event.stopPropagation();
