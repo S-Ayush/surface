@@ -1,10 +1,10 @@
 # SPEC-023: Global search & navigation
 
-Status: **Draft** · Milestone: **M2** · Date: 2026-11-25 (review fixes 2026-11-26, second review fixes 2026-11-30)
+Status: **Accepted** (2026-11-30, M2 acceptance gate) · Milestone: **M2** · Date: 2026-11-25 (review fixes 2026-11-26, second review fixes 2026-11-30)
 Implements: FR-NAV-04 (global search) · FR-NAV-10 (the Subscribed tab: how M2 handles it) · FR-ISS-13 (pre-filled create URL) · FR-MEM-04 (members directory) · FR-AUTH-10 (what M2 adds to preferences) · FR-ISS-10 (archived issues become searchable) · NFR-05, 06, 14, 16, 18, 19
 Depends on: SPEC-011 (issues, `issue_search_text`, partial issue loading §5.7, `issue.get`/`list`/`count`), SPEC-013 (`comment_search_text`, comment links), SPEC-015 (archived and deleted issues, read-only pages), SPEC-012 (IssueRow, My issues, composer, issue page, not-held issues), SPEC-005 (command menu, shortcut engine, preferences, routes), SPEC-003 (read operations, visibility in SQL), SPEC-001 (users, memberships)
 Coordinates with (drafted in parallel, M2): SPEC-020 (board, display options), SPEC-021 (filters, custom views, favorites), SPEC-022 (multi-select, bulk edit, undo, context menu, peek)
-Related: [ADR-0008](../04-architecture/adr/0008-search.md) (superseded on acceptance by ADR-0031, §12) · [ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md) · [command-menu](../05-design/command-menu.md) · [shortcuts](../05-design/shortcuts.md) · [permissions §4, §5](../03-domain/permissions.md)
+Related: [ADR-0008](../04-architecture/adr/0008-search.md) (superseded by [ADR-0031](../04-architecture/adr/0031-search-partial-replica.md), §12) · [ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md) · [command-menu](../05-design/command-menu.md) · [shortcuts](../05-design/shortcuts.md) · [permissions §4, §5](../03-domain/permissions.md)
 
 ---
 

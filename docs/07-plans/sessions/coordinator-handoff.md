@@ -40,8 +40,8 @@ Groundwork M1 left for M2:
 - Never record a decision as the user's when the coordinator made it. Write "the coordinator decided on <date>; still open for the user".
 
 **Running a slice:**
-1. Start an `Agent` with `isolation: "worktree"`, branch `p0NN-sN-topic`, from the current `main`. The brief names the slice, the docs to read, the scope, the rules, the tests to run, the commit format and the final report wanted. Use Opus for heavy work (sync, protocol, repo, executor, migrations, permissions, leak tests, security, the editor schema) and Sonnet for the rest.
-2. When it reports, run the `slice-reviewer` agent on the branch (it reads, never runs suites). Use Opus for server, sync and security work and Sonnet for small or test-only work. Send the findings back to the same agent with `SendMessage`. Ask for blockers and should-fixes to be fixed, and nits mostly too.
+1. Start an `Agent` with `isolation: "worktree"`, branch `p0NN-sN-topic`, from the current `main`. The brief names the slice, the docs to read, the scope, the rules, the tests to run, the commit format and the final report wanted. Set `model: "sonnet"` on every implementation agent, heavy work included (the user's decision, 2026-11-30; it replaced Opus for heavy work). Don't use forks for this work: they run on the parent's model.
+2. When it reports, run the `slice-reviewer` agent on the branch (it reads, never runs suites). Set `model: "sonnet"` for every review too (2026-11-30): `slice-reviewer` has `model: inherit`, so it needs the override. Send the findings back to the same agent with `SendMessage`. Ask for blockers and should-fixes to be fixed, and nits mostly too.
 3. Merge:
    ```sh
    git merge --ff-only <branch>
@@ -98,7 +98,7 @@ Groundwork M1 left for M2:
 
 The auto-memory index (`MEMORY.md`) holds these, which still apply:
 - copy Linear's behaviour;
-- Sonnet for subagents unless the work is heavy;
+- Sonnet for implementation and review subagents, heavy work included (the user's decision, 2026-11-30);
 - run only the tests needed;
 - start slices only on the user's go-ahead;
 - coordinator authority;

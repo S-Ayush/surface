@@ -1,9 +1,9 @@
 # SPEC-021: Filters, custom views and favorites
 
-Status: **Draft** · Milestone: **M2** · Date: 2026-11-25 (review fixes 2026-11-26, second review fixes 2026-11-30)
+Status: **Accepted** (2026-11-30, M2 acceptance gate) · Milestone: **M2** · Date: 2026-11-25 (review fixes 2026-11-26, second review fixes 2026-11-30)
 Implements: FR-VIEW-01 (default team views All issues, Active, Backlog), FR-VIEW-08 (filters on every issue property), FR-VIEW-09 (filters in the URL), FR-VIEW-10 (custom issue views: workspace or team scope, an owner, editable by anyone with access), FR-VIEW-11 (personal display overrides versus "Set as default for everyone"), FR-NAV-08 (favorites), FR-NAV-01 (the sidebar's Views and Favorites entries, and the team's Views item) · NFR-01, NFR-04, NFR-14, NFR-19
 Depends on: SPEC-020 (view state, the list and board, moves), SPEC-012 (the team list, routes, focus model, pickers), SPEC-011 (partial issue loading §5.7, `issue.list` filters), SPEC-003 (filter semantics §7.4, `ViewRef`), SPEC-005 (shell, sidebar, command menu, shortcut engine), SPEC-010 (statuses, labels, label groups)
-Related: SPEC-022 (selection, bulk edit, undo, context menu, peek) · SPEC-023 (global search over views, My issues tabs, the `/new?…` create URL, the default home view) · [ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md) · ADR-0028 (new, "Views pin the teams they show", §12) · [permissions §2–§5](../03-domain/permissions.md)
+Related: SPEC-022 (selection, bulk edit, undo, context menu, peek) · SPEC-023 (global search over views, My issues tabs, the `/new?…` create URL, the default home view) · [ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md) · [ADR-0028](../04-architecture/adr/0028-views-pin-teams.md) ("Views pin the teams they show", §12) · [permissions §2–§5](../03-domain/permissions.md)
 
 ---
 
