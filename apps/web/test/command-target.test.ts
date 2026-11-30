@@ -2,7 +2,9 @@
 // is by level, not by mount order, which differs between a reload and in-app navigation.
 import { describe, expect, it, vi } from 'vitest';
 import { TargetStore } from '../src/command-menu/context.js';
+import { UI_CONTEXTS } from '@surface/operations';
 import type { CommandTarget } from '../src/command-menu/model.js';
+import { matchesContext } from '../src/command-menu/sources/operations.js';
 
 const team: CommandTarget = { kind: 'team', ids: ['t1'], label: 'ENG' };
 const issue: CommandTarget = { kind: 'issue', ids: ['i1'], label: 'ENG-1' };
@@ -65,5 +67,29 @@ describe('command target', () => {
     entry.update(issue);
     entry.remove();
     expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  // PLAN-022 S3 / AC-35 (contexts half): each new kind makes a target and a chip.
+  it.each([
+    'list',
+    'view',
+    'favorite',
+    'teamTab',
+    'group',
+    'draft',
+    'status',
+    'label',
+    'member',
+  ] as const)('a %s target is the current target and its label is the chip', (kind) => {
+    expect(UI_CONTEXTS).toContain(kind);
+    const target: CommandTarget = { kind, ids: ['x1'], label: 'Bugs this week' };
+    const store = new TargetStore();
+    store.push(team, 'page');
+    store.push(target, 'focus');
+    expect(store.current()).toBe(target);
+    // Operations naming only other contexts are not offered for it; a global one still is.
+    expect(matchesContext([kind], target)).toBe(true);
+    expect(matchesContext(['issue', 'issues', 'team'], target)).toBe(false);
+    expect(matchesContext(['global'], target)).toBe(true);
   });
 });

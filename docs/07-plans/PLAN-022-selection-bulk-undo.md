@@ -64,6 +64,11 @@ An early, small slice: PLAN-021's commands need these contexts.
 - **Done when:** both lists have the nine; `pnpm registry:lint` passes; PLAN-021 can import them.
 - **Covers:** AC-35 (the contexts half).
 - **Docs:** SPEC-003 §3.1 "not built yet" marker for `ui.contexts` if present; "As built".
+- **As built (2026-11-30, not ✅ Done: no test has run, tests are paused by the user; `pnpm registry:lint` also not run):**
+  - `UI_CONTEXTS` has the nine (16 in all) plus `isUiContext`. `CommandTarget.kind` already derives from `UiContext` and the chip uses `label`, so `model.ts` and `context.ts` needed no edit. No exhaustive `switch` or `Record<UiContext, …>` exists; `matchesContext`, `app.ts` (`kind` scoping) and `properties.ts` compare by equality, so no existing command appears under a new context.
+  - **Plan choice:** the lint had no `ui.contexts` check (the type was the only guard). It is now a definition check in `definitionChecks` (`define.ts`, reported as rule 7, no new rule number): an unknown value or a non-list `contexts` fails `defineOperation` and `lintOperations`. The catalog snapshot, `schema.ts` and the OpenAPI output do not carry `ui`, so nothing there changed.
+  - Tests written, not run: `packages/operations/src/ops/ui-contexts.test.ts`, `apps/web/test/command-target.test.ts` (extended). Typecheck, ESLint and Prettier on the touched files pass.
+  - Later slices: a `ui` entry for a new context also needs a web `OperationCommand` entry with `refs` (`checkOperationCommands`), and web-app commands scope with `appliesTo`. Titles and icons of target chips are the target's own `label`; no per-context icon exists, so none was added.
 
 ### S4: Element-scoped references and the lenient forms · L
 `eachOrSkip`, `elementFail` and element-scoped references (SPEC-022 §6.2 items 1 and 2, SPEC-003 §4 as changed at the gate). No operation uses them yet except a test fixture; S9b and S11 declare the real ones.

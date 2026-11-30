@@ -10,9 +10,24 @@ export const UI_CONTEXTS = [
   'project',
   'comment',
   'attachment',
+  // PLAN-022 S3 (SPEC-022 §3.11, command-menu §3.3): the item contexts M2's menus and commands use.
+  // No operation names them yet; PLAN-021, PLAN-022 S28+ and PLAN-023 attach them.
+  'list',
+  'view',
+  'favorite',
+  'teamTab',
+  'group',
+  'draft',
+  'status',
+  'label',
+  'member',
 ] as const;
 
 export type UiContext = (typeof UI_CONTEXTS)[number];
+
+/** True for a name in `UI_CONTEXTS`; the registry lint uses it for plain-JS callers and casts. */
+export const isUiContext = (value: unknown): value is UiContext =>
+  typeof value === 'string' && (UI_CONTEXTS as readonly string[]).includes(value);
 
 /** What a command acts on, as `ui.available` sees it (the command menu's target, SPEC-005 §6). */
 export interface UiTarget {

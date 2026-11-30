@@ -7,7 +7,7 @@ import type {
   PermissionPredicates,
   ResolvedRefs,
 } from '@surface/domain';
-import type { OperationUi } from './ui.js';
+import { isUiContext, UI_CONTEXTS, type OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
 
@@ -220,6 +220,20 @@ export function definitionChecks(def: AnyOperation): DefinitionCheck[] {
   }
   if (systemOnly === true && def.ui !== undefined) {
     add(7, 'a systemOnly operation is hidden from the command menu, so it cannot have ui');
+  }
+  // SPEC-003 §3.1: every `ui.contexts` value is one of UI_CONTEXTS (PLAN-022 S3).
+  const uiContexts: unknown = def.ui?.contexts;
+  if (def.ui !== undefined && !Array.isArray(uiContexts)) {
+    add(7, `ui.contexts must be a list of contexts: ${UI_CONTEXTS.join(', ')}`);
+  } else if (Array.isArray(uiContexts)) {
+    for (const context of uiContexts) {
+      if (!isUiContext(context)) {
+        add(
+          7,
+          `ui.contexts has "${String(context)}", which is not a command context. Use one of: ${UI_CONTEXTS.join(', ')}`,
+        );
+      }
+    }
   }
   const sessionOnly: unknown = def.sessionOnly;
   if (sessionOnly !== undefined && sessionOnly !== true) {
