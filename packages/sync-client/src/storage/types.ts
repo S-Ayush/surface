@@ -45,7 +45,10 @@ export interface StoredMeta {
   readonly teamBytes?: Readonly<Record<string, number>>;
 }
 
-/** What `readBytes` returns: the sizes a replica reports (`bytes-plan.ts`). */
+/**
+ * What `readBytes` returns: the sizes a replica reports (`bytes-plan.ts`). `teamBytes` has an
+ * entry (possibly 0) for each stored team and none for any other.
+ */
 export interface ReplicaBytes {
   readonly storedBytes: number;
   readonly teamBytes: Readonly<Record<string, number>>;

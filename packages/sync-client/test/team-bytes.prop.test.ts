@@ -3,9 +3,11 @@
 // backend. The oracle measures stored rows with a `TextEncoder` and its own team rule, not with
 // the code under test.
 //
-// Left out on purpose (undecided, PLAN-021 S10 "As built"): the removal of a team that leaves an
-// issue in place because a `user:` group keeps it while its stored `groups` still name the team.
-// Rows here hold either the team group or a user group, never both, and removals keep nothing.
+// The rule it checks (the user's decision of 2026-11-30, SPEC-021 §5.4 item 3): the stored total
+// counts every stored row, and a team is reported, with the bytes of its stored rows, only while it
+// is loaded (a bootstrap's team group or a partial load, until its removal). Removals sometimes
+// keep the user's own issues, whose stored groups still name the removed team: the total counts
+// them and the removed team is not reported. The test tracks which teams are loaded itself.
 import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { IssueShape, StoredChange, SyncStorage } from '../src/storage/types.js';
@@ -22,7 +24,7 @@ const HASH = 'a'.repeat(64);
 const TEAMS = ['t1', 't2'] as const;
 
 type Model = 'Task' | 'TaskPart' | 'Other';
-type Held = 'team' | 'user' | 'none';
+type Held = 'team' | 'user' | 'both' | 'none';
 interface Spec {
   readonly model: Model;
   readonly n: number;
@@ -35,7 +37,7 @@ const spec: fc.Arbitrary<Spec> = fc.record({
   model: fc.constantFrom<Model>('Task', 'TaskPart', 'Other'),
   n: fc.integer({ min: 1, max: 5 }),
   team: fc.constantFrom<0 | 1>(0, 1),
-  held: fc.constantFrom<Held>('team', 'user', 'none'),
+  held: fc.constantFrom<Held>('team', 'user', 'both', 'none'),
   title: fc.constantFrom('', 'plain', 'é', '🚀', '\uD800', 'x'.repeat(40)),
 });
 
@@ -46,17 +48,22 @@ function rowOf(s: Spec, team = TEAMS[s.team]): Record<string, unknown> & { id: s
   const base = { id, teamId: team, issueId: `Task-${s.n}`, title: s.title };
   if (s.held === 'team') return { ...base, groups: [`team:${team}`] };
   if (s.held === 'user') return { ...base, groups: ['user:me'] };
+  if (s.held === 'both') return { ...base, groups: [`team:${team}`, 'user:me'] };
   return base;
 }
 
 type Op =
-  | { kind: 'bootstrap'; rows: Spec[] }
+  | { kind: 'bootstrap'; rows: Spec[]; teams: (0 | 1)[] }
   | { kind: 'delta'; upserts: Spec[]; deletes: Spec[] }
   | { kind: 'partial'; team: 0 | 1; rows: Spec[] }
-  | { kind: 'remove'; team: 0 | 1 };
+  | { kind: 'remove'; team: 0 | 1; keepMine: boolean };
 
 const op: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({ kind: fc.constant('bootstrap' as const), rows: fc.array(spec, { maxLength: 8 }) }),
+  fc.record({
+    kind: fc.constant('bootstrap' as const),
+    rows: fc.array(spec, { maxLength: 8 }),
+    teams: fc.subarray<0 | 1>([0, 1]),
+  }),
   fc.record({
     kind: fc.constant('delta' as const),
     upserts: fc.array(spec, { maxLength: 4 }),
@@ -67,13 +74,21 @@ const op: fc.Arbitrary<Op> = fc.oneof(
     team: fc.constantFrom<0 | 1>(0, 1),
     rows: fc.array(spec, { maxLength: 6 }),
   }),
-  fc.record({ kind: fc.constant('remove' as const), team: fc.constantFrom<0 | 1>(0, 1) }),
+  fc.record({
+    kind: fc.constant('remove' as const),
+    team: fc.constantFrom<0 | 1>(0, 1),
+    keepMine: fc.boolean(),
+  }),
 );
 
-/** The sizes a recount of the stored rows gives, by the spec's rules, measured independently. */
-async function oracle(storage: SyncStorage) {
+/**
+ * The sizes a recount of the stored rows gives, by the spec's rules, measured independently:
+ * every stored row in the total, and for each loaded team the bytes of its rows that name it.
+ */
+async function oracle(storage: SyncStorage, loaded: ReadonlySet<string>) {
   let storedBytes = 0;
   const teamBytes: Record<string, number> = {};
+  for (const team of loaded) teamBytes[team] = 0;
   for (const model of MODELS) {
     const page = await storage.readRows(model, undefined, 10_000);
     for (const { row } of page.rows) {
@@ -85,7 +100,7 @@ async function oracle(storage: SyncStorage) {
         model !== 'Other' &&
         typeof team === 'string' &&
         (!Array.isArray(groups) || groups.includes(`team:${team}`));
-      if (counted) teamBytes[team] = (teamBytes[team] ?? 0) + bytes;
+      if (counted && loaded.has(team)) teamBytes[team] = (teamBytes[team] ?? 0) + bytes;
     }
   }
   return { storedBytes, teamBytes };
@@ -103,6 +118,9 @@ describe.each(BACKENDS)('$name storage, replica sizes as a property', (backend) 
           lastSyncId: 10,
           groups: ['workspace'],
         });
+        // What the app's own start saves: a bootstrap with no team groups, so none is loaded.
+        const loaded = new Set<string>();
+        await storage.finishBootstrap(generation);
         let version = 10;
         for (const step of ops) {
           version += 1;
@@ -110,8 +128,10 @@ describe.each(BACKENDS)('$name storage, replica sizes as a property', (backend) 
             generation = await storage.beginBootstrap({
               schemaHash: HASH,
               lastSyncId: version,
-              groups: ['workspace'],
+              groups: ['workspace', ...step.teams.map((t) => `team:${TEAMS[t]}` as const)],
             });
+            loaded.clear();
+            for (const t of step.teams) loaded.add(TEAMS[t]);
             await storage.writeBootstrapRows(
               generation,
               step.rows.map((s) => ({ model: s.model, row: rowOf(s), archived: false })),
@@ -132,7 +152,7 @@ describe.each(BACKENDS)('$name storage, replica sizes as a property', (backend) 
                 id: `${s.model}-${s.n}`,
               })),
             ];
-            await storage.applyChanges(generation, changes, version);
+            await storage.applyChanges(generation, changes, version, [...loaded]);
           } else if (step.kind === 'partial') {
             const team = TEAMS[step.team];
             await storage.writePartialRows(generation, {
@@ -144,14 +164,16 @@ describe.each(BACKENDS)('$name storage, replica sizes as a property', (backend) 
                 .filter((s) => s.model !== 'Other')
                 .map((s) => ({ model: s.model, row: rowOf(s, team), archived: false })),
             });
+            loaded.add(team);
           } else {
             await storage.removeTeamRows(generation, {
               shape: SHAPE,
               teams: [TEAMS[step.team]],
-              keep: [],
+              keep: step.keepMine ? ['user:me'] : [],
             });
+            loaded.delete(TEAMS[step.team]);
           }
-          expect(await storage.readBytes()).toEqual(await oracle(storage));
+          expect(await storage.readBytes()).toEqual(await oracle(storage, loaded));
         }
       }),
       propertyParameters({ seed: PROPERTY_SEED, numRuns: 40 }),

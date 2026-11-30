@@ -97,7 +97,8 @@ describe('the store and the replica sizes', () => {
     const stored = await store.storedBytes();
     expect(team).toBeGreaterThan(0);
     expect(stored).toBeGreaterThanOrEqual(team ?? 0);
-    expect(await store.teamBytes(id(3))).toBe(0);
+    // Team 3 was never loaded: no size is reported for it, not even 0.
+    expect(await store.teamBytes(id(3))).toBeUndefined();
   });
 
   it('follows a team opened later', async () => {

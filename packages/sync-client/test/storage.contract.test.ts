@@ -799,8 +799,11 @@ describe.each(BACKENDS)('$name storage, replica size contract', (backend) => {
     const generation = await storage.beginBootstrap({
       schemaHash: HASH,
       lastSyncId: 10,
-      groups: ['workspace'],
+      // A team is reported only while its cursor is saved: the bootstrap's `team:` groups set it
+      // and a finished bootstrap reports it, as the app's own start does.
+      groups: ['workspace', `team:${T}`],
     });
+    await storage.finishBootstrap(generation);
     return { storage, generation };
   }
   const sizes = (storage: SyncStorage) => storage.readBytes();
@@ -856,7 +859,7 @@ describe.each(BACKENDS)('$name storage, replica size contract', (backend) => {
     expect(await sizes(storage)).toEqual({ storedBytes: 142, teamBytes: { [T]: 142 } });
   });
 
-  it('replaces and deletes by the size of the stored row, and drops an entry that reaches zero', async () => {
+  it('replaces and deletes by the size of the stored row, and reports the loaded team at 0 when it has no rows', async () => {
     const { storage, generation } = await open();
     await storage.writeBootstrapRows(generation, [record('Task', row('a'))]);
     await storage.applyChanges(
@@ -870,7 +873,7 @@ describe.each(BACKENDS)('$name storage, replica size contract', (backend) => {
       [{ kind: 'delete', model: 'Task', version: 12, id: 'a' }],
       12,
     );
-    expect(await sizes(storage)).toEqual({ storedBytes: 0, teamBytes: {} });
+    expect(await sizes(storage)).toEqual({ storedBytes: 0, teamBytes: { [T]: 0 } });
   });
 
   it('keeps sizes untouched when a write names another generation', async () => {

@@ -563,13 +563,14 @@ export class SyncStore {
   }
 
   /**
-   * The stored bytes of `teamId`'s Issue rows and eager children (SPEC-021 §5.4 item 3), 0 for a
-   * team with none, read from the replica so another tab's writes count. `undefined` when the
-   * sizes are not built or storage can't be read. The size is UTF-8 JSON, as `issue-size.test.ts`.
+   * The stored bytes of `teamId`'s Issue rows and eager children (SPEC-021 §5.4 item 3), read from
+   * the replica so another tab's writes count. Reported only for a stored team (one whose
+   * `teamThrough` is saved, 0 when it has no rows): `undefined` for any other team, while a full
+   * bootstrap runs, when the sizes are not built and when storage can't be read. A kept issue
+   * of a removed team does not make it stored. The size is UTF-8 JSON, as `issue-size.test.ts`.
    */
   async teamBytes(teamId: string): Promise<number | undefined> {
-    const bytes = await this.#readBytes();
-    return bytes === undefined ? undefined : (bytes.teamBytes[teamId] ?? 0);
+    return (await this.#readBytes())?.teamBytes[teamId];
   }
 
   /** The replica's stored size: every team, the user's own rows and the other eager models. */

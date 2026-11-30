@@ -57,7 +57,8 @@ async function bootstrapped(name: string) {
   const generation = await storage.beginBootstrap({
     schemaHash: HASH,
     lastSyncId: 10,
-    groups: ['workspace'],
+    // Every team has its cursor, as the app's bootstrap saves it: a team is reported with it.
+    groups: ['workspace', ...TEAMS.map((team) => `team:${team}` as const)],
   });
   await storage.writeBootstrapRows(generation, ROWS);
   await storage.finishBootstrap(generation);
@@ -89,6 +90,14 @@ async function recount(storage: IndexedDbStorage) {
     }
   }
   return countBytes(records, RULES);
+}
+
+/** A recount as the replica reports it: a loaded team with no rows is there with 0. */
+function reported(counted: { storedBytes: number; teamBytes: Readonly<Record<string, number>> }) {
+  return {
+    storedBytes: counted.storedBytes,
+    teamBytes: Object.fromEntries(TEAMS.map((team) => [team, counted.teamBytes[team] ?? 0])),
+  };
 }
 
 afterEach(() => {
@@ -125,8 +134,7 @@ describe('building the sizes of a replica that has none', () => {
       [upsert('Task', 12, task(3, TEAMS[2] ?? '', ' longer'))],
       12,
     );
-    expect((await old.readBytes())?.storedBytes).toBe((await recount(old)).storedBytes);
-    expect((await old.readBytes())?.teamBytes).toEqual((await recount(old)).teamBytes);
+    expect(await old.readBytes()).toEqual(reported(await recount(old)));
   });
 
   it('commits nothing when the build is interrupted, and the next start counts all again', async () => {
@@ -263,7 +271,7 @@ describe('two tabs writing one replica', () => {
           await tabs[0].buildBytes();
           const stored = await tabs[1].readBytes();
           const counted = await recount(tabs[0]);
-          expect(stored).toEqual(counted);
+          expect(stored).toEqual(reported(counted));
         },
       ),
       propertyParameters({ seed: PROPERTY_SEED, numRuns: 60 }),
@@ -351,7 +359,8 @@ describe('what the build counts and when it refuses', () => {
     );
     const bytes = await tab.readBytes();
     expect(bytes?.storedBytes).toBeGreaterThanOrEqual(0);
-    for (const size of Object.values(bytes?.teamBytes ?? {})) expect(size).toBeGreaterThan(0);
+    for (const size of Object.values(bytes?.teamBytes ?? {}))
+      expect(size).toBeGreaterThanOrEqual(0);
   });
 
   it('opens a read-write transaction only when the sizes are missing, and checks again inside it', async () => {

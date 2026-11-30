@@ -10,7 +10,8 @@
  * `teamBytes[team]` holds the Issue rows and the eager children of the team whose `groups` name
  * `team:<id>`; every other eager model counts only in the total. A row is attributed from its own
  * fields, so a recount of the stored rows (`countBytes`) gives exactly what the writers kept.
- * An entry that reaches 0 is dropped: a team is stored when it has an entry.
+ * An entry that reaches 0 is dropped from `meta`, so the saved entries alone can't tell a loaded
+ * team with no rows from a team that is not stored. `bytesOf` answers that from `meta.teamThrough`.
  */
 import { utf8Length } from '@surface/domain';
 import type { ModelRow } from '@surface/domain/model';
@@ -190,7 +191,21 @@ export class RecordView {
 }
 
 /** The sizes in `meta`, or `undefined` until they are built. */
+/**
+ * What a replica reports, from one read of `meta` (SPEC-021 §5.4 item 3, the user's decision of
+ * 2026-11-30). A team's size is reported only while `meta.teamThrough` has it: its rows are then
+ * complete and were saved with that cursor in one transaction, and removal drops both together.
+ * A team that is loaded with no rows is reported as 0. Rows of a team held only through `user:`
+ * (a kept issue) count in `storedBytes` but give that team no size. While a full bootstrap runs
+ * (`state` is not `ready`) its teams have a cursor before their rows are saved, so none is reported.
+ */
 export function bytesOf(meta: StoredMeta | undefined, rules: ByteRules): ReplicaBytes | undefined {
   if (!rules.sized || meta?.bytesBuilt !== true) return undefined;
-  return { storedBytes: meta.storedBytes ?? 0, teamBytes: meta.teamBytes ?? {} };
+  const teamBytes: Record<string, number> = {};
+  if (meta.state === 'ready') {
+    for (const team of Object.keys(meta.teamThrough ?? {})) {
+      teamBytes[team] = meta.teamBytes?.[team] ?? 0;
+    }
+  }
+  return { storedBytes: meta.storedBytes ?? 0, teamBytes };
 }

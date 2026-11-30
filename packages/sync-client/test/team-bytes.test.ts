@@ -67,6 +67,13 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
     return { storage, generation, name };
   }
   const bytes = async (storage: SyncStorage) => storage.readBytes();
+  /** The total of `replica()`'s own rows plus `extra` bytes. */
+  const storedWith = (extra: number) =>
+    size(task(1, SQUAD_A)) +
+    size(task(2, SQUAD_A, { title: 'Überprüfung 🚀' })) +
+    size(part(11, 1, SQUAD_A)) +
+    size(other(31)) +
+    extra;
 
   it('counts a stored row as its UTF-8 JSON, per team and in total, without content rows', async () => {
     const { storage } = await replica();
@@ -94,7 +101,7 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
     expect((await bytes(storage))?.storedBytes).toBe(grown);
   });
 
-  it('removes the size of a deleted row, and an entry that reaches zero', async () => {
+  it('removes the size of a deleted row, and reports a loaded team left with no rows as 0', async () => {
     const { storage, generation } = await replica();
     await storage.applyChanges(
       generation,
@@ -105,7 +112,11 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
       ],
       11,
     );
-    expect(await bytes(storage)).toEqual({ storedBytes: size(other(31)), teamBytes: {} });
+    // The saved entry is dropped at 0, but the team is still loaded (its cursor is saved).
+    expect(await bytes(storage)).toEqual({
+      storedBytes: size(other(31)),
+      teamBytes: { [SQUAD_A]: 0 },
+    });
   });
 
   it('counts a row held only through a user group in the total, not in the team', async () => {
@@ -162,8 +173,8 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
     expect(after?.storedBytes).toBe(total - size(task(41, SQUAD_B, { title: 'Again' })));
   });
 
-  it('keeps the bytes of an issue that stays after an unsubscribe because a user group holds it', async () => {
-    const { storage, generation } = await replica();
+  it('counts a kept issue in the total but reports no size for a team removed while a user group holds the issue', async () => {
+    const { storage, generation, name } = await replica();
     const kept = task(42, SQUAD_B, { groups: [`team:${SQUAD_B}`, `user:${ME}`] });
     const gone = task(43, SQUAD_B);
     await storage.writePartialRows(generation, {
@@ -181,9 +192,111 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
       teams: [SQUAD_B],
       keep: [`user:${ME}`],
     });
-    // The kept row still lists the team group, so it stays in the team's entry: the figures
-    // equal a recount of what is stored, which is what the rebuild would give.
-    expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(size(kept));
+    // The kept row still lists the team group and counts in the total, but the team is no longer
+    // stored (its cursor is gone), so no size is reported for it (the user's decision, 2026-11-30).
+    const after = await bytes(storage);
+    expect(after?.teamBytes[SQUAD_B]).toBeUndefined();
+    expect(after?.storedBytes).toBe(storedWith(size(kept)));
+    // A restart finds nothing of the team to remove, and reports the same.
+    await storage.close();
+    const again = await open(name);
+    expect(await bytes(again)).toEqual(after);
+  });
+
+  it('reports the team again, equal to a recount, when it is loaded again after a removal', async () => {
+    const { storage, generation } = await replica();
+    const kept = task(42, SQUAD_B, { groups: [`team:${SQUAD_B}`, `user:${ME}`] });
+    const answer = [
+      { model: 'Task', row: kept, archived: false },
+      { model: 'Task', row: task(43, SQUAD_B), archived: false },
+    ];
+    const load = (version: number) =>
+      storage.writePartialRows(generation, {
+        shape: SHAPE,
+        teams: [SQUAD_B],
+        version,
+        through: version,
+        rows: answer,
+      });
+    await load(20);
+    await storage.removeTeamRows(generation, {
+      shape: SHAPE,
+      teams: [SQUAD_B],
+      keep: [`user:${ME}`],
+    });
+    await load(30);
+    // Independent recount: the two rows of the answer, written once each.
+    expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(size(kept) + size(task(43, SQUAD_B)));
+  });
+
+  it('reports a team loaded with no rows as stored with 0, and not a team that was never loaded', async () => {
+    const { storage, generation } = await replica();
+    await storage.writePartialRows(generation, {
+      shape: SHAPE,
+      teams: [SQUAD_B],
+      version: 20,
+      through: 20,
+      rows: [],
+    });
+    const now = await bytes(storage);
+    expect(now?.teamBytes[SQUAD_B]).toBe(0);
+    expect(now?.teamBytes[id(7)]).toBeUndefined();
+  });
+
+  it('does not report a team whose rows arrived early, before its load', async () => {
+    const { storage, generation } = await replica();
+    // A delta for a team this tab does not hold current: rows, but no cursor (`teams` is empty).
+    await storage.applyChanges(generation, [upsert('Task', 12, task(60, SQUAD_B))], 12, []);
+    const early = await bytes(storage);
+    expect(early?.teamBytes[SQUAD_B]).toBeUndefined();
+    expect(early?.storedBytes).toBe(storedWith(size(task(60, SQUAD_B))));
+    // Its load then saves the cursor with the rows, and the row is counted once.
+    await storage.writePartialRows(generation, {
+      shape: SHAPE,
+      teams: [SQUAD_B],
+      version: 20,
+      through: 20,
+      rows: [{ model: 'Task', row: task(60, SQUAD_B), archived: false }],
+    });
+    expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(size(task(60, SQUAD_B)));
+  });
+
+  it('reports no team while a full bootstrap is running, and all of them when it finishes', async () => {
+    const storage = await open(uniqueName());
+    const generation = await storage.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace', `team:${SQUAD_A}`],
+    });
+    await storage.writeBootstrapRows(generation, [
+      { model: 'Task', row: task(1, SQUAD_A), archived: false },
+    ]);
+    // Stopped here (a failed or abandoned load): the cursor is saved, the rows are not all.
+    expect((await bytes(storage))?.teamBytes).toEqual({});
+    await storage.finishBootstrap(generation);
+    expect((await bytes(storage))?.teamBytes).toEqual({ [SQUAD_A]: size(task(1, SQUAD_A)) });
+  });
+
+  it('reports nothing once the replica is cleared', async () => {
+    const { storage } = await replica();
+    await storage.clear();
+    expect(await bytes(storage)).toBeUndefined();
+  });
+
+  it('reports no team for a load that was stopped: a write from a stale generation saves nothing', async () => {
+    const { storage } = await replica();
+    const before = await bytes(storage);
+    await expect(
+      storage.writePartialRows('stale-generation', {
+        shape: SHAPE,
+        teams: [SQUAD_B],
+        version: 20,
+        through: 20,
+        rows: [{ model: 'Task', row: task(41, SQUAD_B), archived: false }],
+      }),
+    ).rejects.toThrow();
+    expect(await bytes(storage)).toEqual(before);
+    expect(before?.teamBytes[SQUAD_B]).toBeUndefined();
   });
 
   it('does not count content rows: a content answer and its eviction leave the sizes alone', async () => {

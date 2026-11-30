@@ -138,11 +138,13 @@ describe('replica sizes when an IndexedDB write fails', () => {
     const generation = await storage.beginBootstrap({
       schemaHash: 'a'.repeat(64),
       lastSyncId: 10,
-      groups: ['workspace'],
+      // The team's cursor is saved by the bootstrap, as in the app: sizes are reported with it.
+      groups: ['workspace', 'team:t'],
     });
     await storage.writeBootstrapRows(generation, [
       { model: 'Task', row: row('a'), archived: false },
     ]);
+    await storage.finishBootstrap(generation);
     return { storage, generation };
   }
   const unchanged = async (storage: IndexedDbStorage) => {
