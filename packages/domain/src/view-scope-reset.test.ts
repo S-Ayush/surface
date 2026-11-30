@@ -19,7 +19,33 @@ const NONE: string[] = [];
 const IN_DES = [DES.id];
 
 describe('dropUnresolvable resets a label group it cannot resolve (E12)', () => {
-  it('resets the grouping to Status and the sub-grouping to none, and says which', () => {
+  it('resets a missing grouping to Status, and says which', () => {
+    const display = state({ grouping: { labelGroup: UNKNOWN.label }, subGrouping: 'assignee' });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
+    expect(result.display?.grouping).toBe('status');
+    expect(result.display?.subGrouping).toBe('assignee');
+    expect(result.resetGroupings).toEqual(['grouping']);
+  });
+
+  it('resets a missing sub-grouping to Status too (SPEC-020 §4.1), not to none', () => {
+    const display = state({ grouping: 'assignee', subGrouping: { labelGroup: UNKNOWN.label } });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
+    expect(result.display?.grouping).toBe('assignee');
+    expect(result.display?.subGrouping).toBe('status');
+    expect(result.resetGroupings).toEqual(['subGrouping']);
+    expect(ViewStateSchema.safeParse(result.display).success).toBe(true);
+  });
+
+  it('reads a missing sub-grouping as none when the grouping is Status (the readViewState rule)', () => {
+    const display = state({ grouping: 'status', subGrouping: { labelGroup: UNKNOWN.label } });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
+    expect(result.display?.grouping).toBe('status');
+    expect(result.display?.subGrouping).toBe('none');
+    expect(result.resetGroupings).toEqual(['subGrouping']);
+    expect(ViewStateSchema.safeParse(result.display).success).toBe(true);
+  });
+
+  it('resets both when both are missing, different groups: Status, then none', () => {
     const display = state({
       grouping: { labelGroup: UNKNOWN.label },
       subGrouping: { labelGroup: uid(22) },
@@ -27,6 +53,39 @@ describe('dropUnresolvable resets a label group it cannot resolve (E12)', () => 
     const result = dropUnresolvable(null, display, scanLookups(NONE));
     expect(result.display?.grouping).toBe('status');
     expect(result.display?.subGrouping).toBe('none');
+    expect(result.resetGroupings).toEqual(['grouping', 'subGrouping']);
+    expect(ViewStateSchema.safeParse(result.display).success).toBe(true);
+  });
+
+  it('resets both when both name the same missing group, ids that differ only in case', () => {
+    // Not a valid stored state (the schema refuses it), but a caller may hold it: it must end valid.
+    const display = state({
+      grouping: { labelGroup: UNKNOWN.label },
+      subGrouping: { labelGroup: UNKNOWN.label.toUpperCase() },
+    });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
+    expect(result.display?.grouping).toBe('status');
+    expect(result.display?.subGrouping).toBe('none');
+    expect(ViewStateSchema.safeParse(result.display).success).toBe(true);
+  });
+
+  it('gives the same result when it runs twice', () => {
+    const display = state({
+      grouping: { labelGroup: UNKNOWN.label },
+      subGrouping: { labelGroup: uid(22) },
+    });
+    const once = dropUnresolvable(null, display, scanLookups(NONE));
+    const twice = dropUnresolvable(null, once.display, scanLookups(NONE));
+    expect(twice.display).toEqual(once.display);
+    expect(twice.resetGroupings).toEqual([]);
+  });
+
+  it('says which groupings it reset, counts nothing and passes item 1', () => {
+    const display = state({
+      grouping: { labelGroup: UNKNOWN.label },
+      subGrouping: { labelGroup: uid(22) },
+    });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
     expect(result.resetGroupings).toEqual(['grouping', 'subGrouping']);
     // Not a removed filter value: no count, no note.
     expect(result.removed).toBe(0);
@@ -56,6 +115,16 @@ describe('dropUnresolvable resets a label group it cannot resolve (E12)', () => 
     expect(result.display?.subGrouping).toBe('none');
     expect(result.resetGroupings).toEqual(['grouping']);
     expect(ViewStateSchema.safeParse(result.display).success).toBe(true);
+  });
+
+  it('keeps a group that moved to the workspace: its id and its team-less row still resolve', () => {
+    // `label.moveToWorkspace` keeps the id and clears teamId (SPEC-010, Move to workspace): the
+    // stored value can't tell it from a group that was always in the workspace (SPEC-020 E12 asks
+    // the other way; reported to the user, behaviour unchanged).
+    const display = state({ grouping: { labelGroup: uid(20) } });
+    const result = dropUnresolvable(null, display, scanLookups(NONE));
+    expect(result.display?.grouping).toEqual({ labelGroup: uid(20) });
+    expect(result.resetGroupings).toEqual([]);
   });
 
   it('treats a hidden private label group like an unknown one and leaves its input alone', () => {

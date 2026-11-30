@@ -36,6 +36,9 @@ export const STATUSES: readonly WorldStatus[] = [
   { id: uid(14), teamId: DES.id, category: 'started', name: 'Review' },
   { id: uid(15), teamId: DES.id, category: 'started', name: 'Only DES' },
   { id: uid(16), teamId: HR.id, category: 'started', name: 'Only HR' },
+  { id: uid(17), teamId: OPS.id, category: 'completed', name: 'Review' },
+  { id: uid(18), teamId: DES.id, category: 'started', name: 'Pair' },
+  { id: uid(19), teamId: HR.id, category: 'started', name: 'Pair' },
 ];
 
 export const LABELS: readonly WorldLabel[] = [

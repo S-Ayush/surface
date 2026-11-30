@@ -217,11 +217,17 @@ function displayRefs(display: ViewState, out: ViewScopeRef[]): void {
  * Every id and name of a filter and a display, with the path of each, in document order. The
  * server reads these once to load what the lookups will be asked about.
  *
- * This is only what the view names directly. The check also looks up the team of each status and
- * label it finds, and the teams of everything a status or label name matches (`statusNameTeams`,
- * `labelNameTeams`). A caller that preloads rows must load those teams too: a team the lookups
- * lack makes the id or name unresolvable, so a valid view would be refused with `NOT_FOUND`. That
- * is the safe direction (a missing team never accepts a view), but it is still a wrong refusal.
+ * This is only what the view names directly. A caller that preloads rows for `ViewScopeLookups`
+ * must load, with ids in lower case and names matched exactly, limited to what the actor can see
+ * (and `keyTeamLimit(actor)` for a key):
+ * - a team id: the team;
+ * - a status or label id: the row and its team (none for a workspace label);
+ * - a user id: the user;
+ * - a status or label name: every visible match with its team (`null` for a workspace label).
+ * A team the lookups lack is never accepted: an id whose team is missing, and a name whose
+ * holders are all missing, give `NOT_FOUND`. When several teams hold a name, a missing one drops
+ * out of the answer, so a name another team would have passed can give `INVALID_INPUT` (or name
+ * a different private team) instead. Wrong, but never wrongly accepted.
  */
 export function viewScopeReferences(
   filters: Filter | null | undefined,
@@ -362,7 +368,10 @@ export interface DroppedStale {
   readonly display: ViewState | null;
   /** Filter values and `hiddenColumns` keys removed; a reset grouping is not counted here. */
   readonly removed: number;
-  /** Paths of conditions left with no value; the change isn't sent until the user fixes them. */
+  /**
+   * Paths of conditions this run left with no value; the change isn't sent until the user fixes
+   * them. A list that was already `[]` is not listed, so a second run lists nothing.
+   */
   readonly emptyConditions: readonly string[];
   /** "Removed 1 filter value that no longer exists.", or undefined when nothing was removed. */
   readonly note: string | undefined;
@@ -378,12 +387,24 @@ export interface DroppedStale {
  * from `hiddenColumns`, and counts them. A condition whose list is left empty keeps `[]` and is
  * listed in `emptyConditions` (dropping it inside an `or` would change what the group matches); a
  * single value that can't resolve stays and is listed the same way. A `{labelGroup}` in
- * `grouping` or `subGrouping` that can't resolve is reset in the returned value (Status; none) and
- * reported in `resetGroupings`, so item 1 doesn't refuse the edit (item 4: "in `display`, at every
- * level"); the stored value and `readViewState` are untouched (SPEC-020 §4.1, E12). If the reset
- * grouping would equal the sub-grouping, the sub-grouping becomes none (SPEC-020 §4.1: never equal
- * to `grouping`). Never mutates its input. The filter must already pass `FilterSchema`: it
- * recurses at most 8 levels.
+ * `grouping` or `subGrouping` that can't resolve is reset in the returned value and reported in
+ * `resetGroupings`, so item 1 doesn't refuse the edit (item 4: "in `display`, at every level"); the
+ * stored value and `readViewState` are untouched. SPEC-020 §4.1: the resolver "maps a `{labelGroup}`
+ * grouping or sub-grouping whose group no longer resolves … to the default grouping (Status)". The
+ * grouping is worked out first; a missing sub-grouping then becomes Status too, unless the
+ * grouping is now Status as well: the table's rule for `subGrouping` is "Never equal to `grouping`
+ * (except `none`); a value equal to it reads as `none`" (what `readViewState` does), so it is none.
+ * A second run changes nothing more.
+ *
+ * **Call it only once the replica has finished loading** (the label groups of every team the
+ * actor sees are in the lookups). Before that, a group the user can see looks missing: it would be
+ * reset, and the saved choice lost with the next change.
+ *
+ * `emptyConditions` lists a condition this run left with no value. A second run doesn't list a
+ * list that was already `[]`, so the UI must not rely on it alone for "Pick at least one value."
+ *
+ * Never mutates its input. The filter must already pass `FilterSchema`: it recurses at most 8
+ * levels.
  */
 export function dropUnresolvable(
   filters: Filter | null | undefined,
@@ -455,7 +476,7 @@ export function dropUnresolvable(
     }
     if (unresolved(cleaned.subGrouping)) {
       resetGroupings.push('subGrouping');
-      cleaned = { ...cleaned, subGrouping: DEFAULT_VIEW_STATE.subGrouping };
+      cleaned = { ...cleaned, subGrouping: DEFAULT_VIEW_STATE.grouping };
     }
     if (cleaned.subGrouping !== 'none' && sameGrouping(cleaned.subGrouping, cleaned.grouping)) {
       cleaned = { ...cleaned, subGrouping: 'none' };
