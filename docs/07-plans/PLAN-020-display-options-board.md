@@ -189,7 +189,7 @@ The pure position math that the server, the client and PLAN-022 S19 to S23 share
 > - PLAN-022 S23 should use `isStillPlaced` rather than write that check again. It still has to handle issues that aren't held itself (AC-44).
 > - `positionInverses` scans each run once (a backward pass), so a long run is linear.
 >
-> **What ran.** The full gate (`pnpm check`, 44 of 44 tasks) passed on the content of `37ab846`. After the review the following changed and **has not been run on this commit**: the removal of the 2^48 truncation and `order-sample.ts`, the `positionFor` range check, the backward pass in `positionInverses`, the fake server's random slot, and the new and changed tests. Tests are paused until the end of M2, so ✅ Done is removed until `pnpm check` is green on the final code. Run on this commit: typecheck, ESLint and Prettier on the changed files only (see the report).
+> **What ran.** The full gate (`pnpm check`, 44 of 44 tasks) passed on the content of the first commit (`37ab846` before the rebase, now `74fdc5f`), before the PLAN-020 S1/S2/S6 commits were rebased under it. After the review the following changed and **has not been run on this commit**: the removal of the 2^48 truncation and `order-sample.ts`, the `positionFor` range check, the backward pass in `positionInverses`, the fake server's random slot, and the new and changed tests. Tests are paused until the end of M2, so ✅ Done is removed until `pnpm check` is green on the final code. Run on this commit: typecheck, ESLint and Prettier on the changed files only (see the report).
 
 ### S4: `dropPatch` · M
 The `issue.update` input a drop or `Alt+←/→` sends, and the refusal text. Pure.
