@@ -58,8 +58,15 @@ export function ColorPicker({
   'aria-label': ariaLabel,
 }: ColorPickerProps) {
   const customValue = custom?.value;
-  const [customOpen, setCustomOpen] = useState(customValue !== undefined);
-  const showCustom = custom !== undefined && (customOpen || customValue !== undefined);
+  // "Custom" was chosen and no valid colour is typed yet. An outside change of the colour (a
+  // preset or another custom one) ends it, so the swatch that shows is always the colour's.
+  const [pending, setPending] = useState(false);
+  const [seen, setSeen] = useState({ value, customValue });
+  if (seen.value !== value || seen.customValue !== customValue) {
+    setSeen({ value, customValue });
+    setPending(false);
+  }
+  const showCustom = custom !== undefined && (customValue !== undefined || pending);
   const selected = showCustom ? CUSTOM : (value ?? '');
   const customPaint = viewColorPaint(customValue);
   return (
@@ -69,9 +76,9 @@ export function ColorPicker({
         value={selected}
         onValueChange={(next) => {
           if (next === CUSTOM && custom !== undefined) {
-            setCustomOpen(true);
+            setPending(true);
           } else if (isLabelHue(next)) {
-            setCustomOpen(false);
+            setPending(false);
             onValueChange(next);
           }
         }}
@@ -124,6 +131,16 @@ function CustomColor({
   onChange: (hex: string) => void;
 }) {
   const [draft, setDraft] = useState(value ?? '');
+  const [typing, setTyping] = useState(false);
+  // An outside change of the colour fills the field, unless someone is typing in it, and never
+  // when it is what they just typed (the host may store it in another case).
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    if (!typing && value !== undefined && value.toLowerCase() !== draft.toLowerCase()) {
+      setDraft(value);
+    }
+  }
   const valid = VIEW_HEX_COLOR.test(draft);
   const invalid = draft !== '' && !valid;
   return (
@@ -135,6 +152,8 @@ function CustomColor({
         spellCheck={false}
         autoComplete="off"
         value={draft}
+        onFocus={() => setTyping(true)}
+        onBlur={() => setTyping(false)}
         error={invalid ? CUSTOM_COLOR_ERROR : undefined}
         onChange={(event) => {
           const next = event.target.value.trim();

@@ -4,7 +4,6 @@
 // USAGE is the contract for what each semantic colour may be used for. It is typed as a complete
 // record, so a new token does not compile until it states its use here. A colour not listed as text
 // on a surface must not be used as text on it (see the header of tokens/semantic.ts).
-import { VIEW_COLOR_PRESETS } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, luminance, resolveColor } from '../tokens/contrast.js';
 import { LABEL_HUES, THEMES } from '../tokens/primitives.js';
@@ -166,20 +165,6 @@ describe('usage contract', () => {
       /^(bg-.*|.*-subtle|border-(subtle|hairline|default|strong)|text-disabled|danger-hover)$/;
     expect(exempt.filter((name) => !allowed.test(name))).toEqual([]);
   });
-});
-
-describe('view colour presets (PLAN-021 S17, SPEC-021 AC-36)', () => {
-  it.each(THEMES)(
-    'the nine preset swatches pass 3:1 on --bg-panel and --bg-elevated (%s)',
-    (theme) => {
-      for (const hue of VIEW_COLOR_PRESETS) {
-        for (const bg of ['bg-panel', 'bg-elevated'] as const) {
-          const ratio = contrastRatio(resolveColor(theme, `label-${hue}`), resolveColor(theme, bg));
-          expect(ratio, `${hue} on ${bg}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(NON_TEXT);
-        }
-      }
-    },
-  );
 });
 
 describe('row focus bar (PLAN-016 S4, D-f)', () => {

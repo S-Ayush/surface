@@ -1,7 +1,6 @@
 import {
   VIEW_COLOR_PRESETS,
   VIEW_HEX_COLOR,
-  VIEW_ICON_CATEGORIES,
   isViewColorPreset,
   isViewIconName,
   type ViewIconName,
@@ -11,12 +10,10 @@ import { cx } from '../../internal/cx.js';
 import { ColorPicker } from '../ColorPicker/ColorPicker.js';
 import { EmojiPicker, type PickerEmoji } from '../EmojiPicker/EmojiPicker.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../Tabs/Tabs.js';
+import { iconAt, iconCellOf, iconSections, moveIconCell } from './icon-grid.js';
 import { VIEW_ICON_COMPONENTS } from './icons.js';
 import { viewColorPaint } from './view-color-style.js';
 import styles from './ViewIconPicker.module.css';
-
-/** Icons per row; the arrow keys move by it. Matches `grid-template-columns` in the stylesheet. */
-const COLUMNS = 8;
 
 export type ViewIconPickerProps = {
   /** The chosen icon: a name from `VIEW_ICONS`, an emoji, or none. */
@@ -53,18 +50,7 @@ export function ViewIconPicker({
 }: ViewIconPickerProps) {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState<ViewIconName | undefined>(undefined);
-  const needle = query.trim().toLowerCase().replaceAll('-', ' ');
-  const sections = useMemo(
-    () =>
-      VIEW_ICON_CATEGORIES.map((category) => ({
-        id: category.id,
-        name: category.name,
-        icons: category.icons.filter((name): name is ViewIconName =>
-          name.replaceAll('-', ' ').includes(needle),
-        ),
-      })).filter((section) => section.icons.length > 0),
-    [needle],
-  );
+  const sections = useMemo(() => iconSections(query), [query]);
   const visible = sections.flatMap((section) => section.icons);
   const current = isViewIconName(icon) ? icon : undefined;
   // One tab stop: the icon last focused, else the chosen one, else the first shown.
@@ -73,20 +59,20 @@ export function ViewIconPicker({
   const paint = viewColorPaint(color);
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
-    if (focused === undefined) return;
-    const at = visible.indexOf(focused);
-    const deltas: Readonly<Record<string, number>> = {
-      ArrowLeft: -1,
-      ArrowRight: 1,
-      ArrowUp: -COLUMNS,
-      ArrowDown: COLUMNS,
-    };
-    const delta = deltas[event.key];
-    let next: number | undefined;
-    if (delta !== undefined) next = Math.min(visible.length - 1, Math.max(0, at + delta));
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = visible.length - 1;
-    const name = next === undefined ? undefined : visible[next];
+    const key = event.key;
+    if (
+      key !== 'ArrowLeft' &&
+      key !== 'ArrowRight' &&
+      key !== 'ArrowUp' &&
+      key !== 'ArrowDown' &&
+      key !== 'Home' &&
+      key !== 'End'
+    ) {
+      return;
+    }
+    const from = focused === undefined ? null : iconCellOf(sections, focused);
+    if (from === null) return;
+    const name = iconAt(sections, moveIconCell(sections, from, key));
     if (name === undefined) return;
     event.preventDefault();
     setFocused(name);

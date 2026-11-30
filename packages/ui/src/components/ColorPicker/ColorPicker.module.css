@@ -51,7 +51,8 @@
 }
 
 .customSwatch[data-set] .indicator {
-  color: var(--on-label);
+  /* Chosen per theme to contrast with the colour as drawn there (`viewMarkColorFor`). */
+  color: var(--view-mark);
 }
 
 .plus {

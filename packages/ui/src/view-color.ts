@@ -125,6 +125,20 @@ export function viewColorFor(hex: string, theme: Theme): string {
   return result;
 }
 
+/**
+ * The colour for a check mark drawn on a swatch of a custom colour: whichever of the theme's
+ * `--text-primary` and `--bg-elevated` (opposite ends of the theme) contrasts more with the colour
+ * as `viewColorFor` draws it there. Always at least 3:1, for black and white too.
+ */
+export function viewMarkColorFor(hex: string, theme: Theme): Hex {
+  const swatch = viewColorFor(hex, theme);
+  const ink = resolveColor(theme, 'text-primary');
+  const paper = resolveColor(theme, 'bg-elevated');
+  if (!isHexColor(swatch)) return ink;
+  const rendered: Hex = `#${swatch.slice(1)}`;
+  return contrastRatio(ink, rendered) >= contrastRatio(paper, rendered) ? ink : paper;
+}
+
 /** OKLCH of a `#rrggbb`, for the picker's preview and the tests. */
 export function hexToLch(hex: string): Lch {
   return rgbToLch(hexToRgb(hex));

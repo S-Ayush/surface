@@ -27,6 +27,35 @@ describe('VIEW_ICONS', () => {
   });
 });
 
+describe('isViewIcon on awkward input', () => {
+  it.each(['🇫🇷', '👍🏽', '1️⃣', '👨‍👩‍👧'])('accepts the one emoji %s', (value) => {
+    expect(isViewIcon(value)).toBe(true);
+  });
+
+  it.each([
+    '1',
+    '7',
+    '__proto__',
+    'constructor',
+    'toString',
+    ' rocket',
+    'rocket ',
+    'Rocket',
+    'rocket\n',
+    '🚀\n',
+    '🚀 ',
+    '🇫',
+    '👍👍',
+    '',
+  ])('refuses %j', (value) => {
+    expect(isViewIcon(value)).toBe(false);
+  });
+
+  it('refuses what is not a string', () => {
+    for (const value of [null, undefined, 0, {}, ['rocket']]) expect(isViewIcon(value)).toBe(false);
+  });
+});
+
 describe('view colour', () => {
   it('has nine presets, all palette hues', () => {
     expect(VIEW_COLOR_PRESETS).toHaveLength(9);
@@ -42,5 +71,24 @@ describe('view colour', () => {
     expect(isViewColor('#3b82f6ff')).toBe(false);
     expect(isViewColor('amber')).toBe(false);
     expect(isViewColor(null)).toBe(false);
+  });
+
+  it.each([
+    'Red',
+    'TEAL',
+    '__proto__',
+    'constructor',
+    ' #3b82f6',
+    '#3b82f6 ',
+    '# 3b82f6',
+    '#3b82f6\n',
+    '\n#3b82f6',
+    '#٣٣٣٣٣٣',
+    '#３ｂ８２ｆ６',
+    '#3b82g6',
+    '#3b82f',
+    '',
+  ])('refuses %j', (value) => {
+    expect(isViewColor(value)).toBe(false);
   });
 });

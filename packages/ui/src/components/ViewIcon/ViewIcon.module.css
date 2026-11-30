@@ -19,22 +19,34 @@
   font-size: var(--icon-sm);
 }
 
-/* A custom colour arrives as both themes' values; the theme chooses (SPEC-021 §7.1). Later rules
-   with the same specificity win, so an explicit light subtree beats a dark system setting. */
+/* A custom colour arrives as both themes' values (and the check mark's, `--view-mark`, for a
+   swatch); the theme chooses (SPEC-021 §7.1). Plain selectors cannot pick the nearest theme
+   ancestor: with both a light and a dark `data-theme` above an element, the dark rule below wins.
+   The app sets `data-theme` only on the root, and with no `data-theme` the system setting
+   decides, where a subtree that opts into light still beats it (the last rules, same
+   specificity, come later). A light subtree inside an explicit dark root is not supported. */
 .custom {
+  --view-mark: var(--view-mark-light);
+
   color: var(--view-color-light);
 }
 
 @media (prefers-color-scheme: dark) {
   :global(:root:not([data-theme])) .custom {
+    --view-mark: var(--view-mark-dark);
+
     color: var(--view-color-dark);
   }
 }
 
 :global([data-theme='light']) .custom.custom {
+  --view-mark: var(--view-mark-light);
+
   color: var(--view-color-light);
 }
 
 :global([data-theme='dark']) .custom.custom {
+  --view-mark: var(--view-mark-dark);
+
   color: var(--view-color-dark);
 }

@@ -1,10 +1,16 @@
 // SPEC-021 AC-36 / §7.1: a custom view colour renders at 3:1 on --bg-panel and --bg-elevated in
-// both themes; the nine presets use the palette's own values (checked for contrast here too).
+// both themes; the nine presets use the palette's own values (checked for contrast here too, and
+// for all twelve hues on every surface in contrast.test.ts); the check mark on a custom swatch.
 import { VIEW_COLOR_PRESETS } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, resolveColor } from '../tokens/contrast.js';
 import { THEMES } from '../tokens/primitives.js';
-import { VIEW_COLOR_MIN_CONTRAST, hexToLch, viewColorFor } from '../src/view-color.js';
+import {
+  VIEW_COLOR_MIN_CONTRAST,
+  hexToLch,
+  viewColorFor,
+  viewMarkColorFor,
+} from '../src/view-color.js';
 
 const SURFACES = ['bg-panel', 'bg-elevated'] as const;
 
@@ -49,6 +55,24 @@ describe.each(THEMES)('the nine presets in the %s theme', (theme) => {
     for (const bg of SURFACES) {
       const ratio = contrastRatio(resolveColor(theme, `label-${hue}`), resolveColor(theme, bg));
       expect(ratio).toBeGreaterThanOrEqual(VIEW_COLOR_MIN_CONTRAST);
+    }
+  });
+});
+
+describe.each(THEMES)('the check mark on a custom swatch (%s theme)', (theme) => {
+  it.each(['#000000', '#ffffff', '#808080', '#3b82f6', '#fde68a', '#1e3a8a', '#ff0000'])(
+    'is visible on %s as drawn in this theme',
+    (hex) => {
+      const swatch = viewColorFor(hex, theme) as `#${string}`;
+      const mark = viewMarkColorFor(hex, theme);
+      expect(contrastRatio(mark, swatch)).toBeGreaterThanOrEqual(VIEW_COLOR_MIN_CONTRAST);
+    },
+  );
+
+  it('is a token colour of this theme, never a new one', () => {
+    const allowed = [resolveColor(theme, 'text-primary'), resolveColor(theme, 'bg-elevated')];
+    for (const hex of ['#000000', '#ffffff', '#3b82f6']) {
+      expect(allowed).toContain(viewMarkColorFor(hex, theme));
     }
   });
 });

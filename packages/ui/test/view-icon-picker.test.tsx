@@ -88,11 +88,38 @@ describe('ViewIcon', () => {
     expect(plain?.querySelector('svg')).not.toBeNull();
   });
 
+  it.each(['calendar-range', '', '👍👍', '__proto__', 'constructor', 'rocket!', 'x👍'])(
+    'shows the default icon, never the text, for the unknown icon %j',
+    async (icon) => {
+      await mount(<ViewIcon icon={icon} color="teal" />);
+      const span = document.querySelector('span');
+      expect(span?.querySelector('svg')).not.toBeNull();
+      expect(span?.textContent).toBe('');
+    },
+  );
+
+  it('shows one emoji of any kind as text', async () => {
+    await mount(
+      <>
+        <ViewIcon icon="🇫🇷" />
+        <ViewIcon icon="👍🏽" />
+        <ViewIcon icon="1️⃣" />
+      </>,
+    );
+    expect([...document.querySelectorAll('span')].map((span) => span.textContent)).toEqual([
+      '🇫🇷',
+      '👍🏽',
+      '1️⃣',
+    ]);
+  });
+
   it('carries both themes’ values for a custom colour', async () => {
     await mount(<ViewIcon icon="rocket" color="#fde68a" />);
     const style = document.querySelector('span')?.getAttribute('style') ?? '';
     expect(style).toMatch(/--view-color-light: #[0-9a-f]{6}/);
     expect(style).toMatch(/--view-color-dark: #fde68a/);
+    expect(style).toMatch(/--view-mark-light: #[0-9a-f]{6}/i);
+    expect(style).toMatch(/--view-mark-dark: #[0-9a-f]{6}/i);
   });
 });
 
@@ -115,16 +142,43 @@ describe('ViewIconPicker', () => {
     expect(document.querySelector('[role="status"]')?.textContent).toContain('No icons match');
   });
 
-  it('moves between icons with the arrow keys and keeps one tab stop', async () => {
+  it('keeps one tab stop in the grid', async () => {
     await mount(picker().element);
     expect(document.querySelectorAll('button[data-icon][tabindex="0"]')).toHaveLength(1);
-    const rocket = byLabel('Rocket');
-    act(() => rocket?.focus());
+  });
+
+  function arrow(from: string, key: string) {
+    const button = byLabel(from);
+    act(() => button?.focus());
     act(() => {
-      rocket?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      button?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     });
-    expect(document.activeElement).not.toBe(rocket);
-    expect(document.activeElement?.getAttribute('data-icon')).not.toBeNull();
+    return document.activeElement?.getAttribute('aria-label');
+  }
+
+  it('moves to the icon below, across categories and into shorter rows', async () => {
+    await mount(picker().element);
+    expect(arrow('Layers', 'ArrowDown')).toBe('Archive');
+    expect(arrow('Search', 'ArrowDown')).toBe('Rocket');
+    expect(arrow('Funnel', 'ArrowDown')).toBe('Search');
+    expect(arrow('Bug', 'ArrowUp')).toBe('Search');
+  });
+
+  it('stays on the first and last icon at the edges', async () => {
+    await mount(picker().element);
+    expect(arrow('Layers', 'ArrowUp')).toBe('Layers');
+    expect(arrow('Compass', 'ArrowDown')).toBe('Compass');
+    expect(arrow('Rocket', 'End')).toBe('Compass');
+    expect(arrow('Rocket', 'Home')).toBe('Layers');
+  });
+
+  it('moves between categories inside search results', async () => {
+    await mount(picker().element);
+    setValue(document.querySelector<HTMLInputElement>('[aria-label="Search icons"]')!, 'pen');
+    expect(arrow('Folder open', 'ArrowDown')).toBe('Book open');
+    expect(arrow('Book open', 'ArrowDown')).toBe('Pen');
+    expect(arrow('Pen', 'ArrowDown')).toBe('Pen');
+    expect(arrow('Pen', 'ArrowUp')).toBe('Book open');
   });
 
   it('offers nine presets, picks one, and has a Custom swatch', async () => {
