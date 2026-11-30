@@ -139,3 +139,18 @@ export type {
   ReactionChipsProps,
   ReactionBarProps,
 } from './components/ReactionChips/ReactionChips.js';
+
+// Display options and the view toolbar (PLAN-020 S17)
+export {
+  DisplayOptions,
+  REVERSE_DISABLED_REASON,
+} from './components/DisplayOptions/DisplayOptions.js';
+export type {
+  DisplayChoice,
+  DisplayLayout,
+  DisplayOptionsProps,
+  DisplayProperty,
+  DisplaySelect,
+} from './components/DisplayOptions/DisplayOptions.js';
+export { ViewToolbar } from './components/ViewToolbar/ViewToolbar.js';
+export type { ViewToolbarProps } from './components/ViewToolbar/ViewToolbar.js';

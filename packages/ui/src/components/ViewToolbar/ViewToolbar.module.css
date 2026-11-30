@@ -1,0 +1,16 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.layout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.toggle[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
