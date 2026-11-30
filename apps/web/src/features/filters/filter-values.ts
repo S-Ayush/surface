@@ -1,0 +1,585 @@
+// What a filter chip offers and how it reads (SPEC-021 §3.2 items 4, 5 and 7). Pure. Everything is
+// built from `FilterLookups`, which the host reads from the replica only: the replica holds what
+// the user may see, so a private team they aren't in has no row here and never reaches a choice, a
+// count or a message. A chip keeps ids (D13); a name is looked up each time it is shown, so an id
+// that can't be found reads "Unknown …", never an older name (§3.3 item 3).
+import {
+  estimateValues,
+  formatEstimate,
+  PRIORITIES,
+  STATUS_CATEGORIES,
+  type Chip,
+  type ChipValue,
+  type ColorHue,
+  type EstimateConfig,
+  type Filter,
+  type StatusCategory,
+} from '@surface/domain';
+
+export interface FilterLookups {
+  /** The viewer's id: "Me" is stored as `me`. */
+  readonly me: string | null;
+  readonly teams: readonly {
+    readonly id: string;
+    readonly key: string;
+    readonly name: string;
+    readonly estimate: EstimateConfig;
+  }[];
+  readonly statuses: readonly {
+    readonly id: string;
+    readonly teamId: string;
+    readonly name: string;
+    readonly category: StatusCategory;
+    readonly position: string;
+    readonly color: ColorHue;
+  }[];
+  readonly labels: readonly {
+    readonly id: string;
+    readonly teamId: string | null;
+    readonly name: string;
+    readonly color: ColorHue;
+    readonly parentId: string | null;
+    readonly isGroup: boolean;
+    readonly archived: boolean;
+  }[];
+  readonly users: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly active: boolean;
+  }[];
+}
+
+/** The filterable properties of M2 (§3.2 item 4), in the menu's order. */
+export const FILTER_PROPERTIES = [
+  'status',
+  'priority',
+  'assignee',
+  'creator',
+  'labels',
+  'estimate',
+  'dueDate',
+  'createdAt',
+  'updatedAt',
+  'startedAt',
+  'completedAt',
+  'canceledAt',
+  'team',
+  'title',
+] as const;
+export type FilterProperty = (typeof FILTER_PROPERTIES)[number];
+
+/** Linear's names for the properties. */
+export const PROPERTY_NAMES: Readonly<Record<FilterProperty, string>> = {
+  status: 'Status',
+  priority: 'Priority',
+  assignee: 'Assignee',
+  creator: 'Created by',
+  labels: 'Labels',
+  estimate: 'Estimate',
+  dueDate: 'Due date',
+  createdAt: 'Created date',
+  updatedAt: 'Updated date',
+  startedAt: 'Started date',
+  completedAt: 'Completed date',
+  canceledAt: 'Canceled date',
+  team: 'Team',
+  title: 'Title',
+};
+
+/** One thing a picker offers: the values it stores, and its place in the list. */
+export interface Choice {
+  /** Unique within one picker. */
+  readonly id: string;
+  readonly label: string;
+  /** What choosing it stores. A status or label name stores the ids of every same-named one. */
+  readonly values: readonly ChipValue[];
+  /** "No assignee" and friends: the `exists` choice. Stores no value. */
+  readonly noValue?: true;
+  readonly group?: string;
+  readonly keywords?: string;
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Teams a view may name. A team list passes its own team; a multi-team view its candidates. */
+function teamsIn(lookups: FilterLookups, teamIds: readonly string[]) {
+  return lookups.teams.filter((team) => teamIds.includes(team.id));
+}
+
+/** Statuses of the teams by name (§3.2 item 7): one choice per name, holding every id. */
+export function statusChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
+  const wanted = lookups.statuses
+    .filter((s) => teamIds.includes(s.teamId))
+    .sort(
+      (a, b) =>
+        STATUS_CATEGORIES.indexOf(a.category) - STATUS_CATEGORIES.indexOf(b.category) ||
+        byText(a.position, b.position) ||
+        byText(a.id, b.id),
+    );
+  const byName = new Map<string, string[]>();
+  for (const status of wanted)
+    byName.set(status.name, [...(byName.get(status.name) ?? []), status.id]);
+  return [...byName].map(([name, ids]) => ({ id: `status:${name}`, label: name, values: ids }));
+}
+
+export function priorityChoices(): Choice[] {
+  return PRIORITIES.map((p) => ({
+    id: `priority:${String(p.value)}`,
+    label: p.label,
+    values: [p.value],
+  }));
+}
+
+/** "No assignee", Me, then active users by name. */
+export function assigneeChoices(lookups: FilterLookups): Choice[] {
+  return [
+    { id: 'assignee:none', label: 'No assignee', values: [], noValue: true },
+    ...meAndUsers(lookups, (u) => u.active),
+  ];
+}
+
+/** Me, then users, deactivated ones included (§3.2 item 4: they created issues). */
+export function creatorChoices(lookups: FilterLookups): Choice[] {
+  return meAndUsers(lookups, () => true);
+}
+
+function meAndUsers(
+  lookups: FilterLookups,
+  keep: (user: FilterLookups['users'][number]) => boolean,
+): Choice[] {
+  const me = lookups.me === null ? undefined : lookups.users.find((u) => u.id === lookups.me);
+  const others = lookups.users
+    .filter((u) => u.id !== lookups.me && keep(u))
+    .sort((a, b) => a.name.localeCompare(b.name) || byText(a.id, b.id));
+  return [
+    ...(me === undefined
+      ? []
+      : [{ id: 'user:me', label: 'Me', values: ['me'], keywords: me.name }]),
+    ...others.map((u) => ({ id: `user:${u.id}`, label: u.name, values: [u.id] })),
+  ];
+}
+
+/**
+ * "No labels", each label by name (teams' same-named labels are one choice), and each label group
+ * as a whole under "Label groups" (§3.2 items 4 and 7).
+ */
+export function labelChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
+  const visible = lookups.labels.filter(
+    (l) => !l.archived && (l.teamId === null || teamIds.includes(l.teamId)),
+  );
+  const groups = new Map(visible.filter((l) => l.isGroup).map((l) => [l.id, l]));
+  const byName = new Map<string, { ids: string[]; group: string | undefined }>();
+  for (const label of visible.filter((l) => !l.isGroup)) {
+    const group = label.parentId === null ? undefined : groups.get(label.parentId)?.name;
+    const key = `${group ?? ''}\u0000${label.name}`;
+    const entry = byName.get(key) ?? { ids: [], group };
+    entry.ids.push(label.id);
+    byName.set(key, entry);
+  }
+  const named = [...byName]
+    .map(([key, entry]) => ({ name: key.slice(key.indexOf('\u0000') + 1), ...entry }))
+    .sort((a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.name.localeCompare(b.name));
+  // A group of the same name in several teams is one choice holding all its labels' ids.
+  const groupIds = new Map<string, string[]>();
+  for (const group of groups.values()) {
+    const members = visible.filter((l) => l.parentId === group.id && !l.isGroup).map((l) => l.id);
+    if (members.length > 0)
+      groupIds.set(group.name, [...(groupIds.get(group.name) ?? []), ...members]);
+  }
+  return [
+    { id: 'labels:none', label: 'No labels', values: [], noValue: true },
+    ...named.map((entry) => ({
+      id: `label:${entry.group ?? ''}:${entry.name}`,
+      label: entry.name,
+      values: entry.ids,
+      ...(entry.group === undefined ? {} : { group: entry.group }),
+    })),
+    ...[...groupIds].map(([name, ids]) => ({
+      id: `label-group:${name}`,
+      label: `${name} (all labels)`,
+      values: ids,
+      group: 'Label groups',
+    })),
+  ];
+}
+
+/** "No estimate" and the scale values of the teams, once each. */
+export function estimateChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
+  const seen = new Set<number>();
+  const choices: Choice[] = [];
+  for (const team of teamsIn(lookups, teamIds)) {
+    for (const value of estimateValues(team.estimate)) {
+      if (seen.has(value)) continue;
+      seen.add(value);
+      choices.push({
+        id: `estimate:${String(value)}`,
+        label: formatEstimate(team.estimate, value),
+        values: [value],
+      });
+    }
+  }
+  if (choices.length === 0) return [];
+  return [{ id: 'estimate:none', label: 'No estimate', values: [], noValue: true }, ...choices];
+}
+
+export function teamChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
+  return teamsIn(lookups, teamIds)
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((t) => ({ id: `team:${t.id}`, label: t.key, values: [t.id], keywords: t.name }));
+}
+
+export function dueDateChoices(): Choice[] {
+  return [{ id: 'dueDate:none', label: 'No due date', values: [], noValue: true }];
+}
+
+/** The choices of a values property. */
+export function choicesFor(
+  property: FilterProperty,
+  lookups: FilterLookups,
+  teamIds: readonly string[],
+): Choice[] {
+  switch (property) {
+    case 'status':
+      return statusChoices(lookups, teamIds);
+    case 'priority':
+      return priorityChoices();
+    case 'assignee':
+      return assigneeChoices(lookups);
+    case 'creator':
+      return creatorChoices(lookups);
+    case 'labels':
+      return labelChoices(lookups, teamIds);
+    case 'estimate':
+      return estimateChoices(lookups, teamIds);
+    case 'team':
+      return teamChoices(lookups, teamIds);
+    case 'dueDate':
+      return dueDateChoices();
+    case 'createdAt':
+    case 'updatedAt':
+    case 'startedAt':
+    case 'completedAt':
+    case 'canceledAt':
+    case 'title':
+      return [];
+  }
+}
+
+/** A choice is selected when the chip holds any of its ids (or its "no value" flag). */
+export function isSelected(chip: Chip | undefined, choice: Choice): boolean {
+  if (chip === undefined || (chip.kind !== 'values' && chip.kind !== 'all')) return false;
+  if (choice.noValue === true) return chip.kind === 'values' && chip.noValue;
+  return choice.values.some((v) => chip.values.some((held) => held === v));
+}
+
+/**
+ * The ids a chip holds that no choice covers now: a label archived, a status deleted, a team the
+ * user left. Applying a picker keeps them, so editing never drops what the user didn't touch
+ * (they read "Unknown …" in the chip until the user removes them).
+ */
+export function keptValues(chip: Chip | undefined, choices: readonly Choice[]): ChipValue[] {
+  if (chip === undefined || (chip.kind !== 'values' && chip.kind !== 'all')) return [];
+  const covered = new Set(choices.flatMap((c) => c.values));
+  return chip.values.filter((v) => !covered.has(v));
+}
+
+/**
+ * The chip for the picked choices. `previous` is the chip being edited: it keeps its operator and
+ * the values no choice covers. Returns `undefined` when nothing is picked, so no unfinished chip
+ * is ever built (see `settleChips`).
+ */
+export function chipFromChoices(
+  property: FilterProperty,
+  picked: readonly Choice[],
+  choices: readonly Choice[],
+  previous?: Chip,
+): Chip | undefined {
+  const values: ChipValue[] = [];
+  for (const choice of picked) {
+    for (const value of choice.values) if (!values.includes(value)) values.push(value);
+  }
+  for (const value of keptValues(previous, choices))
+    if (!values.includes(value)) values.push(value);
+  const noValue = picked.some((c) => c.noValue === true);
+  if (values.length === 0 && !noValue) return undefined;
+  if (previous?.kind === 'all' && property === 'labels' && !noValue) {
+    return { kind: 'all', field: 'labels', values: values.map(String) };
+  }
+  if (!isValueProperty(property)) return undefined;
+  return {
+    kind: 'values',
+    field: property,
+    negate: previous?.kind === 'values' ? previous.negate : false,
+    noValue,
+    values,
+  };
+}
+
+function isValueProperty(
+  property: FilterProperty,
+): property is Extract<
+  FilterProperty,
+  'status' | 'priority' | 'assignee' | 'creator' | 'labels' | 'estimate' | 'team' | 'dueDate'
+> {
+  return !['title', 'createdAt', 'updatedAt', 'startedAt', 'completedAt', 'canceledAt'].includes(
+    property,
+  );
+}
+
+// ---- Dates ---------------------------------------------------------------------------------
+
+/** A relative date choice: the duration it stores and the operator a new chip starts with. */
+export interface DateChoice {
+  readonly id: string;
+  readonly label: string;
+  /** A SPEC-003 §7.4 duration from today (due date) or now (instants); negative is past. */
+  readonly value: string;
+  readonly op: 'before' | 'after';
+}
+
+/**
+ * §3.2 item 4: due date's choices. A chip has only "before" and "after" (S1's grammar), so each
+ * choice stores the day and the operator that reads true: Overdue is before today, Today is before
+ * tomorrow (it includes overdue issues), Tomorrow is after today. Open question for the coordinator.
+ */
+export const DUE_DATE_CHOICES: readonly DateChoice[] = [
+  { id: 'overdue', label: 'Overdue', value: 'P0D', op: 'before' },
+  { id: 'today', label: 'Today', value: 'P1D', op: 'before' },
+  { id: 'tomorrow', label: 'Tomorrow', value: 'P0D', op: 'after' },
+  { id: 'in-1-week', label: 'In 1 week', value: 'P1W', op: 'before' },
+  { id: '1-week-ago', label: '1 week ago', value: '-P1W', op: 'after' },
+];
+
+/** Created, updated, started, completed and canceled dates: durations back from now, "after". */
+export const INSTANT_DATE_CHOICES: readonly DateChoice[] = [
+  { id: '1d', label: '1 day ago', value: '-P1D', op: 'after' },
+  { id: '3d', label: '3 days ago', value: '-P3D', op: 'after' },
+  { id: '1w', label: '1 week ago', value: '-P1W', op: 'after' },
+  { id: '2w', label: '2 weeks ago', value: '-P2W', op: 'after' },
+  { id: '1m', label: '1 month ago', value: '-P30D', op: 'after' },
+  { id: '3m', label: '3 months ago', value: '-P90D', op: 'after' },
+  { id: '6m', label: '6 months ago', value: '-P182D', op: 'after' },
+  { id: '1y', label: '1 year ago', value: '-P365D', op: 'after' },
+];
+
+export const isDateProperty = (
+  property: FilterProperty,
+): property is 'dueDate' | 'createdAt' | 'updatedAt' | 'startedAt' | 'completedAt' | 'canceledAt' =>
+  ['dueDate', 'createdAt', 'updatedAt', 'startedAt', 'completedAt', 'canceledAt'].includes(
+    property,
+  );
+
+export function dateChoices(property: FilterProperty): readonly DateChoice[] {
+  return property === 'dueDate' ? DUE_DATE_CHOICES : INSTANT_DATE_CHOICES;
+}
+
+/** A calendar day the user typed (`YYYY-MM-DD`) as the value a date chip stores. */
+export function customDateValue(property: FilterProperty, day: string): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  if (property === 'dueDate') return day;
+  const [year, month, date] = day.split('-').map(Number);
+  if (year === undefined || month === undefined || date === undefined) return undefined;
+  // Local midnight of the viewer's day, as the UTC instant the filter compares.
+  const instant = new Date(year, month - 1, date);
+  return Number.isNaN(instant.getTime()) ? undefined : instant.toISOString();
+}
+
+function relativeText(value: string): string {
+  if (value === 'P0D') return 'today';
+  if (value === 'P1D') return 'tomorrow';
+  if (value === 'P1W') return 'in 1 week';
+  const known = INSTANT_DATE_CHOICES.find((c) => c.value === value);
+  return known === undefined ? value : known.label.toLowerCase();
+}
+
+// ---- Reading a chip ---------------------------------------------------------------------
+
+export interface ChipText {
+  readonly property: string;
+  readonly operator: string;
+  readonly values: string;
+  /** "Assignee is Ada": the chip's name for assistive technology and announcements. */
+  readonly name: string;
+  /** Some id has no row: the text says "Unknown …". */
+  readonly unknown: boolean;
+}
+
+const UNKNOWN: Readonly<Record<FilterProperty, string>> = {
+  status: 'Unknown status',
+  priority: 'Unknown priority',
+  assignee: 'Unknown user',
+  creator: 'Unknown user',
+  labels: 'Unknown label',
+  estimate: 'Unknown estimate',
+  dueDate: 'Unknown date',
+  createdAt: 'Unknown date',
+  updatedAt: 'Unknown date',
+  startedAt: 'Unknown date',
+  completedAt: 'Unknown date',
+  canceledAt: 'Unknown date',
+  team: 'Unknown team',
+  title: 'Unknown',
+};
+
+function nameOfValue(
+  property: FilterProperty,
+  value: ChipValue,
+  lookups: FilterLookups,
+): string | undefined {
+  switch (property) {
+    case 'status':
+      return lookups.statuses.find((s) => s.id === value)?.name;
+    case 'priority':
+      return PRIORITIES.find((p) => p.value === value)?.label;
+    case 'assignee':
+    case 'creator':
+      if (value === 'me') return 'Me';
+      return lookups.users.find((u) => u.id === value)?.name;
+    case 'labels':
+      return lookups.labels.find((l) => l.id === value)?.name;
+    case 'estimate': {
+      if (typeof value !== 'number') return undefined;
+      const config = lookups.teams[0]?.estimate;
+      return config === undefined ? String(value) : formatEstimate(config, value);
+    }
+    case 'team':
+      return lookups.teams.find((t) => t.id === value)?.key;
+    case 'dueDate':
+    case 'createdAt':
+    case 'updatedAt':
+    case 'startedAt':
+    case 'completedAt':
+    case 'canceledAt':
+    case 'title':
+    default:
+      return undefined;
+  }
+}
+
+/** The pieces of a chip's text, in Linear's words (§3.2 item 5). */
+export function chipText(chip: Chip, lookups: FilterLookups): ChipText {
+  const done = (
+    property: string,
+    operator: string,
+    values: string,
+    unknown: boolean,
+  ): ChipText => ({
+    property,
+    operator,
+    values,
+    name: `${property} ${operator} ${values}`,
+    unknown,
+  });
+  switch (chip.kind) {
+    case 'title':
+      return done('Title', 'contains', chip.value, false);
+    case 'date': {
+      const property = PROPERTY_NAMES[chip.field];
+      const value = /^-?P/.test(chip.value) ? relativeText(chip.value) : displayDay(chip.value);
+      return done(property, chip.op, value, false);
+    }
+    case 'advanced':
+      return done('Advanced filter', '', 'filter', false);
+    case 'all': {
+      const { text, unknown } = namesOf('labels', chip.values, lookups);
+      return done('Labels', 'includes all of', text, unknown);
+    }
+    case 'values': {
+      const { text, unknown } = namesOf(chip.field, chip.values, lookups, chip.noValue);
+      const count = chip.values.length + (chip.noValue ? 1 : 0);
+      return done(
+        PROPERTY_NAMES[chip.field],
+        valuesOperator(chip.field, chip.negate, count),
+        text,
+        unknown,
+      );
+    }
+  }
+}
+
+function namesOf(
+  property: FilterProperty,
+  values: readonly ChipValue[],
+  lookups: FilterLookups,
+  noValue = false,
+): { text: string; unknown: boolean } {
+  const names: string[] = [];
+  let unknown = false;
+  if (noValue) names.push(`No ${NO_VALUE[property] ?? 'value'}`);
+  for (const value of values) {
+    const found = nameOfValue(property, value, lookups);
+    const name = found ?? UNKNOWN[property];
+    if (found === undefined) unknown = true;
+    if (!names.includes(name)) names.push(name);
+  }
+  return { text: names.join(', '), unknown };
+}
+
+const NO_VALUE: Partial<Record<FilterProperty, string>> = {
+  assignee: 'assignee',
+  labels: 'labels',
+  estimate: 'estimate',
+  dueDate: 'due date',
+};
+
+/** "is", "is either of", "is not", … (labels: "includes", "includes any of", "includes neither of"). */
+export function valuesOperator(field: string, negate: boolean, count: number): string {
+  if (field === 'labels') {
+    if (count <= 1) return negate ? 'does not include' : 'includes';
+    return negate ? 'includes neither of' : 'includes any of';
+  }
+  if (count <= 1) return negate ? 'is not' : 'is';
+  return negate ? 'is not either of' : 'is either of';
+}
+
+function displayDay(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : value.slice(0, 10);
+}
+
+/**
+ * Clicking the operator (§3.2 item 5): is ↔ is not, before ↔ after. "Includes all of" becomes
+ * "includes neither of" (the same list, negated). Title and Advanced filter chips don't toggle.
+ */
+export function toggleOperator(chip: Chip): Chip {
+  switch (chip.kind) {
+    case 'values':
+      return { ...chip, negate: !chip.negate };
+    case 'date':
+      return { ...chip, op: chip.op === 'before' ? 'after' : 'before' };
+    case 'all':
+      return { kind: 'values', field: 'labels', negate: true, noValue: false, values: chip.values };
+    case 'title':
+    case 'advanced':
+      return chip;
+  }
+}
+
+/** Whether the operator button does anything for this chip. */
+export const canToggleOperator = (chip: Chip): boolean =>
+  chip.kind === 'values' || chip.kind === 'date' || chip.kind === 'all';
+
+/** The property a chip filters, for its picker. */
+export function propertyOf(chip: Chip): FilterProperty | undefined {
+  switch (chip.kind) {
+    case 'values':
+    case 'date':
+    case 'all':
+      return chip.field;
+    case 'title':
+      return 'title';
+    case 'advanced':
+      return undefined;
+  }
+}
+
+/** "Any of 3 conditions" for an Advanced filter chip (§3.11 item 5, §7.4). */
+export function advancedSummary(filter: Filter): string {
+  const group =
+    'and' in filter
+      ? { word: 'All of', n: filter.and.length }
+      : 'or' in filter
+        ? { word: 'Any of', n: filter.or.length }
+        : undefined;
+  if (group === undefined) return '1 condition';
+  return `${group.word} ${String(group.n)} ${group.n === 1 ? 'condition' : 'conditions'}`;
+}

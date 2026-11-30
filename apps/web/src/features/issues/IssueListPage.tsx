@@ -1,15 +1,19 @@
 // The team issue list, `/team/:key/issues` (SPEC-012 §3.3). Member teams render from the replica
 // at once, offline too; a public team the user hasn't joined shows the states of §7.2 from the
 // load seam (`team-load.ts`).
-import { EmptyState, Kbd, toast } from '@surface/ui';
+import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { CircleDot, CloudOff } from 'lucide-react';
+import { CircleDot, CircleAlert, CloudOff, ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { lostTeamMessage, observeTeam, type TeamView } from '../../app/workspace.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { GLOBAL_TARGET } from '../../command-menu/model.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
+import { useFilterControls } from '../filters/FilterBarHost.js';
+import { useFilterBar } from '../filters/filter-state.js';
+import { useFilterLookups } from '../filters/use-filter-lookups.js';
+import { useNarrow } from '../filters/use-narrow.js';
 import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
@@ -44,20 +48,40 @@ export function IssueListPage({ teamKey }: { teamKey: string }) {
   }, [state, teamKey, navigate]);
 
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team?.id ?? '' }), [team?.id]);
-  const rows = useIssueRows(scope);
+  // PLAN-021 S13: the filter bar. With no chip the passes are `undefined` and the list is the M1 list.
+  const lookups = useFilterLookups();
+  const filterBar = useFilterBar({ me: app.session?.userId ?? null, lookups });
+  // Chips hold ids of one team's statuses and labels: another team starts with an empty bar.
+  const [barTeam, setBarTeam] = useState(team?.id);
+  if (barTeam !== team?.id) {
+    setBarTeam(team?.id);
+    filterBar.setChips([]);
+  }
+  const rows = useIssueRows(scope, 'active', filterBar.passes);
   const load = useTeamLoadState(team?.id ?? '');
+  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const teamIds = useMemo(() => (team === null ? [] : [team.id]), [team]);
+  const filter = useFilterControls({
+    bar: filterBar,
+    lookups,
+    teamIds,
+    count,
+    narrow: useNarrow(),
+  });
 
   if (state === 'not-found') return <NotFoundPage />;
   if (team === null || !rows.ready) return undefined;
-  const count = rows.groups.reduce((sum, group) => sum + group.rows.length, 0);
   const header = (
     <PageHeader
       crumbs={[team.name, 'Issues']}
       title={`${team.name} issues`}
       actions={
-        <span className={styles.count}>
-          {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
-        </span>
+        <>
+          {filter.button}
+          <span className={styles.count}>
+            {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
+          </span>
+        </>
       }
     />
   );
@@ -76,6 +100,37 @@ export function IssueListPage({ teamKey }: { teamKey: string }) {
         {header}
         <div className={styles.empty}>
           <EmptyState icon={<CloudOff />} title="Available when online" />
+        </div>
+      </>
+    );
+  }
+  if (rows.filterError === true) {
+    // A filter `resolveFilter` refuses is never evaluated and never shows every issue (§3.2 item 9).
+    return (
+      <>
+        {header}
+        {filter.bar}
+        <div className={styles.empty}>
+          <EmptyState
+            icon={<CircleAlert />}
+            title="This filter can't be read"
+            description="Remove the filter marked in the bar."
+          />
+        </div>
+      </>
+    );
+  }
+  if (rows.groups.length === 0 && filterBar.chips.length > 0) {
+    return (
+      <>
+        {header}
+        {filter.bar}
+        <div className={styles.empty}>
+          <EmptyState
+            icon={<ListFilter />}
+            title="No issues match these filters."
+            action={<Button onClick={filterBar.removeAll}>Remove all filters</Button>}
+          />
         </div>
       </>
     );
@@ -104,6 +159,7 @@ export function IssueListPage({ teamKey }: { teamKey: string }) {
     <>
       {header}
       <div className={styles.area}>
+        {filter.bar}
         <IssueList
           key={team.key}
           ariaLabel={`Issues in ${team.key}`}

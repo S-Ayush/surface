@@ -1,0 +1,67 @@
+/* The filter menu: the command menu's look (SPEC-021 §3.2 item 1). Tokens only. */
+.menu {
+  display: flex;
+  min-width: 16rem;
+  max-width: 100%;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.search {
+  width: 100%;
+  height: var(--control-lg);
+  padding: 0 var(--space-8);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base-size);
+}
+
+.search::placeholder {
+  color: var(--text-tertiary);
+}
+
+.search:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.list {
+  display: flex;
+  max-height: 20rem;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.option {
+  display: flex;
+  min-height: var(--control-md);
+  align-items: center;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  cursor: pointer;
+}
+
+.option[data-highlighted] {
+  background: var(--bg-hover);
+}
+
+.empty {
+  padding: var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+/* The Filter button. */
+.filterButton[data-active='true'] {
+  color: var(--accent);
+}
+
+.clear {
+  color: var(--text-secondary);
+}

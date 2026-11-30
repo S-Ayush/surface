@@ -20,6 +20,9 @@ const MENU_COMMANDS: readonly {
   { id: 'toggle:theme', section: 'settings', keywords: ['dark mode', 'light mode', 'appearance'] },
   { id: 'toggle:sidebar', section: 'settings', keywords: ['hide sidebar', 'show sidebar'] },
   { id: 'help:shortcuts', section: 'help', keywords: ['keyboard', 'keys', 'hotkeys'] },
+  // The list context (PLAN-021 S13, SPEC-021 §3.10): offered while the filter bar's page is open.
+  { id: 'filter:open', section: 'settings', keywords: ['filter', 'add filter', 'narrow'] },
+  { id: 'filter:remove-all', section: 'settings', keywords: ['clear filters', 'reset filters'] },
   // The issue commands of PLAN-012 S6. Their handlers come from the issue list or the issue page.
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
   { id: 'issue:copy-id', section: 'settings', keywords: ['identifier', 'clipboard'], issue: true },

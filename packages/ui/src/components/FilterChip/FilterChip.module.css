@@ -1,0 +1,120 @@
+/* SPEC-021 §3.2 item 5: a round pill, a hairline border, text-sm at weight 500, parts split by
+   hairlines. Tokens only. */
+.root {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control-md);
+  flex: none;
+  align-items: stretch;
+  overflow: hidden;
+  border: var(--hairline) solid var(--border-hairline);
+  border-radius: var(--radius-full);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  font-weight: 500;
+}
+
+.part {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+/* The parts are split by hairlines. */
+.part + .part {
+  border-inline-start: var(--hairline) solid var(--border-hairline);
+}
+
+button.part {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+button.part:hover {
+  background: var(--bg-hover);
+}
+
+button.part:active {
+  background: var(--bg-active);
+}
+
+button.part:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.property {
+  color: var(--text-secondary);
+}
+
+.operator {
+  color: var(--text-tertiary);
+}
+
+/* A long name or many values are cut; the full text is the title and the accessible name. */
+.values {
+  max-width: 24ch;
+}
+
+.valueText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.text {
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remove {
+  padding: 0 var(--space-6);
+  color: var(--text-tertiary);
+}
+
+.remove svg {
+  width: var(--space-12);
+  height: var(--space-12);
+}
+
+.remove:hover {
+  color: var(--text-primary);
+}
+
+/* An unreadable chip: a danger border plus an icon and words, so colour is never the only cue. */
+.errorRoot {
+  border-color: var(--danger);
+}
+
+.error {
+  max-width: none;
+  color: var(--danger);
+  white-space: normal;
+}
+
+.error svg {
+  flex: none;
+  width: var(--space-16);
+  height: var(--space-16);
+}
+
+@media (forced-colors: active) {
+  .root {
+    border-color: CanvasText;
+  }
+}

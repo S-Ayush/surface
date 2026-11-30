@@ -1,0 +1,19 @@
+/* Up to two lines of chips between 768 and 1279 px, then a scroll; one scrolling line below 768 px
+   (SPEC-021 §7.3). The max block size is two chips, the gap and the padding. */
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  max-block-size: calc(2 * var(--control-md) + 3 * var(--space-8));
+  padding: var(--space-8) var(--space-16);
+  overflow: auto;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.narrow {
+  flex-wrap: nowrap;
+  max-block-size: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

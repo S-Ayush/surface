@@ -6,6 +6,7 @@ import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
+import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import {
   buildGroups,
   type ListGroup,
@@ -16,7 +17,13 @@ import {
 
 export type IssueRows =
   /** The replica isn't ready: the shell shows its progress. */
-  { readonly ready: false } | { readonly ready: true; readonly groups: readonly ListGroup[] };
+  | { readonly ready: false }
+  | {
+      readonly ready: true;
+      readonly groups: readonly ListGroup[];
+      /** PLAN-021 S13: a filter the page can't read. `groups` is empty; show the error state. */
+      readonly filterError?: true;
+    };
 
 /** Today as `YYYY-MM-DD` in the viewer's zone. */
 export function localToday(now: Date = new Date()): string {
@@ -28,14 +35,29 @@ export function localToday(now: Date = new Date()): string {
  * Only `active` reads the store. PLAN-015 S4 passes `archived` and `deleted` rows from its own
  * data source straight to `buildGroups`, since the replica holds neither.
  */
-export function useIssueRows(scope: ListScope, variant: Extract<ListVariant, 'active'> = 'active') {
+export function useIssueRows(
+  scope: ListScope,
+  variant: Extract<ListVariant, 'active'> = 'active',
+  /** PLAN-021 S13: the page's filters. `undefined` leaves the list exactly as in M1. */
+  passes?: FilterPasses,
+) {
   const app = useApp();
   const read = useCallback((): IssueRows => {
     const store = app.readyStore;
     if (store === null) return { ready: false };
     const { pool } = store;
     const lookups = readListLookups(pool);
-    const issues = pool.all(Issue).map((i) => ({
+    const all = pool.all(Issue);
+    // The page's filters run over the replica rows before grouping (SPEC-021 §3.2 item 9). An
+    // unreadable filter is an error state, never every issue.
+    let kept = all;
+    if (passes !== undefined) {
+      const statusCategory = new Map(lookups.statuses.map((s) => [s.id, s.category]));
+      const outcome = applyFilterPasses(all, passes, (id) => statusCategory.get(id));
+      if (!outcome.ok) return { ready: true, groups: [], filterError: true };
+      kept = outcome.rows;
+    }
+    const issues = kept.map((i) => ({
       id: i.id,
       teamId: i.teamId,
       number: i.number,
@@ -53,7 +75,7 @@ export function useIssueRows(scope: ListScope, variant: Extract<ListVariant, 'ac
       updatedAt: i.updatedAt,
     }));
     return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
-  }, [app, scope, variant]);
+  }, [app, scope, variant, passes]);
   return useObserved(read);
 }
 

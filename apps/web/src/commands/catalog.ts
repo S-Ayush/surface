@@ -112,6 +112,15 @@ export const COMMANDS = {
   'settings-row:delete': { title: 'Delete row' },
   // Implemented by the teams feature's host (features/hosts.ts); the sidebar "+" runs it too.
   'form:create-team': { title: 'Create team…' },
+  // PLAN-021 S13: the filter menu and the filter bar's keys (SPEC-021 §3.9, §3.10).
+  'filter:open': { title: 'Filter…' },
+  'filter:remove-all': { title: 'Remove all filters' },
+  'filter-bar:previous': { title: 'Previous filter part' },
+  'filter-bar:next': { title: 'Next filter part' },
+  'filter-bar:first': { title: 'First filter part' },
+  'filter-bar:last': { title: 'Last filter part' },
+  'filter-bar:open': { title: 'Open filter part' },
+  'filter-bar:remove': { title: 'Remove focused filter' },
 } as const satisfies Record<string, { readonly title: string }>;
 
 export type CommandId = keyof typeof COMMANDS;

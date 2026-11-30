@@ -1,0 +1,346 @@
+// The filter bar of a list page (SPEC-021 §3.2, §3.9, §7.4): the Filter button with its menu, the
+// chips with their pickers, the `filter-bar` key commands, and the announcements and focus that
+// follow a change. `useFilterControls` returns the two nodes a page places: the button (the
+// header, or PLAN-020's `ViewToolbar` `filter` slot) and the bar (under the header).
+//
+// Every command is registered once here (`useCommand`), so `Mod+K`, the shortcut and the button
+// run the same handler. `F` is bound in the `list` scope only (registry), the `filter-bar` keys
+// only inside the toolbar, and none of them acts while someone types or an overlay is open: the
+// engine enforces that for every binding.
+import type { Chip } from '@surface/domain';
+import {
+  Button,
+  FilterBar,
+  FilterChip,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from '@surface/ui';
+import { ListFilter } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isBound } from '../../command-menu/sources/shortcuts.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { announce } from '../issues/announcer.js';
+import {
+  PART_SELECTOR,
+  chipIndexOf,
+  focusChip,
+  focusIsInBar,
+  moveFocus,
+  type Move,
+} from './bar-focus.js';
+import { announcementFor, type FilterBarState } from './filter-state.js';
+import { FilterMenuBody } from './FilterMenu.js';
+import type { ExtraMenuItem, MenuContext } from './filter-menu-model.js';
+import {
+  advancedSummary,
+  canToggleOperator,
+  chipText,
+  propertyOf,
+  toggleOperator,
+  type FilterLookups,
+} from './filter-values.js';
+import styles from './FilterMenu.module.css';
+
+export interface FilterControlsOptions {
+  readonly bar: FilterBarState;
+  readonly lookups: FilterLookups;
+  /** The teams the view may name: the page's team on a team list. Team chips need more than one. */
+  readonly teamIds: readonly string[];
+  /** The issues the list shows now: announced after a change, once, with the final count. */
+  readonly count: number;
+  /** Below 768 px chips are read-only (§7.3). */
+  readonly narrow: boolean;
+  /** Extra rows at the end of the menu (S15's "Advanced filter"). */
+  readonly extras?: readonly ExtraMenuItem[];
+  /** Opens the builder from an Advanced filter chip (S15). Without it the chip is read-only. */
+  readonly onOpenAdvanced?: (index: number) => void;
+  /** The bar's Clear (S16 changes it on a custom view). Default: remove every chip. */
+  readonly onClear?: () => void;
+  /** More buttons after Clear: Save ▾ (S16, S18). Their buttons carry `data-filter-part`. */
+  readonly trailing?: ReactNode;
+}
+
+type Menu =
+  | { readonly kind: 'closed' }
+  | { readonly kind: 'add' }
+  | { readonly kind: 'edit'; readonly index: number };
+
+export interface FilterControls {
+  /** The Filter button, with the menu anchored to it. */
+  readonly button: ReactNode;
+  /** The chips; `null` while there are none. */
+  readonly bar: ReactNode;
+  /** Opens the menu at the Filter button, as a click does (D28). */
+  readonly open: () => void;
+}
+
+export function useFilterControls(options: FilterControlsOptions): FilterControls {
+  const { bar, lookups, teamIds, count, narrow, extras, onOpenAdvanced, onClear, trailing } =
+    options;
+  const [menu, setMenu] = useState<Menu>({ kind: 'closed' });
+  const barRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => {
+    setMenu({ kind: 'closed' });
+  }, []);
+  const ctx = useMemo<MenuContext>(
+    () => ({ lookups, teamIds, ...(extras === undefined ? {} : { extras }) }),
+    [lookups, teamIds, extras],
+  );
+
+  // ---- Commands: one handler each, for the shortcut, Mod+K and the button ----
+  const open = useCallback(() => {
+    setMenu({ kind: 'add' });
+  }, []);
+  useCommand('filter:open', open, { when: () => menu.kind === 'closed' });
+  useCommand('filter:remove-all', bar.removeAll, { when: () => bar.chips.length > 0 });
+  const inBar = () => focusIsInBar(barRef.current);
+  const moveBar = useCallback((direction: Move) => {
+    if (barRef.current !== null) moveFocus(barRef.current, direction);
+  }, []);
+  useCommand(
+    'filter-bar:previous',
+    () => {
+      moveBar('previous');
+    },
+    { when: inBar },
+  );
+  useCommand(
+    'filter-bar:next',
+    () => {
+      moveBar('next');
+    },
+    { when: inBar },
+  );
+  useCommand(
+    'filter-bar:first',
+    () => {
+      moveBar('first');
+    },
+    { when: inBar },
+  );
+  useCommand(
+    'filter-bar:last',
+    () => {
+      moveBar('last');
+    },
+    { when: inBar },
+  );
+  // Enter on a part presses it (the engine takes Enter, so the button's own click doesn't run).
+  useCommand(
+    'filter-bar:open',
+    () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.matches(PART_SELECTOR)) active.click();
+    },
+    { when: inBar },
+  );
+  // Backspace and Delete remove the focused chip, and only while focus is on one of its parts.
+  useCommand(
+    'filter-bar:remove',
+    () => {
+      const index = chipIndexOf(document.activeElement);
+      if (index !== undefined) bar.remove(index);
+    },
+    { when: () => inBar() && chipIndexOf(document.activeElement) !== undefined },
+  );
+
+  // ---- After a change: focus first, then one announcement with the settled count ----
+  const { change, focus: intent, settled } = bar;
+  useEffect(() => {
+    if (change === undefined && intent === undefined) return;
+    const active = document.activeElement;
+    const adrift = active === null || active === document.body || !active.isConnected;
+    const inside = active instanceof HTMLElement && barRef.current?.contains(active) === true;
+    if (intent !== undefined && (adrift || inside)) {
+      const placed =
+        intent.kind === 'chip' &&
+        barRef.current !== null &&
+        focusChip(barRef.current, intent.index);
+      if (!placed) buttonRef.current?.focus();
+    }
+    if (change !== undefined) announce(announcementFor(change, count));
+    settled();
+  }, [change, intent, count, settled]);
+
+  // ---- The Filter button ----
+  const button = (
+    <Popover
+      open={menu.kind === 'add'}
+      onOpenChange={(next) => {
+        setMenu(next ? { kind: 'add' } : { kind: 'closed' });
+      }}
+    >
+      <PopoverTrigger>
+        <Button
+          ref={buttonRef}
+          variant="ghost"
+          size="sm"
+          icon={<ListFilter />}
+          aria-keyshortcuts={isBound('F') ? 'F' : undefined}
+          className={styles.filterButton}
+          data-active={bar.chips.length > 0}
+        >
+          Filter
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Filter" align="start">
+        <FilterMenuBody
+          ctx={ctx}
+          onChip={(chip) => {
+            bar.add(chip);
+          }}
+          onClose={closeMenu}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+
+  // ---- The chips ----
+  const chips =
+    bar.chips.length === 0 ? null : (
+      <FilterBar
+        ref={barRef}
+        narrow={narrow}
+        trailing={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={styles.clear}
+              data-filter-part=""
+              onClick={onClear ?? bar.removeAll}
+            >
+              Clear
+            </Button>
+            {trailing}
+          </>
+        }
+      >
+        {bar.chips.map((chip, index) => (
+          <ChipView
+            // The chips have no ids: the bar is a list in order, and an edit keeps the index.
+            key={index}
+            chip={chip}
+            index={index}
+            lookups={lookups}
+            unreadable={bar.unreadable.has(index)}
+            readOnly={narrow}
+            editing={menu.kind === 'edit' && menu.index === index}
+            ctx={ctx}
+            onEdit={() => {
+              setMenu({ kind: 'edit', index });
+            }}
+            onMenuClose={closeMenu}
+            onReplace={(next) => {
+              bar.replace(index, next);
+            }}
+            onRemove={() => {
+              bar.remove(index);
+            }}
+            onOpenAdvanced={onOpenAdvanced}
+          />
+        ))}
+      </FilterBar>
+    );
+
+  return { button, bar: chips, open };
+}
+
+interface ChipViewProps {
+  readonly chip: Chip;
+  readonly index: number;
+  readonly lookups: FilterLookups;
+  readonly unreadable: boolean;
+  readonly readOnly: boolean;
+  readonly editing: boolean;
+  readonly ctx: MenuContext;
+  readonly onEdit: () => void;
+  readonly onMenuClose: () => void;
+  readonly onReplace: (chip: Chip | undefined) => void;
+  readonly onRemove: () => void;
+  readonly onOpenAdvanced: ((index: number) => void) | undefined;
+}
+
+function ChipView(props: ChipViewProps) {
+  const { chip, index, lookups, unreadable, readOnly, editing, ctx } = props;
+  const text = chipText(chip, lookups);
+  const property = propertyOf(chip);
+  if (unreadable) {
+    return (
+      <FilterChip
+        data-chip-index={index}
+        variant="error"
+        name={chip.kind === 'advanced' ? 'Advanced filter' : text.name}
+        message="This filter can't be read. Remove it."
+        onRemove={props.onRemove}
+      />
+    );
+  }
+  if (chip.kind === 'advanced' || property === undefined) {
+    const summary = chip.kind === 'advanced' ? advancedSummary(chip.filter) : text.values;
+    const { onOpenAdvanced } = props;
+    return onOpenAdvanced === undefined ? (
+      <FilterChip
+        data-chip-index={index}
+        variant="advanced"
+        name={`Advanced filter: ${summary}`}
+        summary={summary}
+        readOnly
+        onOpen={() => undefined}
+        onRemove={props.onRemove}
+      />
+    ) : (
+      <FilterChip
+        data-chip-index={index}
+        variant="advanced"
+        name={`Advanced filter: ${summary}`}
+        summary={summary}
+        readOnly={readOnly}
+        onOpen={() => {
+          onOpenAdvanced(index);
+        }}
+        onRemove={props.onRemove}
+      />
+    );
+  }
+  return (
+    <Popover
+      open={editing}
+      onOpenChange={(next) => {
+        if (next) props.onEdit();
+        else props.onMenuClose();
+      }}
+    >
+      <PopoverAnchor>
+        <FilterChip
+          data-chip-index={index}
+          name={text.name}
+          property={text.property}
+          operator={text.operator}
+          values={text.values}
+          readOnly={readOnly}
+          {...(canToggleOperator(chip)
+            ? {
+                onOperatorClick: () => {
+                  props.onReplace(toggleOperator(chip));
+                },
+              }
+            : {})}
+          onValuesClick={props.onEdit}
+          onRemove={props.onRemove}
+        />
+      </PopoverAnchor>
+      <PopoverContent aria-label={`Change ${text.property}`} align="start">
+        <FilterMenuBody
+          ctx={ctx}
+          editing={{ property, chip }}
+          onChip={props.onReplace}
+          onClose={props.onMenuClose}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}

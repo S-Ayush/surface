@@ -1,0 +1,108 @@
+// The filter menu's list (SPEC-021 §3.2 items 1 to 4): the filterable properties of M2 and the
+// quick filters that typing finds ("high" offers "Priority is High"). Pure. The values come from
+// `FilterLookups` (the replica), so nothing the user can't see is offered.
+import type { Chip } from '@surface/domain';
+import {
+  FILTER_PROPERTIES,
+  PROPERTY_NAMES,
+  choicesFor,
+  chipFromChoices,
+  type Choice,
+  type FilterLookups,
+  type FilterProperty,
+} from './filter-values.js';
+
+/** What the menu lists besides its properties and quick filters (S15 adds "Advanced filter"). */
+export interface ExtraMenuItem {
+  readonly id: string;
+  readonly label: string;
+  readonly keywords?: string;
+  readonly onSelect: () => void;
+}
+
+export type MenuItem =
+  | {
+      readonly kind: 'property';
+      readonly id: string;
+      readonly label: string;
+      readonly property: FilterProperty;
+    }
+  | { readonly kind: 'quick'; readonly id: string; readonly label: string; readonly chip: Chip }
+  | {
+      readonly kind: 'extra';
+      readonly id: string;
+      readonly label: string;
+      readonly extra: ExtraMenuItem;
+    };
+
+export interface MenuContext {
+  readonly lookups: FilterLookups;
+  /** The teams the view may name: one on a team list. */
+  readonly teamIds: readonly string[];
+  readonly extras?: readonly ExtraMenuItem[];
+}
+
+/**
+ * Exactly §3.2 item 4's M2 properties. Team only when the view can hold several teams. Project,
+ * Cycle, Milestone, Parent, Sub-issues, Relations (M3) and Subscriber (M4) are not offered.
+ */
+export function filterProperties(multiTeam: boolean): FilterProperty[] {
+  return FILTER_PROPERTIES.filter((property) => multiTeam || property !== 'team');
+}
+
+/** Properties that offer quick filters, in the order they are listed. */
+const QUICK_PROPERTIES = ['priority', 'assignee', 'creator', 'status', 'labels', 'team'] as const;
+
+/** "Priority is High", "Created by Ada", "Labels include Bug", "Team is DES". */
+export function quickLabel(property: FilterProperty, choice: Choice): string {
+  if (property === 'labels') return `Labels include ${choice.label}`;
+  if (property === 'creator') return `Created by ${choice.label}`;
+  return `${PROPERTY_NAMES[property]} is ${choice.label}`;
+}
+
+const matches = (text: string, query: string) => text.toLowerCase().includes(query);
+
+/** Quick filters for a query: one per matching choice, with the chip it builds. */
+export function quickFilters(query: string, ctx: MenuContext, limit = 12): MenuItem[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return [];
+  const multiTeam = ctx.teamIds.length > 1;
+  const items: MenuItem[] = [];
+  for (const property of QUICK_PROPERTIES) {
+    if (property === 'team' && !multiTeam) continue;
+    const choices = choicesFor(property, ctx.lookups, ctx.teamIds);
+    for (const choice of choices) {
+      if (!matches(choice.label, needle) && !matches(choice.keywords ?? '', needle)) continue;
+      const chip = chipFromChoices(property, [choice], choices);
+      if (chip === undefined) continue;
+      items.push({
+        kind: 'quick',
+        id: `quick:${choice.id}:${property}`,
+        label: quickLabel(property, choice),
+        chip,
+      });
+      if (items.length >= limit) return items;
+    }
+  }
+  return items;
+}
+
+/**
+ * The menu's rows for a query: the properties whose name matches (all of them for an empty query),
+ * then quick filters, then the extras (S15's "Advanced filter", last).
+ */
+export function menuItems(query: string, ctx: MenuContext): MenuItem[] {
+  const needle = query.trim().toLowerCase();
+  const properties: MenuItem[] = filterProperties(ctx.teamIds.length > 1)
+    .filter((property) => needle === '' || matches(PROPERTY_NAMES[property], needle))
+    .map((property) => ({
+      kind: 'property',
+      id: `property:${property}`,
+      label: PROPERTY_NAMES[property],
+      property,
+    }));
+  const extras: MenuItem[] = (ctx.extras ?? [])
+    .filter((extra) => needle === '' || matches(`${extra.label} ${extra.keywords ?? ''}`, needle))
+    .map((extra) => ({ kind: 'extra', id: `extra:${extra.id}`, label: extra.label, extra }));
+  return [...properties, ...quickFilters(query, ctx), ...extras];
+}

@@ -174,3 +174,9 @@ export { viewColorFor, VIEW_COLOR_MIN_CONTRAST } from './view-color.js';
 // Members directory (PLAN-023 S21)
 export { MemberRow } from './components/MemberRow/MemberRow.js';
 export type { MemberRowProps, MemberRowTeam } from './components/MemberRow/MemberRow.js';
+
+// Filter bar and chips (PLAN-021 S13)
+export { FilterChip } from './components/FilterChip/FilterChip.js';
+export type { FilterChipProps } from './components/FilterChip/FilterChip.js';
+export { FilterBar } from './components/FilterBar/FilterBar.js';
+export type { FilterBarProps } from './components/FilterBar/FilterBar.js';

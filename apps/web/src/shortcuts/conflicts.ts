@@ -80,7 +80,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['Alt+Shift+ArrowDown'],
   ['Alt+ArrowLeft'],
   ['Alt+ArrowRight'],
-  ['F'],
   ['Alt+Shift+F'],
   ['Shift+F'],
   ['Mod+Shift+6'],
@@ -182,6 +181,7 @@ const SPECIFICITY: Readonly<Record<Scope, number>> = {
   list: 2,
   issue: 2,
   comment: 2,
+  'filter-bar': 2,
   'settings-row': 2,
   // The editor sits inside a comment and a dialog: it beats the comment, a dialog beats it.
   editor: 3,
