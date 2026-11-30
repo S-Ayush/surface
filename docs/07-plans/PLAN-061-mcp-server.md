@@ -12,7 +12,7 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 
 ## 1. Slices
 
-### S0: Check the SDK · S (1 d) · no product code
+### S0: Check the SDK · S (1 d) · no product code · ✅ Done 2026-11-30
 - **What:** check `@modelcontextprotocol/server` against everything SPEC-061 §4.1 needs, in a throwaway folder outside the repo, using pnpm with install scripts turned off. **If any check fails, stop and revise the spec and ADR with the user. Don't build a partial workaround.**
 - **Needs:** nothing, so it can run at any time.
 - **Check:**
@@ -27,6 +27,14 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 - **Result:** a short report in [sessions/m6-coordination.md](sessions/m6-coordination.md), with the choices for the user to confirm before S2. Update the spec if a detail changes.
 - **ACs:** none. It prepares AC-1, 5, 18 and 19.
 
+> **As built (2026-11-30).** No product code. Checked with server and core 2.4.0, Fastify 5.12.8, Zod 4.6.7, pino 10.4.0 and Node 24.22.2.
+> - **One requirement failed with the SDK's defaults:** answers to older clients and to `subscriptions/listen` are streams. Work stopped, and the user chose the fix (SPEC-061 Q9). The main session tested the whole fix by calling the SDK directly: 15 requests, with no streams, session ids or console output. **It wasn't tested inside Fastify, and progress tokens weren't covered.** S2 tests both.
+> - **Packages:** the user chose the server package and our own adapter (Q10). Reading the packages' source found no network code that a server like ours would run. A test server's patched network functions recorded only local connections, but that can't see native calls.
+> - **Versions:** 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. The SDK also lists 2024-11-05 and 2024-10-07, but Surface doesn't support the HTTP+SSE transport. S2 pins the exact list.
+> - **For S2:** check `request.routeOptions.url` in `onRequest`. It is `undefined` for a trailing slash, a double slash, an encoded slash and other unmatched paths, but `/%6dcp` matches `/mcp`. `app.all()` leaves out methods such as `PROPFIND`, so use `addHttpMethod` as well. Map Fastify's body errors to SPEC-061 §4.2. Checks 1–6 work in `onRequest`, before the body is read. Use an exact `Origin` check of our own, because the SDK's check ignores the scheme and port. Never log the text from `onerror`.
+> - **For S3 and S4:** check arguments in the handler (SPEC-061 §4.5), and never send a message before the result.
+> - **Clients:** the documentation for all three describes sending a fixed header. No real client was tested. Claude Code's says it reports a rejected header as a failed connection, without trying OAuth. Cursor's and Claude Desktop's don't say what happens after a `401`. Claude Desktop needs the warning in Q11.
+
 ### S1: Safe retries · L (4 d)
 - **What:** SPEC-061 §4.7 for the API: the input hash, and replays after access shrinks. **This fixes two problems that exist today** for signed-in users of `POST /api/ops`, and later for keys and MCP. It doesn't change sync replays.
 - **Needs:** PLAN-060 S1 (`sessionOnly`) and S2 (`createOnlyFields`). It doesn't need MCP.
@@ -39,14 +47,14 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 ### S2: The endpoints and the switches · L (5 d)
 - **What:** SPEC-061 §4.1–§4.3, the routing half of §4.8, and both switches. Both addresses accept requests from both generations. The tools come in S3 and S4, so `tools/list` is empty until then.
 - **MCP stays off until S6.** Both switches start on, and the Settings page for the Admin switch comes in S6, so a release made partway through would otherwise turn MCP on. Until S6, both addresses always answer `404`, as when MCP is off, through **a code constant that only tests can override**. It isn't an environment variable or a setting. S6 removes it, so releases never have to wait for M6's MCP slices.
-- **Needs:** S0, with its choices confirmed by the user, and PLAN-060 S4.
+- **Needs:** S0 (done, and the user confirmed its choices: SPEC-061 Q9–Q11) and PLAN-060 S4.
 - **Where:**
   - New `apps/server/src/mcp/` (routes, the adapter, the server factory and error handling). Both routes are registered for every method, even when MCP is off. A boundary rule stops this folder importing the database, the repo layer or handlers.
   - `apps/server/src/auth/credential.ts`: both routes always skip the CSRF check, and only keys work there.
   - Executor step 3 checks the **read-only mark**. The server sets it from the matched route. Catalogs and suggestions follow it too.
   - `apiSettings.*` gains `mcpEnabled`, which writes `Workspace.mcpEnabled` through the repo, and `mcpAvailable`. Only the settings row and then the workspace row are locked, in that order.
   - Pin the SDK's exact version, and explain the new dependency in the change summary.
-- **Tests:** `mcp-protocol.test.ts` (both generations, using the real SDK handler in-process), `mcp-routes.test.ts` (every method and cookie case, with MCP on and off, and neighbouring checks that both fail; while the constant is in place, both addresses answer `404` by default), `api-settings-handlers.test.ts` (new), `mcp-readonly.test.ts` (property, every case in every tier), and the `/mcp` rows of PLAN-060's route and credential tests.
+- **Tests:** `mcp-protocol.test.ts` (both generations through Fastify with the real SDK: every answer is JSON, including errors, requests with a progress token, `subscriptions/listen`, unknown methods and batches, and nothing is written to the console), `mcp-routes.test.ts` (every method and cookie case, with MCP on and off, and neighbouring checks that both fail; while the constant is in place, both addresses answer `404` by default), `api-settings-handlers.test.ts` (new), `mcp-readonly.test.ts` (property, every case in every tier), and the `/mcp` rows of PLAN-060's route and credential tests.
 - **ACs:** AC-1 (except tool calls), 2, 3, 4, 13, 18 (the SDK's logs), 19, 23 (the executor rule and routes) and 25 (except the metrics). PLAN-060's AC-2 and AC-3 for both addresses.
 
 ### S3: `search_operations` · M (3 d)
@@ -99,13 +107,13 @@ flowchart LR
   S5 -. if M2's bulk operations are on main .-> S6
 ```
 
-About **22 ideal days**. Suggested order for one track across both plans: 060 S1 → 060 S2 → 061 S1 → 060 S3a → 060 S3b → 060 S4 → 060 S5 → 061 S2 → S3 → S4 → S6. 061 S0 can run at any time before 061 S2. The slices that wait for M2 (060 S6 and S7, 061 S5) start once M2's code is on `main`. 060 S6 must merge before 061 S6. If M2's bulk operations reach `main` before 061 S6, 061 S5 must merge before 061 S6. If they arrive later, 061 S5 must merge before the next release. 060 S4 and S5 must be released together.
+About **22 ideal days**. Suggested order across both plans, where `+` means in parallel: 060 S1 → 060 S2 + 060 S3a → 061 S1 + 060 S3b → 060 S4 → 060 S5 + 061 S2 → 061 S3 + 061 S4 → 061 S6. 061 S1 generates its migration only after 060 S3a is merged. Slices in parallel still agree who changes shared code first, such as `execute.ts` and, for 061 S3 and S4, `mcp/`. 061 S0 can run at any time before 061 S2. The slices that wait for M2 (060 S6 and S7, 061 S5) start once M2's code is on `main`. 060 S6 must merge before 061 S6. If M2's bulk operations reach `main` before 061 S6, 061 S5 must merge before 061 S6. If they arrive later, 061 S5 must merge before the next release. 060 S4 and S5 must be released together.
 
 **M6 can't close until** 060 S7 and 061 S5 are done, import/export has its own spec and plan, the user has decided about webhooks, and M3's cycles allow the exit demo (AC-22).
 
 ## 3. Modules touched
 
-`apps/server` (the new `mcp/` folder, executor, idempotency, auth, settings handlers, schema), `packages/operations` (the OpenAPI schema), `apps/web` (API settings), and docs. New server dependencies: the MCP SDK with its `core` package, the official Fastify adapter if S0 chooses it, and MiniSearch if M2 hasn't added it. There are no new synced models or schema hash changes: `Workspace.mcpEnabled` already exists.
+`apps/server` (the new `mcp/` folder, executor, idempotency, auth, settings handlers, schema), `packages/operations` (the OpenAPI schema), `apps/web` (API settings), and docs. New server dependencies: the MCP SDK 2.4.0 with its `core` package (Q10), and MiniSearch if M2 hasn't added it. There are no new synced models or schema hash changes: `Workspace.mcpEnabled` already exists.
 
 ## 4. Migration & rollback
 

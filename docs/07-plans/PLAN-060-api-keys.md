@@ -6,7 +6,7 @@ Implements: [SPEC-060](../06-specs/SPEC-060-api-keys.md) · Status: **Ready** (a
 >
 > **Testing hold:** unit and property tests and private-team leak tests are written. New e2e, perf, smoke and other Postgres tests are held ([README §6](README.md#6-testing-hold-e2e-smoke-and-integration)), except `api-key-races.int.test.ts` (SPEC-060 Q11). Held rows are marked ⏸ in §5.
 >
-> **Working beside M2:** one M6 track, or two at most. Both milestones edit `execute.ts`, the operation definitions and the catalog. Before starting a slice that touches them, rebase and agree the order with the M2 coordinator. Only one session generates a migration at a time, after checking with the M2 coordinator. Don't run full integration suites at the same time as M2. Log each slice in [sessions/m6-coordination.md](sessions/m6-coordination.md).
+> **Working beside M2:** approved slices run in parallel once the slices they need are merged ([rules](sessions/m6-coordination.md#rules)). Both milestones edit `execute.ts`, the operation definitions and the catalog. Before starting a slice that touches them, rebase and agree the order with the M2 coordinator. Only one session generates a migration at a time, after checking with the M2 coordinator. Don't run full integration suites at the same time as M2. Log each slice in [sessions/m6-coordination.md](sessions/m6-coordination.md).
 
 ---
 
@@ -108,7 +108,7 @@ flowchart LR
   M2O[(M2: all operations)] --> S7
 ```
 
-About **25 ideal days**. S1 comes first. S2 and S3a could then run in parallel, but with one track, follow the order in PLAN-061 §2.
+About **25 ideal days**. S1 comes first, then S2 and S3a in parallel. PLAN-061 §2 has the order for both plans.
 
 ## 3. Modules touched
 
@@ -160,6 +160,6 @@ Each slice runs only the tests it needs while it is being built, then `pnpm chec
 | **A key request falls back to the cookie, or skips the CSRF check on another route** | One shared function that uses the matched route, a property test, and a route table that fails when a route is missing |
 | **A new operation gives keys too much access** | The pinned lists fail until someone chooses its permission and whether limited keys may call it |
 | **An error shows stored data to a key that can't read** | Every error from step 7 onwards is replaced in one place, not at each call site |
-| **M2 and M6 change the same files** | One M6 track, small branches, and an agreed merge order for `execute.ts`, the catalog and migrations |
+| **M2 and M6 change the same files** | A list of files each slice owns, small branches, and an agreed merge order for `execute.ts`, the catalog and migrations |
 | **A key's retry returns private-team data its owner can no longer see** | Keys can't sign in until PLAN-061 S1 is merged |
 | **The reset and link locks deadlock** | The reset locks the user before it uses the link. E18 is tested on real Postgres |
