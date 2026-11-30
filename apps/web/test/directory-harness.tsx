@@ -1,0 +1,220 @@
+// Shared by the members directory tests (jsdom): a fake replica of users, teams and memberships
+// held in MobX boxes, and the page mounted under the providers the app gives it. Not a test file.
+import type { SyncStore } from '@surface/sync-client';
+import { SyncStoreProvider } from '@surface/sync-react';
+import { Team, TeamMembership, User } from '@surface/domain/model';
+import { OverlayProvider } from '@surface/ui';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useLocation,
+} from '@tanstack/react-router';
+import { observable, runInAction } from 'mobx';
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AppModel } from '../src/app/AppModel.js';
+import { AuthState, type Session } from '../src/app/auth.js';
+import { AppContext } from '../src/app/context.js';
+import { TargetContext, TargetStore } from '../src/command-menu/context.js';
+import type { CommandRegistry } from '../src/commands/registry.js';
+import { DirectoryPage } from '../src/features/directory/DirectoryPage.js';
+import type { DirectoryMember } from '../src/features/directory/model.js';
+import { ShellContext } from '../src/shell/ShellContext.js';
+import { ShellStore } from '../src/shell/ShellStore.js';
+import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
+
+// jsdom has no matchMedia: a wide screen, which never changes.
+if (typeof Reflect.get(window, 'matchMedia') !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  });
+}
+
+export const VIEWER = 'u-viewer';
+const AT = '2026-11-13T10:00:00.000Z';
+
+export type FakeUser = {
+  id: string;
+  name: string;
+  displayName: string;
+  email: string;
+  role?: 'admin' | 'member';
+  active?: boolean;
+};
+export type FakeTeam = { id: string; key: string; color?: string; private?: boolean };
+export type FakeMembership = { teamId: string; userId: string };
+
+export class DirectoryApp extends AppModel {
+  readonly userRows = observable.box<readonly FakeUser[]>([], { deep: false });
+  readonly teamRows = observable.box<readonly FakeTeam[]>([], { deep: false });
+  readonly membershipRows = observable.box<readonly FakeMembership[]>([], { deep: false });
+  readonly #store: SyncStore;
+
+  constructor(
+    users: readonly FakeUser[],
+    teams: readonly FakeTeam[],
+    memberships: readonly FakeMembership[],
+  ) {
+    const unused = () => Promise.reject(new Error('unused'));
+    super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
+    this.userRows.set(users);
+    this.teamRows.set(teams);
+    this.membershipRows.set(memberships);
+    const byModel = new Map<unknown, () => readonly unknown[]>([
+      [
+        User,
+        () =>
+          this.userRows.get().map((user) => ({
+            role: 'member',
+            active: true,
+            avatarFileId: null,
+            createdAt: AT,
+            ...user,
+          })),
+      ],
+      [
+        Team,
+        () =>
+          this.teamRows
+            .get()
+            .map((team) => ({ color: 'blue', private: false, name: team.key, ...team })),
+      ],
+      [TeamMembership, () => this.membershipRows.get()],
+    ]);
+    this.#store = {
+      status: 'ready',
+      connection: 'offline',
+      pool: {
+        all: (model: unknown) => byModel.get(model)?.() ?? [],
+        get: (model: unknown, id: string) =>
+          (byModel.get(model)?.() ?? []).find((row) => (row as { id?: string }).id === id),
+      },
+    } as unknown as SyncStore;
+  }
+
+  override get store(): SyncStore {
+    return this.#store;
+  }
+
+  override get session(): Session {
+    return { userId: VIEWER, workspaceId: 'w-1' };
+  }
+
+  setUsers(next: readonly FakeUser[]): void {
+    runInAction(() => {
+      this.userRows.set(next);
+    });
+  }
+}
+
+function Probe({ name }: { name: string }) {
+  const location = useLocation();
+  return <div data-testid={name}>{location.pathname}</div>;
+}
+
+export type Mounted = {
+  readonly host: HTMLElement;
+  readonly commands: () => CommandRegistry;
+  readonly opened: DirectoryMember[];
+  unmount(): void;
+};
+
+function RegistryProbe({ sink }: { sink: (registry: CommandRegistry) => void }) {
+  sink(useCommandRegistry());
+  return null;
+}
+
+/** Mounts `/members` under the providers, with `/settings/members` as a probe page. */
+export async function mountDirectory(
+  app: DirectoryApp,
+  options: { withOpen?: boolean } = {},
+): Promise<Mounted> {
+  let registry: CommandRegistry | undefined;
+  const opened: DirectoryMember[] = [];
+  const root = createRootRoute({
+    component: function Root(): ReactNode {
+      return (
+        <>
+          <RegistryProbe
+            sink={(value) => {
+              registry = value;
+            }}
+          />
+          <Outlet />
+        </>
+      );
+    },
+  });
+  const members = createRoute({
+    getParentRoute: () => root,
+    path: 'members',
+    component: () => (
+      <DirectoryPage
+        {...(options.withOpen === true
+          ? {
+              onOpen: (member: DirectoryMember) => {
+                opened.push(member);
+              },
+            }
+          : {})}
+      />
+    ),
+  });
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: 'settings/members',
+    component: () => <Probe name="settings-members" />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([members, settings]),
+    history: createMemoryHistory({ initialEntries: ['/members'] }),
+    origin: 'http://localhost',
+    isServer: false,
+    scrollRestoration: false,
+  });
+  await router.load();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const mounted = createRoot(host);
+  await act(async () => {
+    mounted.render(
+      <AppContext value={app}>
+        <SyncStoreProvider store={app.store}>
+          <ShellContext value={new ShellStore(null)}>
+            <OverlayProvider>
+              <TargetContext value={new TargetStore()}>
+                <ShortcutProvider>
+                  <RouterProvider router={router} />
+                </ShortcutProvider>
+              </TargetContext>
+            </OverlayProvider>
+          </ShellContext>
+        </SyncStoreProvider>
+      </AppContext>,
+    );
+    await Promise.resolve();
+  });
+  return {
+    host,
+    opened,
+    commands: () => {
+      if (registry === undefined) throw new Error('not mounted');
+      return registry;
+    },
+    unmount: () => {
+      act(() => {
+        mounted.unmount();
+      });
+      host.remove();
+    },
+  };
+}

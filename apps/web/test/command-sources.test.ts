@@ -32,6 +32,7 @@ describe('navigation commands', () => {
       'Go to My issues',
       'Go to Drafts',
       'Go to settings',
+      'Go to members',
       'Open team…',
       'Go to Engineering',
       'Go to Design',
@@ -43,6 +44,9 @@ describe('navigation commands', () => {
       'Go to archived issues in DES',
       'Go to recently deleted issues in DES',
     ]);
+    // SPEC-023 §3.7: "Go to members" opens the directory.
+    void commands.find((c) => c.id === 'nav:members')?.run?.(ctx);
+    expect(navigate).toHaveBeenCalledWith('/members');
     expect(commands.find((c) => c.id === 'nav:settings')?.shortcuts).toEqual(['Mod+,', ['G', 'S']]);
     expect(commands.find((c) => c.id === 'nav:open-team')?.shortcuts).toEqual([['O', 'T']]);
     void commands.find((c) => c.title === 'Go to Engineering')?.run?.(ctx);

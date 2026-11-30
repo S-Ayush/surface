@@ -1,0 +1,40 @@
+/* The members directory (SPEC-023 §3.7). Tokens only. */
+.area {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--header-height) - 2 * var(--shell-inset, var(--space-0)));
+  min-height: 0;
+}
+
+.search {
+  padding: var(--space-8) var(--space-16);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: var(--space-24) var(--space-16);
+}
+
+/* The "Deactivated" heading row: quiet, like a group header without its controls. */
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 var(--row-inset);
+  padding: 0 var(--space-8);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+}
+
+.headingCount {
+  color: var(--text-tertiary);
+  font-feature-settings: var(--font-features-numeric);
+}

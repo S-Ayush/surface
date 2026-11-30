@@ -16,6 +16,7 @@ import {
 } from '@tanstack/react-router';
 import { reaction } from 'mobx';
 import { useCallback, useEffect } from 'react';
+import { DirectoryPage } from '../features/directory/DirectoryPage.js';
 import { IssuePage } from '../features/issues/IssuePage.js';
 import { ArchiveScreen } from '../features/archive/ArchiveScreen.js';
 import { IssueListPage } from '../features/issues/IssueListPage.js';
@@ -276,6 +277,15 @@ function settingsScreen(section: SettingsSection) {
 const accountRoute = createRoute({ getParentRoute: () => settingsRoute, path: 'account' });
 const teamsRoute = createRoute({ getParentRoute: () => settingsRoute, path: 'teams' });
 
+// The members directory (SPEC-023 §3.7, PLAN-023 S21). Enter opens a profile once S22 supplies it.
+const membersRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'members',
+  component: function Members() {
+    return <DirectoryPage />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   ...publicRoutes,
   shellRoute.addChildren([
@@ -289,6 +299,7 @@ const routeTree = rootRoute.addChildren([
     teamRecentlyDeletedRoute,
     issueRoute,
     issueSlugRoute,
+    membersRoute,
     settingsRoute.addChildren([
       createRoute({
         getParentRoute: () => settingsRoute,

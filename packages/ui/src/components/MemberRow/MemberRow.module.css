@@ -1,0 +1,109 @@
+/* SPEC-023 §3.7: a member row in the IssueRow craft (PLAN-016 S4): transparent, inset in the card,
+   each state a fill and a box-shadow only. Tokens only. */
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 var(--row-inset);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-base-size);
+  line-height: var(--text-base-line);
+  outline: none;
+  transition: background-color var(--dur-highlight-out) var(--ease-out);
+}
+
+.root[data-clickable] {
+  cursor: pointer;
+}
+
+.root:focus-visible {
+  outline: none;
+}
+
+.root:hover {
+  background: var(--bg-hover);
+  transition-duration: var(--dur-highlight-in);
+}
+
+.root[data-focus-visible] {
+  background: var(--bg-active);
+  box-shadow:
+    inset var(--focus-bar-width) 0 0 var(--accent),
+    inset 0 0 0 var(--border-width) var(--focus-ring);
+  transition-duration: var(--dur-highlight-in);
+}
+
+.root[data-deactivated] .person {
+  color: var(--text-tertiary);
+}
+
+.cell {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+
+.person {
+  flex: 1;
+  gap: var(--space-8);
+}
+
+.name {
+  font-weight: var(--weight-ui);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handle {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-regular);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badges {
+  gap: var(--space-4);
+}
+
+.email {
+  width: 30%;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-regular);
+}
+
+.emailText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.teams {
+  justify-content: flex-end;
+  width: 25%;
+  overflow: hidden;
+}
+
+.teamsInner {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.more {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  font-feature-settings: var(--font-features-numeric);
+}
+
+.compact {
+  gap: var(--space-6);
+}

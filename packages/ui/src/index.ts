@@ -165,3 +165,7 @@ export type { ViewIconProps } from './components/ViewIcon/ViewIcon.js';
 export { ViewIconPicker } from './components/ViewIcon/ViewIconPicker.js';
 export type { ViewIconPickerProps } from './components/ViewIcon/ViewIconPicker.js';
 export { viewColorFor, VIEW_COLOR_MIN_CONTRAST } from './view-color.js';
+
+// Members directory (PLAN-023 S21)
+export { MemberRow } from './components/MemberRow/MemberRow.js';
+export type { MemberRowProps, MemberRowTeam } from './components/MemberRow/MemberRow.js';

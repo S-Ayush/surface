@@ -33,6 +33,13 @@ export const NAV_ROUTES: readonly {
     path: '/settings',
     keywords: ['preferences', 'account', 'workspace'],
   },
+  // SPEC-023 §3.7 (PLAN-023 S21): the members directory, no sidebar item.
+  {
+    id: 'nav:members',
+    title: 'Go to members',
+    path: '/members',
+    keywords: ['people', 'directory', 'users', 'team members'],
+  },
 ];
 
 export const teamPath = (key: string) => `/team/${encodeURIComponent(key)}`;
