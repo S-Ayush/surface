@@ -19,6 +19,7 @@ import type {
   QueueClaim,
   QueueSnapshot,
   QueueWrite,
+  ReplicaBytes,
   RowPage,
   StoredChange,
   StoredClient,
@@ -27,7 +28,7 @@ import type {
   SyncStorage,
   TeamRemoval,
 } from './types.js';
-import type { ByteRules, ReplicaBytes } from './bytes-plan.js';
+import type { ByteRules } from './bytes-plan.js';
 import { ByteLedger, bytesOf, byteRules, countBytes, emptyBytes } from './bytes-plan.js';
 import {
   contentByModel,

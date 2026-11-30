@@ -14,7 +14,7 @@
  */
 import { utf8Length } from '@surface/domain';
 import type { ModelRow } from '@surface/domain/model';
-import type { IssueShape, StoredMeta, StoredRecord } from './types.js';
+import type { IssueShape, ReplicaBytes, StoredMeta, StoredRecord } from './types.js';
 import { teamOf } from './types.js';
 
 export interface ByteRules {
@@ -158,12 +158,7 @@ export class RecordView {
   }
 }
 
-/** What `readBytes` returns: the sizes a replica reports, or `undefined` until they are built. */
-export interface ReplicaBytes {
-  readonly storedBytes: number;
-  readonly teamBytes: Readonly<Record<string, number>>;
-}
-
+/** The sizes in `meta`, or `undefined` until they are built. */
 export function bytesOf(meta: StoredMeta | undefined): ReplicaBytes | undefined {
   if (meta?.bytesBuilt !== true) return undefined;
   return { storedBytes: meta.storedBytes ?? 0, teamBytes: meta.teamBytes ?? {} };

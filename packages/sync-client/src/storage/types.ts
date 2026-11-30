@@ -16,7 +16,6 @@
  */
 import type { ModelRow } from '@surface/domain/model';
 import type { SyncGroup } from '@surface/sync-protocol';
-import type { ReplicaBytes } from './bytes-plan.js';
 
 export interface StoredMeta {
   readonly schemaHash: string;
@@ -44,6 +43,12 @@ export interface StoredMeta {
   readonly storedBytes?: number;
   /** Per team: its stored Issue rows and eager children. A team without rows has no entry. */
   readonly teamBytes?: Readonly<Record<string, number>>;
+}
+
+/** What `readBytes` returns: the sizes a replica reports (`bytes-plan.ts`). */
+export interface ReplicaBytes {
+  readonly storedBytes: number;
+  readonly teamBytes: Readonly<Record<string, number>>;
 }
 
 /** A row as stored. `row: null` is a tombstone. */
