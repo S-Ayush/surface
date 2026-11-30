@@ -11,7 +11,7 @@ import {
 } from './prefill.js';
 import { ME, WITH_PRIVATE } from './prefill-fixtures.js';
 
-const clean = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '');
+const clean = (s: string) => s.replace(/\p{Cc}/gu, '');
 const text = fc.string({ unit: 'binary', minLength: 1, maxLength: 60 });
 const title = text
   .map((t) =>

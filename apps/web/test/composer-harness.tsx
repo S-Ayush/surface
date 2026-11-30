@@ -345,7 +345,9 @@ export async function mountComposer(
       getParentRoute: () => root,
       path: 'team/$key/new',
       component: function TeamNew() {
-        return <PrefillRoute teamKey={useParams({ strict: false }).key} />;
+        const params: Record<string, unknown> = useParams({ strict: false });
+        const key = params['key'];
+        return <PrefillRoute teamKey={typeof key === 'string' ? key : undefined} />;
       },
     }),
   ];
