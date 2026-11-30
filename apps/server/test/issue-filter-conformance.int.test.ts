@@ -10,10 +10,8 @@ import { randomUUID } from 'node:crypto';
 import {
   filterIssues,
   ISSUE_FILTER_FIELDS,
-  OPS_BY_TYPE,
   type Filter,
   type FilterContext,
-  type FilterOp,
 } from '@surface/domain';
 import { Issue } from '@surface/domain/model';
 import { encodeNdjsonLine } from '@surface/sync-protocol';
@@ -31,11 +29,18 @@ import { GROUPS_ALIAS, rowsWhere, selectRows } from '../src/sync/bootstrap.js';
 import { clientRow, syncRegistry } from '../src/sync/registry.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { createTestDatabase, type TestDatabase } from './db.js';
-
-type FieldName = keyof typeof ISSUE_FILTER_FIELDS;
-const FIELD_NAMES = Object.keys(ISSUE_FILTER_FIELDS).filter(
-  (name): name is FieldName => name in ISSUE_FILTER_FIELDS,
-);
+import {
+  createFilterGenerator,
+  DAYS,
+  ESTIMATES,
+  FIELD_NAMES,
+  INSTANTS,
+  pick,
+  PRIORITIES,
+  SAMPLE_SHAPE_MINIMUM,
+  sampleShape,
+  TEXTS,
+} from './issue-filter-generator.js';
 
 const issueModel = syncRegistry({ includeFixtures: false }).models.find((m) => m.name === 'Issue');
 if (issueModel === undefined) throw new Error('The registry has no Issue model');
@@ -67,77 +72,8 @@ const ZONES = [
   'Pacific/Pago_Pago',
 ];
 
-// ── Value pools: rows and filters draw from the same values so filters hit ───
+// ── Value pools and the filter generator: `issue-filter-generator.ts` ───────
 
-/** Titles are 1–255 characters (the `issues_title_check`). */
-const TEXTS = [
-  'Bug',
-  'bug',
-  'BUG fix',
-  'İstanbul',
-  'istanbul',
-  'ΟΔΟΣ',
-  'οδος',
-  'Straße',
-  'STRASSE',
-  '100% _done_ \\o/',
-  'naïve',
-  'nai\u0308ve',
-  '😀 emoji',
-  'ǅungla',
-];
-const CONTAINS = [
-  '',
-  'bug',
-  'BUG',
-  'İ',
-  'i\u0307',
-  'ος',
-  'σ',
-  'ss',
-  'ß',
-  '%',
-  '_',
-  '\\',
-  'e\u0308',
-  '😀',
-  'ǆ',
-];
-const INSTANTS = [
-  '2026-03-08T06:59:59.999Z',
-  '2026-03-08T07:00:00.000Z',
-  '2026-03-08T07:00:00.001Z',
-  '2026-03-29T00:59:59.999Z',
-  '2026-03-29T01:00:00.000Z',
-  '2026-03-22T07:00:00.000Z',
-  '2028-02-29T12:00:00.000Z',
-  '1999-12-31T23:59:59.999Z',
-];
-const INSTANT_FILTER_VALUES = [
-  ...INSTANTS,
-  '2026-03-08T01:59:59.999-05:00',
-  '2026-03-08T02:00:00+00:00',
-  '-P14D',
-  '-PT1M',
-  'P1W',
-  '-P1DT2H',
-  'P0D',
-];
-const DAYS = [
-  '2026-02-28',
-  '2026-03-07',
-  '2026-03-08',
-  '2026-03-09',
-  '2026-03-21',
-  '2026-03-22',
-  '2026-03-23',
-  '2028-02-29',
-  '2026-12-31',
-];
-const DAY_FILTER_VALUES = [...DAYS, '-P1D', 'P0D', 'P1D', '-P2W', 'P1W'];
-const PRIORITIES = [0, 1, 2, 3, 4];
-const ESTIMATES = [0, 1, 2, 3, 5, 8, 21];
-const NUMBER_FILTER_VALUES = [...PRIORITIES, ...ESTIMATES, -0, 2.5, -1, 0.1, 2 ** 53, 12, 25];
 const ISSUE_ENUM_VALUES: readonly string[] =
   ISSUE_FILTER_FIELDS['status.category'].type === 'enum'
     ? ISSUE_FILTER_FIELDS['status.category'].values
@@ -162,7 +98,6 @@ interface Seed {
 }
 
 const orNull = <T>(arb: fc.Arbitrary<T>) => fc.option(arb, { nil: null, freq: 4 });
-const pick = <T>(values: readonly T[]) => fc.constantFrom(...values);
 
 const seedArb: fc.Arbitrary<Seed> = fc.record({
   // A SEC issue now and then: the actor never holds it, but compiled filters must agree on it.
@@ -190,58 +125,13 @@ const seedArb: fc.Arbitrary<Seed> = fc.record({
 
 const seedsArb = fc.array(seedArb, { maxLength: 25 });
 
-/** The ids a reference filter names: those of its own kind, so most filters hit some rows. */
-const REF_POOLS: Partial<Record<FieldName, readonly string[]>> = {
+const { filterArb } = createFilterGenerator({
   team: [ENG, SEC],
   status: [...engWorkflow.statuses, ...secWorkflow.statuses].map((s) => s.id),
   assignee: USERS,
   creator: USERS,
   labels: LABELS,
-};
-
-function scalarArb(field: FieldName, op: FilterOp): fc.Arbitrary<string | number> {
-  const def = ISSUE_FILTER_FIELDS[field];
-  switch (def.type) {
-    case 'text':
-      return op === 'contains' ? pick(CONTAINS) : pick(TEXTS);
-    case 'enum':
-      return pick(def.values);
-    case 'number':
-      return pick(NUMBER_FILTER_VALUES);
-    case 'instant':
-      return pick(INSTANT_FILTER_VALUES);
-    case 'day':
-      return pick(DAY_FILTER_VALUES);
-    case 'ref':
-    case 'refs':
-      return fc.oneof(
-        pick(REF_POOLS[field] ?? []),
-        fc.constant('me'),
-        fc.constant(USERS[1].toUpperCase()),
-      );
-  }
-}
-
-const conditionArb: fc.Arbitrary<Filter> = pick(FIELD_NAMES).chain((field) =>
-  pick(OPS_BY_TYPE[ISSUE_FILTER_FIELDS[field].type]).chain((op): fc.Arbitrary<Filter> => {
-    if (op === 'exists') return fc.boolean().map((value) => ({ field, op, value }));
-    if (op === 'in' || op === 'nin') {
-      return fc
-        .array(scalarArb(field, op), { maxLength: 4 })
-        .map((vs) => ({ field, op, value: vs.filter((v) => typeof v !== 'boolean') }));
-    }
-    return scalarArb(field, op).map((value) => ({ field, op, value }));
-  }),
-);
-
-const filterArb: fc.Arbitrary<Filter> = fc.letrec<{ node: Filter }>((tie) => ({
-  node: fc.oneof(
-    { depthSize: 'small', withCrossShrink: true },
-    conditionArb,
-    fc.array(tie('node'), { maxLength: 3 }).map((and) => ({ and })),
-    fc.array(tie('node'), { maxLength: 3 }).map((or) => ({ or })),
-  ),
-})).node;
+});
 
 const ctxArb: fc.Arbitrary<FilterContext> = pick(ZONES).map((timeZone) => ({
   now: NOW,
@@ -399,6 +289,7 @@ async function withIssues<T>(
 describe('Issue filter conformance (AC-11)', () => {
   it('gives identical results on the client and in SQL for 1,500 generated Issue filters', async () => {
     let filters = 0;
+    const sample: Filter[] = [];
     let selective = 0; // matched some rows but not all: guards against a vacuous test
     const fieldsHit = new Set<string>();
     const visit = (f: Filter) => {
@@ -420,6 +311,7 @@ describe('Issue filter conformance (AC-11)', () => {
                 expected,
               );
               visit(f);
+              sample.push(f);
               filters += 1;
               if (expected.length > 0 && expected.length < stored.length) selective += 1;
             }
@@ -430,6 +322,11 @@ describe('Issue filter conformance (AC-11)', () => {
     expect(filters).toBeGreaterThanOrEqual(1_500);
     expect(selective / filters).toBeGreaterThan(0.25);
     expect([...fieldsHit].sort()).toEqual([...FIELD_NAMES].sort());
+    // SPEC-021 §3.11 item 11 (AC-24): the filters just compared reach 3 levels of groups and put
+    // chip-shaped conditions (the `or` of "no value" and values) inside `or` groups.
+    const shape = sampleShape(sample);
+    expect(shape.maxGroupDepth).toBeGreaterThanOrEqual(SAMPLE_SHAPE_MINIMUM.groupDepth);
+    expect(shape.chipInOrTrees).toBeGreaterThanOrEqual(SAMPLE_SHAPE_MINIMUM.chipInOrTrees);
   });
 
   it('agrees on hand-picked edge cases of the Issue fields', async () => {
