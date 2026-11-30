@@ -1,6 +1,8 @@
 import { Columns3, List, SlidersHorizontal } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { cx } from '../../internal/cx.js';
+import { ariaKeyShortcuts } from '../../keys.js';
+import { usePlatform } from '../../platform.js';
 import { Button, type ButtonProps } from '../Button/Button.js';
 import type { DisplayLayout } from '../DisplayOptions/DisplayOptions.js';
 import { IconButton } from '../IconButton/IconButton.js';
@@ -11,6 +13,7 @@ import styles from './ViewToolbar.module.css';
 export type ViewToolbarProps = {
   /** The Filter button and its chips, and Save view: PLAN-021 S13 fills this slot. Empty here. */
   filter?: ReactNode;
+  /** The layout on screen, not the saved one (E16: a saved board shows as a list when narrow). */
   layout: DisplayLayout;
   onLayoutChange: (layout: DisplayLayout) => void;
   /** Below 768 px the board isn't offered, so the layout toggle is hidden (SPEC-020 §3.2). */
@@ -51,8 +54,10 @@ export function ViewToolbar({
   displayButtonRef,
   className,
 }: ViewToolbarProps) {
+  const platform = usePlatform();
+  const layoutKeys = ariaKeyShortcuts('Mod+B', platform);
   return (
-    <div role="toolbar" aria-label="View options" className={cx(styles.root, className)}>
+    <div role="group" aria-label="View options" className={cx(styles.root, className)}>
       {filter}
       {!narrow && (
         <div role="group" aria-label="Layout" className={styles.layout}>
@@ -61,6 +66,7 @@ export function ViewToolbar({
               size="sm"
               icon={<List />}
               aria-label="List layout"
+              aria-keyshortcuts={layoutKeys}
               aria-pressed={layout === 'list'}
               className={styles.toggle}
               onClick={() => {
@@ -73,6 +79,7 @@ export function ViewToolbar({
               size="sm"
               icon={<Columns3 />}
               aria-label="Board layout"
+              aria-keyshortcuts={layoutKeys}
               aria-pressed={layout === 'board'}
               className={styles.toggle}
               onClick={() => {

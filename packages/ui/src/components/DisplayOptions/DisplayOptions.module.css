@@ -98,3 +98,21 @@
   padding-top: var(--space-8);
   border-top: var(--hairline) solid var(--border-hairline);
 }
+
+/* aria-disabled keeps the reverse button focusable, so its reason can be reached; IconButton only
+   styles :disabled, so look disabled here. The doubled class outranks IconButton's hover rule. */
+.reverse[aria-disabled='true'] {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.reverse.reverse[aria-disabled='true']:hover,
+.reverse.reverse[aria-disabled='true']:active {
+  background: transparent;
+  color: var(--text-disabled);
+}
+
+.reverse[aria-pressed='true']:not([aria-disabled='true']) {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}

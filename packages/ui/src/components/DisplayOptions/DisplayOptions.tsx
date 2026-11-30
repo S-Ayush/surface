@@ -29,6 +29,10 @@ export type DisplayProperty = {
 };
 
 export type DisplayOptionsProps = {
+  /**
+   * The layout on screen, not the saved one: below 768 px a saved `board` shows as a list, so the
+   * page passes `list` then (SPEC-020 §3.2 item 5, E16). It decides the Columns and Rows names.
+   */
   layout: DisplayLayout;
   onLayoutChange: (layout: DisplayLayout) => void;
   /** Below 768 px Layout and Display properties are hidden (SPEC-020 §7.3). */
@@ -153,6 +157,7 @@ export function DisplayOptions({
         <Tooltip content={reverseDisabled ? REVERSE_DISABLED_REASON : 'Reverse order'}>
           <IconButton
             size="sm"
+            className={styles.reverse}
             icon={<ArrowDownUp />}
             aria-label="Reverse order"
             aria-pressed={reversed}
