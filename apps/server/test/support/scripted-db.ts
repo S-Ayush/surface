@@ -4,7 +4,7 @@
  *
  * - `scriptedDb` keeps rows per table (keyed by DB column) and answers the single-table
  *   statements the repo sends: select, insert, update and delete, each with a `where` on one
- *   column by `= $n` or `= ANY($n::uuid[])`, with `for update` or `for share`; plus the sync lock,
+ *   column by `= $n` or `= ANY($n::uuid[])`, with any row lock (`for update`, `no key update`, `share`, `key share`); plus the sync lock,
  *   `sync_state` and `sync_log`. (PLAN-011 S1, moved here in S3.)
  * - `recordingDb` answers each statement with whatever `answer` returns, for helpers whose SQL is
  *   more than one table or one condition.
@@ -88,7 +88,7 @@ export function scriptedDb(
       if (text.startsWith('insert into "sync_log"')) return answer([]);
 
       let m =
-        /^select (.*?) from "(\w+)" where (.*?)( order by (?:"\w+"\."(\w+)" IS NULL, )?"\w+"\."id" asc)?( for (?:update|share))?$/.exec(
+        /^select (.*?) from "(\w+)" where (.*?)( order by (?:"\w+"\."(\w+)" IS NULL, )?"\w+"\."id" asc)?( for (?:update|share|no key update|key share))?$/.exec(
           text,
         );
       if (m) {

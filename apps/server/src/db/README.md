@@ -58,5 +58,5 @@ insert takes `FOR KEY SHARE` on the team row through its `team_id` foreign key (
 and the assignee user), and `FOR UPDATE` conflicts with that, which deadlocked an edit holding
 issue X with a `label.delete` holding the team row (PLAN-022 S1,
 `tests/sync-sim/test/bulk-real-server.int.test.ts`). `FOR NO KEY UPDATE` still serialises team-row
-writers with each other and with `FOR SHARE` readers. **Named gap:** a team delete, or a change of
+writers with each other and with `FOR SHARE` readers. Note that `repo.update('Team', …)` selects the row `FOR UPDATE` (`sync/repo.ts`, for every model), so `team.update`, `team.updateAutomations`, `team.setEstimates` and `team.setDefaultStatus` still hold it that way while they write; waiting for the edits' key shares cannot form a cycle while those writers hold no other contended row and nothing takes `FOR SHARE` on a team row after a foreign-key key share (traced by reading, not run on Postgres; see PLAN-022 S1 "As built"). **Named gap:** a team delete, or a change of
 a team's unique key, takes `FOR UPDATE` implicitly and must take no issue lock after the team row.

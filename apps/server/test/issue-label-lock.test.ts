@@ -48,32 +48,35 @@ import {
 import type { Repo } from '../src/sync/repo.js';
 import { ADA_ACTOR, memoryIssues, NOW } from './support/memory-issues.js';
 
-type Mode = 'keyShare' | 'noKeyUpdate' | 'update';
+type Mode = 'keyShare' | 'share' | 'noKeyUpdate' | 'update';
 
 class Deadlock extends Error {}
 
-const STRENGTH: Record<Mode, number> = { keyShare: 0, noKeyUpdate: 1, update: 2 };
-
 /**
- * Postgres' row-lock conflicts for these modes: FOR UPDATE conflicts with everything, FOR NO KEY
- * UPDATE only with itself and FOR UPDATE (not with FOR KEY SHARE, which a foreign-key check takes),
- * and FOR KEY SHARE only with FOR UPDATE.
+ * Postgres' row-level lock conflict table (the explicit locking chapter): FOR KEY SHARE conflicts
+ * only with FOR UPDATE; FOR SHARE with FOR NO KEY UPDATE and FOR UPDATE; FOR NO KEY UPDATE with
+ * FOR SHARE, itself and FOR UPDATE; FOR UPDATE with all four.
  */
-function conflicts(a: Mode, b: Mode): boolean {
-  if (a === 'update' || b === 'update') return true;
-  return a === 'noKeyUpdate' && b === 'noKeyUpdate';
-}
+const CONFLICTS: Record<Mode, readonly Mode[]> = {
+  keyShare: ['update'],
+  share: ['noKeyUpdate', 'update'],
+  noKeyUpdate: ['share', 'noKeyUpdate', 'update'],
+  update: ['keyShare', 'share', 'noKeyUpdate', 'update'],
+};
+
+const conflicts = (a: Mode, b: Mode): boolean => CONFLICTS[a].includes(b);
 
 /** Row locks as Postgres takes them for these modes. */
 class Locks {
-  readonly #held = new Map<string, Map<number, Mode>>();
+  /** A transaction keeps every mode it took on a row: FOR SHARE then FOR NO KEY UPDATE is both. */
+  readonly #held = new Map<string, Map<number, Set<Mode>>>();
   readonly #waiting = new Map<number, string>();
   readonly #wakers = new Set<() => void>();
 
   #blockers(tx: number, row: string, mode: Mode): number[] {
-    const holders = this.#held.get(row) ?? new Map<number, Mode>();
+    const holders = this.#held.get(row) ?? new Map<number, Set<Mode>>();
     return [...holders].flatMap(([other, held]) =>
-      other !== tx && conflicts(mode, held) ? [other] : [],
+      other !== tx && [...held].some((h) => conflicts(mode, h)) ? [other] : [],
     );
   }
 
@@ -98,9 +101,8 @@ class Locks {
       await new Promise<void>((resolve) => this.#wakers.add(resolve));
     }
     this.#waiting.delete(tx);
-    const holders = this.#held.get(row) ?? new Map<number, Mode>();
-    const own = holders.get(tx);
-    if (own === undefined || STRENGTH[own] < STRENGTH[mode]) holders.set(tx, mode);
+    const holders = this.#held.get(row) ?? new Map<number, Set<Mode>>();
+    holders.set(tx, (holders.get(tx) ?? new Set<Mode>()).add(mode));
     this.#held.set(row, holders);
   }
 
@@ -140,6 +142,74 @@ describe('the lock model (PLAN-022 S1, SPEC-022 §5)', () => {
 
   it('finds no cycle when the writer takes the team row FOR NO KEY UPDATE', async () => {
     expect(await cycle('noKeyUpdate')).toBe('finished');
+  });
+
+  /**
+   * `repo.update('Team', …)` runs `SELECT … FOR UPDATE` after the handler's `FOR NO KEY UPDATE`
+   * (`sync/repo.ts` `change()`), so a team writer raises its lock while an edit may hold the team
+   * row's `FOR KEY SHARE` (its history insert's foreign key). The writer then waits for that edit.
+   * It is safe when the edit never waits for the writer: these are the two shapes that would not be.
+   */
+  async function raise(waitsFor: (locks: Locks, tx: number) => Promise<void>) {
+    const locks = new Locks();
+    // The edit (tx 1) holds the team row's key share; the writer (tx 2) holds NO KEY UPDATE.
+    await locks.acquire(1, 'team:T', 'keyShare');
+    await locks.acquire(2, 'team:T', 'noKeyUpdate');
+    // `setDefaultStatus` also holds the status `FOR KEY SHARE` (a re-read, SPEC-010 §4.4).
+    await locks.acquire(2, 'status:S', 'keyShare');
+    const raised = locks.acquire(2, 'team:T', 'update').catch((error: unknown) => error);
+    await settle();
+    let edit: 'deadlock' | 'finished' = 'finished';
+    try {
+      await Promise.race([waitsFor(locks, 1), raised.then(() => undefined)]);
+    } catch (error) {
+      if (!(error instanceof Deadlock)) throw error;
+      edit = 'deadlock';
+    }
+    locks.release(1);
+    const writer = await raised;
+    locks.release(2);
+    return { edit, writer: writer instanceof Deadlock ? 'deadlock' : 'finished' };
+  }
+
+  it('lets a writer raise its team lock to FOR UPDATE when the edit then needs only a key share of a status the writer re-read', async () => {
+    const result = await raise((locks, tx) => locks.acquire(tx, 'status:S', 'keyShare'));
+    expect(result).toEqual({ edit: 'finished', writer: 'finished' });
+  });
+
+  it('deadlocks if a transaction holding the team key share then asked for FOR SHARE on that team (no path does)', async () => {
+    // `issue.create` and the auto jobs take the team FOR SHARE before anything else, so the
+    // key share a history insert takes always comes after it, never before.
+    const result = await raise((locks, tx) => locks.acquire(tx, 'team:T', 'share'));
+    expect(result.edit === 'deadlock' || result.writer === 'deadlock').toBe(true);
+  });
+
+  it('deadlocks if a transaction holding the team key share then asked for FOR UPDATE on a status the writer holds (no path does)', async () => {
+    // Status writers take the team row first; an edit takes only key shares of a status.
+    const locks = new Locks();
+    await locks.acquire(1, 'team:T', 'keyShare');
+    await locks.acquire(2, 'team:T', 'noKeyUpdate');
+    await locks.acquire(2, 'status:S', 'update');
+    const raised = locks.acquire(2, 'team:T', 'update').catch((error: unknown) => error);
+    await settle();
+    const edit = locks.acquire(1, 'status:S', 'keyShare').catch((error: unknown) => error);
+    await settle();
+    const outcomes = await Promise.race([raised, edit]);
+    expect(outcomes).toBeInstanceOf(Deadlock);
+    locks.release(1);
+    locks.release(2);
+  });
+
+  it('finishes when SHARE comes first and the key share after, as issue.create takes them', async () => {
+    const locks = new Locks();
+    await locks.acquire(1, 'team:T', 'share');
+    await locks.acquire(1, 'team:T', 'keyShare');
+    const writer = locks.acquire(2, 'team:T', 'noKeyUpdate');
+    await settle();
+    locks.release(1);
+    await writer;
+    await locks.acquire(2, 'team:T', 'update');
+    locks.release(2);
   });
 
   it('still serialises two writers of the same team row', async () => {
