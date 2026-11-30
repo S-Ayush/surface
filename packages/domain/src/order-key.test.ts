@@ -12,6 +12,7 @@ import {
   JITTER_LENGTH,
   keyBefore,
   keyBetween,
+  keysBetween,
 } from './order-key.js';
 
 /** Byte order, the order of `COLLATE "C"` (keys are ASCII). */
@@ -143,5 +144,87 @@ describe('jitter', () => {
     const base = '0190f0c0-0000-7000-8000-00000000000';
     const jitters = new Set('0123456789abcdef'.split('').map((c) => jitterFromId(base + c)));
     expect(jitters.size).toBe(16);
+  });
+});
+
+describe('keysBetween (SPEC-020 §4.2)', () => {
+  /** Every valid key of exactly three characters, ascending: a brute-force check of the counting. */
+  const threeChars: string[] = [];
+  for (const a of DIGITS) {
+    for (const b of DIGITS) {
+      for (const c of DIGITS) {
+        const key = a + b + c;
+        if (isFractionalKey(key)) threeChars.push(key);
+      }
+    }
+  }
+  threeChars.sort();
+
+  it('indexes the keys of a length exactly like brute-force enumeration', () => {
+    const pairs: [string | null, string | null][] = [
+      [null, null],
+      ['a0', 'a1'],
+      ['Zz', 'a0'],
+      ['a0', 'a2'],
+      [null, 'a0'],
+      ['b00', null],
+      ['a1', 'b00'],
+      ['Yzz', 'Z0'],
+    ];
+    let compared = 0;
+    for (const [lo, hi] of pairs) {
+      for (const pick of ['top', 'bottom'] as const) {
+        const source = pick === 'top' ? (bound: number) => bound - 1 : () => 0;
+        const keys = keysBetween(lo, hi, 5, 3, source);
+        const length = keys[0]?.length ?? 0;
+        expect(keys.every((k) => k.length === length)).toBe(true);
+        if (length !== 3) continue;
+        const inside = threeChars.filter((k) => (lo === null || k > lo) && (hi === null || k < hi));
+        // Floyd with a constant-top source takes the top n indexes; with 0 it takes 0 and the top n-1.
+        const expected = pick === 'top' ? inside.slice(-5) : [inside[0] ?? '', ...inside.slice(-4)];
+        expect(keys, `${lo}..${hi} ${pick}`).toEqual(expected);
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(6);
+  });
+
+  it('gives the scripted keys for a scripted source', () => {
+    // Between a0 and a1 the keys are a0 followed by 1-z, indexed 0 to 60.
+    expect(keysBetween('a0', 'a1', 1, 128, () => 0)).toEqual(['a01']);
+    expect(keysBetween('a0', 'a1', 1, 128, (bound) => bound - 1)).toEqual(['a0z']);
+    expect(keysBetween('a0', 'a1', 2, 128, (bound) => bound - 1)).toEqual(['a0y', 'a0z']);
+  });
+
+  it('takes the shortest length with room for 4n keys, else for n, else over the limit', () => {
+    // 61 keys of three characters sit between a0 and a1: 4 * 15 = 60 fit, 4 * 16 does not.
+    expect(keysBetween('a0', 'a1', 15, 128, () => 0).every((k) => k.length === 3)).toBe(true);
+    expect(keysBetween('a0', 'a1', 16, 128, () => 0).every((k) => k.length === 4)).toBe(true);
+    // Limit 3: 4n is out of reach but n fits, so the fallback stays at three characters.
+    expect(keysBetween('a0', 'a1', 16, 3, (b) => b - 1).every((k) => k.length === 3)).toBe(true);
+    // The cap fallback: neighbours that already use the limit, so the keys go over it.
+    const lo = `a0${'z'.repeat(10)}`;
+    const keys = keysBetween(lo, 'a1', 3, 8, (b) => b - 1);
+    expect(keys.every((k) => k.length > 8)).toBe(true);
+    expectStrictOrder([lo, ...keys, 'a1']);
+  });
+
+  it('handles open bounds and the reserved smallest key', () => {
+    expectStrictOrder(keysBetween(null, null, 10, 128, (b) => b - 1));
+    const smallest = `A${'0'.repeat(25)}1`;
+    const keys = keysBetween(null, smallest, 4, 128, () => 0);
+    expect(keys).toHaveLength(4);
+    for (const key of keys) {
+      expect(isFractionalKey(key)).toBe(true);
+      expect(key < smallest).toBe(true);
+    }
+  });
+
+  it('returns nothing for n = 0 and refuses bad input', () => {
+    expect(keysBetween('a0', 'a1', 0, 128, () => 0)).toEqual([]);
+    expect(() => keysBetween('a1', 'a0', 1, 128, () => 0)).toThrow(/sort before/);
+    expect(() => keysBetween('a0', 'a0', 1, 128, () => 0)).toThrow(/sort before/);
+    expect(() => keysBetween('a00', 'a1', 1, 128, () => 0)).toThrow(/end in 0/);
+    expect(() => keysBetween('a0', 'a1', 1, 128, () => 99_999)).toThrow(/random source/);
   });
 });

@@ -36,3 +36,6 @@ export * from './issue-filter.js';
 export * from './view-state-keys.js';
 export * from './view-state.js';
 export * from './completed-window.js';
+export * from './move-anchors.js';
+export * from './move-skips.js';
+export * from './move-undo.js';
