@@ -33,3 +33,6 @@ export * from './issue-history.js';
 export * from './activity-line.js';
 export * from './attachment.js';
 export * from './issue-filter.js';
+export * from './view-state-keys.js';
+export * from './view-state.js';
+export * from './completed-window.js';
