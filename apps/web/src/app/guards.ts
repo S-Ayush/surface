@@ -1,6 +1,7 @@
 // Route guards (SPEC-005 §3): setup incomplete → /setup; signed out → /login?next=…; admin-only
 // routes for Members → not-found (never revealing they exist). "Store not ready" is not a
 // redirect: the shell renders with a bootstrap progress bar (app/ShellRoute.tsx).
+import { PREFILL_URL_MAX_LENGTH } from '@surface/domain';
 
 /** Who may open a route (checked before it loads). Admin-only pages check `adminAccess`. */
 export type Access =
@@ -31,6 +32,13 @@ export const HOME = '/';
 export const LOGIN = '/login';
 export const SETUP = '/setup';
 
+/**
+ * The longest `next` kept, measured on the raw path and query: every link the copy command can
+ * make (PREFILL_URL_MAX_LENGTH, SPEC-023 §3.9 item 6) survives sign-in. A reading of SPEC-005 §3,
+ * which sets no limit. Longer hand-made links open Home after sign-in.
+ */
+export const NEXT_MAX_LENGTH = PREFILL_URL_MAX_LENGTH;
+
 const isControl = (char: string) => {
   const code = char.charCodeAt(0);
   return code < 0x20 || code === 0x7f;
@@ -49,7 +57,8 @@ const isLoginPage = (address: string) => {
  * which browsers treat as another origin), without control characters, and not a login page.
  */
 export function safeNext(raw: string | null | undefined): string | null {
-  if (raw === null || raw === undefined || raw.length === 0 || raw.length > 2048) return null;
+  if (raw === null || raw === undefined || raw.length === 0 || raw.length > NEXT_MAX_LENGTH)
+    return null;
   if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null;
   if ([...raw].some(isControl)) return null;
   if (isLoginPage(raw)) return null;

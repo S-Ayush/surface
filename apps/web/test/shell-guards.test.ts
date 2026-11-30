@@ -1,7 +1,14 @@
 // SPEC-005 AC-15 (unit part; the e2e is held): incomplete setup → /setup; signed out →
 // /login?next=, and back to `next` after login; a Member on an admin route sees not-found.
 import { describe, expect, it } from 'vitest';
-import { adminAccess, guard, loginFor, safeNext, type GuardState } from '../src/app/guards.js';
+import {
+  adminAccess,
+  guard,
+  loginFor,
+  NEXT_MAX_LENGTH,
+  safeNext,
+  type GuardState,
+} from '../src/app/guards.js';
 
 const state = (overrides: Partial<GuardState> = {}): GuardState => ({
   setupComplete: true,
@@ -88,10 +95,22 @@ describe('next targets stay in the app', () => {
       '/Login?next=/x',
       '/login?next=/x',
       '/login/check-email',
-      `/${'a'.repeat(2048)}`,
+      `/${'a'.repeat(NEXT_MAX_LENGTH)}`,
     ]) {
       expect(safeNext(bad)).toBeNull();
     }
     expect(loginFor('//evil.example')).toBe('/login');
+  });
+
+  // SPEC-005 §3 (a reading, not a user decision): every pre-filled link the copy command can make
+  // survives sign-in, measured on the raw path and query.
+  it('keeps a next address of up to NEXT_MAX_LENGTH characters, and drops one longer', () => {
+    const at = `/new?description=${'x'.repeat(NEXT_MAX_LENGTH - '/new?description='.length)}`;
+    expect(at.length).toBe(NEXT_MAX_LENGTH);
+    expect(safeNext(at)).toBe(at);
+    expect(safeNext(`${at.slice(0, -1)}`)).toBe(at.slice(0, -1));
+    expect(safeNext(`${at}x`)).toBeNull();
+    expect(loginFor(at)).toBe(`/login?next=${encodeURIComponent(at)}`);
+    expect(loginFor(`${at}x`)).toBe('/login');
   });
 });

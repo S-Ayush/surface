@@ -242,3 +242,25 @@ describe('prefillUrl leaves out what would not apply', () => {
     expect(link?.url).toBe('https://x.test/team/ENG/new?title=x');
   });
 });
+
+describe('names that cannot be told apart, and text that could mislead (PLAN-023 S26)', () => {
+  it('drops a label name that two of the team labels share, not falling to a workspace label', () => {
+    const store = {
+      ...WORKSPACE,
+      labels: [
+        ...WORKSPACE.labels,
+        { id: 'l-a', teamId: 't-eng', name: 'Dup', archived: false, isGroup: false },
+        { id: 'l-b', teamId: 't-eng', name: 'Dup', archived: false, isGroup: false },
+        { id: 'l-w', teamId: null, name: 'Dup', archived: false, isGroup: false },
+      ],
+    };
+    const r = parsePrefillParams('labels=Dup', store, 'ENG');
+    expect(r.labelIds).toEqual([]);
+    expect(r.dropped).toEqual(['label "Dup"']);
+  });
+
+  it('quotes link text without direction, zero-width and line-separator characters, keeping joiners', () => {
+    const r = parse('assignee=a\u202Eb\u200Bc\u2028d\u2066e\uFEFFf\u200D\u200Cg');
+    expect(r.dropped).toEqual(['assignee "abcdef\u200D\u200Cg"']);
+  });
+});

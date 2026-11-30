@@ -38,10 +38,34 @@ import type { ScreenId } from './screens.js';
 import { SETTINGS, type SettingsSection } from './settings.js';
 import { ShellRoute } from './ShellRoute.js';
 
-export type RouterContext = { readonly app: AppModel };
+export type RouterContext = {
+  readonly app: AppModel;
+  /**
+   * The address as typed, from the router's history. The router's own location rewrites queries
+   * (repeated keys become JSON, `1.0` becomes `1`), which a pre-filled link must not suffer.
+   */
+  readonly address: { read(): string | undefined };
+};
 
 /** Auth could not be loaded; the root error page says so (AppErrorPage). */
 export class AuthUnavailableError extends Error {}
+
+function rawAddress(context: RouterContext, location: ParsedLocation) {
+  const typed = context.address.read();
+  // Only when it is the same page (a redirect in flight may leave history one step behind).
+  const path = typed !== undefined && sameRoute(typed, location.pathname) ? typed : location.href;
+  const query = path.split('#', 1)[0]?.split('?').slice(1).join('?') ?? '';
+  return { path, next: new URLSearchParams(query).get('next') };
+}
+
+const sameRoute = (address: string, pathname: string) => {
+  const own = address.split(/[?#]/, 1)[0] ?? '';
+  try {
+    return decodeURI(own).toLowerCase() === pathname.toLowerCase();
+  } catch {
+    return false;
+  }
+};
 
 function guarded(access: Access) {
   return async ({ context, location }: { context: RouterContext; location: ParsedLocation }) => {
@@ -49,8 +73,9 @@ function guarded(access: Access) {
     if (snapshot.status !== 'ready') throw new AuthUnavailableError(snapshot.status);
     const result = guard(
       access,
-      // The raw query value: `next` is checked by safeNext, not by the router's JSON parsing.
-      { path: location.href, next: new URLSearchParams(location.searchStr).get('next') },
+      // The address as typed, and `next` read from it: safeNext checks the raw text, not what the
+      // router's JSON parsing made of it.
+      rawAddress(context, location),
       {
         setupComplete: snapshot.capabilities.setupComplete,
         signedIn: snapshot.session !== null,
@@ -413,7 +438,15 @@ export type RouterEnvironment = {
 };
 
 export function createAppRouter(app: AppModel, options: RouterEnvironment = {}) {
-  return createRouter({ routeTree, context: { app }, scrollRestoration: true, ...options });
+  const address: RouterContext['address'] = { read: () => undefined };
+  const router = createRouter({
+    routeTree,
+    context: { app, address },
+    scrollRestoration: true,
+    ...options,
+  });
+  address.read = () => router.history.location.href;
+  return router;
 }
 
 declare module '@tanstack/react-router' {

@@ -14,11 +14,13 @@ import {
   buttonNamed,
   BOB,
   ComposerApp,
+  DES,
   dialogNamed,
   draftRow,
   ENG,
   ENG_TODO,
   LABEL_BUG,
+  LABEL_DUP_DES,
   LABEL_FRONTEND,
   mountComposer,
   titleInput,
@@ -26,7 +28,7 @@ import {
 } from './composer-harness.js';
 import { inAct, keydown, setValue } from './issue-fixtures.js';
 import { REPLACE_FOR_LINK } from '../src/features/issues/IssuesHost.js';
-import { prefillDescription } from '../src/features/issues/prefill.js';
+import { prefillDescription, prefillRequest } from '../src/features/issues/prefill.js';
 
 vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
 
@@ -124,7 +126,6 @@ describe('a pre-filled link opens the composer (AC-20)', () => {
     await openLink(app, '/new?title=First');
     await setValue(titleInput(), 'Typed by hand');
     // A second link arrives (the route again, with its own query).
-    const { prefillRequest } = await import('../src/features/issues/prefill.js');
     await inAct(() => {
       prefillRequest.set({ search: '?title=Second', teamKey: undefined });
     });
@@ -166,6 +167,134 @@ describe('values that do not apply are named under the header', () => {
   it('a status of another team is dropped like an unknown one', async () => {
     await openLink(new ComposerApp(), '/team/ENG/new?title=x&status=Backlog,');
     expect(note()).toContain('status');
+  });
+});
+
+/** Lets the dispatcher's settled promises reach the host. */
+const flush = () => inAct(() => undefined).then(() => inAct(() => undefined));
+
+const pillOf = (name: string) =>
+  [...(composer()?.querySelectorAll('button') ?? [])].find((b) =>
+    b.textContent?.startsWith(`${name}:`),
+  );
+
+async function chooseTeam(name: string): Promise<void> {
+  const team = pillOf('Team');
+  if (team === undefined) throw new Error('no team pill');
+  await click(team);
+  const option = [...document.querySelectorAll('[role="option"]')].find((o) =>
+    o.textContent?.includes(name),
+  );
+  if (option === undefined) throw new Error(`no ${name} option`);
+  await click(option);
+}
+
+// SPEC-023 §3.9 item 5, AC-20: a composer opened from a link never owns the team's saved draft,
+// so nothing the user does in it (Create, switching teams, "Create more", a rejected create,
+// Discard) may delete or overwrite one, until it closes. Ordinary composers keep clearing theirs.
+describe('the team saved drafts stay (AC-20)', () => {
+  const eng = () => draftRow({ teamId: ENG, data: { title: 'Saved ENG' } });
+  const des = () => draftRow({ teamId: DES, data: { title: 'Saved DES' } });
+
+  it('Create leaves the team draft alone', async () => {
+    const drafts = [eng(), des()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=From+link');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create']);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('switching teams, then Create, leaves both teams drafts alone', async () => {
+    const drafts = [eng(), des()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=From+link');
+    await chooseTeam('Design');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create']);
+    expect(app.dispatched[0]?.input).toMatchObject({ team: DES });
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('"Create more", twice, leaves the drafts alone', async () => {
+    const drafts = [eng(), des()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=First');
+    await click(document.querySelector('button[role="switch"]') ?? document.body);
+    await click(buttonNamed('Create issue'));
+    expect(composer()).toBeDefined();
+    await setValue(titleInput(), 'Second');
+    await click(buttonNamed('Create issue'));
+    await setValue(titleInput(), 'Third');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create', 'issue.create', 'issue.create']);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('a rejected create that is restored is still a link composer: Create again keeps the drafts', async () => {
+    const drafts = [eng(), des()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=Rejected');
+    await click(buttonNamed('Create issue'));
+    app.dispatched[0]?.settle({
+      status: 'rejected',
+      error: { code: 'INVALID_INPUT', message: 'That status was deleted.' },
+    });
+    await flush();
+    await click(buttonNamed('Restore in composer'));
+    expect(titleInput().value).toBe('Rejected');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create', 'issue.create']);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('Discard sends nothing and keeps the drafts', async () => {
+    const drafts = [eng(), des()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=Gone');
+    await keydown(titleInput(), 'Escape');
+    await click(buttonNamed('Discard', dialogNamed('Save as draft?')));
+    expect(app.ops()).toEqual([]);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('Save asks before replacing the team draft, and Cancel keeps it', async () => {
+    const drafts = [eng()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=From+link');
+    await keydown(titleInput(), 'Escape');
+    await click(buttonNamed('Save', dialogNamed('Save as draft?')));
+    const ask = dialogNamed('Replace the ENG draft?');
+    expect(ask).toBeDefined();
+    await click(buttonNamed('Cancel', ask));
+    expect(app.ops()).toEqual([]);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('a second link replaces the first, asks first, and still leaves the drafts alone', async () => {
+    const drafts = [eng()];
+    const app = new ComposerApp({ drafts });
+    await openLink(app, '/team/ENG/new?title=First');
+    prefillRequest.set({ search: '?title=Second', teamKey: undefined });
+    await flush();
+    await click(buttonNamed('Replace', dialogNamed(REPLACE_FOR_LINK)));
+    expect(titleInput().value).toBe('Second');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create']);
+    expect(app.drafts.get()).toEqual(drafts);
+  });
+
+  it('an ordinary composer still clears its team draft when it creates', async () => {
+    const drafts = [eng()];
+    const app = new ComposerApp({ drafts });
+    mounted = await mountComposer(app, '/team/ENG/issues');
+    const m = mounted;
+    await inAct(() => {
+      m.commands().run('issue:create');
+    });
+    expect(titleInput().value).toBe('Saved ENG');
+    await click(buttonNamed('Create issue'));
+    expect(app.ops()).toEqual(['issue.create', 'draft.discard']);
   });
 });
 
@@ -287,6 +416,81 @@ describe('a private team the user is in (E21, AC-17)', () => {
   it('a member of the team is applied', async () => {
     await sec('title=x&assignee=ada');
     expect(note()).toBeUndefined();
+  });
+});
+
+/** The whole composer as the user sees it: every control's text, the title and the note. */
+const snapshot = () => ({
+  controls: [...(composer()?.querySelectorAll('button') ?? [])].map((b) => b.textContent),
+  title: titleInput().value,
+  note: note(),
+});
+
+async function snapshotOf(app: ComposerApp, path: string) {
+  await openLink(app, path);
+  const shot = snapshot();
+  mounted?.unmount();
+  mounted = undefined;
+  document.body.innerHTML = '';
+  return shot;
+}
+
+const unquoted = (text: string | null | undefined) => text?.replaceAll(/"[^"]*"/g, '""');
+
+// E21: a value the user can't see must leave the composer exactly as a value that doesn't exist
+// would; the link's own text is the only difference, and only inside the note's quotes.
+describe('a hidden value looks like a missing one (E21)', () => {
+  const sameButFor = (
+    hidden: ReturnType<typeof snapshot>,
+    missing: ReturnType<typeof snapshot>,
+  ) => {
+    expect(hidden.controls).toEqual(missing.controls);
+    expect(hidden.title).toBe(missing.title);
+    expect(unquoted(hidden.note)).toBe(unquoted(missing.note));
+  };
+  const sec = (options: ConstructorParameters<typeof ComposerApp>[0] = {}) =>
+    new ComposerApp({ privateTeam: true, ...options });
+
+  it('team: a private team the user is not in, against a key that does not exist', async () => {
+    const hidden = await snapshotOf(new ComposerApp(), '/team/SEC/new?title=x&priority=high');
+    const missing = await snapshotOf(new ComposerApp(), '/team/ZZZ/new?title=x&priority=high');
+    sameButFor(hidden, missing);
+    expect(hidden.note).toContain('team "SEC"');
+  });
+
+  it('status: one that belongs to another team, against one that does not exist', async () => {
+    const hidden = await snapshotOf(sec(), '/team/SEC/new?title=x&status=Triage');
+    const missing = await snapshotOf(sec(), '/team/SEC/new?title=x&status=Nope');
+    sameButFor(hidden, missing);
+    expect(hidden.note).toContain('status "Triage"');
+  });
+
+  it('assignee: a workspace member outside the team, against a name that does not exist', async () => {
+    const hidden = await snapshotOf(sec(), '/team/SEC/new?title=x&assignee=bob');
+    const missing = await snapshotOf(sec(), '/team/SEC/new?title=x&assignee=nobody');
+    sameButFor(hidden, missing);
+    expect(hidden.note).toContain('assignee "bob"');
+  });
+
+  it('labels: another team label, against one that does not exist', async () => {
+    const hidden = await snapshotOf(sec(), '/team/SEC/new?title=x&labels=Frontend');
+    const missing = await snapshotOf(sec(), '/team/SEC/new?title=x&labels=Nope');
+    sameButFor(hidden, missing);
+    expect(hidden.note).toContain('label "Frontend"');
+  });
+
+  it('labels: the same name in several teams applies the one in the link team and no other', async () => {
+    const app = sec({ dupLabels: true });
+    await openLink(app, '/team/DES/new?title=x&labels=Dup');
+    await click(buttonNamed('Create issue'));
+    expect(app.dispatched[0]?.input).toMatchObject({ labels: [LABEL_DUP_DES] });
+    mounted?.unmount();
+    mounted = undefined;
+    document.body.innerHTML = '';
+    // A team with none of its own: both are other teams' labels, so it drops like a missing one.
+    const hidden = await snapshotOf(sec({ dupLabels: true }), '/team/SEC/new?title=x&labels=Dup');
+    const missing = await snapshotOf(sec({ dupLabels: true }), '/team/SEC/new?title=x&labels=Nope');
+    sameButFor(hidden, missing);
   });
 });
 

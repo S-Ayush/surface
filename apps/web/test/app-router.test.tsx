@@ -210,3 +210,40 @@ describe('AC-15: route guards in the router', () => {
     expect(html).not.toContain('id="sidebar"');
   });
 });
+
+// SPEC-023 §3.9, SPEC-005 §3: a pre-filled link is read as typed. The router rewrites queries
+// (repeated keys, `1.0`, big numbers), so the guard and `next` use the history's raw address.
+describe('a pre-filled link keeps the address as typed through the guards', () => {
+  const ADDRESSES = [
+    '/new?title=A&title=B',
+    '/new?title=1.0',
+    '/new?title=123456789012345678901',
+    '/new?title=%22quoted%22&description=%7B%22a%22%3A1%7D',
+    '/new?title=a+b%2Bc',
+    '/new?title=100%',
+    '/new?title=x&__proto__=1',
+    '/team/ENG/new?title=1.0&label=a&label=b',
+  ];
+
+  it('signed out: the whole raw address goes to login in `next`, in one client-side redirect', async () => {
+    for (const address of ADDRESSES) {
+      const { href } = await open(address, client({}));
+      expect(href(), address).toBe(`/login?next=${encodeURIComponent(address)}`);
+    }
+  });
+
+  it('signed in: the login page sends the user back to the raw address', async () => {
+    const signedIn = client({ signedInAs: SESSION });
+    for (const address of ADDRESSES) {
+      const { router } = await open(`/login?next=${encodeURIComponent(address)}`, signedIn);
+      // The prefill page then replaces itself with the page underneath; the guard let it through.
+      expect(router.state.location.pathname, address).toBe(address.split('?')[0]);
+      expect(router.history.location.search, address).toBe(`?${address.split('?')[1] ?? ''}`);
+    }
+  });
+
+  it('signed in: the router history still holds the typed query', async () => {
+    const { router } = await open('/new?title=A&title=B&n=1.0', client({ signedInAs: SESSION }));
+    expect(router.history.location.search).toBe('?title=A&title=B&n=1.0');
+  });
+});

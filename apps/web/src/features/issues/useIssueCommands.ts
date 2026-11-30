@@ -154,14 +154,23 @@ export function useIssueCommands(
       if (current === undefined || store === null || me === undefined) return;
       const facts = readIssueFacts(store.pool, current.id);
       if (facts === undefined) return;
-      const description = current.description == null ? null : docToMarkdown(current.description);
+      let description: string | null = null;
+      let unreadable = false;
+      try {
+        description = current.description == null ? null : docToMarkdown(current.description);
+      } catch {
+        // A saved description that no longer matches the schema: the normal copy error, no crash.
+        unreadable = true;
+      }
       void runCopy(
-        planCreateUrlCopy(
-          readComposerWorld(store.pool, me, null, []),
-          facts,
-          description,
-          window.location.origin,
-        ),
+        unreadable
+          ? { ok: false, message: "This issue's description can't be read. Reload and try again." }
+          : planCreateUrlCopy(
+              readComposerWorld(store.pool, me, null, []),
+              facts,
+              description,
+              window.location.origin,
+            ),
         typeof navigator === 'undefined' ? undefined : navigator.clipboard,
       );
     },

@@ -80,14 +80,20 @@ interface Session {
   readonly draftTeamId: string | undefined;
   readonly titleError: string | undefined;
   readonly focusTitle: number;
+  /**
+   * Opened from a pre-filled link (SPEC-023 §3.9 item 5): the team's saved draft isn't this
+   * composer's, so creating never clears it. Carried through "Create more" and a restored rejection.
+   */
+  readonly fromLink: boolean;
 }
 
-const sessionOf = (adjusted: Adjusted, draftTeamId?: string): Session => ({
+const sessionOf = (adjusted: Adjusted, draftTeamId?: string, fromLink = false): Session => ({
   state: adjusted.state,
   note: droppedNote(adjusted.dropped),
   draftTeamId,
   titleError: undefined,
   focusTitle: 0,
+  fromLink,
 });
 
 function worldOf(store: SyncStore, me: string, homeTeamId: string | null, memberTeamIds: string[]) {
@@ -106,6 +112,8 @@ export function IssuesHost() {
     /** The note to show once replaced (a pre-filled link's "Not applied from the link"). */
     readonly note?: string | undefined;
     readonly question?: string;
+    /** The replacement comes from a link, or restores a create that came from one. */
+    readonly fromLink?: boolean;
   } | null>(null);
   /** The team whose saved draft **Save** would replace, while the replace prompt asks (§3.2). */
   const [clash, setClash] = useState<string | null>(null);
@@ -157,7 +165,7 @@ export function IssuesHost() {
 
   /** Opens the composer with a rejected create's input, asking first if it holds something else. */
   const restoreRejected = useCallback(
-    (input: unknown, reshow: () => void) => {
+    (input: unknown, reshow: () => void, fromLink = false) => {
       const w = readWorld();
       if (w === null) return;
       const adjusted = stateFromCreateInput(w, input);
@@ -167,10 +175,10 @@ export function IssuesHost() {
       }
       const now = current.current;
       if (now !== null && hasContent(now.state) && !sameContent(now.state, adjusted.state)) {
-        setReplacing({ adjusted, reshow });
+        setReplacing({ adjusted, reshow, fromLink });
         return;
       }
-      show(sessionOf(adjusted));
+      show(sessionOf(adjusted, undefined, fromLink));
     },
     [readWorld, show],
   );
@@ -191,7 +199,7 @@ export function IssuesHost() {
       }
       const session = prefillSession(w, prefillTeam(w, undefined)?.id, request);
       if (session === undefined) return noTeam();
-      const next = sessionOf({ state: session.state, dropped: [] });
+      const next = sessionOf({ state: session.state, dropped: [] }, undefined, true);
       const opened: Session = { ...next, note: session.note };
       const now = current.current;
       if (now !== null && hasContent(now.state) && !sameContent(now.state, opened.state)) {
@@ -200,6 +208,7 @@ export function IssuesHost() {
           reshow: () => undefined,
           note: opened.note,
           question: REPLACE_FOR_LINK,
+          fromLink: true,
         });
         return;
       }
@@ -313,14 +322,28 @@ export function IssuesHost() {
       });
       return;
     }
-    const adapter = draftAdapterFor(store);
-    adapter.discardComposer(team.id);
-    if (now.draftTeamId !== undefined && now.draftTeamId !== team.id) {
-      adapter.discardComposer(now.draftTeamId);
+    // A composer from a link never owned the team's draft, so creating leaves it (§3.9 item 5).
+    if (!now.fromLink) {
+      const adapter = draftAdapterFor(store);
+      adapter.discardComposer(team.id);
+      if (now.draftTeamId !== undefined && now.draftTeamId !== team.id) {
+        adapter.discardComposer(now.draftTeamId);
+      }
     }
-    followCreate(store, id, team.key, input, outcome, restoreRejected, (href) => {
-      void navigate({ href });
-    });
+    const fromLink = now.fromLink;
+    followCreate(
+      store,
+      id,
+      team.key,
+      input,
+      outcome,
+      (rejected, reshow) => {
+        restoreRejected(rejected, reshow, fromLink);
+      },
+      (href) => {
+        void navigate({ href });
+      },
+    );
     if (createMore) {
       show({
         state: { ...now.state, title: '', description: null },
@@ -328,6 +351,7 @@ export function IssuesHost() {
         draftTeamId: undefined,
         titleError: undefined,
         focusTitle: now.focusTitle + 1,
+        fromLink: now.fromLink,
       });
     } else {
       close();
@@ -486,7 +510,7 @@ export function IssuesHost() {
               onClick={() => {
                 if (replacing !== null) {
                   show({
-                    ...sessionOf(replacing.adjusted),
+                    ...sessionOf(replacing.adjusted, undefined, replacing.fromLink === true),
                     note: replacing.note ?? droppedNote(replacing.adjusted.dropped),
                   });
                 }

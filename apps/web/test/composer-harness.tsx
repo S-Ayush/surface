@@ -74,6 +74,8 @@ export const DES_TODO = id(201);
 export const SEC_TODO = id(202);
 export const LABEL_FRONTEND = id(301);
 export const LABEL_BUG = id(302);
+export const LABEL_DUP_ENG = id(303);
+export const LABEL_DUP_DES = id(304);
 const AT = '2026-11-13T10:00:00.000Z';
 
 const team = (teamId: string, key: string, name: string, scale: string, priv = false) => ({
@@ -145,6 +147,8 @@ export interface ComposerAppOptions {
   readonly teams?: 'all' | 'none';
   /** PLAN-023 S26: a private team SEC the user is in (and BOB is not). */
   readonly privateTeam?: boolean;
+  /** PLAN-023 S26: one label named `Dup` in ENG and another in DES, none elsewhere. */
+  readonly dupLabels?: boolean;
   readonly homeTeamId?: string;
   readonly drafts?: readonly DraftRowFixture[];
   readonly issues?: readonly Record<string, unknown>[];
@@ -229,6 +233,18 @@ export class ComposerApp extends AppModel {
             exclusive: false,
             archivedAt: null,
           },
+          ...(options.dupLabels === true
+            ? [LABEL_DUP_ENG, LABEL_DUP_DES].map((labelId, i) => ({
+                id: labelId,
+                name: 'Dup',
+                color: 'green',
+                teamId: i === 0 ? ENG : DES,
+                parentId: null,
+                isGroup: false,
+                exclusive: false,
+                archivedAt: null,
+              }))
+            : []),
           {
             id: LABEL_BUG,
             name: 'Bug',

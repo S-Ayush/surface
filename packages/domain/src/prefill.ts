@@ -112,9 +112,10 @@ export function prefillNote(dropped: readonly string[]): string | undefined {
 
 const quote = (value: string) => {
   // Shown back in the note; long or control-laden values are shortened so the note stays one line.
-  const clean = [...value]
-    .filter((c) => c.charCodeAt(0) >= 0x20 && c.charCodeAt(0) !== 0x7f)
-    .join('');
+  // Also without direction overrides and isolates, zero-width spaces, BOM, word joiner and line
+  // or paragraph separators, which could reorder or hide the note's own text. ZWJ and ZWNJ stay
+  // (emoji sequences and Persian or Indic words need them).
+  const clean = value.replace(/[\p{Cc}\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/gu, '');
   const shown = [...clean].length > 40 ? `${[...clean].slice(0, 40).join('')}…` : clean;
   return `"${shown}"`;
 };
@@ -250,6 +251,10 @@ class NameIndex<T> {
     const loose = this.loose.get(value.toLowerCase());
     return loose?.length === 1 ? loose[0] : undefined;
   }
+  /** Whether any row has this name, even ambiguously: an ambiguous name must not fall further. */
+  has(value: string): boolean {
+    return this.exact.has(value) || this.loose.has(value.toLowerCase());
+  }
 }
 
 /**
@@ -264,8 +269,13 @@ function labelResolver(store: PrefillStore, teamId: string): (ref: string) => st
   const ids = new Set([...own, ...shared].map((l) => l.id));
   const ownByName = new NameIndex(own, (l) => l.name);
   const sharedByName = new NameIndex(shared, (l) => l.name);
-  return (ref) =>
-    (ids.has(ref) ? ref : undefined) ?? ownByName.find(ref)?.id ?? sharedByName.find(ref)?.id;
+  return (ref) => {
+    if (ids.has(ref)) return ref;
+    // A name that is ambiguous among the team's own labels is dropped, not read as a workspace
+    // label of the same name (the user can't tell which the link meant).
+    if (ownByName.has(ref)) return ownByName.find(ref)?.id;
+    return sharedByName.find(ref)?.id;
+  };
 }
 
 /**
