@@ -29,8 +29,75 @@ describe('redactUrl', () => {
     ['/healthz?a=1', '/healthz?a=1'],
     ['/metrics?token=x', `/metrics?token=${REDACTED}`],
     ['/healthz', '/healthz'],
+    // Absolute-form and network-path request targets, any scheme case, with or without a port.
+    ['http://h/invite/TOK', `/invite/${REDACTED}`],
+    ['HTTP://h:8080/invite/TOK', `/invite/${REDACTED}`],
+    ['https://h/api/invite/TOK/accept', `/api/invite/${REDACTED}/accept`],
+    ['HTTPS://h:3000/api/invite/TOK', `/api/invite/${REDACTED}`],
+    ['//invite/TOK', `/invite/${REDACTED}`],
+    ['//api/invite/TOK/accept', `/api/invite/${REDACTED}/accept`],
+    // The router decodes %69 to "i" and still reaches the invite route.
+    ['/%69nvite/TOK', `/invite/${REDACTED}`],
+    ['/api/%69nvite/TOK/accept', `/api/invite/${REDACTED}/accept`],
+    ['/%61pi/invite/TOK', `/api/invite/${REDACTED}`],
+    ['/invite/%E0%A4%A', `/invite/${REDACTED}`],
+    // User info is never logged.
+    ['http://user:pass@h/search?q=x', '/search'],
+    ['http://user:pass@h/api/x?token=t', `/api/x?token=${REDACTED}`],
+    // Absolute and network-path URLs to server paths keep the credential masking.
+    ['http://h:8080/api/x?a=1&token=t', `/api/x?a=1&token=${REDACTED}`],
+    ['//search?q=x', '/search'],
+    // Routing is case-sensitive, so these are app paths: the safe side drops their query.
+    ['/SEARCH?q=x', '/SEARCH'],
+    ['/API/x?token=t', '/API/x'],
+    // A malformed percent-encoded query never throws and never leaks on an app path.
+    ['/search?q=%E0%A4%A', '/search'],
+    ['/api/x?q=%E0%A4%A&token=t', `/api/x?q=%E0%A4%A&token=${REDACTED}`],
+    ['/api/x?%E0%A4%A=1&token=t', `/api/x?%E0%A4%A=1&token=${REDACTED}`],
+    ['/api/nope?token=t', `/api/nope?token=${REDACTED}`],
+    // Degenerate input.
+    ['', '/'],
+    ['?', '/'],
+    ['http://', '/'],
+    ['http://h', '/'],
   ])('%s → %s', (input, expected) => {
     expect(redactUrl(input)).toBe(expected);
+  });
+});
+
+describe('redactUrl on server paths', () => {
+  // Values are disjoint from the paths, the parameter names and each other: a letter prefix
+  // plus a unique index, so one can never appear inside another by chance.
+  const NAMES = ['token', 'code', 'secret', 'password', 'key'] as const;
+  const PATHS = ['/api/ops/issue.list', '/auth/magic', '/sync/x', '/files/a', '/mcp', '/metrics'];
+  it('never lets the value of a sensitive parameter into the logged URL', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...PATHS),
+        fc.array(
+          fc.record({
+            name: fc.constantFrom(...NAMES, ...NAMES.map((n) => n.toUpperCase()), 'plain', 'next'),
+            upper: fc.boolean(),
+          }),
+          { minLength: 1, maxLength: 6 },
+        ),
+        fc.constantFrom('', 'http://h', 'HTTPS://h:8443'),
+        (path, params, origin) => {
+          const pairs = params.map(
+            (p, i) => [p.upper ? p.name.toUpperCase() : p.name, `ZV${i}Q`] as const,
+          );
+          const logged = redactUrl(
+            `${origin}${path}?${pairs.map(([n, v]) => `${n}=${v}`).join('&')}`,
+          );
+          for (const [name, value] of pairs) {
+            const sensitive = (NAMES as readonly string[]).includes(name.toLowerCase());
+            if (sensitive) expect(logged).not.toContain(value);
+            else expect(logged).toContain(`${name}=${value}`);
+          }
+        },
+      ),
+      propertyParameters({ seed: 20261201, numRuns: 400, full: true }),
+    );
   });
 });
 

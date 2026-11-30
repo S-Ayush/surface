@@ -51,9 +51,10 @@ const SENSITIVE_PATH_PATTERNS: RegExp[] = [/^(\/(?:api\/)?invite\/)[^/?#]+/];
  * search text and pre-filled issue text travel in it (SPEC-023 §5.3 item 9, E47; SPEC-021 §3.3).
  */
 export function redactUrl(url: string): string {
-  const queryStart = url.indexOf('?');
-  let path = queryStart === -1 ? url : url.slice(0, queryStart);
-  const query = queryStart === -1 ? '' : url.slice(queryStart + 1);
+  const target = stripOrigin(url);
+  const queryStart = target.indexOf('?');
+  let path = normalizePath(queryStart === -1 ? target : target.slice(0, queryStart));
+  const query = queryStart === -1 ? '' : target.slice(queryStart + 1);
 
   for (const pattern of SENSITIVE_PATH_PATTERNS) {
     path = path.replace(pattern, `$1${REDACTED}`);
@@ -68,6 +69,29 @@ export function redactUrl(url: string): string {
       : pair;
   });
   return `${path}?${params.join('&')}`;
+}
+
+/**
+ * The request target without a scheme and authority (`http://user:pass@h:80/x` is `/x`): a client
+ * may send the absolute form, and its user info must never be logged.
+ */
+function stripOrigin(url: string): string {
+  return url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
+}
+
+/**
+ * The path as the router sees it: percent-escapes decoded (`/%69nvite/<token>` reaches the invite
+ * route) and repeated leading slashes collapsed, so `SENSITIVE_PATH_PATTERNS` and `isServerPath`
+ * match what is served. A malformed escape keeps the raw path.
+ */
+function normalizePath(path: string): string {
+  let decoded = path;
+  try {
+    decoded = decodeURI(path);
+  } catch {
+    // keep the raw path
+  }
+  return decoded.replace(/^\/*/, '/');
 }
 
 function decodeURIComponentSafe(value: string): string {
