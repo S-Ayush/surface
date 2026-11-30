@@ -51,3 +51,7 @@ export * from './drop-patch.js';
 export * from './issue-groups.js';
 export * from './prefill.js';
 export * from './view-source-plan.js';
+export * from './search-query.js';
+export * from './search-typo-rule.js';
+export * from './search-rank.js';
+export * from './search-cases.js';
