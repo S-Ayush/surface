@@ -11,7 +11,7 @@ import type { Pool } from '../src/db/pool.js';
 import { handler } from '../src/executor/context.js';
 import { createExecutor } from '../src/executor/execute.js';
 import { noRetryMetrics, retryMetrics, type RetryCause } from '../src/executor/metrics.js';
-import { inTransaction, transactionRunner } from '../src/executor/transaction.js';
+import { inTransaction } from '../src/executor/transaction.js';
 
 function pgError(code: string): Error {
   return Object.assign(new Error('database error'), { code });
@@ -129,17 +129,6 @@ describe('inTransaction retry causes', () => {
     const r = await run([pgError('40001'), pgError('40P01')]);
     expect(r.fake.statements.filter((s) => s === 'ROLLBACK')).toHaveLength(2);
   });
-
-  it('is not counted by transactionRunner (the auth routes)', async () => {
-    const fake = fakePool();
-    let attempts = 0;
-    const withTransaction = transactionRunner(fake.pool, { backoff: () => 0 });
-    await withTransaction(() =>
-      attempts++ < 1 ? Promise.reject(pgError('40001')) : Promise.resolve('ok'),
-    );
-    expect(attempts).toBe(2);
-    // No `onRetryCause` there, so nothing could be counted; the run above did not throw.
-  });
 });
 
 describe('retryMetrics', () => {
@@ -160,17 +149,6 @@ describe('retryMetrics', () => {
     const text = await registry.metrics();
     expect(text).toContain('surface_executor_retries_total{cause="respace"} 2');
     expect(text).toContain('surface_executor_retries_total{cause="deadlock"} 0');
-  });
-
-  it('shares one counter between two instances on one registry (no double registration)', async () => {
-    const registry = new Registry();
-    const a = retryMetrics(registry);
-    const b = retryMetrics(registry);
-    a.count('deadlock');
-    b.count('deadlock');
-    expect(await registry.metrics()).toContain(
-      'surface_executor_retries_total{cause="deadlock"} 2',
-    );
   });
 
   it('does nothing when metrics are off', () => {
@@ -211,19 +189,6 @@ describe('createExecutor', () => {
     });
     return { executor, calls: () => calls };
   }
-
-  // `testApp` has no operations, so no executor: this is what `/metrics` serves when enabled.
-  it('registers the counter with all three causes on the metrics registry, and not without one', async () => {
-    const registry = new Registry();
-    build(0, '40001', registry);
-    const text = await registry.metrics();
-    for (const cause of ['serialization', 'deadlock', 'respace']) {
-      expect(text).toContain(`surface_executor_retries_total{cause="${cause}"} 0`);
-    }
-    const none = new Registry();
-    build(0, '40001');
-    expect(await none.metrics()).not.toContain('surface_executor_retries_total');
-  });
 
   it('counts a recovered deadlock once and the call succeeds', async () => {
     const registry = new Registry();

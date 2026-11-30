@@ -1,6 +1,12 @@
+import { createRegistry, defineOperation } from '@surface/operations';
+import { pino } from 'pino';
 import { Registry } from 'prom-client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { buildApp } from '../src/app.js';
+import type { Pool } from '../src/db/pool.js';
+import { handler } from '../src/executor/context.js';
+import { createExecutor } from '../src/executor/execute.js';
 import { registerFileMetrics } from '../src/http/metrics.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
@@ -95,5 +101,64 @@ describe('file metrics (SPEC-014 §10, PLAN-014 S3)', () => {
     const body = (await app.inject({ url: '/metrics' })).body;
     expect(body).toContain('surface_files_stored_bytes 42');
     expect(body).toContain('surface_files_blob_release_backlog 3');
+  });
+});
+
+describe('executor retry counter (SPEC-022 §6.2 item 5, PLAN-022 S2)', () => {
+  const ping = defineOperation({
+    name: 'issue.pingFixture',
+    kind: 'query',
+    domain: 'issue',
+    summary: 'Ping (fixture)',
+    description: 'Test fixture: a query that does nothing.',
+    keywords: ['ping fixture', 'metrics fixture'],
+    input: z.object({}),
+    output: z.object({ ok: z.boolean() }),
+    permission: () => true,
+    destructive: false,
+    examples: [{}],
+  });
+
+  // An app with a real executor that is handed the app's own `/metrics` registry (or none).
+  async function appWithExecutor(metricsEnabled: boolean) {
+    const config = testConfig({ metricsEnabled });
+    const registry = createRegistry([ping]);
+    const app = await buildApp({
+      config,
+      lifecycle: new Lifecycle(),
+      logger: createLogger(config, captureLogs().stream),
+      info: { version: '1.2.3', commit: 'test' },
+      ops: {
+        registry,
+        resolveActor: () => Promise.resolve(undefined),
+        createExecutor: (metrics) =>
+          createExecutor({
+            pool: {} as unknown as Pool,
+            registry,
+            handlers: [handler(ping, () => Promise.resolve({ ok: true }))],
+            log: pino({ level: 'silent' }),
+            allowInternal: true,
+            syncedModels: [],
+            ...(metrics ? { metrics } : {}),
+          }),
+      },
+    });
+    t = { app, lifecycle: new Lifecycle(), logs: captureLogs() };
+    return app;
+  }
+
+  it('shows all three causes at 0 on /metrics when metrics are on', async () => {
+    const app = await appWithExecutor(true);
+    const body = (await app.inject({ url: '/metrics' })).body;
+    for (const cause of ['serialization', 'deadlock', 'respace']) {
+      expect(body).toContain(`surface_executor_retries_total{cause="${cause}"} 0`);
+    }
+  });
+
+  it('has no /metrics route and no counter when metrics are off', async () => {
+    const app = await appWithExecutor(false);
+    const res = await app.inject({ url: '/metrics' });
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain('surface_executor_retries_total');
   });
 });

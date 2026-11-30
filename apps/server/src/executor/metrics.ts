@@ -50,17 +50,12 @@ export const noRetryMetrics: RetryMetrics = { count: () => undefined };
 const RETRY_CAUSES: readonly RetryCause[] = ['serialization', 'deadlock', 'respace'];
 
 export function retryMetrics(registry: Registry): RetryMetrics {
-  // Reused when another executor already registered it: prom-client throws on a second one.
-  const existing = registry.getSingleMetric('surface_executor_retries_total');
-  const counter =
-    existing instanceof Counter
-      ? existing
-      : new Counter({
-          name: 'surface_executor_retries_total',
-          help: 'Executor reruns by cause, counting every detected failure including the last',
-          labelNames: ['cause'] as const,
-          registers: [registry],
-        });
+  const counter = new Counter({
+    name: 'surface_executor_retries_total',
+    help: 'Executor reruns by cause, counting every detected failure including the last',
+    labelNames: ['cause'] as const,
+    registers: [registry],
+  });
   // All three causes show at 0 from the start, so "no deadlock" is a series that reads 0.
   for (const cause of RETRY_CAUSES) counter.inc({ cause }, 0);
   return { count: (cause) => counter.inc({ cause }) };
