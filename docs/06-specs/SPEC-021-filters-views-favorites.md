@@ -428,7 +428,7 @@ A shared view or default reaches every user of its scope, so nothing in its `fil
 - `encodeFilterParam` / `decodeFilterParam` (§3.3): round trip for every valid filter; decoding never throws; decoding a value that fails `FilterSchema` gives "invalid".
 - `viewScopeProblems(filters, display, scope, lookups)` (§4.4).
 - `resolveDisplay(preference, viewDefault)` (§3.6 item 4).
-- `teamsAViewCanMatch(view, lookups)` (§5.4).
+- `teamsAViewCanMatch({teamId, filters}, replicaTeamIds)` (§5.4): `teamId` is a team view's team (the result is that team alone), `filters` the filters ANDed, `replicaTeamIds` the teams the user can see. *2026-11-30 (PLAN-021 S2): only the signature changed from `(view, lookups)`; the behaviour is as §5.4 item 1 says.*
 - `sidebarTeams(teams, teamOrder)` (§3.12, §4.7): the given teams in the saved order, then the others by name; ids that aren't in `teams` are skipped. The sidebar and `Ctrl+Shift+1…9` pass the member teams; SPEC-020's Team grouping passes the view's teams.
 - `planViewSource(candidates, sizes, budget, order)` (§5.4): which candidate teams a view pins and which form its server part; pure, property-tested (the pinned teams' estimated bytes never exceed the room, and every candidate is in exactly one part).
 
