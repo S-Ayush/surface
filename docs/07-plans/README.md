@@ -2,6 +2,7 @@
 
 M0 (§1–§5): Status **Ready** · Date: 2026-11-06 · Milestone **M0 Foundations** · Specs: [06-specs](../06-specs/README.md) (all Accepted).
 M1 (§7): Status **Ready** · Date: 2026-11-12 · Milestone **M1 Core issues** · Specs: SPEC-010 to SPEC-015 (Accepted 2026-11-12). Built by parallel agents: [sessions/m1-coordination.md](sessions/m1-coordination.md). The testing hold (§6) applies to both.
+M2 (§8): Status **Ready** (the user approved all slices on 2026-11-30) · Date: 2026-11-30 · Milestone **M2 Views and navigation** · Specs: SPEC-020 to SPEC-023 (Accepted 2026-11-30). Built by parallel agents: [sessions/m2-coordination.md](sessions/m2-coordination.md). The testing hold (§6) applies.
 M6: Status **Ready** (plans accepted 2026-11-30; each slice needs the user's go-ahead) · Date: 2026-11-30 · Milestone **M6 Platform: API + MCP** · Specs: SPEC-060 and SPEC-061 (Accepted 2026-11-30) · Plans: [PLAN-060](PLAN-060-api-keys.md) and [PLAN-061](PLAN-061-mcp-server.md) · Log: [sessions/m6-coordination.md](sessions/m6-coordination.md). The testing hold (§6) applies.
 
 ---
@@ -235,3 +236,45 @@ As §4. Branches are `p0NN-sN-topic` (e.g. `p011-s5-content`). The testing hold 
 - [ ] Surface's own backlog moved into Surface, and the team uses it daily.
 - [ ] Release `v0.2.0` image published.
 - [ ] Retro held. PRD and METHODOLOGY updated with what we learned.
+
+---
+
+## 8. M2 Views and navigation
+
+### 8.1 Plans
+
+| Plan | Implements | Slices | Size (ideal days) |
+|---|---|---|---|
+| [PLAN-020](PLAN-020-display-options-board.md) | SPEC-020 Display options and board | 23 (1 S, 12 M, 10 L) | ~76 |
+| [PLAN-021](PLAN-021-filters-views-favorites.md) | SPEC-021 Filters, custom views and favorites | 25 (1 S, 14 M, 10 L) | ~81 |
+| [PLAN-022](PLAN-022-selection-bulk-undo.md) | SPEC-022 Multi-select, bulk edit, undo/redo, context menu and peek | 35 (6 S, 13 M, 16 L) | ~110 |
+| [PLAN-023](PLAN-023-search-navigation.md) | SPEC-023 Global search and navigation | 28 (6 S, 17 M, 5 L) | ~71 |
+
+**111 slices, about 338 ideal days**, counting S as 1, M as 2.5 and L as 4.5 days, so a plan's own total can differ slightly. These are estimates, not a schedule. The longest chain is about **38.5 ideal days**:
+
+020 S1 → S2 → S14 → 022 S13 → S14 → S16 → S22 → S23 → S26 → S34 → 023 S27
+
+### 8.2 Dependency order
+
+**Each plan's dependency list is the source of truth.** A slice starts when everything it needs is on `main`. It doesn't wait for the rest of its row or the row above. This table shows the earliest possible position of each slice. The shared-code and migration turns, work that waits for PLAN-060 S1, Docker, the Linear checks and the D32 choice (023 S9) can make a slice start later: see [m2-coordination.md](sessions/m2-coordination.md). A script found no circular waits on 2026-11-30.
+
+| Step | PLAN-020 | PLAN-021 | PLAN-022 | PLAN-023 |
+|---|---|---|---|---|
+| 1 | S1, S3, S6, S7, S8, S13, S15, S17 | S1, S3, S4, S9, S10, S17 | S1, S2, S3, S5 | S1, S3, S4, S5, S6a, S21, S26 |
+| 2 | S2, S5, S16 | S2, S11a, S13 | S4, S6, S28 | S2, S6b, S7, S12 |
+| 3 | S4, S9, S14 | S5, S7a, S11b, S14, S15 | S7, S31, S32 | S8, S9, S10, S13, S16 |
+| 4 | S10, S11, S18 | S6, S8, S12a | S8, S9a, S13 | S11, S14, S18 |
+| 5 | S12, S20 | S7b, S12b, S16 | S9b, S11, S18 | S17, S20 |
+| 6 | S19 | S18 | S10, S14, S20, S27 | S25 |
+| 7 | S21 | S19 | S12, S15, S16, S21 | S15, S24 |
+| 8 | S22 | S20, S21 | S17, S19, S22, S25 | S22 |
+| 9 | S23 | S22 | S23, S24, S29, S30, S33 | S19, S23 |
+| 10 | · | · | S26 | · |
+| 11 | · | · | S34 | · |
+| 12 | · | · | · | S27 |
+
+023 S27 is the M2 close-out. It needs every other slice, 023 S9 included, and raises `BUILD_MILESTONE` to `M2`.
+
+### 8.3 Conventions
+
+§4 and the testing hold in §6 apply, with M2's exceptions. M2 has no limit on parallel agents (the user, 2026-11-30). The agent rules, the turns agreed with M6 and the log are in [m2-coordination.md](sessions/m2-coordination.md).
