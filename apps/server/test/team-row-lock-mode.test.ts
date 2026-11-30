@@ -46,9 +46,7 @@ describe('team-row locks are FOR NO KEY UPDATE (SPEC-022 §5, AC-14)', () => {
       label: { id: TEAM, teamId: TEAM, name: 'Bug' },
       team: { id: TEAM, key: 'ENG', private: false },
     });
-    await labelMoveToWorkspace
-      .run(ctx, { label: 'Bug', team: 'ENG' } as never)
-      .catch(() => undefined);
+    await labelMoveToWorkspace.run(ctx, { label: 'Bug', team: 'ENG' }).catch(() => undefined);
     const order = statements.map((s) =>
       /from "workspace"/i.test(s.text)
         ? 'workspace'
@@ -76,9 +74,7 @@ describe('team-row locks are FOR NO KEY UPDATE (SPEC-022 §5, AC-14)', () => {
 
   it('team.setEstimates locks the team row that way', async () => {
     const { ctx, statements } = recording();
-    await teamSetEstimates
-      .run(ctx, { team: 'ENG', extended: true } as never)
-      .catch(() => undefined);
+    await teamSetEstimates.run(ctx, { team: 'ENG', extended: true }).catch(() => undefined);
     expectNoKeyUpdate(statements);
   });
 });
