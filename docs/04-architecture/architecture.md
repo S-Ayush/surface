@@ -1,6 +1,6 @@
 # Surface: System Architecture
 
-Status: **Draft v0.2** · Date: 2026-11-12 (changes in §11) · Inputs: [VISION](../01-vision/VISION.md), [PRD](../02-product/PRD.md), [domain](../03-domain/domain-model.md)
+Status: **Draft v0.2** · Date: 2026-11-30 (changes in §11) · Inputs: [VISION](../01-vision/VISION.md), [PRD](../02-product/PRD.md), [domain](../03-domain/domain-model.md)
 Companion docs: [`sync-protocol.md`](sync-protocol.md) · [`mcp-design.md`](mcp-design.md) · [`adr/`](adr/)
 
 ---
@@ -61,7 +61,7 @@ flowchart LR
 | Client state | MobX observable object graph | [0003](adr/0003-client-state-mobx.md) |
 | Web app | React 19 + Vite, TanStack Router, TanStack Virtual, Radix primitives, CSS Modules + CSS-variable tokens | [0004](adr/0004-web-stack.md) |
 | Rich text | TipTap (ProseMirror), stored as JSON | [0009](adr/0009-editor-tiptap.md) |
-| Search | Client: FlexSearch in a Web Worker. Server: Postgres FTS + `pg_trgm`. MCP operations: MiniSearch. | [0008](adr/0008-search.md) |
+| Search | Client (M2): MiniSearch in a Web Worker over the held issues, people, teams, views and labels. Server (M2): Postgres FTS (`english`) + `pg_trgm`, behind `issue.search`. MCP operations: MiniSearch. | [0031](adr/0031-search-partial-replica.md) (supersedes [0008](adr/0008-search.md)) |
 | Background jobs | pg-boss (runs on Postgres), hyphenated queue names | [0010](adr/0010-jobs-pg-boss.md), [0024](adr/0024-job-queues.md) |
 | Auth | Sessions in Postgres, argon2id, HTTP-only cookies, SMTP via Nodemailer | [0007](adr/0007-auth.md) |
 | Files | Local volume behind a `BlobStore` interface, streaming, issue-owned, previews by a job | [0021](adr/0021-issue-files.md) (supersedes 0014) |
@@ -173,13 +173,13 @@ React components ──observe──► MobX object pool (models by id, computed
         ▼                                                     │
  Mutation queue (IDB) ── POST /sync/mutate ──► server ────────┘
         │
- Undo stack (inverse ops)        Search worker (FlexSearch)      IDB writer worker
+ Undo stack (inverse ops)        Search worker (MiniSearch)      IDB writer worker
 ```
 
 - **Object pool:** typed model classes with observable fields and computed back-references (e.g. `team.issues`, `issue.children`).
 - **Secondary indexes** are maintained incrementally: by team, status, assignee, cycle, project, and label. Views evaluate filters against these indexes instead of scanning all issues.
 - **Lazy content** (descriptions, comments, history, doc bodies) is fetched per parent with `GET /sync/content` and cached in IDB. It is **prefetched** for issues the user is likely to open, in subscribed teams only: assigned to them, hovered, or visible in a list (the current cycle joins in M3). Limits are in [sync-protocol §9](sync-protocol.md#9-limits--tuning-initial-values).
-- **Workers:** a dedicated worker writes to IndexedDB and another runs the search index, keeping the main thread free.
+- **Workers:** a dedicated worker writes to IndexedDB and another runs the search index (MiniSearch over the held issues, people, teams, views and labels; a same-origin module, SPEC-023 §4.1; [ADR-0031](adr/0031-search-partial-replica.md)), keeping the main thread free.
 - **Multiple tabs:** each tab has its own WebSocket and memory store, and all tabs share IndexedDB; per-row versions keep them consistent. Content eviction uses Web Locks, so no tab loses an issue it has open. A `BroadcastChannel` that tells other tabs to reload changed rows, and a SharedWorker-based single connection, are later optimisations, if measured (SPEC-011 Q16).
 
 ---
@@ -234,6 +234,7 @@ React components ──observe──► MobX object pool (models by id, computed
 
 | Date | Change |
 |---|---|
+| 2026-11-30 | M2 acceptance gate (SPEC-023 §12; **not built yet**). §2 and §7: search is MiniSearch in a worker on the client and Postgres FTS with `pg_trgm` on the server, replacing FlexSearch ([ADR-0031](adr/0031-search-partial-replica.md), which supersedes ADR-0008). |
 | 2026-11-12 | M1 acceptance gate. §1, §5.1, §7: issues load per subscribed team, and archived and deleted issues are not stored on the client ([ADR-0020](adr/0020-partial-issue-sync.md)); prefetch is per subscribed team, with no current cycle until M3. §6: the repo layer's rule (rule 2), its bulk writes, groups from the locked issue row, and its two stated exceptions ([ADR-0022](adr/0022-purge-content-unlogged.md) purge, [ADR-0023](adr/0023-document-migration-unlogged.md) document migrations). §7: BroadcastChannel is a later optimisation; content eviction uses Web Locks (SPEC-011 Q16). §2, §4: files follow [ADR-0021](adr/0021-issue-files.md), and queues [ADR-0024](adr/0024-job-queues.md). §8: `INSUFFICIENT_STORAGE`. |
 | 2026-11-12 | PLAN-011 S1. §6: `sync/bulk.ts` builds the repo's bulk statements; only `repo.ts` imports it. |
 | 2026-11-24 | M1 docs catch-up. §4: pg-boss produces in every role, the `files-preview` queue policy and the shared daily lifecycle batch (PLAN-014 S4b, PLAN-015 S2/S3). §5.4: the lifecycle jobs. §9: the sync sim's per-user "caught up" (PLAN-012 S5) and where the content properties live. |

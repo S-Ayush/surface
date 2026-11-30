@@ -2,6 +2,8 @@
 
 Status: **Draft v0.2**  ·  Date: 2026-11-06  ·  Milestone: M6  ·  Related: VISION D10, ADR-0011 (Operation Registry)
 
+*Changed 2026-11-30 (M2 acceptance gate, SPEC-022 §12): §4's `issue.bulkUpdate` example and §5 rule 2 follow SPEC-022's operations (a patch per issue, `updated` and `skipped`); `issue.groupBy` also groups by team (SPEC-021). Nothing here is built before M6.*
+
 > v0.2 replaces the code-execution (Cloudflare "Code Mode") approach from v0.1 with a **structured, sandbox-free** design. The AI sends only JSON; it never sends code.
 
 ---
@@ -156,7 +158,7 @@ MCP annotations: `readOnlyHint: false`, `destructiveHint: true` (conservative, b
 1. `search_operations({ query: "list issues with filters" })` → `issue.list`
 2. `search_operations({ query: "update many issues cycle" })` → `issue.bulkUpdate`
 3. `execute_operation({ operation: "issue.list", input: { team: "ENG", assignee: "me", statusCategory: "started", priority: ["urgent","high"] }, fields: ["identifier"] })`
-4. `execute_operation({ operation: "issue.bulkUpdate", input: { ids: ["ENG-12","ENG-40"], cycle: "current" } })`
+4. `execute_operation({ operation: "issue.bulkUpdate", input: { updates: [{ issue: "ENG-12", cycle: "current" }, { issue: "ENG-40", cycle: "current" }] } })`. The input is `{updates: [{issue, …fields}]}`, one patch per issue (not `{ids: […], …}`), and the output has `updated` and `skipped` (the issues that were left out, each with the reason; SPEC-022 §6.1). *(`cycle` arrives with M3; M2's bulk fields are status, priority, assignee, estimate, due date, labels and `position`.)*
 
 Clients usually cache what they found, so later tasks skip the `search_operations` step.
 
@@ -167,10 +169,10 @@ Clients usually cache what they found, so later tasks skip the `search_operation
 Because the model cannot chain or filter in code, **operations must be task-sized**. These rules apply to every operation in the registry:
 
 1. **Human-friendly references everywhere:** `ENG-123`, team keys, emails or display names, `"me"`, `"current"`/`"next"` for cycles, and status names. The model should rarely need a lookup call to find an ID.
-2. **Bulk variants for common mutations:** `issue.bulkUpdate`, `issue.bulkCreate` (e.g. sub-issues from a list).
+2. **Bulk variants for common mutations:** `issue.bulkUpdate`, `issue.bulkDelete`, `issue.bulkRestore` (a patch or ref per issue, at most 250 per call, with `updated` and `skipped` in the output; SPEC-022, [ADR-0029](adr/0029-bulk-issue-operations.md)), `issue.bulkCreate` (e.g. sub-issues from a list).
 3. **Rich server-side filters on every `*.list`:** the same filter model the UI uses for views, plus `limit` (default 25, max 100), a `cursor`, and `orderBy`.
 4. **`fields` trimming on every output,** with dot-paths for nested fields (`cycle.name`).
-5. **Aggregate queries for common questions:** `issue.count`, `issue.groupBy` (by status, assignee, priority, label), `cycle.progress`, `project.progress`. These keep answers small.
+5. **Aggregate queries for common questions:** `issue.count`, `issue.groupBy` (by status, assignee, priority, label, team), `cycle.progress`, `project.progress`. These keep answers small.
 6. **Every operation has `keywords` and at least one `example`.** CI fails if either is missing.
 7. **Outputs stay small by default:** list items return a compact summary shape, and full detail needs an explicit `*.get`.
 
