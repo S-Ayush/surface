@@ -32,3 +32,60 @@
   height: var(--icon-sm);
   stroke-width: 3;
 }
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.customSwatch {
+  border: var(--border-width) dashed var(--border-control);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.customSwatch[data-set] {
+  border-style: solid;
+  background-color: currentcolor;
+}
+
+.customSwatch[data-set] .indicator {
+  color: var(--on-label);
+}
+
+.plus {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.previews {
+  display: flex;
+  gap: var(--space-8);
+}
+
+/* Each preview carries its own theme, so the panel behind the dot is that theme's. */
+.preview {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-8);
+  border: var(--border-width) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-xs-size);
+}
+
+.previewDot {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  border-radius: var(--radius-full);
+}

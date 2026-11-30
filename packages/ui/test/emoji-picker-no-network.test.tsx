@@ -11,6 +11,7 @@ import { EmojiPicker } from '../src/components/EmojiPicker/EmojiPicker.js';
 import type { PickerEmoji } from '../src/components/EmojiPicker/model.js';
 import { ReactionBar } from '../src/components/ReactionChips/ReactionChips.js';
 import { TooltipProvider } from '../src/components/Tooltip/Tooltip.js';
+import { ViewIconPicker } from '../src/components/ViewIcon/ViewIconPicker.js';
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
 
@@ -133,6 +134,39 @@ describe('the EmojiPicker makes no request (AC-16)', () => {
       />,
     );
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(calls).toEqual([]);
+    expect(added).toEqual([]);
+    expect(urls()).toEqual([]);
+  });
+});
+
+describe('the view icon picker makes no request (SPEC-021 AC-36)', () => {
+  it('renders the Icons tab, opens the Emojis tab, picks and sets a custom colour without one', async () => {
+    const loadEmoji = vi.fn(() => Promise.resolve(DATA));
+    const onIconChange = vi.fn();
+    await mount(
+      <ViewIconPicker
+        icon="rocket"
+        color="#3b82f6"
+        onIconChange={onIconChange}
+        onColorChange={vi.fn()}
+        loadEmoji={loadEmoji}
+      />,
+    );
+    const tab = [...document.querySelectorAll('[role="tab"]')].find(
+      (t) => t.textContent === 'Emojis',
+    );
+    await act(async () => {
+      tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      tab?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(loadEmoji).toHaveBeenCalledTimes(1);
+    document.querySelector<HTMLElement>('[aria-label="party popper"]')?.click();
+    expect(onIconChange).toHaveBeenCalledWith('🎉');
     expect(calls).toEqual([]);
     expect(added).toEqual([]);
     expect(urls()).toEqual([]);

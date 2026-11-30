@@ -1,0 +1,40 @@
+.root {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-secondary);
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.root > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.emoji {
+  font-size: var(--icon-sm);
+}
+
+/* A custom colour arrives as both themes' values; the theme chooses (SPEC-021 §7.1). Later rules
+   with the same specificity win, so an explicit light subtree beats a dark system setting. */
+.custom {
+  color: var(--view-color-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme])) .custom {
+    color: var(--view-color-dark);
+  }
+}
+
+:global([data-theme='light']) .custom.custom {
+  color: var(--view-color-light);
+}
+
+:global([data-theme='dark']) .custom.custom {
+  color: var(--view-color-dark);
+}

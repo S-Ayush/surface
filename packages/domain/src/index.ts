@@ -39,3 +39,4 @@ export * from './completed-window.js';
 export * from './move-anchors.js';
 export * from './move-skips.js';
 export * from './move-undo.js';
+export * from './view-icons.js';

@@ -158,3 +158,10 @@ export type { ViewToolbarProps } from './components/ViewToolbar/ViewToolbar.js';
 // List columns (PLAN-020 S13)
 export { DEFAULT_ISSUE_ROW_COLUMNS } from './components/IssueRow/IssueRow.js';
 export type { IssueRowColumn } from './components/IssueRow/IssueRow.js';
+
+// View icon, colour and picker (PLAN-021 S17)
+export { ViewIcon } from './components/ViewIcon/ViewIcon.js';
+export type { ViewIconProps } from './components/ViewIcon/ViewIcon.js';
+export { ViewIconPicker } from './components/ViewIcon/ViewIconPicker.js';
+export type { ViewIconPickerProps } from './components/ViewIcon/ViewIconPicker.js';
+export { viewColorFor, VIEW_COLOR_MIN_CONTRAST } from './view-color.js';
