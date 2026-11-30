@@ -305,18 +305,18 @@ describe('row levels', () => {
       row.getAttribute('aria-level'),
     ]);
 
-  it('puts member rows at level 2 under the Deactivated heading, which is level 1', async () => {
+  it('puts members above the Deactivated heading at level 1 and those under it at level 2', async () => {
     await open(new DirectoryApp([...PEOPLE, GONE], [], []));
     expect(levels()).toEqual([
-      ['Ada', '2'],
-      ['Viola', '2'],
-      ['Zoe', '2'],
+      ['Ada', '1'],
+      ['Viola', '1'],
+      ['Zoe', '1'],
       ['Deactivated, 1', '1'],
       ['Gone', '2'],
     ]);
   });
 
-  it('puts member rows at level 1 when there is no heading', async () => {
+  it('puts every member at level 1 when there is no heading', async () => {
     await open(new DirectoryApp(PEOPLE, [], []));
     expect(levels()).toEqual([
       ['Ada', '1'],
@@ -331,10 +331,224 @@ describe('row levels', () => {
     await inAct(() => {
       app.setUsers([...PEOPLE, GONE]);
     });
-    expect(levels().map(([, level]) => level)).toEqual(['2', '2', '2', '1', '2']);
+    expect(levels().map(([, level]) => level)).toEqual(['1', '1', '1', '1', '2']);
     await inAct(() => {
       app.setUsers(PEOPLE);
     });
     expect(levels().map(([, level]) => level)).toEqual(['1', '1', '1']);
+  });
+});
+
+describe('the tab stop', () => {
+  const stops = () =>
+    [...document.querySelectorAll('[aria-label="Members"] [role="row"]')]
+      .filter((row) => row.getAttribute('tabindex') === '0')
+      .map(
+        (row) =>
+          row.getAttribute('aria-label') ??
+          row.querySelector('[role="img"]')?.getAttribute('aria-label'),
+      );
+
+  it('is the first member when none is focused, even when only a deactivated one matches', async () => {
+    await open(new DirectoryApp([...PEOPLE, GONE], [], []));
+    await inAct(() => {
+      filterInput().focus();
+    });
+    await type(filterInput(), 'nobody');
+    expect(document.querySelector('[aria-label="Members"]')).toBeNull();
+    await type(filterInput(), 'gone');
+    expect(stops()).toEqual(['Gone']);
+    expect(document.querySelector('[aria-label="Deactivated, 1"]')?.getAttribute('tabindex')).toBe(
+      null,
+    );
+  });
+
+  it('is the first member on a page the user has not touched', async () => {
+    const app = new DirectoryApp(PEOPLE, [], []);
+    const link = document.createElement('a');
+    link.href = '#other';
+    document.body.append(link);
+    link.focus();
+    await open(app);
+    expect(stops()).toEqual(['Ada']);
+  });
+});
+
+describe('taking focus when the members load', () => {
+  const link = (name: string) => {
+    const a = document.createElement('a');
+    a.href = `#${name}`;
+    a.textContent = name;
+    document.body.append(a);
+    return a;
+  };
+  const lateApp = () => {
+    const app = new DirectoryApp(PEOPLE, [], []);
+    app.setReady(false);
+    return app;
+  };
+  const ready = (app: DirectoryApp) =>
+    inAct(() => {
+      app.setReady(true);
+    });
+
+  it('takes focus from the sidebar link the page was opened from, which still has it', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    await ready(app);
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('leaves focus on a sidebar link the user moved to before the members loaded', async () => {
+    const opener = link('opener');
+    const other = link('other');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    await inAct(() => {
+      other.focus();
+    });
+    await ready(app);
+    expect(document.activeElement).toBe(other);
+    // Nor does it move later: the one chance has been used.
+    await inAct(() => {
+      app.setUsers([...PEOPLE, user('u-new', 'Aaron')]);
+    });
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('takes focus on an untouched page', async () => {
+    const app = lateApp();
+    await open(app);
+    await ready(app);
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('takes focus when the element that had it was removed (focus falls to the body)', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    await inAct(() => {
+      opener.remove();
+    });
+    expect(document.activeElement).toBe(document.body);
+    await ready(app);
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('leaves focus alone after a press on an empty area before the members loaded', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    await inAct(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      opener.blur();
+    });
+    await ready(app);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('waits while a menu is open, and takes focus when it closes and gives focus back', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(menu);
+    await inAct(() => {
+      item.focus();
+    });
+    await ready(app);
+    expect(document.activeElement).toBe(item);
+    await inAct(() => {
+      menu.remove();
+      opener.focus();
+    });
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('waits while a dialog is open at load and does not mistake its focus return for the user', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const field = document.createElement('input');
+    dialog.append(field);
+    document.body.append(dialog);
+    await inAct(() => {
+      field.focus();
+    });
+    await ready(app);
+    expect(document.activeElement).toBe(field);
+    // The dialog closes and Radix hands focus back to what had it before.
+    await inAct(() => {
+      dialog.remove();
+      opener.focus();
+    });
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('takes focus once the command menu that opened the page has closed and returned it anywhere', async () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'dialog');
+    const field = document.createElement('input');
+    menu.append(field);
+    document.body.append(menu);
+    field.focus();
+    const other = link('other');
+    await open(new DirectoryApp(PEOPLE, [], []));
+    // Members are there at once, but the menu is still open: nothing moves.
+    expect(document.activeElement).toBe(field);
+    await inAct(() => {
+      menu.remove();
+      other.focus();
+    });
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('takes focus once under Strict Mode, and J then moves to the second member', async () => {
+    const app = lateApp();
+    mounted = await mountDirectory(app, { strict: true });
+    startEngine(mounted);
+    await ready(app);
+    expect(focusedName()).toBe('Ada');
+    await press(J);
+    expect(focusedName()).toBe('Viola');
+  });
+
+  it('does not pull focus back to a row after a press outside the grid', async () => {
+    const app = new DirectoryApp(PEOPLE, [], []);
+    await open(app);
+    expect(focusedName()).toBe('Ada');
+    await inAct(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await inAct(() => {
+      app.setUsers([VIOLA, ZOE, { ...ADA, name: 'Zulu' }]);
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('the focus ring', () => {
+  it('shows after a key and hides after a press, as in the issue lists', async () => {
+    await open(new DirectoryApp(PEOPLE, [], []));
+    expect(document.querySelector('[data-focus-visible]')).toBeNull();
+    await press(J);
+    expect(document.querySelector('[data-focus-visible]')?.textContent).toContain('Viola');
+    await inAct(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(document.querySelector('[data-focus-visible]')).toBeNull();
   });
 });

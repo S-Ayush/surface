@@ -209,4 +209,67 @@ describe('the members page', () => {
       Reflect.set(window, 'matchMedia', before);
     }
   });
+
+  it('shows and hides Manage members as the viewer’s role changes while the page is open', async () => {
+    const app = new DirectoryApp(USERS, TEAMS, MEMBERSHIPS);
+    mounted = await mountDirectory(app);
+    const manage = () =>
+      [...document.querySelectorAll('button')].some((b) => b.textContent === 'Manage members');
+    expect(manage()).toBe(false);
+    await act(async () => {
+      app.setUsers(USERS.map((u) => (u.id === VIEWER ? { ...u, role: 'admin' as const } : u)));
+      await Promise.resolve();
+    });
+    expect(manage()).toBe(true);
+    await act(async () => {
+      app.setUsers(USERS);
+      await Promise.resolve();
+    });
+    expect(manage()).toBe(false);
+  });
+
+  it('keeps the focused row, and switches to compact rows, when the window crosses 768 px', async () => {
+    const before: unknown = Reflect.get(window, 'matchMedia');
+    let narrow = false;
+    const listeners = new Set<() => void>();
+    Reflect.set(window, 'matchMedia', (query: string) => ({
+      get matches() {
+        return narrow && query.includes('max-width: 767.98px');
+      },
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+    }));
+    try {
+      mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
+      expect(document.activeElement?.textContent).toContain('ada@example.com');
+      await act(async () => {
+        narrow = true;
+        listeners.forEach((listener) => {
+          listener();
+        });
+        await Promise.resolve();
+      });
+      const row = document.activeElement;
+      expect(row?.getAttribute('role')).toBe('row');
+      expect(row?.textContent).toContain('Ada');
+      expect(row?.hasAttribute('data-compact')).toBe(true);
+      expect(row?.textContent).not.toContain('ada@example.com');
+      await act(async () => {
+        narrow = false;
+        listeners.forEach((listener) => {
+          listener();
+        });
+        await Promise.resolve();
+      });
+      expect(document.activeElement?.textContent).toContain('Ada');
+      expect(document.activeElement?.textContent).toContain('ada@example.com');
+    } finally {
+      Reflect.set(window, 'matchMedia', before);
+    }
+  });
 });

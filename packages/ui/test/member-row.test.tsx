@@ -1,6 +1,6 @@
 // PLAN-023 S21 (AC-26): the server-rendered markup of MemberRow: roles, names and states. Axe and
 // interaction run in the browser (`pnpm test:storybook`, MemberRow.stories.tsx).
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MemberRow } from '../src/components/MemberRow/MemberRow.js';
@@ -90,5 +90,14 @@ describe('MemberRow', () => {
     expect(render(<MemberRow {...row} focused showFocus={false} />)).not.toContain(
       'data-focus-visible',
     );
+  });
+
+  it('has a hover fill only for a row that opens something (data-clickable)', () => {
+    const css = readFileSync(
+      new URL('../src/components/MemberRow/MemberRow.module.css', import.meta.url),
+      'utf8',
+    );
+    expect(css).toContain('.root[data-clickable]:hover');
+    expect(css).not.toMatch(/^\.root:hover/m);
   });
 });

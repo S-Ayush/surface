@@ -19,13 +19,14 @@
   cursor: pointer;
 }
 
-.root:focus-visible {
-  outline: none;
-}
-
-.root:hover {
+/* Only a row that opens something looks like it does (SPEC-023 §3.7: opening is S22's). */
+.root[data-clickable]:hover {
   background: var(--bg-hover);
   transition-duration: var(--dur-highlight-in);
+}
+
+.root:focus-visible {
+  outline: none;
 }
 
 .root[data-focus-visible] {

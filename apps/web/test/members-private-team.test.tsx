@@ -177,4 +177,26 @@ describe('the members page when private-team access changes live', () => {
     await settle(() => app.setTeams([PUBLIC, SECRET]));
     expect(page()).toContain('Teams: ENG, SECRET');
   });
+
+  it('shows nothing of a private team after the replica reloads without the viewer in it', async () => {
+    const app = new DirectoryApp(USERS, [PUBLIC, SECRET], withViewerIn);
+    mounted = await mountDirectory(app);
+    expect(page()).toContain('Teams: ENG, SECRET');
+    // The replica is dropped and loaded again (a re-bootstrap) after the viewer was removed.
+    await settle(() => {
+      app.setReady(false);
+    });
+    await settle(() => {
+      app.setMemberships(all);
+    });
+    await settle(() => {
+      app.setReady(true);
+    });
+    expect(page()).not.toContain('SECRET');
+    const live = `${markup()}\n${page()}`;
+    mounted.unmount();
+    document.body.innerHTML = '';
+    mounted = undefined;
+    expect(live).toBe(await freshMarkup([SECRET], all));
+  });
 });

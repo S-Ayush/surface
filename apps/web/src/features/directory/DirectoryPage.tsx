@@ -29,8 +29,9 @@ import {
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
+import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
-import { resolveFocus } from '../issues/focus-model.js';
+import { keyShowsFocus, resolveFocus } from '../issues/focus-model.js';
 import styles from './directory.module.css';
 import {
   directoryItems,
@@ -65,14 +66,18 @@ export type DirectoryPageProps = {
   onOpen?: (member: DirectoryMember) => void;
 };
 
-/** The user is typing in a field, or a dialog is open: the page doesn't take focus from them. */
-function userIsBusy(): boolean {
-  const active = document.activeElement;
-  const typing =
-    active instanceof HTMLElement &&
-    (active.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName));
-  return typing || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
-}
+/** A dialog or menu is open: focus is theirs, and they give it back when they close. */
+const overlayOpen = () =>
+  document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
+
+/** What the page knows about how it was opened, to decide whether it may take focus (once). */
+type Arrival = {
+  done: boolean;
+  /** The element that had focus when the page mounted (a sidebar link, or the body). */
+  mountFocus: Element | null;
+  /** An overlay (the command menu) was open at mount: whatever it hands focus back to is fine. */
+  overlayAtMount: boolean;
+};
 
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
@@ -113,35 +118,109 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
   );
   // Focus is an id, so it follows its member across live re-sorts; when the member leaves (a live
   // removal, the filter), the neighbour at the same position takes it, as in the issue lists
-  // (focus-model `resolveFocus`). Derived during render from the previous order.
+  // (focus-model `resolveFocus`). Derived during render from the previous order. Until the user
+  // chooses a row the first member stands in for it (the tab stop, `J`/`K`'s starting point).
   const [focusState, setFocus] = useState<Focus>({ id: null, order: [] });
   if (focusState.order !== memberIds) {
     setFocus({ id: resolveFocus(focusState.order, memberIds, focusState.id), order: memberIds });
   }
-  const focus = focusState.id;
+  const focus = focusState.id ?? memberIds[0] ?? null;
   const focusedIndex = focus === null ? -1 : items.findIndex((item) => item.id === focus);
   const setFocusedId = (id: string | null) => {
     setFocus({ id, order: memberIds });
   };
 
-  // Whether DOM focus is (or was, until something else took it) inside the grid: the `list`
+  // Whether DOM focus is (or was, until the user took it elsewhere) inside the grid: the `list`
   // shortcuts act only there (shortcuts §2).
   const inList = useRef(false);
-
-  // On arrival the first member takes focus, so `J`/`K` work at once (as IssueList does), unless
-  // the user is typing or a dialog is open, or has already chosen a row. Members that load later
-  // get the same one chance; after that focus is only ever the user's. `claim` is the member the
-  // page itself focused, so the effect below knows to move DOM focus to it.
-  const [arrived, setArrived] = useState(false);
-  const [claim, setClaim] = useState<string | null>(null);
-  if (!arrived && memberIds.length > 0) {
-    setArrived(true);
-    const first = memberIds[0] ?? null;
-    if (focus === null && first !== null && !userIsBusy()) {
-      setFocus({ id: first, order: memberIds });
-      setClaim(first);
+  const focusRow = useCallback((index: number) => {
+    listRef.current?.scrollToIndex(index);
+    const element = grid.current?.querySelector<HTMLElement>(
+      `[role="row"][aria-rowindex="${String(index + 1)}"]`,
+    );
+    if (element !== null && element !== undefined && element !== document.activeElement) {
+      element.focus({ preventScroll: true });
     }
-  }
+  }, []);
+  const firstIndex = useRef(-1);
+  useEffect(() => {
+    firstIndex.current = items.findIndex((item) => item.kind === 'member');
+  }, [items]);
+
+  // How the page was opened, and the user's own moves before the members are there. A pointer
+  // press anywhere is a choice (also on an empty area): the page won't take focus after it, and a
+  // press outside the grid stops later updates pulling focus back to a row. The focus ring shows
+  // after a key and hides after a press, as in the issue lists.
+  const arrival = useRef<Arrival>({ done: false, mountFocus: null, overlayAtMount: false });
+  useEffect(() => {
+    const a = arrival.current;
+    a.mountFocus = document.activeElement;
+    a.overlayAtMount = overlayOpen();
+    const onPointer = (event: PointerEvent) => {
+      a.done = true;
+      setShowFocus(false);
+      const target = event.target;
+      if (!(target instanceof Node && (grid.current?.contains(target) ?? false))) {
+        inList.current = false;
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      const inListOrBody =
+        target === document.body ||
+        (target instanceof Node && (grid.current?.contains(target) ?? false));
+      const shows = keyShowsFocus({
+        key: event.key,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        inListOrBody,
+        editable: isTypingTarget(target),
+      });
+      if (shows) setShowFocus(true);
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, []);
+
+  // Once the members are there (at mount, or later), the first one takes DOM focus so `J`/`K` work
+  // at once, as in IssueList, but only if nothing else has it: the element that had focus when the
+  // page mounted still does, or the body (a removed element, a click on an empty area before the
+  // press listener ran, a fresh page). Not while the user types, and not while a dialog or menu is
+  // open: then it waits, and tries again when the overlay is gone, since overlays give focus back
+  // to what had it. Whatever the answer, it is asked only once.
+  const ready = memberIds.length > 0;
+  useEffect(() => {
+    const a = arrival.current;
+    if (!ready || a.done) return;
+    let observer: MutationObserver | undefined;
+    const attempt = () => {
+      if (a.done || overlayOpen()) return;
+      a.done = true;
+      observer?.disconnect();
+      document.removeEventListener('focusin', attempt);
+      const active = document.activeElement;
+      const free =
+        active === null || active === document.body || active === a.mountFocus || a.overlayAtMount;
+      if (!free || isTypingTarget(active) || firstIndex.current < 0) return;
+      inList.current = true;
+      focusRow(firstIndex.current);
+    };
+    attempt();
+    if (!a.done) {
+      observer = new MutationObserver(attempt);
+      observer.observe(document.body, { childList: true, subtree: true });
+      document.addEventListener('focusin', attempt);
+    }
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('focusin', attempt);
+    };
+  }, [ready, focusRow]);
 
   const move = (delta: 1 | -1) => {
     if (memberIds.length === 0) return;
@@ -166,17 +245,9 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
   // and when the member moves to another position, as in IssueList. It doesn't depend on `items`,
   // so an update that leaves the focused member where it is neither scrolls nor moves focus.
   useEffect(() => {
-    if (focusedIndex < 0) return;
-    if (claim !== null && claim === focus) inList.current = true;
-    if (!inList.current) return;
-    listRef.current?.scrollToIndex(focusedIndex);
-    const element = grid.current?.querySelector<HTMLElement>(
-      `[role="row"][aria-rowindex="${String(focusedIndex + 1)}"]`,
-    );
-    if (element !== null && element !== undefined && element !== document.activeElement) {
-      element.focus({ preventScroll: true });
-    }
-  }, [focus, focusedIndex, claim]);
+    if (focusedIndex < 0 || !inList.current) return;
+    focusRow(focusedIndex);
+  }, [focus, focusedIndex, focusRow]);
 
   // The last row went away under the user's focus (a live removal): the filter takes it. Someone
   // typing in the filter already has it there, and `inList` is false.
@@ -199,7 +270,7 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
   );
   const isHeader = useCallback((index: number) => items[index]?.kind === 'heading', [items]);
 
-  const hasHeading = items.some((item) => item.kind === 'heading');
+  const headingIndex = items.findIndex((item) => item.kind === 'heading');
 
   if (people === null) return <PageHeader crumbs={['Members']} title="Members" />;
 
@@ -236,7 +307,8 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
         admin={member.admin}
         deactivated={!member.active}
         teams={member.teams}
-        level={hasHeading ? 2 : 1}
+        // The heading is level 1: members above it are level 1 too, those under it level 2.
+        level={headingIndex >= 0 && index > headingIndex ? 2 : 1}
         compact={compact}
         focused={item.id === focus}
         showFocus={showFocus}
@@ -266,7 +338,6 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     const next = event.relatedTarget;
     if (next !== null && !event.currentTarget.contains(next)) {
       inList.current = false;
-      setClaim(null);
     }
   };
 

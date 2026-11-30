@@ -14,7 +14,7 @@ import {
   useLocation,
 } from '@tanstack/react-router';
 import { observable, runInAction } from 'mobx';
-import { act, type ReactNode } from 'react';
+import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -159,7 +159,7 @@ function RegistryProbe({ sink }: { sink: (registry: CommandRegistry) => void }) 
 /** Mounts `/members` under the providers, with `/settings/members` as a probe page. */
 export async function mountDirectory(
   app: DirectoryApp,
-  options: { withOpen?: boolean } = {},
+  options: { withOpen?: boolean; strict?: boolean } = {},
 ): Promise<Mounted> {
   let registry: CommandRegistry | undefined;
   const opened: DirectoryMember[] = [];
@@ -209,7 +209,7 @@ export async function mountDirectory(
   document.body.append(host);
   const mounted = createRoot(host);
   await act(async () => {
-    mounted.render(
+    const page = (
       <AppContext value={app}>
         <SyncStoreProvider store={app.store}>
           <ShellContext value={new ShellStore(null)}>
@@ -222,8 +222,9 @@ export async function mountDirectory(
             </OverlayProvider>
           </ShellContext>
         </SyncStoreProvider>
-      </AppContext>,
+      </AppContext>
     );
+    mounted.render(options.strict === true ? <StrictMode>{page}</StrictMode> : page);
     await Promise.resolve();
   });
   return {
