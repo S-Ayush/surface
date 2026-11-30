@@ -5,7 +5,7 @@
  * domain package, which the client's `optimistic` calls too.
  *
  * Lock order (SPEC-010 §4.4): the scope row first (the workspace row for a workspace label, the
- * team row `FOR UPDATE` for a team label), which serialises the name, limit and group checks;
+ * team row `FOR NO KEY UPDATE` for a team label), which serialises the name, limit and group checks;
  * then the label being changed `FOR UPDATE`; a group the operation relies on is re-read
  * `FOR KEY SHARE`. `moveToWorkspace` locks the workspace row, then the team row. A label that is
  * gone, or moved to another scope since the executor resolved it, is `CONFLICT`.
@@ -36,7 +36,7 @@ export interface LabelTeam {
 export interface LabelAccess {
   /** The workspace row `FOR UPDATE`: the scope lock of workspace labels. */
   lockWorkspace(): Promise<void>;
-  /** The team row `FOR UPDATE`; undefined when it is gone. */
+  /** The team row `FOR NO KEY UPDATE`; undefined when it is gone. */
   lockTeam(teamId: string): Promise<LabelTeam | undefined>;
   /** Every label of a scope (`null` is the workspace), archived ones included. */
   scopeLabels(teamId: string | null): Promise<LabelRow[]>;

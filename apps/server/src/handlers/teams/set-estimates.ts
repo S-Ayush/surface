@@ -14,7 +14,7 @@ export default handler(teamSetEstimates, async (ctx, input) => {
           .select()
           .from(teams)
           .where(eq(teams.id, teamId))
-          .for('update');
+          .for('no key update');
         return locked;
       },
     },

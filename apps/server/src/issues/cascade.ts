@@ -3,8 +3,8 @@
  * not an issue edit: no history, no `issue.updated` event, no `updatedAt` change, and no lifecycle
  * rule, so archived and deleted issues are rewritten too and keep their state (E20).
  *
- * Lock order (§4.8): the caller (`label.delete`, PLAN-010 S5) has taken the team row (the
- * workspace row for a workspace label) and then the label row `FOR UPDATE`. Holding the label
+ * Lock order (§4.8): the caller (`label.delete`, PLAN-010 S5) has taken the team row `FOR NO KEY UPDATE` (the
+ * workspace row for a workspace label; PLAN-022 S1) and then the label row `FOR UPDATE`. Holding the label
  * means no edit can newly add it. An edit can still remove it meanwhile, so the issues are read
  * `FOR UPDATE` in ascending id: Postgres checks the condition again on a row it waited for, so an
  * issue that lost the label in the meantime is skipped, and gets no empty `U` and no count.

@@ -4,11 +4,15 @@
 // until it commits). A fast-check scheduler picks which transaction moves at every read and lock.
 // The rules are the real ones (`deleteLabel`, `deleteStatus`, `updateIssue`); the accesses below
 // give them the lock modes their Postgres accesses take:
-// - `label.delete`: team row FOR UPDATE → label row FOR UPDATE → the issues carrying the label,
-//   FOR UPDATE in ascending id (a row waited for is checked again, so one that lost the label
-//   meanwhile is skipped), `array_remove` computed per row.
-// - `status.delete`: team row FOR UPDATE → status row FOR UPDATE → the issue count (no lock).
-// - `issue.update`: FOR KEY SHARE on a new status and newly added labels → the issue FOR UPDATE.
+// - `label.delete`: team row FOR NO KEY UPDATE → label row FOR UPDATE → the issues carrying the
+//   label, FOR UPDATE in ascending id (a row waited for is checked again, so one that lost the
+//   label meanwhile is skipped), `array_remove` computed per row.
+// - `status.delete`: team row FOR NO KEY UPDATE → status row FOR UPDATE → the issue count (no lock).
+// - `issue.update`: FOR KEY SHARE on a new status and newly added labels → the issue FOR UPDATE →
+//   the implicit FOR KEY SHARE on the team row, which the `IssueHistory` insert's `team_id`
+//   foreign key takes (SPEC-022 §5). Before PLAN-022 S1 the writers took the team row FOR UPDATE,
+//   which conflicts with that key share: a cycle the model could not see while the edit took no
+//   team lock (the first test below pins the cycle and its fix).
 // Label race, whatever the interleaving: nothing deadlocks (a wait-for cycle fails the run), the
 // delete commits, an edit adding the label either commits first (and the cascade rewrites its
 // issue) or fails with "That label was deleted. Choose another label.", a concurrent edit of
@@ -44,11 +48,23 @@ import {
 import type { Repo } from '../src/sync/repo.js';
 import { ADA_ACTOR, memoryIssues, NOW } from './support/memory-issues.js';
 
-type Mode = 'keyShare' | 'update';
+type Mode = 'keyShare' | 'noKeyUpdate' | 'update';
 
 class Deadlock extends Error {}
 
-/** Row locks as Postgres takes them for these modes: FOR UPDATE conflicts with everything. */
+const STRENGTH: Record<Mode, number> = { keyShare: 0, noKeyUpdate: 1, update: 2 };
+
+/**
+ * Postgres' row-lock conflicts for these modes: FOR UPDATE conflicts with everything, FOR NO KEY
+ * UPDATE only with itself and FOR UPDATE (not with FOR KEY SHARE, which a foreign-key check takes),
+ * and FOR KEY SHARE only with FOR UPDATE.
+ */
+function conflicts(a: Mode, b: Mode): boolean {
+  if (a === 'update' || b === 'update') return true;
+  return a === 'noKeyUpdate' && b === 'noKeyUpdate';
+}
+
+/** Row locks as Postgres takes them for these modes. */
 class Locks {
   readonly #held = new Map<string, Map<number, Mode>>();
   readonly #waiting = new Map<number, string>();
@@ -57,7 +73,7 @@ class Locks {
   #blockers(tx: number, row: string, mode: Mode): number[] {
     const holders = this.#held.get(row) ?? new Map<number, Mode>();
     return [...holders].flatMap(([other, held]) =>
-      other !== tx && (mode === 'update' || held === 'update') ? [other] : [],
+      other !== tx && conflicts(mode, held) ? [other] : [],
     );
   }
 
@@ -83,7 +99,8 @@ class Locks {
     }
     this.#waiting.delete(tx);
     const holders = this.#held.get(row) ?? new Map<number, Mode>();
-    if (holders.get(tx) !== 'update') holders.set(tx, mode);
+    const own = holders.get(tx);
+    if (own === undefined || STRENGTH[own] < STRENGTH[mode]) holders.set(tx, mode);
     this.#held.set(row, holders);
   }
 
@@ -94,6 +111,49 @@ class Locks {
     for (const wake of wakers) wake();
   }
 }
+
+describe('the lock model (PLAN-022 S1, SPEC-022 §5)', () => {
+  /** An edit holds issue X, a writer holds the team row, the writer waits for X, the edit inserts history. */
+  async function cycle(teamMode: Mode): Promise<'deadlock' | 'finished'> {
+    const locks = new Locks();
+    await locks.acquire(1, 'issue:X', 'update');
+    await locks.acquire(2, 'team:T', teamMode);
+    const writer = locks.acquire(2, 'issue:X', 'update').catch((error: unknown) => error);
+    await settle();
+    try {
+      // The history insert's team_id foreign key.
+      await Promise.race([locks.acquire(1, 'team:T', 'keyShare'), writer.then(() => undefined)]);
+    } catch (error) {
+      if (error instanceof Deadlock) return 'deadlock';
+      throw error;
+    } finally {
+      locks.release(1);
+    }
+    const settled = await writer;
+    locks.release(2);
+    return settled instanceof Deadlock ? 'deadlock' : 'finished';
+  }
+
+  it('finds the cycle when a writer takes the team row FOR UPDATE', async () => {
+    expect(await cycle('update')).toBe('deadlock');
+  });
+
+  it('finds no cycle when the writer takes the team row FOR NO KEY UPDATE', async () => {
+    expect(await cycle('noKeyUpdate')).toBe('finished');
+  });
+
+  it('still serialises two writers of the same team row', async () => {
+    const locks = new Locks();
+    await locks.acquire(1, 'team:T', 'noKeyUpdate');
+    let second = false;
+    const waiting = locks.acquire(2, 'team:T', 'noKeyUpdate').then(() => (second = true));
+    await settle();
+    expect(second).toBe(false);
+    locks.release(1);
+    await waiting;
+    expect(second).toBe(true);
+  });
+});
 
 /** One race: a label L, three issues, and the transactions' shared committed state. */
 function world(step: () => Promise<void>) {
@@ -208,8 +268,13 @@ function world(step: () => Promise<void>) {
           });
           return Promise.resolve({ ...m.issues.get(id), ...patch });
         },
-        // The `updated` history entry (PLAN-011 S6); not what these tests look at.
-        insert: (_model: string, row: object) => Promise.resolve(row),
+        // The `updated` history entry (PLAN-011 S6): its `team_id` foreign key takes FOR KEY SHARE
+        // on the team row, after the issue lock (SPEC-022 §5).
+        async insert(_model: string, row: object) {
+          await step();
+          await locks.acquire(tx, `team:${m.eng.id}`, 'keyShare');
+          return row;
+        },
       } as unknown as Repo;
       return updateIssue(
         { access: issueAccess(tx), repo, emit: () => undefined, now: NOW, actor: ADA_ACTOR },
@@ -220,14 +285,14 @@ function world(step: () => Promise<void>) {
 
   function deleteL() {
     return transaction(async (tx, pending) => {
-      const locked = async (row: string) => {
+      const locked = async (row: string, mode: Mode) => {
         await step();
-        await locks.acquire(tx, row, 'update');
+        await locks.acquire(tx, row, mode);
       };
       const access: LabelAccess = {
-        lockWorkspace: () => locked('workspace'),
+        lockWorkspace: () => locked('workspace', 'update'),
         async lockTeam(teamId) {
-          await locked(`team:${teamId}`);
+          await locked(`team:${teamId}`, 'noKeyUpdate');
           return teamId === m.eng.id ? { id: teamId, key: 'ENG' } : undefined;
         },
         async scopeLabels(teamId) {
@@ -235,7 +300,7 @@ function world(step: () => Promise<void>) {
           return [...m.labels.values()].filter((l) => l.teamId === teamId);
         },
         async lockLabel(id) {
-          await locked(`label:${id}`);
+          await locked(`label:${id}`, 'update');
           return m.labels.get(id);
         },
         shareLabel: () => Promise.reject(new Error('no group here')),
@@ -250,7 +315,7 @@ function world(step: () => Promise<void>) {
             .sort();
           const ids: string[] = [];
           for (const id of found) {
-            await locked(`issue:${id}`);
+            await locked(`issue:${id}`, 'update');
             if (m.issues.get(id)?.labelIds.includes(labelId) !== true) continue;
             ids.push(id);
             pending.push(() => {
@@ -458,8 +523,13 @@ function statusWorld(step: () => Promise<void>) {
           });
           return Promise.resolve({ ...m.issues.get(id), ...patch });
         },
-        // The `updated` history entry (PLAN-011 S6); not what these tests look at.
-        insert: (_model: string, row: object) => Promise.resolve(row),
+        // The `updated` history entry (PLAN-011 S6): its `team_id` foreign key takes FOR KEY SHARE
+        // on the team row, after the issue lock (SPEC-022 §5).
+        async insert(_model: string, row: object) {
+          await step();
+          await locks.acquire(tx, `team:${m.eng.id}`, 'keyShare');
+          return row;
+        },
       } as unknown as Repo;
       return updateIssue(
         { access, repo, emit: () => undefined, now: NOW, actor: ADA_ACTOR },
@@ -478,13 +548,13 @@ function statusWorld(step: () => Promise<void>) {
   /** `status.delete` of In Review. */
   function deleteReview() {
     return transaction(async (tx, pending) => {
-      const locked = async (row: string) => {
+      const locked = async (row: string, mode: Mode) => {
         await step();
-        await locks.acquire(tx, row, 'update');
+        await locks.acquire(tx, row, mode);
       };
       const access: WorkflowAccess = {
         async lockTeam(teamId) {
-          await locked(`team:${teamId}`);
+          await locked(`team:${teamId}`, 'noKeyUpdate');
           return teamId === m.eng.id
             ? {
                 id: m.eng.id,
@@ -501,7 +571,7 @@ function statusWorld(step: () => Promise<void>) {
             .filter((row) => row.teamId === teamId);
         },
         async lockStatus(statusId) {
-          await locked(`status:${statusId}`);
+          await locked(`status:${statusId}`, 'update');
           return statusRow(statusId);
         },
         shareStatus: () => Promise.reject(new Error('no anchor here')),

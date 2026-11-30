@@ -5,7 +5,7 @@
  * as the system actor, one issue per transaction.
  *
  * Lock order (SPEC-011 §4.8): team row `FOR SHARE` (the settings are stable, because
- * `team.updateAutomations` takes it `FOR UPDATE`), the auto-close status `FOR KEY SHARE`, then
+ * `team.updateAutomations` takes it `FOR NO KEY UPDATE`, which still conflicts with `FOR SHARE`), the auto-close status `FOR KEY SHARE`, then
  * the issue row in `lifecycle` mode (the table's mode for both). The issue's own columns and its
  * status are then read, and the issue is checked again against the team's setting at the
  * operation's clock: one edited, restored or closed after the job selected it is `CONFLICT`,

@@ -1,5 +1,5 @@
 /**
- * `team.updateAutomations` (SPEC-015 §3.2, §6.1, AC-16). Takes the team row `FOR UPDATE` like every
+ * `team.updateAutomations` (SPEC-015 §3.2, §6.1, AC-16). Takes the team row `FOR NO KEY UPDATE` (PLAN-022 S1: an edit's history insert holds a key share on it) like every
  * workflow writer (SPEC-010 §4.4), so a concurrent status delete (which reads the auto-close
  * status under that lock, E22) and the jobs' `FOR SHARE` reads see one setting or the other.
  *
@@ -22,7 +22,7 @@ export interface AutomationStatus {
 }
 
 export interface AutomationsAccess {
-  /** The team row `FOR UPDATE`; undefined when it is gone. */
+  /** The team row `FOR NO KEY UPDATE`; undefined when it is gone. */
   lockTeam(teamId: string): Promise<ModelRow<'Team'> | undefined>;
   /** The team's statuses, read under that lock. */
   statuses(teamId: string): Promise<readonly AutomationStatus[]>;

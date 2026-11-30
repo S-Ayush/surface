@@ -1,5 +1,5 @@
 /**
- * `team.setEstimates` (SPEC-010 §3.3, §4.3, §6). Takes the team row `FOR UPDATE` like every
+ * `team.setEstimates` (SPEC-010 §3.3, §4.3, §6). Takes the team row `FOR NO KEY UPDATE` (PLAN-022 S1) like every
  * workflow writer (§4.4) and writes only the settings that differ. It never reads or writes an
  * issue: stored estimates are kept whatever the new settings allow (D21, E5).
  */
@@ -10,7 +10,7 @@ import type { Repo } from '../../sync/repo.js';
 export type TeamSettingsRow = ModelRow<'Team'>;
 
 export interface EstimateAccess {
-  /** The team row `FOR UPDATE`; undefined when it is gone. */
+  /** The team row `FOR NO KEY UPDATE`; undefined when it is gone. */
   lockTeam(teamId: string): Promise<TeamSettingsRow | undefined>;
 }
 

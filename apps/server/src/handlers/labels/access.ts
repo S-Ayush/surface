@@ -37,7 +37,7 @@ export function labelAccess(ctx: HandlerContext): LabelAccess {
         .select({ id: teams.id, key: teams.key })
         .from(teams)
         .where(eq(teams.id, teamId))
-        .for('update');
+        .for('no key update');
       return row;
     },
     scopeLabels: (teamId) =>

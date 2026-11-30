@@ -39,7 +39,7 @@ export function workflowAccess(ctx: HandlerContext): WorkflowAccess {
         })
         .from(teams)
         .where(eq(teams.id, teamId))
-        .for('update');
+        .for('no key update');
       return row;
     },
     statuses: (teamId) =>

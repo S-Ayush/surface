@@ -3,7 +3,7 @@
  * (reads and locks) and the repo (writes), so the unit and property tests run them on an
  * in-memory workflow while the handlers run them on Postgres (`access.ts`).
  *
- * Lock order (SPEC-010 §4.4): the team row `FOR UPDATE` first, which serialises every writer of
+ * Lock order (SPEC-010 §4.4): the team row `FOR NO KEY UPDATE` first (PLAN-022 S1: `FOR UPDATE` deadlocked with an edit's foreign-key key share), which serialises every writer of
  * the team's workflow (E3, E16, E17); then the status being changed; every other status the
  * operation relies on (an anchor) is re-read `FOR KEY SHARE`. A status that is gone, or that
  * changed so a rule breaks, is `CONFLICT`.
@@ -37,7 +37,7 @@ export interface WorkflowTeam {
 
 /** Reads and locks, in the order of §4.4. Every method runs in the operation's transaction. */
 export interface WorkflowAccess {
-  /** Step 1: the team row `FOR UPDATE`; undefined when it is gone. */
+  /** Step 1: the team row `FOR NO KEY UPDATE`; undefined when it is gone. */
   lockTeam(teamId: string): Promise<WorkflowTeam | undefined>;
   /** All of the team's statuses, read under the team lock. */
   statuses(teamId: string): Promise<StatusRow[]>;
