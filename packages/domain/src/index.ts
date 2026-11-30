@@ -46,3 +46,5 @@ export * from './sidebar-teams.js';
 export * from './view-teams.js';
 export * from './view-slug.js';
 export { utf8Length } from './sha1.js';
+export * from './issue-compare.js';
+export * from './issue-groups.js';
