@@ -42,24 +42,37 @@ export const REDACT_PATHS = [
 /** Query parameters whose values are credentials. */
 const SENSITIVE_QUERY_PARAMS = new Set(['token', 'code', 'secret', 'password', 'key']);
 
-/** Path segments that carry a credential, e.g. `/invite/<token>`. */
-const SENSITIVE_PATH_PATTERNS: RegExp[] = [/^(\/(?:api\/)?invite\/)[^/?#]+/];
+/**
+ * Path segments that carry a credential, e.g. `/invite/<token>`. Case-insensitive: the web
+ * router ignores case (TanStack's default), so `/Invite/<token>` opens the invite page.
+ */
+const SENSITIVE_PATH_PATTERNS: RegExp[] = [/^(\/(?:api\/)?invite\/)[^/?#]+/i];
 
 /**
  * The URL as it is logged: credentials masked in path segments and query values; and for the
  * app's own routes (anything outside `SERVER_PREFIXES`) no query string at all, because filters,
  * search text and pre-filled issue text travel in it (SPEC-023 §5.3 item 9, E47; SPEC-021 §3.3).
+ * A fragment is dropped first: browsers don't send one, but other clients can.
  */
 export function redactUrl(url: string): string {
-  const target = stripOrigin(url);
+  const hash = url.indexOf('#');
+  const target = stripOrigin(hash === -1 ? url : url.slice(0, hash));
   const queryStart = target.indexOf('?');
-  let path = normalizePath(queryStart === -1 ? target : target.slice(0, queryStart));
+  const rawPath = queryStart === -1 ? target : target.slice(0, queryStart);
   const query = queryStart === -1 ? '' : target.slice(queryStart + 1);
 
+  // Whether the query is kept is decided on the path as sent, never on a normalized one: a path
+  // that only becomes a server path after decoding or collapsing is treated as an app path.
+  const keepQuery = isServerPath(rawPath);
+
+  const display = collapseSlashes(decodePath(rawPath));
+  // For matching, an encoded slash is a slash (`/invite%2F<token>`).
+  const matchPath = collapseSlashes(display.replace(/%2f/gi, '/'));
+  let path = display;
   for (const pattern of SENSITIVE_PATH_PATTERNS) {
-    path = path.replace(pattern, `$1${REDACTED}`);
+    if (pattern.test(matchPath)) path = matchPath.replace(pattern, `$1${REDACTED}`);
   }
-  if (!query || !isServerPath(path)) return path;
+  if (!query || !keepQuery) return path;
 
   const params = query.split('&').map((pair) => {
     const eq = pair.indexOf('=');
@@ -79,19 +92,40 @@ function stripOrigin(url: string): string {
   return url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
 }
 
-/**
- * The path as the router sees it: percent-escapes decoded (`/%69nvite/<token>` reaches the invite
- * route) and repeated leading slashes collapsed, so `SENSITIVE_PATH_PATTERNS` and `isServerPath`
- * match what is served. A malformed escape keeps the raw path.
- */
-function normalizePath(path: string): string {
-  let decoded = path;
-  try {
-    decoded = decodeURI(path);
-  } catch {
-    // keep the raw path
+function collapseSlashes(path: string): string {
+  return `/${path}`.replace(/\/{2,}/g, '/');
+}
+
+/** C0 and C1 controls, and the Unicode line and paragraph separators. */
+function hasControlChar(text: string): boolean {
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
+      return true;
+    }
   }
-  return decoded.replace(/^\/*/, '/');
+  return false;
+}
+
+/**
+ * Percent-escapes decoded once, as the router does (`/%69nvite/<token>` reaches the invite route),
+ * run by run, so one malformed escape doesn't stop the valid ones from being decoded. Reserved
+ * escapes (`%2F`) stay, and so does anything that would decode to a control character, so a
+ * logged path can't carry a line break. Never throws.
+ */
+function decodePath(path: string): string {
+  return path.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      const decoded = decodeURI(run);
+      if (!hasControlChar(decoded)) return decoded;
+    } catch {
+      // a malformed UTF-8 sequence: decode the printable ASCII escapes one by one
+    }
+    return run.replace(/%[0-9a-f]{2}/gi, (escape) => {
+      const code = parseInt(escape.slice(1), 16);
+      return code >= 0x20 && code < 0x7f ? decodeURI(escape) : escape;
+    });
+  });
 }
 
 function decodeURIComponentSafe(value: string): string {

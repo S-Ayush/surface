@@ -55,6 +55,34 @@ describe('redactUrl', () => {
     ['/api/x?q=%E0%A4%A&token=t', `/api/x?q=%E0%A4%A&token=${REDACTED}`],
     ['/api/x?%E0%A4%A=1&token=t', `/api/x?%E0%A4%A=1&token=${REDACTED}`],
     ['/api/nope?token=t', `/api/nope?token=${REDACTED}`],
+    // The web router ignores case (TanStack's default), so /Invite/<token> opens the invite page.
+    ['/Invite/TOK', `/Invite/${REDACTED}`],
+    ['/INVITE/TOK', `/INVITE/${REDACTED}`],
+    ['/API/invite/TOK', `/API/invite/${REDACTED}`],
+    // Repeated and encoded slashes.
+    ['/invite//TOK', `/invite/${REDACTED}`],
+    ['/api//invite/TOK', `/api/invite/${REDACTED}`],
+    ['/invite%2FTOK', `/invite/${REDACTED}`],
+    ['/invite%2fTOK', `/invite/${REDACTED}`],
+    ['/api%2Finvite/TOK', `/api/invite/${REDACTED}`],
+    // One malformed escape does not stop the valid ones from being decoded; one decode only.
+    ['/%69nvite/TOK%ZZ', `/invite/${REDACTED}`],
+    ['/%69nvite/TOK%', `/invite/${REDACTED}`],
+    ['/%69nvite/%E0%A4%A', `/invite/${REDACTED}`],
+    ['/%69nvite%E0/TOK', `/invite%E0/TOK`],
+    ['/%2569nvite/TOK', '/%69nvite/TOK'],
+    // A fragment is dropped before anything else.
+    ['/search#q=PRIV', '/search'],
+    ['/api/x?a=1#PRIV', '/api/x?a=1'],
+    ['/api/x?a=1&token=t#PRIV', `/api/x?a=1&token=${REDACTED}`],
+    ['/invite/TOK#PRIV', `/invite/${REDACTED}`],
+    ['/api/x#?token=PRIV', '/api/x'],
+    // Escapes that would put a control character in the log stay encoded.
+    ['/api/x%0Ay', '/api/x%0Ay'],
+    ['/api/x%0d%0a?a=1', '/api/x%0d%0a?a=1'],
+    // A path with escapes is logged decoded, once; reserved escapes stay.
+    ['/files/a%2Fb?x=1', '/files/a%2Fb?x=1'],
+    ['/api/a%20b?x=%20', '/api/a b?x=%20'],
     // Degenerate input.
     ['', '/'],
     ['?', '/'],
@@ -62,6 +90,38 @@ describe('redactUrl', () => {
     ['http://h', '/'],
   ])('%s → %s', (input, expected) => {
     expect(redactUrl(input)).toBe(expected);
+  });
+});
+
+describe('redactUrl on invite URLs', () => {
+  it('never lets an invite token into the logged URL', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 999 }),
+        fc.constantFrom('', 'http://h', 'HTTPS://h:8443', '//', 'http://u:p@h:1'),
+        fc.constantFrom('', '/', '//', '/%2F', '%2f'),
+        fc.constantFrom('/api', '/%61pi', '/API', '/Api', '/aP%69', ''),
+        fc.constantFrom(
+          'invite',
+          'INVITE',
+          'Invite',
+          '%69nvite',
+          'inv%69te',
+          '%49NVITE',
+          'in%76ite',
+        ),
+        fc.constantFrom('/', '//', '%2F', '%2f', '/%2F'),
+        fc.constantFrom('', '/accept', '%2Faccept', '/x/y'),
+        fc.constantFrom('', '%ZZ', '%', '%E0%A4%A', '%E0'),
+        fc.constantFrom('', '?a=1', '?token=1&b=2', '?x#y', '#frag', '?a=1#ZW'),
+        (n, origin, lead, api, word, sep, rest, bad, tail) => {
+          const token = `ZT${n}Q`;
+          const url = `${origin}${lead}${api}${api ? sep : ''}${word}${sep}${token}${bad}${rest}${tail}`;
+          expect(redactUrl(url)).not.toContain(token);
+        },
+      ),
+      propertyParameters({ seed: 20261202, numRuns: 600, full: true }),
+    );
   });
 });
 

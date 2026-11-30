@@ -58,4 +58,21 @@ describe('request logs for the app routes', () => {
     await t.app.inject({ url: '/api/%69nvite/secret-invite' });
     expect(t.logs.text()).not.toContain('secret-invite');
   });
+
+  it('keeps a decoded control character on the same log line', async () => {
+    t = await testApp();
+    const out: string[] = [];
+    const stream = { write: (line: string) => void out.push(line) };
+    const { createLogger } = await import('../src/logger.js');
+    const log = createLogger({ logLevel: 'info' }, stream);
+    for (const url of ['/api/x%0Ay%0d%00z', '/api/x\ny', '/api/a%E2%80%A8b?q=%0A']) {
+      log.info({ req: { method: 'GET', url, ip: '127.0.0.1' } }, 'incoming request');
+    }
+    expect(out).toHaveLength(3);
+    for (const line of out) {
+      expect(line.endsWith('\n')).toBe(true);
+      expect([...line.slice(0, -1)].some((c) => c.charCodeAt(0) < 0x20)).toBe(false);
+      expect(() => void JSON.parse(line)).not.toThrow();
+    }
+  });
 });
