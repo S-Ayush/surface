@@ -42,7 +42,7 @@ So a re-space lets someone outside a private team **estimate how many of its iss
 
 ## Consequences
 + A drop that changes a property and the position is one operation, one history entry, one undo step.
-+ The normal move reveals nothing about invisible issues, and an invisible neighbour is answered and stored exactly like an unknown one in both modes (AC-14, `order-position-leak.int.test.ts`).
++ A normal move's key doesn't depend on invisible issues, and an invisible neighbour is answered and stored exactly like an unknown one in both modes (AC-14, `order-position-leak.int.test.ts`).
 + Keys stay short without a background job, and concurrent moves, creates and re-spaces serialize safely.
 − The estimate above. It is a real, accepted leak, not a proof of nothing.
 − A re-space writes many `U` rows, and every client holding one of them receives it. A move and a re-space never interleave.

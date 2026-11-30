@@ -22,7 +22,7 @@ Option 3.
 - **Redo** dispatches the forward again for the issues the undo restored, recomputing the inverse from the store. Redo of a delete runs without the dialog (D10 in SPEC-022).
 
 ## Consequences
-+ Every undo is validated, permission-checked and logged like any other operation. Private teams can't leak through it.
++ Every undo is validated, permission-checked and logged like any other operation. Its visibility checks are the same too. An undo that moves issues can trigger a re-space, which gives the estimate accepted in [ADR-0027](0027-shared-manual-order.md).
 + One user action is one entry, whatever number of mutations it sent.
 − **Limits.** An undo can't recall an inverse that was already sent. Status side effects (`startedAt`, `completedAt`, `canceledAt`) are recomputed by the server, not restored. A restore of an **archived** issue has no inverse (there is no user archive operation). For issues the replica doesn't hold, "changed since" compares only values read after the forward was confirmed, and when none were read the inverse is sent without comparing. An unheld issue's order part is never compared. A stack never survives a reload, a second tab or another device.
 − The queue gains `localKey`, `revise`, `onResult` and the `withdrawn` outcome, and the description saver (SPEC-012) tracks its entry by `localKey` instead of `clientId:seq`.

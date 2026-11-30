@@ -38,8 +38,8 @@ The limit is **not** an unconditional promise. The replica can be over 35 MiB wh
 ## Consequences
 + A view over many teams opens at once from the replica, then fills from the server, with one list and one code path for sorting and counting.
 + The budget guard is size-based, as SPEC-011 D19 planned, instead of "5 largest".
-+ Private teams never leak: the added `team` condition names only replica teams (public teams the user can see), visibility applies in SQL, and `issue.groupBy {by: 'team'}` lists only visible teams (SPEC-021 §5.3 item 14, AC-33).
++ The new reads keep the private-team rule (leak-tested): the added `team` condition names only replica teams (public teams the user can see), visibility applies in SQL, and `issue.groupBy {by: 'team'}` lists only visible teams (SPEC-021 §5.3 item 14, AC-33).
 − Two ways to get an issue (replica and server). Server rows can be up to about 60 s old, and a row edited while a pass runs can be missed until the next pass.
 − Past 1,000 matching rows the view shows the first 1,000 and asks the user to filter.
 − More moving parts in the sync client: pins, `teamBytes`, `ReplicaLocks.query` and `teamsHeldElsewhere`.
-− VISION and ADR-0020's text keep saying "5 other public teams". Read ADR-0020's clause through this ADR.
+− ADR-0020's text keeps its "up to 5 other public teams" clause. Read it through this ADR.

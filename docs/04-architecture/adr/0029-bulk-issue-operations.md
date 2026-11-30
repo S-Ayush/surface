@@ -37,7 +37,7 @@ SPEC-022 §5 describes a cycle between an issue edit and a label delete. It is *
 ## Consequences
 + A selection of 250 issues is one queue entry and one request, and the user sees which issues were skipped and why.
 + API and MCP callers get the same operations and the same `skipped` list.
-+ A skipped issue answers like an unknown one, so bulk calls leak nothing about private teams.
++ An invisible issue is skipped exactly like an unknown one (leak-tested). A bulk move can trigger a re-space, which gives the estimate accepted in [ADR-0027](0027-shared-manual-order.md).
 − The registry, executor and queue each gain a concept (lenient references, element-scoped references, the skip channel, `revise`). SPEC-003 §4, §6 and §11, SPEC-002 §3 and sync-protocol §4.4, §5 and §11 change.
 − Older clients ignore `skipped` and so can't report skips.
 − The user granted an exception to the testing hold for the real-server suite `bulk-real-server.int.test.ts` (D24, 2026-11-26).
