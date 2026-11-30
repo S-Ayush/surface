@@ -123,7 +123,7 @@ The server validates `description` with `validateDoc` from `@surface/editor/sche
 | teamId | Team | Denormalised (§5.1) |
 | actorKind | `user` \| `api` \| `mcp` \| `system` | |
 | actorId | User? | Null for `system`. For `api` and `mcp`, the key's owner. |
-| apiKeyId | ApiKey? | For `api` and `mcp` (domain-model §4.10) |
+| apiKeyId | ApiKey? | For `api` and `mcp` (domain-model §4.10). *Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §4.1, M6 gate; not built yet):* gets its foreign key to the server-only `api_keys` table (see the schema notes below). Other people see only "via API" or "via MCP", never the key's name |
 | kind | `created` \| `updated` \| `deleted` \| `restored` \| `archived` | `deleted`, `restored` and `archived` have empty `changes`. `archived` is written only by the auto-archive job (actor `system`). The auto-close job writes an `updated` entry with the status change (actor `system`, SPEC-015 §4.8). Later milestones add theirs (e.g. `moved_team`, `rolled_over`). |
 | changes | json | Below |
 | createdAt, updatedAt | timestamptz | `updatedAt` moves when an entry is folded (below) |
@@ -224,6 +224,10 @@ One global order: **order lock → workspace row → team row → status rows (a
 | `label.moveToWorkspace` (SPEC-010 §4.4) | workspace row `FOR UPDATE` → team row `FOR NO KEY UPDATE` (M2, through the same `lockTeam` helper as the other label writers; SPEC-022 §5) → the label rows `FOR UPDATE`. It takes no issue lock: no issue is read or written. |
 | Status writers (create, update, reorder, delete, set default), `team.updateAutomations`, `team.setEstimates` (SPEC-010, SPEC-015) | team row `FOR NO KEY UPDATE` (M2; it was `FOR UPDATE`) → status rows `FOR UPDATE` → † on a status delete, the foreign key's `RESTRICT` check reads the referencing issue rows `FOR KEY SHARE` |
 | `issue.autoClose`, `issue.autoArchive` (SPEC-015 §6.3; added 2026-11-16, PLAN-015 S3) | team row `FOR SHARE` → the team's auto-close status `FOR KEY SHARE` (auto-close only) → issue row `FOR UPDATE` in `lifecycle` mode |
+| `apiKey.create`, a password reset, a password change that revokes keys (M6, [SPEC-060](SPEC-060-api-keys.md) §4.6; not built yet) | the owner's user row `FOR NO KEY UPDATE` → the password row or reset link → the settings row `FOR SHARE` (a create by a Member only) → the key rows. None of the locks above |
+| `apiSettings.update` (M6, [SPEC-060](SPEC-060-api-keys.md) §4.6; not built yet) | the settings row `FOR UPDATE` → the workspace row (when `mcpEnabled` changes). Settings first, then workspace |
+
+*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §4.6, M6 gate; not built yet):* the key and password paths below take no lock from this order, but they have their own order: **the owner's user row** (`FOR NO KEY UPDATE`; `apiKey.create`, a password reset and a password change that revokes keys) → the password row or the reset link → the **settings row** (`api_settings`) → the key rows. `apiSettings.update` is the one operation that also takes a lock from the global order: it locks the settings row first, then the workspace row (when `mcpEnabled` changes, SPEC-061). **The settings row comes before the workspace row, and nothing may take them the other way round.** `FOR NO KEY UPDATE` on a user row doesn't block the foreign-key checks that edits and new sessions take on it. SPEC-060 §4.6 lists the other changes that lock user rows this way.
 
 Status delete (SPEC-010) is not a cascade: it moves no issue and takes no issue lock, so it adds nothing to this order (its implicit `RESTRICT` check is in the table). It is refused while any issue uses the status, and `ON DELETE RESTRICT` backs that up.
 
@@ -256,7 +260,7 @@ One migration adds:
 - foreign keys:
   - to `teams`, `users`, and `workflow_statuses` (`ON DELETE RESTRICT`, so a status can't vanish under an issue);
   - from `issue_content` and `issue_history` to `issues` (`ON DELETE RESTRICT`). Purge deletes these rows explicitly before the issue, through `repo.deleteWhere` with `log: false` (SPEC-015 §4.5, its Q2 decision). A cascade would hide that choice;
-- no foreign key from `issue_history.api_key_id` to API keys until M6 adds the keys table; the column is a plain uuid until then;
+- no foreign key from `issue_history.api_key_id` to API keys until M6 adds the keys table; the column is a plain uuid until then; *Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §4.1, M6 gate; not built yet):* M6 adds the foreign key, with no `ON DELETE` action, because API key rows are never deleted. It points from a synced table to a server-only one ([ADR-0032](../04-architecture/adr/0032-api-keys.md)). The stored key id isn't a secret, and `ApiKeyRef` doesn't resolve it for other Members;
 - no foreign key for `labelIds` (Postgres has no array foreign keys): the handler checks them, and the `label.delete` cascade keeps them clean;
 - indexes:
   - the `(team_id, number)` unique index;
@@ -387,7 +391,7 @@ Today the repo logs `archivedAt` as bookkeeping, so the client never sees it. Th
 | Operation | Rule |
 |---|---|
 | Create, update, update the description, get, list, count, groupBy | Any active user who can see the team (permissions §3.3). Non-members of a **public** team can create and edit its issues (triage routing comes in M4). |
-| API key / MCP | Mutations need `read_write`; nothing here is `destructive` (permissions §3.5) |
+| API key / MCP | Mutations need `read_write`; nothing here is `destructive` (permissions §3.5). *Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* a key needs the operation's permission instead: Write for the mutations here, and `issue.create` is also allowed by Create issues. Queries need Read. `allowDestructive` is unchanged |
 
 - Private team issues are invisible to non-members. Every `IssueRef` to one is `NOT_FOUND`, worded as for an issue that doesn't exist. Lists, counts and groups leave them out. Bootstrap, catch-up, live deltas and `/sync/content` never carry them or their content (permissions §5).
 - **One visibility set for reads.** Every server read path (queries, `IssueRef` resolution, `/sync/content`, `GET /files/:id`) filters with `visibleGroups(actor)`: every group the actor may see, including every public team's `team:<id>`. It never uses a socket's groups, which hold only the subscribed teams (§5.7), so an unsubscribed public team stays readable.

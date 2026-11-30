@@ -2,6 +2,7 @@
 
 M0 (§1–§5): Status **Ready** · Date: 2026-11-06 · Milestone **M0 Foundations** · Specs: [06-specs](../06-specs/README.md) (all Accepted).
 M1 (§7): Status **Ready** · Date: 2026-11-12 · Milestone **M1 Core issues** · Specs: SPEC-010 to SPEC-015 (Accepted 2026-11-12). Built by parallel agents: [sessions/m1-coordination.md](sessions/m1-coordination.md). The testing hold (§6) applies to both.
+M6: Status **Ready** (plans accepted 2026-11-30; each slice needs the user's go-ahead) · Date: 2026-11-30 · Milestone **M6 Platform: API + MCP** · Specs: SPEC-060 and SPEC-061 (Accepted 2026-11-30) · Plans: [PLAN-060](PLAN-060-api-keys.md) and [PLAN-061](PLAN-061-mcp-server.md) · Log: [sessions/m6-coordination.md](sessions/m6-coordination.md). The testing hold (§6) applies.
 
 ---
 
@@ -87,7 +88,8 @@ flowchart LR
   - the **sync property suite** (SPEC-002 AC-2/AC-3, PLAN-002 S9), against the real executor and Postgres;
   - **private-team leak tests** that need Postgres: the `permissions.md` §5 checklist and SPEC-002 AC-11 (bootstrap, catch-up and live deltas filtered by sync groups). A slice that adds a query, a delta path or a read operation adds its leak tests in `*.int.test.ts`;
   - **exceptions the user granted on 2026-11-12:** the Issue filter conformance run `issue-filter-conformance.int.test.ts` (SPEC-011 Q13, PLAN-011 S8) and the Postgres byte-lock test `files-bytes-pg.int.test.ts` (SPEC-014 Q15, PLAN-014 S3);
-  - **exceptions the user granted for M2** (recorded at the M2 acceptance gate, 2026-11-30): the search SQL test `issue-search.int.test.ts` (granted 2026-11-25, SPEC-023 D2), and, granted 2026-11-26, the bulk real-server suite `bulk-real-server.int.test.ts` (SPEC-022 D24; AC-8, AC-9, AC-14) and the concurrent re-spacing test `order-respace.int.test.ts` (SPEC-020 D15; AC-15).
+  - **exceptions the user granted for M2** (recorded at the M2 acceptance gate, 2026-11-30): the search SQL test `issue-search.int.test.ts` (granted 2026-11-25, SPEC-023 D2), and, granted 2026-11-26, the bulk real-server suite `bulk-real-server.int.test.ts` (SPEC-022 D24; AC-8, AC-9, AC-14) and the concurrent re-spacing test `order-respace.int.test.ts` (SPEC-020 D15; AC-15);
+  - **the exception the user granted for M6** (2026-11-30): the concurrency test `api-key-races.int.test.ts` (SPEC-060 Q11; SPEC-060 AC-21 and SPEC-061 AC-14).
 - **Existing integration tests are kept** (PLAN-003, PLAN-004, PLAN-002 S2 and anything else already on main). They still run with `pnpm test:int`; run them when you change code they cover. Don't delete them.
 - **Recorded in** SPEC-001, SPEC-002 and SPEC-005 decision D1, and SPEC-004 D4 (CI stages, install smoke).
 - **Known risk while held:** catch-up and resync (SPEC-002 AC-9/AC-10) and the auth flows (SPEC-001) are only covered by unit tests. Review these areas with extra care, and write their integration tests first when the hold lifts.

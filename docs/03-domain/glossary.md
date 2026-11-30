@@ -6,6 +6,8 @@ Status: **Draft v0.1** · Date: 2026-11-06
 
 *Changed 2026-11-30 (M2 acceptance gate, SPEC-020 to SPEC-023 §12): **View** and **Favorite** change; **Display settings** is renamed **Display options**; new terms **Swimlane**, **Personal display**, **Filter chip**, **Advanced filter**, **Label page**, **Team order**, **Pinned team**, **Server part**, **Selection**, **Anchor**, **Peek**, **Undo entry**, **Bulk action bar**, **Command context**, **Search page**, **Recent items**, **Profile**, **Members directory** and **Pre-filled create URL**. These are M2 terms: the features arrive with the M2 slices.*
 
+*Changed 2026-11-30 (M6 acceptance gate, SPEC-060 and SPEC-061 §12; **not built yet**): **API key** changes; new terms **Session-only operation**, **Limited key** and **MCP endpoint**.*
+
 One definition per term. Docs, code, UI copy, and MCP operation names all use these terms exactly.
 
 | Term | Definition |
@@ -89,7 +91,10 @@ One definition per term. Docs, code, UI copy, and MCP operation names all use th
 | **lastSyncId** | The global, monotonically increasing number the server assigns to every committed change. It orders all changes. |
 | **Delta** | A change broadcast from the server to clients: insert, update, archive, unarchive, delete, or sync-group change. |
 | **Replica** | A client's copy of workspace data, kept in IndexedDB and in memory: every eager model other than Issue in full, the live issues of the teams it subscribes to and the user's own issues, and the content of issues it has opened. Archived and deleted issues are never in it ([ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md)). |
-| **API key** | A personal secret token used for the API and MCP. Its scope is read or read-write, optionally limited to certain teams, with an optional `allow-destructive` flag. |
+| **API key** | A personal secret token used for the API and MCP. Its scope is read or read-write, optionally limited to certain teams, with an optional `allow-destructive` flag. *Changed 2026-11-30 (SPEC-060 §5.6, M6 gate; not built yet):* its scope is its **permissions**: full access, or a selection of Read, Write, Admin, Create issues and Create comments. The other parts stay. |
+| **Session-only operation** | *Added 2026-11-30 (SPEC-060 §5.2, M6 gate; not built yet).* An operation that no API key can call, only a signed-in browser or the system (for example `user.setRole`). |
+| **Limited key** | *Added 2026-11-30 (SPEC-060 §4.1, M6 gate; not built yet).* An API key with `teamIds`: it reaches only those teams. A key with no `teamIds` reaches every team its owner can see. |
+| **MCP endpoint** | *Added 2026-11-30 (SPEC-061 §1, M6 gate; not built yet).* The address `/mcp`, with a read-only twin, `/mcp/readonly`, where an AI client uses an API key to call the two tools `search_operations` and `execute_operation`. |
 | **Webhook** | An Admin-configured HTTPS endpoint that receives signed event payloads. |
 | **Audit log** | An Admin-only record of security-relevant events. |
 | **Actor** | Who performed a change: a user (UI), a user via an API key, a user via MCP, or the system (automations). |

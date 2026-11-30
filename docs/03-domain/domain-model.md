@@ -6,6 +6,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 
 *Changed 2026-11-30 (M2 acceptance gate, SPEC-020 to SPEC-023 §12): manual order of issues (`issue.update {position}`, §4.6; [ADR-0027](../04-architecture/adr/0027-shared-manual-order.md)); views, view defaults, view preferences and favorites rewritten as built in M2 (§4.15); the new user-scoped `Recent` model (§4.15); `teamOrder` in the user's preferences (§4.2); bulk issue operations (§7); server-only search columns (§1). These are **M2** behaviour: until the M2 slices land, the code still has the M1 shapes.*
 
+*Changed 2026-11-30 (M6 acceptance gate, SPEC-060 and SPEC-061 §12; **not built yet**; [ADR-0032](../04-architecture/adr/0032-api-keys.md), [ADR-0033](../04-architecture/adr/0033-mcp-transport.md)): ApiKey is server-only and has `permissions` instead of `scope` (§2, §4.16); new server-only ApiSettings (§4.16); the platform operations of API keys (§7); what `Workspace.mcpEnabled` does (§4.1).*
+
 ---
 
 ## 1. Conventions (all entities)
@@ -31,7 +33,7 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 | Workspace | Workspace (singleton) | Synced (`workspace`) |
 | Identity | User | Synced (`workspace`). Secret fields are server-only. |
 | | Session, MagicLinkToken, PasswordResetToken, Invite, UserCredentials, TeamIssueCounter | Server-only |
-| | ApiKey | User-scoped (the hash is server-only) |
+| | ApiKey, ApiSettings | Server-only. *Changed 2026-11-30 (SPEC-060 §4.1, Q1, M6 gate; not built yet; [ADR-0032](../04-architecture/adr/0032-api-keys.md)):* ApiKey was user-scoped and synced; it is now read through operations and never reaches the replica, because `lastUsedAt` changes whenever a key is used. |
 | Teams | Team, TeamMembership | Synced (`workspace`, or `team:<id>` if private) |
 | Workflow | WorkflowStatus, Label | Synced (inherits the team's scope; workspace labels use `workspace`) |
 | Issues | Issue | Synced, eager: `team:<teamId>`; a public team's issue is also in `user:<creatorId>` and `user:<assigneeId>` ([ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md)) |
@@ -111,7 +113,7 @@ erDiagram
 | logoFileId | File? | |
 | signupPolicy | `invite_only` \| `domain` | Default `invite_only` |
 | allowedDomain | string? | Required when `signupPolicy = domain` |
-| mcpEnabled | bool | Default `true` |
+| mcpEnabled | bool | Default `true`. *Changed 2026-11-30 (SPEC-061 §3.3, M6 gate; not built yet; [ADR-0033](../04-architecture/adr/0033-mcp-transport.md)):* turns `/mcp` and `/mcp/readonly` on or off for the workspace. The field is unchanged. Only `apiSettings.update` changes it (`workspace.update` doesn't, because an API key can call it). |
 | updateReminder | `{ weekday, hour }?` | Schedule for project update reminders |
 | defaults | json | Default settings for new teams |
 
@@ -305,7 +307,8 @@ The other project entities:
 | TeamIssueCounter | teamId (primary key), lastNumber. Upserted when an issue is created. |
 | Invite | email?, tokenHash, role, invitedById, expiresAt, acceptedAt?, revokedAt? |
 | MagicLinkToken / PasswordResetToken | userId, tokenHash, expiresAt (15 min / 1 h), usedAt? |
-| ApiKey (user-scoped) | userId, name, prefix (`sfc_xxxx`), keyHash 🔒, scope (`read` \| `read_write`), teamIds?, allowDestructive, lastUsedAt, revokedAt? |
+| ApiKey (server-only) | userId, name, prefix (`sfc_xxxx`), keyHash 🔒, scope (`read` \| `read_write`), teamIds?, allowDestructive, lastUsedAt, revokedAt?. *Changed 2026-11-30 (SPEC-060 §4.1, M6 gate; not built yet; [ADR-0032](../04-architecture/adr/0032-api-keys.md)):* server-only (not synced). `permissions` (`text[]`, null = full access; otherwise 1–5 of `read`, `write`, `admin`, `create_issues`, `create_comments`) replaces `scope`. `teamIds` null means every team (never an empty list). `revokedById?` is added and is set with `revokedAt`, except after a password reset or deactivation. Rows are never deleted. |
+| ApiSettings (server-only) | One row: `memberKeysEnabled` (default `true`). *Added 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet).* MCP's workspace switch is not stored here: it stays in `Workspace.mcpEnabled`. |
 | Webhook | url, secret 🔒, events[], enabled, createdById |
 | WebhookDelivery | webhookId, event, payload, attempt, status, responseCode, nextAttemptAt |
 | AuditLogEntry | actorId?, actorKind, action, targetType, targetId, ip, data, createdAt |
@@ -394,5 +397,5 @@ The domain is changed **only** through operations. This first-pass list will be 
 | template | `template.list` | `template.create`, `template.update`, `template.delete` |
 | view | `view.list`, `view.get` | `view.create`, `view.update`, `view.delete`, `view.setDefaultDisplay` (SPEC-021 §6) |
 | personal | `notification.list`, `favorite.list` | `notification.markRead`, `notification.snooze`, `notification.delete`, `subscription.set`, `favorite.add`, `favorite.remove`, `favorite.reorder`, `viewPreference.set`, `viewPreference.reset` (M2, SPEC-021), `recent.record`, `recent.remove` (M2, SPEC-023) |
-| platform | `apiKey.list`, `webhook.list`, `audit.list` | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete` |
+| platform | `apiKey.list`, `webhook.list`, `audit.list` | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete`. *Changed 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet):* the platform domain also has `apiKey.listWorkspace` (Admin), `apiSettings.get` and `apiSettings.update` (Admin). |
 | io | — | `import.csv`, `export.csv`, `export.workspace` |

@@ -1,6 +1,6 @@
 # Surface: Product Requirements Document (PRD)
 
-Status: **Draft v0.1**  ·  Date: 2026-11-06 (M2 gate changes: 2026-11-30)  ·  Inputs: [`VISION.md`](../01-vision/VISION.md), [`linear-product-map.md`](../00-research/linear-product-map.md), [`METHODOLOGY.md`](../METHODOLOGY.md)
+Status: **Draft v0.1**  ·  Date: 2026-11-06 (M2 gate changes: 2026-11-30; M6 gate changes: 2026-11-30, not built yet)  ·  Inputs: [`VISION.md`](../01-vision/VISION.md), [`linear-product-map.md`](../00-research/linear-product-map.md), [`METHODOLOGY.md`](../METHODOLOGY.md)
 Next: Domain model (`03-domain/`), then feature specs (`06-specs/`).
 
 ---
@@ -322,14 +322,14 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 |---|---|---|---|---|
 | FR-API-01 | **Operation Registry:** every query and mutation is defined once (name, description, keywords, schemas, permission, examples, handler) and powers the UI, `Cmd+K`, the API, and MCP | v1 | Must | M0 |
 | FR-API-02 | Internal HTTP API `POST /api/ops/:name`, plus a generated OpenAPI document | v1 | Must | M6 |
-| FR-API-03 | **Personal API keys**: create, name, scope (read / read-write, optionally per team, optional `allow-destructive`), last-used time, revoke | v1 | Must | M6 |
-| FR-API-04 | **Outgoing webhooks** (Admin): choose events (issue, comment, project, cycle, project update), HMAC-signed payloads with previous values, retries with backoff, delivery log | v1 | Should | M6 |
+| FR-API-03 | **Personal API keys**: create, name, scope (read / read-write, optionally per team, optional `allow-destructive`), last-used time, revoke. *Changed 2026-11-30 (SPEC-060 §5.6, M6 gate; not built yet; [ADR-0032](../04-architecture/adr/0032-api-keys.md)):* "read / read-write" is replaced by **permissions**: full access, or a selection of Read, Write, Admin, Create issues and Create comments. Limiting a key to some teams, `allow-destructive`, the last-used time and revoking stay | v1 | Must | M6 |
+| FR-API-04 | **Outgoing webhooks** (Admin): choose events (issue, comment, project, cycle, project update), HMAC-signed payloads with previous values, retries with backoff, delivery log. *Changed 2026-11-30 (SPEC-060 §2, SPEC-061 §12, M6 gate): held until the user decides.* Webhooks make outbound calls, which FR-OPS-09 and NFR-16 don't allow, so they need the user's decision and an ADR first | v1 | Should | M6 |
 | FR-API-05 | **CSV import** of issues into a team, with field mapping | v1 | Should | M6 |
 | FR-API-06 | **Export**: issues and projects as CSV, plus a full workspace JSON export | v1 | Must | M6 |
 | FR-API-07 | Importers from Jira, GitHub Issues, Linear | Later | — | — |
-| FR-MCP-01 | MCP endpoint `/mcp` (Streamable HTTP), authenticated with a personal API key, enabled or disabled by an Admin | v1 | Must | M6 |
+| FR-MCP-01 | MCP endpoint `/mcp` (Streamable HTTP), authenticated with a personal API key, enabled or disabled by an Admin. *Changed 2026-11-30 (SPEC-061 §3.3, §4.8, M6 gate; not built yet; [ADR-0033](../04-architecture/adr/0033-mcp-transport.md)):* two switches, both must be on: the `MCP_ENABLED` environment variable and the Admin's workspace switch. A read-only address, `/mcp/readonly`, exposes only queries | v1 | Must | M6 |
 | FR-MCP-02 | Tool **`search_operations`**: query, domain, kind, limit → top operations with compact schemas and examples | v1 | Must | M6 |
-| FR-MCP-03 | Tool **`execute_operation`**: operation + input + fields → result, or a structured, correctable error | v1 | Must | M6 |
+| FR-MCP-03 | Tool **`execute_operation`**: operation + input + fields → result, or a structured, correctable error. *Changed 2026-11-30 (SPEC-061 §4.6, Q2, M6 gate; not built yet):* nothing inside a result is ever shortened. A result over the size limit is an error for a query (`RESULT_TOO_LARGE`), and for a saved change the answer is still `ok: true` with the result left out | v1 | Must | M6 |
 | FR-MCP-04 | Changes made through MCP are attributed in history and the audit log as "via MCP" | v1 | Must | M6 |
 | FR-MCP-05 | Operation design rules (readable references, bulk operations, filters, aggregates, `fields`) are enforced by a registry lint in CI | v1 | Must | M6 |
 | FR-MCP-06 | JMESPath `select`, `dryRun`, MCP resources | v2 | — | — |
@@ -412,7 +412,7 @@ Later: GitHub / Slack / Microsoft Teams integrations · native mobile apps · Ku
 | Time to first issue (install) | < 15 min | Scripted install test on a clean VM, every release |
 | Dogfooding | 100% of Surface's own work tracked in Surface from M1 | — |
 | Daily active use | The whole team uses it daily from M4 | Server-side count, local only, never sent anywhere |
-| MCP task success | ≥ 90% on the golden eval set | Agent eval suite |
+| MCP task success | ≥ 90% on the golden eval set | Agent eval suite. *Changed 2026-11-30 (SPEC-061 Q4, M6 gate; not built yet):* run by hand before each release, on test data, with the tester's own AI client. The results go in the release notes. CI and Surface make no outbound calls |
 | Ops burden | < 1 h per month | Operator log |
 
 ---
@@ -436,7 +436,7 @@ Later: GitHub / Slack / Microsoft Teams integrations · native mobile apps · Ku
 | R2 | The metadata replica may stress low-end devices at large scale | Content is lazy by design (ADR-0002). Measure the eager size and memory at the reference and stress scales from M1. |
 | R3 | Concurrent rich-text edits without a CRDT in v1 | Conflict detection plus presence (FR-COL-10). A CRDT is planned for v2. |
 | R4 | No SMTP on many self-hosted installs | Every flow has a no-SMTP path (invite links, admin reset links) |
-| R5 | MCP quality depends on how well operations are designed | Registry lint, search-quality tests, and agent evals in CI |
+| R5 | MCP quality depends on how well operations are designed | Registry lint, search-quality tests, and agent evals. *Changed 2026-11-30 (SPEC-061 Q4, M6 gate; not built yet):* the evals run by hand before each release, not in CI |
 | A1 | The team runs Surface behind a reverse proxy with HTTPS | Documented example configs |
 
 ---

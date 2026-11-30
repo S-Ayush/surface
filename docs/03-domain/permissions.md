@@ -6,6 +6,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: FR-MEM, FR-TEAM-05, NF
 
 *Changed 2026-11-30 (M2 acceptance gate, SPEC-020 to SPEC-023 §12): views, view defaults, view preferences, favorites and recents in the sync groups (§2) and their action rules (§3.4, §3.5); search in the enforcement table (§4); bulk edits (§3.3); new leak checks for the manual order, bulk operations, views, favorites, search and recents, and two accepted exceptions (the re-space estimate and the search timing channel) (§5); purge also deletes favorites and recents (§6). All of this is **M2** behaviour: the M2 slices build it, and every new check in §5 is unticked until its test exists.*
 
+*Changed 2026-11-30 (M6 acceptance gate, SPEC-060 and SPEC-061 §12; **not built yet**; [ADR-0032](../04-architecture/adr/0032-api-keys.md), [ADR-0033](../04-architecture/adr/0033-mcp-transport.md)): API keys are server-only and no longer in `user:<id>` (§2); keys have the permissions of SPEC-060 §5.6 instead of `read` / `read_write` (§1, §3.5); session-only operations and the operations that need a key for all teams (§3.5); Members create keys only while an Admin allows it (§3.1); new leak checklist items (§5).*
+
 Two questions decide every access check:
 1. **Visibility:** *can this user's client receive this record?* This is decided by **sync groups** and enforced at the sync layer, the API, and MCP.
 2. **Action:** *can this user perform this operation on a record they can see?* This is decided by the **permission matrix** and enforced by the Operation Registry.
@@ -21,7 +23,7 @@ A user can never act on something they cannot see.
 | **Admin** | Workspace administrator |
 | **Member** | A regular user |
 | **Team member** | A user with a TeamMembership in the specific team |
-| **API key / MCP** | Acts *as its owner*, further narrowed by the key's scope (`read` / `read_write`), `teamIds`, and `allowDestructive` |
+| **API key / MCP** | Acts *as its owner*, further narrowed by the key's scope (`read` / `read_write`), `teamIds`, and `allowDestructive`. *Changed 2026-11-30 (SPEC-060 §5.6, M6 gate; not built yet):* the key's scope is its **permissions** (full access, or a selection of Read, Write, Admin, Create issues and Create comments), §3.5 |
 | **System** | Automations and jobs. Not subject to checks, but always attributed in history. |
 
 ---
@@ -32,7 +34,7 @@ A user can never act on something they cannot see.
 |---|---|---|
 | `workspace` | Every active user | Workspace, users (public fields), **public** teams and their memberships, statuses, labels, templates, cycles, workspace labels, initiatives, projects that include ≥ 1 public team, shared workspace views, **the views and defaults (`ViewDefault`) of public teams (M2)**, workspace documents |
 | `team:<id>` | Members of **private** team `<id>`. For a **public** team: every connection whose client subscribes to the team (any active user may). | Issues and all issue children, for every team, public or private. For a private team also: the team and its memberships, statuses, labels, templates, cycles, team views and defaults (`ViewDefault`, M2), team documents. |
-| `user:<id>` | Only user `<id>` | Preferences, personal views, view preferences, favorites, recents (`Recent`, SPEC-023, M2), subscriptions, notifications, API key metadata, drafts (`Draft`, SPEC-012), and the issues of **public** teams that user `<id>` created or is assigned (not their children) |
+| `user:<id>` | Only user `<id>` | Preferences, personal views, view preferences, favorites, recents (`Recent`, SPEC-023, M2), subscriptions, notifications, drafts (`Draft`, SPEC-012), and the issues of **public** teams that user `<id>` created or is assigned (not their children) |
 
 **Rules**
 - **Issues** ([ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md), SPEC-011 §5.7): a private team's issue is in `team:<id>` only. A public team's issue is in `team:<id>`, `user:<creatorId>` and, when assigned, `user:<assigneeId>`. A private team's issue never carries a `user:` group.
@@ -59,13 +61,13 @@ A user can never act on something they cannot see.
 | Operation | Member | Admin |
 |---|---|---|
 | View workspace, users, public teams | ✅ | ✅ |
-| Update workspace settings, signup policy, MCP toggle | ❌ | ✅ |
+| Update workspace settings, signup policy, MCP toggle | ❌ | ✅ *(Changed 2026-11-30, SPEC-061 §12, M6 gate; not built yet: the MCP toggle is also session-only, §3.5)* |
 | Create / revoke invites | ❌ | ✅ |
 | Change roles, deactivate / reactivate users | ❌ | ✅ |
 | Update own profile and preferences | ✅ | ✅ |
 | View audit log, manage webhooks, view System page | ❌ | ✅ |
-| Create / revoke **own** API keys | ✅ | ✅ |
-| Revoke **any** API key | ❌ | ✅ |
+| Create / revoke **own** API keys | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: Members create keys only while Member API keys is on; revoking their own always works)* | ✅ |
+| Revoke **any** API key | ❌ | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: an Admin also sees every key and the API settings. The Admin does not see which private teams a key reaches)* |
 
 ### 3.2 Teams
 | Operation | Non-member (public team) | Team member | Admin |
@@ -121,6 +123,8 @@ A user can never act on something they cannot see.
 *Views (M2, SPEC-021 §5.2): an Admin can act only on views they can see, so a private team's views are not theirs to read or delete unless they are a member. A personal view's owner never changes (`owner` on a personal view is `INVALID_INPUT`), and turning a shared view personal by anyone but its owner or an Admin is `FORBIDDEN`. The caps are 500 view preferences and 100 favorites per user.*
 
 ### 3.5 API key / MCP narrowing
+*Changed 2026-11-30 (SPEC-060 §5.6, M6 gate; not built yet; [ADR-0032](../04-architecture/adr/0032-api-keys.md)):* `read` and `read_write` below are replaced by the key's **permissions**. Null means full access. Otherwise a key has 1–5 of Read, Write, Admin, Create issues and Create comments, and they add up. A permission never gives a key more than its owner has, and never allows a session-only operation. The rows for `read`, `read_write` and Admin operations stay as the current rule until the slice that builds this lands.
+
 | Key scope | Effect |
 |---|---|
 | `read` | Only operations with `kind = query`. Mutations return `FORBIDDEN`, and `search_operations` hides them. |
@@ -131,6 +135,12 @@ A user can never act on something they cannot see.
 | `teamIds` and views (M2, SPEC-021 §5.2) | Team views and team defaults of other teams are `NOT_FOUND`. A key can read workspace views but can't create, update, delete or set the default display of them, or move a view to the workspace (`FORBIDDEN`), as for workspace labels. **A narrowed key never reaches a personal view,** its owner's own included: `view.get`, `view.update`, `view.delete`, `view.setDefaultDisplay` and any `ViewRef`, by id or by name, answer `NOT_FOUND` identical to an unknown id, and `view.list` leaves personal views out (a personal view skips the whole-scope check, so its filters may name a private team). It can't create a personal view or make a view personal (`FORBIDDEN`). |
 | `teamIds`, favorites, preferences and `teamOrder` (M2, SPEC-021 §5.2) | `favorite.list` leaves out favorites whose target the key can't see (another team's, a personal view's). `favorite.add`, `viewPreference.set` and `viewPreference.reset` naming a personal view or another team's view, team, label or issue are `NOT_FOUND`; so are `favorite.remove {favorite}` and `favorite.reorder` for a favorite whose target the key can't see. A narrowed key can't write `teamOrder` (`FORBIDDEN`), and `user.updatePreferences` returns `teamOrder` cut to the key's teams (and `homeTeamId` as null outside them). Recents are the user's own rows; `recent.record` of another team's issue through a narrowed key is `NOT_FOUND` (SPEC-023 §5.2). |
 | Admin operations | Allowed only if the owner is an Admin **and** the key is `read_write` (and destructive where flagged) |
+| Permissions *(M6, SPEC-060 §5.6; not built yet)* | **Read:** every query except Admin ones, and file downloads. **Write:** Read, plus every mutation except Admin ones (creating issues and comments, and uploads included). **Admin:** Read, plus the operations nobody but an Admin may run (today `workspace.update`, `invite.list`, `invite.revoke` and `issue.purge`). It does not include Write. Only an Admin can create a key with it, and it stops working while the owner isn't an Admin. **Create issues:** only `issue.create`. **Create comments:** only `comment.create`. **Full access:** everything the owner can do with a key, including operations added later. A destructive operation also needs `allowDestructive`. Members create keys only while Member API keys is on. |
+| Admin operations and the Admin permission *(M6; not built yet)* | Need an Admin owner **and** the Admin permission or full access (replaces the `read_write` rule above) |
+| Keys that can't read *(M6, SPEC-060 §5.6; not built yet)* | A key with only Create issues, Create comments or both gets only the fields listed in `createOnlyFields` (`issue.create`: `id`, `identifier`, `url`; `comment.create`: `id`), never `lastSyncId`, and a fixed message per error code from step 7 onwards, with no names, candidates or identifiers. Error codes still show whether something its owner can see exists. Things the owner can't see look unknown (`NOT_FOUND`). |
+| Session-only operations *(M6, SPEC-060 §5.2; not built yet)* | No key (`api` or `mcp` actor) may call them: `FORBIDDEN` before input is read. They are `apiKey.create`, `apiKey.list`, `apiKey.listWorkspace`, `apiKey.revoke`, `apiSettings.update` (which includes the MCP toggle), `user.createResetLink`, `user.setRole`, `invite.create`, `team.addMember`, `user.changePassword`, `session.list`, `session.revoke` and `session.revokeOthers`. Every operation that gives another person access is session-only. Operations with `secretOutput` are session-only too, and the sync queue refuses them. `user.setRole` and `team.leave` are destructive. |
+| `teamIds` and workspace-wide operations *(M6, SPEC-060 §5.3; not built yet)* | A key limited to some teams can't call `team.create`, `workspace.update`, `invite.list`, `invite.revoke` or `user.updateProfile`, and can't use `POST /files/upload`: `FORBIDDEN` with "This API key is limited to some teams, so it can't <action>. Use a key for all teams." Still allowed: `workspace.get`, `user.me`, `user.get`, `user.list`, `team.suggestKey` and the owner's own drafts. |
+| `/mcp/readonly` *(M6, SPEC-061 §4.8; not built yet)* | The actor is marked read-only from the matched route. Every mutation is `FORBIDDEN`, and search and suggestions leave mutations out. The mark only takes access away. |
 
 ---
 
@@ -157,7 +167,9 @@ A user can never act on something they cannot see.
 - [ ] A notification is never generated for a user who cannot see the record.
 - [ ] After a user is removed from private team X, their client purges X's data and the server rejects their reads of it.
 - [ ] Webhook payloads for private-team events are sent only if an Admin explicitly includes private teams (default: excluded).
-- [ ] An API key with `teamIds=[A]` cannot read team B through MCP `search_operations` examples or errors. *Until MCP lands (M6), `lifecycle-leak.int.test.ts` checks `GET /api/ops`, where `search_operations` will take its examples, for the lifecycle operations. M6's MCP leak test reruns that catalog check against `search_operations` itself (PLAN-015 S5).*
+- [ ] An API key with `teamIds=[A]` cannot read team B through MCP `search_operations` examples or errors. *Until MCP lands (M6), `lifecycle-leak.int.test.ts` checks `GET /api/ops`, where `search_operations` will take its examples, for the lifecycle operations. M6's MCP leak test reruns that catalog check against `search_operations` itself (PLAN-015 S5).* *Changed 2026-11-30 (SPEC-061 §12, M6 gate; not built yet): the M6 items below (`mcp-leak.int.test.ts`) replace this item.*
+- [ ] **API keys** *(M6, SPEC-060 §5.5, `api-key-leak.int.test.ts`; not built yet; added 2026-11-30):* (1) a key never reads or changes a private team its owner isn't in, and after the owner leaves a team the next request gets `NOT_FOUND`, worded as for an unknown id. (2) A key limited to team A can't read or change team B, public or private, through any operation or file route, and when A no longer exists or isn't visible it never becomes a key for all teams. (3) `apiKey.list` and `apiKey.listWorkspace` never return the id, name or number of teams the caller can't see, including through filtering, sorting or counting. (4) Another person's key id is `NOT_FOUND` for a Member. (5) Invalid and valid keys on `/sync/*` get no data. *Items 4 and 5 aren't about private teams, so unit tests cover them.*
+- [ ] **MCP** *(M6, SPEC-061 §5.2, `mcp-leak.int.test.ts`, on both `/mcp` and `/mcp/readonly`; not built yet; added 2026-11-30):* (1) `execute_operation` never shows a private team to someone outside it, or another team to a limited key, in results, counts, errors, candidates or suggestions, and an invisible item is worded as an unknown one (`NOT_FOUND`). (2) `search_operations` answers depend only on the registry and the key's permissions: two workspaces with different data give byte-identical answers for the same key settings, and examples use only fixture values. (3) Hidden operations don't affect search results, their order, counts or suggestions (a unit property test). (4) `RESULT_TOO_LARGE` measures only a result the caller is allowed to read. (5) Replaying a mutation stored before the owner lost access returns only what SPEC-061 §4.7 allows (`resultOmitted`, no `skipped` and no count).
 - [x] **Team subscriptions** (SPEC-011): a subscription to an unknown team and to a private team the user isn't in are ignored identically, and the partial bootstrap `?groups=team:<id>` answers both with an empty stream. No `user:` group ever carries a private team's issue or any issue child row. *Covered: `subscribe-leak.int.test.ts`, `comment-leak.int.test.ts`, `attachment-leak.int.test.ts`.*
 - [x] **Issue reads** (SPEC-011, SPEC-015): `issue.list`, `issue.count`, `issue.groupBy`, `issue.get`, `issue.listDeleted` and `IssueRef` never return or resolve a private team's issue for a non-member (`NOT_FOUND`, worded as for one that doesn't exist), and an API key's `teamIds` narrow them on public teams too. `issue.purge` by an Admin who isn't a member is `NOT_FOUND`. *Covered: `issue-leak.int.test.ts`, `lifecycle-leak.int.test.ts`, `resolvers.int.test.ts`.*
 - [x] **`/sync/content`** leaves out unknown and invisible parents the same way (never an error), and never returns a private team's description, history, comments or reactions to a non-member. *Covered, including a parent cut by the byte budget (SPEC-011 D16): `content-leak.int.test.ts`, `comment-leak.int.test.ts`, `lifecycle-leak.int.test.ts`.*

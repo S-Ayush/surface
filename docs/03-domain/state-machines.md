@@ -162,7 +162,20 @@ stateDiagram-v2
 
 - **Deactivate** ⚙️: delete all sessions, revoke API keys, remove the user from team triage responsibility, and **unassign** their open issues (a history entry is recorded). Their authored content is kept.
 - **Demote an Admin:** rejected if it would leave no active Admin (INV-01).
-- **Tokens:** a magic link is single-use, lasts 15 minutes, and invalidates the user's other unused magic links. A password reset is single-use, lasts 1 hour, and on use logs out the user's other sessions.
+- **Tokens:** a magic link is single-use, lasts 15 minutes, and invalidates the user's other unused magic links. A password reset is single-use, lasts 1 hour, and on use logs out the user's other sessions. *Changed 2026-11-30 (SPEC-060 §4.5, Q4, M6 gate; not built yet; [ADR-0032](../04-architecture/adr/0032-api-keys.md)):* a password reset also **revokes every API key of the user**, in the reset's transaction.
+
+*Added 2026-11-30 (SPEC-060 §4.1, §4.5, M6 gate; not built yet):* an API key has two states and can't be edited.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Active: apiKey.create
+  Active --> Revoked: owner or Admin revokes
+  Active --> Revoked: password reset, or a password change that asks for it
+  Active --> Revoked: ⚙️ owner deactivated (M7)
+```
+
+- **Revoked** is final. Revoking again succeeds, changes nothing and records nothing. Rows are never deleted, because issue history refers to them. Reactivating a user doesn't bring their keys back.
+- A key also fails at once, before M7 revokes it, while its owner is inactive. For a reset or a deactivation, `revokedById` is null.
 
 ---
 

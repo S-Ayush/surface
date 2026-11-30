@@ -307,7 +307,7 @@ API keys with `teamIds` see comments and reactions only of those teams, filtered
 | Resolve or reopen a thread | ✅ | ✅ | Anyone who can see the issue, as in Linear |
 | Edit a comment | 👤 | 👤 | The author only. Admins can't edit others' words (permissions §3.3). |
 | Delete a comment | 👤 | ✅ any | |
-| API key / MCP | `read_write` for create, update, resolve, reopen and `reaction.set`; `comment.delete` is `destructive` | | permissions §3.5 |
+| API key / MCP | `read_write` for create, update, resolve, reopen and `reaction.set`; `comment.delete` is `destructive` | | permissions §3.5. *Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* the key needs the operation's permission: Write for these mutations, and `comment.create` (replies included) is also allowed by Create comments. `allowDestructive` for `comment.delete` is unchanged |
 
 Private team comments and reactions are invisible to non-members. A `CommentRef` to one is `NOT_FOUND`, worded as for one that doesn't exist. Bootstrap never carries them (content isn't bootstrapped), and neither do `/sync/content` and live deltas (permissions §5).
 

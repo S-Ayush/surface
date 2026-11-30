@@ -65,7 +65,7 @@ flowchart LR
 | Background jobs | pg-boss (runs on Postgres), hyphenated queue names | [0010](adr/0010-jobs-pg-boss.md), [0024](adr/0024-job-queues.md) |
 | Auth | Sessions in Postgres, argon2id, HTTP-only cookies, SMTP via Nodemailer | [0007](adr/0007-auth.md) |
 | Files | Local volume behind a `BlobStore` interface, streaming, issue-owned, previews by a job | [0021](adr/0021-issue-files.md) (supersedes 0014) |
-| MCP | Two structured tools on the official MCP TypeScript SDK | [0012](adr/0012-mcp-shape.md) |
+| MCP | Two structured tools on the official MCP TypeScript SDK. *Changed 2026-11-30 (SPEC-061 §4.1, M6 gate; not built yet):* SDK v2 (`@modelcontextprotocol/server`), both protocol generations from one endpoint without sessions, JSON answers only, API keys only | [0012](adr/0012-mcp-shape.md), [0033](adr/0033-mcp-transport.md) |
 | Packaging | One Docker image, `docker-compose.yml` (app + db), optional Caddy | [0013](adr/0013-deployment-docker.md) |
 | Logs / metrics | pino (JSON to stdout), optional Prometheus `/metrics` | 0013 |
 | Tests | Vitest, fast-check (property tests), Playwright (e2e + perf) | §9 |
@@ -104,7 +104,7 @@ surface/
 | **HTTP API** | Auth routes, `POST /api/ops/:name`, `POST /sync/mutate`, `GET /sync/bootstrap`, `GET /sync/content`, file upload and download, static web app, `/healthz` and `/readyz` |
 | **Operation executor** | Authenticate → scope check → resolve references → permission check → run handler in a DB transaction → append sync log and event outbox → commit |
 | **Sync hub** | One WebSocket per tab. Sends catch-up deltas, then live deltas filtered by the user's sync groups. Also relays ephemeral presence messages. |
-| **MCP endpoint** | `/mcp`: `search_operations` (MiniSearch over the registry) and `execute_operation` (calls the operation executor) |
+| **MCP endpoint** | `/mcp`: `search_operations` (MiniSearch over the registry) and `execute_operation` (calls the operation executor). *Changed 2026-11-30 (SPEC-061 §4, §4.8, M6 gate; not built yet; [ADR-0033](adr/0033-mcp-transport.md)):* served by the official MCP SDK through a Fastify adapter, with a read-only twin at `/mcp/readonly`. Both answer only to an API key ([ADR-0032](adr/0032-api-keys.md)), keep no session between requests, and are on only while `MCP_ENABLED` and the workspace switch are on |
 | **Job worker** | pg-boss queues ([ADR-0024](adr/0024-job-queues.md)): cycle transitions, rollover, notification fan-out, emails, webhooks, auto-archive and auto-close, trash purge, file previews, file clean-up and sweep, update reminders, backups, sync-log and idempotency pruning <br>*As built in M1:* `all` and `worker` run the jobs. Every role starts pg-boss as a producer, `web` too, because `attachment.createFile` queues `files-preview` in its own transaction (SPEC-014 §4.4, SPEC-004 §8). `files-preview` is a `stately` queue keyed by file id (one queued and one running per file), 3 retries with backoff and a 10-minute expiry. The daily lifecycle jobs (`trash-purge`, `auto-archive`, `auto-close`) share `jobs/daily-batch.ts`: batches of 100, at most 5,000 a run, a `singletonKey`, an expiry, and a catch-up run after downtime (SPEC-015 §6.3). |
 | **Outbox consumers** | Turn domain events into history, notifications, webhooks, and audit entries ([events.md](../03-domain/events.md)) |
 
@@ -234,6 +234,7 @@ React components ──observe──► MobX object pool (models by id, computed
 
 | Date | Change |
 |---|---|
+| 2026-11-30 | M6 acceptance gate (SPEC-061 §12; **not built yet**). §2 and §4: the MCP endpoint, its SDK and the read-only address ([ADR-0033](adr/0033-mcp-transport.md)); API keys stay server-only ([ADR-0032](adr/0032-api-keys.md)). |
 | 2026-11-30 | M2 acceptance gate (SPEC-023 §12; **not built yet**). §2 and §7: search is MiniSearch in a worker on the client and Postgres FTS with `pg_trgm` on the server, replacing FlexSearch ([ADR-0031](adr/0031-search-partial-replica.md), which supersedes ADR-0008). |
 | 2026-11-12 | M1 acceptance gate. §1, §5.1, §7: issues load per subscribed team, and archived and deleted issues are not stored on the client ([ADR-0020](adr/0020-partial-issue-sync.md)); prefetch is per subscribed team, with no current cycle until M3. §6: the repo layer's rule (rule 2), its bulk writes, groups from the locked issue row, and its two stated exceptions ([ADR-0022](adr/0022-purge-content-unlogged.md) purge, [ADR-0023](adr/0023-document-migration-unlogged.md) document migrations). §7: BroadcastChannel is a later optimisation; content eviction uses Web Locks (SPEC-011 Q16). §2, §4: files follow [ADR-0021](adr/0021-issue-files.md), and queues [ADR-0024](adr/0024-job-queues.md). §8: `INSUFFICIENT_STORAGE`. |
 | 2026-11-12 | PLAN-011 S1. §6: `sync/bulk.ts` builds the repo's bulk statements; only `repo.ts` imports it. |

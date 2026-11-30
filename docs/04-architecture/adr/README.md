@@ -33,5 +33,7 @@
 | [0029](0029-bulk-issue-operations.md) | Bulk issue operations with per-issue outcomes |
 | [0030](0030-undo-redo-inverse-operations.md) | Undo and redo as inverse operations |
 | [0031](0031-search-partial-replica.md) | Search across a partial replica (supersedes 0008) |
+| [0032](0032-api-keys.md) | Personal API keys (server-only storage, permissions, session-only operations, locking) |
+| [0033](0033-mcp-transport.md) | MCP transport, complete results and safe retries |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.

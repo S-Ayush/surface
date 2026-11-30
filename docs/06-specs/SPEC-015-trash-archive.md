@@ -290,11 +290,11 @@ The server filters by lifecycle in SQL, and every client view still filters with
 
 | Operation | Member | Admin | API key |
 |---|---|---|---|
-| `issue.restore` | ✅ on issues they can see | ✅ | `read_write` |
-| `issue.delete` | ✅ | ✅ | `read_write` + `allowDestructive` (destructive) |
-| `issue.purge` | ❌ | 🛡 | Admin owner, `read_write` + `allowDestructive` |
-| `issue.listDeleted` | ✅ (issues they can see) | ✅ | `read` |
-| `team.updateAutomations` | ✅ team member | ✅ | `read_write` |
+| `issue.restore` | ✅ on issues they can see | ✅ | `read_write` (*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* Write) |
+| `issue.delete` | ✅ | ✅ | `read_write` + `allowDestructive` (destructive) (*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* Write + `allowDestructive`) |
+| `issue.purge` | ❌ | 🛡 | Admin owner, `read_write` + `allowDestructive` (*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* an Admin owner, the Admin permission or full access, and `allowDestructive`) |
+| `issue.listDeleted` | ✅ (issues they can see) | ✅ | `read` (*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* Read) |
+| `team.updateAutomations` | ✅ team member | ✅ | `read_write` (*Changed 2026-11-30 ([SPEC-060](SPEC-060-api-keys.md) §5.6, M6 gate; not built yet):* Write) |
 | `issue.autoArchive`, `issue.autoClose` | system only: not callable by any user, key or MCP | | |
 
 Every operation here, `issue.listDeleted` included, applies the API key's `teamIds` in SQL (permissions §3.5): every member may see every public team's group (SPEC-011 §5.7), so group filtering alone doesn't narrow a key.

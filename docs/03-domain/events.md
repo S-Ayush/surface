@@ -9,6 +9,7 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Related: [domain-model](domain-mod
 *Changed 2026-11-24 (M1 docs catch-up, as built in PLAN-013 S4, PLAN-014 S4a and PLAN-015 S2): the payloads of `reaction.added`/`removed`, `attachment.created`/`deleted` and `issue.purged` are written out below.*
 
 *Changed 2026-11-30 (M2 acceptance gate, SPEC-020 and SPEC-022 §12): a position-only update and a re-space emit no `issue.updated`; a bulk edit emits one event per changed issue. M2 behaviour.*
+*Changed 2026-11-30 (M6 acceptance gate, SPEC-060 §6.2, SPEC-061 §12; **not built yet**; [ADR-0032](../04-architecture/adr/0032-api-keys.md)): `api_key.created` and `api_key.revoked` get payload rules, and `api_settings.updated` is a new audit-only event.*
 
 Every committed operation emits one or more **domain events**, inside the same DB transaction (an outbox table). One event stream feeds every consumer, so history, notifications, webhooks, and audit can never disagree.
 
@@ -66,7 +67,8 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | `user.invited` / `user.joined` | Invite / signup | — | — | Admins (on join) | — | ✓ |
 | `user.role_changed` / `user.deactivated` / `user.reactivated` | Admin action | — | — | the affected user | — | ✓ |
 | `auth.login` / `auth.login_failed` / `auth.password_reset` | Auth | — | — | — | — | ✓ |
-| `api_key.created` / `api_key.revoked` | Key change | — | — | — | — | ✓ |
+| `api_key.created` / `api_key.revoked` | Key change. *Changed 2026-11-30 (SPEC-060 §6.2, M6 gate; not built yet):* `apiKey.create` / `apiKey.revoke`. The payload and the audit line hold the key id, the owner, the actor, the permissions and `allowDestructive`, never the name, prefix, hash or secret. A password reset or a password change that revokes keys writes one `api_key.revoked` line per key, with `reason` set to `password_reset` or `password_change`. | — | — | — | — | ✓ |
+| `api_settings.updated` | *Added 2026-11-30 (SPEC-060 §6.2, SPEC-061 §3.3, M6 gate; not built yet):* `apiSettings.update` changes a value (Member API keys, or the MCP switch). Audit only. The payload holds the old and new values. No change emits nothing. | — | — | — | — | ✓ |
 | `webhook.created` / `webhook.updated` / `webhook.disabled` | Webhook change | — | — | Admins (on auto-disable) | — | ✓ |
 | `workspace.updated` | Settings change | — | — | — | — | ✓ |
 

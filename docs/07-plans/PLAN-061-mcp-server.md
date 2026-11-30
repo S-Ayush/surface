@@ -1,0 +1,159 @@
+# PLAN-061: MCP server
+
+Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** (accepted by the user, 2026-11-30; each slice still needs the user's go-ahead) · Date: 2026-11-30 · Milestone: **M6** · Decisions: [ADR-0033](../04-architecture/adr/0033-mcp-transport.md), [ADR-0012](../04-architecture/adr/0012-mcp-shape.md) · Depends on: PLAN-060 (each slice says which part). S5 needs M2's skip channel (PLAN-022). The M6 exit demo needs M3's cycles.
+
+> **Owns:** `/mcp` and `/mcp/readonly`, the two tools, response sizes, and the retry rules of SPEC-061 §4.7. Branch per slice: `p061-sN-topic`.
+>
+> **Testing hold:** unit and property tests and private-team leak tests are written. New e2e, perf, smoke and other Postgres tests are held ([README §6](README.md#6-testing-hold-e2e-smoke-and-integration)), except `api-key-races.int.test.ts` (SPEC-060 Q11), which also covers AC-14's retry cases. Held rows are marked ⏸ in §5.
+>
+> **Working beside M2:** the rules at the top of [PLAN-060](PLAN-060-api-keys.md) apply here too.
+
+---
+
+## 1. Slices
+
+### S0: Check the SDK · S (1 d) · no product code
+- **What:** check `@modelcontextprotocol/server` against everything SPEC-061 §4.1 needs, in a throwaway folder outside the repo, using pnpm with install scripts turned off. **If any check fails, stop and revise the spec and ADR with the user. Don't build a partial workaround.**
+- **Needs:** nothing, so it can run at any time.
+- **Check:**
+  1. Both generations work without sessions and answer only in JSON. Record the exact versions, and what happens without a version header.
+  2. Required headers, status codes, error codes, `ttlMs` and `cacheScope`, against the MCP specification. Check what the four annotations mean in the MCP schema itself.
+  3. What it logs and where, and what happens when a tool throws. Logging must go only through our logger.
+  4. A request's cancel signal can be kept from reaching the executor.
+  5. The official Fastify adapter or our own: which one allows the order of checks in §4.2, with checks 1–6 before the body is read? Choose one.
+  6. Read the code of the package and its dependencies for outbound calls, including DNS and UDP, which the network guard can't see. List every package it adds, with its licence and exact version.
+  7. Today's setup docs for Cursor and Claude Desktop. If one can't send a fixed header, leave it out of the guide.
+- **Privacy:** use the sample servers and made-up data. Nothing from this project goes to an outside service.
+- **Result:** a short report in [sessions/m6-coordination.md](sessions/m6-coordination.md), with the choices for the user to confirm before S2. Update the spec if a detail changes.
+- **ACs:** none. It prepares AC-1, 5, 18 and 19.
+
+### S1: Safe retries · L (4 d)
+- **What:** SPEC-061 §4.7 for the API: the input hash, and replays after access shrinks. **This fixes two problems that exist today** for signed-in users of `POST /api/ops`, and later for keys and MCP. It doesn't change sync replays.
+- **Needs:** PLAN-060 S1 (`sessionOnly`) and S2 (`createOnlyFields`). It doesn't need MCP.
+- **Migration:** nullable columns on `api_idempotency` for the input hash, the owner's role and the visible groups. Forward-only, agreed with the M2 coordinator first.
+- **Where:** `apps/server/src/executor/idempotency.ts` (the claim, including taking over expired entries, and the pure comparison of access), `execute.ts` (the order of checks in §4.7), and `catalog.ts` (`resultOmitted` in the OpenAPI success schema, which must also allow an answer without `result`).
+- **M2:** coordinate with the M2 slice that adds `skipped` to answers. **Agreed with the M2 coordinator (2026-11-30):** either slice can merge first, but neither starts while the other is changing that part of `execute.ts`. The order is agreed once the user has approved at least one of them. Whichever merges second rebases on the other and reruns both sets of tests. It also adds a test that an answer without a result never has `skipped`, and that one with a result always has the whole list, including replays with different `fields`. If M2's slice is second, M2 adds that test.
+- **Tests:** first, a failing test of each problem: a reused id that loses a change, and a replay that returns a private team's data. Then `idempotency-rules.test.ts` (property, every case in every tier), the retry cases in `api-key-races.int.test.ts` (E16 and E17, plus a replay; whichever slice merges first creates this file, which is this one in the suggested order), and a first version of `mcp-leak.int.test.ts` for §5.2 item 5 through the executor.
+- **ACs:** AC-14 except its size case (S4) and its MCP part, and AC-24 except `skipped` (S5). AC-15 item 5 for the executor. PLAN-060 AC-23's check that no password is hashed.
+
+### S2: The endpoints and the switches · L (5 d)
+- **What:** SPEC-061 §4.1–§4.3, the routing half of §4.8, and both switches. Both addresses accept requests from both generations. The tools come in S3 and S4, so `tools/list` is empty until then.
+- **MCP stays off until S6.** Both switches start on, and the Settings page for the Admin switch comes in S6, so a release made partway through would otherwise turn MCP on. Until S6, both addresses always answer `404`, as when MCP is off, through **a code constant that only tests can override**. It isn't an environment variable or a setting. S6 removes it, so releases never have to wait for M6's MCP slices.
+- **Needs:** S0, with its choices confirmed by the user, and PLAN-060 S4.
+- **Where:**
+  - New `apps/server/src/mcp/` (routes, the adapter, the server factory and error handling). Both routes are registered for every method, even when MCP is off. A boundary rule stops this folder importing the database, the repo layer or handlers.
+  - `apps/server/src/auth/credential.ts`: both routes always skip the CSRF check, and only keys work there.
+  - Executor step 3 checks the **read-only mark**. The server sets it from the matched route. Catalogs and suggestions follow it too.
+  - `apiSettings.*` gains `mcpEnabled`, which writes `Workspace.mcpEnabled` through the repo, and `mcpAvailable`. Only the settings row and then the workspace row are locked, in that order.
+  - Pin the SDK's exact version, and explain the new dependency in the change summary.
+- **Tests:** `mcp-protocol.test.ts` (both generations, using the real SDK handler in-process), `mcp-routes.test.ts` (every method and cookie case, with MCP on and off, and neighbouring checks that both fail; while the constant is in place, both addresses answer `404` by default), `api-settings-handlers.test.ts` (new), `mcp-readonly.test.ts` (property, every case in every tier), and the `/mcp` rows of PLAN-060's route and credential tests.
+- **ACs:** AC-1 (except tool calls), 2, 3, 4, 13, 18 (the SDK's logs), 19, 23 (the executor rule and routes) and 25 (except the metrics). PLAN-060's AC-2 and AC-3 for both addresses.
+
+### S3: `search_operations` · M (3 d)
+- **What:** SPEC-061 §4.4: the search index, browsing, filters and the rate limit.
+- **Needs:** S2.
+- **Where:** `apps/server/src/mcp/search.ts`, and one executor method that takes from the query limit without running an operation.
+- **MiniSearch:** use the version M2 pinned. If M2 hasn't added it yet, agree the exact version with the M2 coordinator and add it here.
+- **Size:** search applies the size rule for its own answers here.
+- **Tests:** `mcp-search.test.ts`, with the fixed set of at least 50 queries and the hidden-operations property (every case in every tier). `mcp-leak.int.test.ts` gains §5.2 item 2 (item 3 is the property above), and repeats the catalog check in `lifecycle-leak.int.test.ts` through MCP.
+- **ACs:** AC-7, 8, 9, 17 (search), and 23 (search, browsing and suggestions). The search tool's parts of AC-1, 5 and 10, and AC-15 item 2.
+
+### S4: `execute_operation` and response sizes · L (5 d)
+- **What:** SPEC-061 §4.5 and §4.6 on both addresses: running operations, errors, size limits, instructions and metrics.
+- **Needs:** S1 and S2. The release also needs S3, so that clients can find operations.
+- **Where:** `apps/server/src/mcp/execute.ts` and `size.ts`. `size.ts` is pure and runs only after the executor returns.
+- **Also check:** that `fields: ["version", "description.json"]` works with the largest description, using the real output schema.
+- **Tests:** `mcp-execute.test.ts`, `mcp-size.test.ts` (property: any result, error and `maxKb`), and `mcp-leak.int.test.ts` for the remaining items on both addresses. A test checks that issue history and the event outbox store the key's id, and that comments store only the actor kind.
+- **ACs:** AC-1 (tool calls), 5, 6, 10 (except skipped items), 11, 12, 14 (the size case, and through MCP), 15 (all except `skipped` in item 5), 16, 17, 18, 23 (execute) and 25 (metrics).
+
+### S5: Skipped items in MCP · S (1 d) · ⛔ waits for M2
+- **What:** pass the executor's `skipped` list through MCP. If it doesn't fit, keep whole entries and add the totals. Leave it out of replays after access shrinks.
+- **Needs:** S1, S4, and **M2's skip channel and bulk operations (PLAN-022) on `main`**. Don't add a separate channel.
+- **Tests:** add skipped items to `mcp-size.test.ts`, `idempotency-rules.test.ts` and `mcp-leak.int.test.ts`, with M2's real bulk operations. Check E7, E20 and E21 here.
+- **ACs:** finishes AC-10, 15 (item 5) and 24.
+
+### S6: Settings, guide and demo · M (3 d)
+- **What:** SPEC-061 §7 (the MCP section on the API page), `docs/ops/mcp.md`, and the demo.
+- **Needs:** S3, S4, and PLAN-060 S5 and **S6**. Without 060 S6, a key would get one limit for the API and another for MCP. **It also needs S5 if M2's bulk operations are on `main`.**
+- **Turn MCP on last:** once everything else in this slice works, remove S2's constant. From then on, the two switches decide.
+- **The guide** covers Claude Code, and the other clients S0 confirmed. It includes the safety notes in SPEC-061 §3.1, and the warning about duplicates for keys that can only create (SPEC-060 §5.6).
+- **By hand:** the live demo with Claude Code (AC-21), what it shows for a wrong key, and the two timings in §10. The demo sends test data to an AI provider, so **ask the user first and use only made-up data**.
+- **Evals:** write about 30 tasks to run by hand before each release. They need the tester's own AI client, so they never run in CI. The target is at least 90%.
+- **ACs:** AC-20, 21 (by hand). AC-22 waits for M3.
+
+## 2. Order
+
+```mermaid
+flowchart LR
+  S0[S0 check the SDK] --> S2[S2 endpoints + switches]
+  K1[(060·S1 + S2)] --> S1[S1 safe retries]
+  K4[(060·S4 bearer auth)] --> S2
+  S2 --> S3[S3 search]
+  S1 --> S4[S4 execute + sizes]
+  S2 --> S4
+  S4 --> S5[S5 skipped items]
+  M2[(M2: skip channel)] --> S5
+  S3 --> S6[S6 settings, guide, demo]
+  S4 --> S6
+  K5[(060·S5 screens, S6 limits)] --> S6
+  S5 -. if M2's bulk operations are on main .-> S6
+```
+
+About **22 ideal days**. Suggested order for one track across both plans: 060 S1 → 060 S2 → 061 S1 → 060 S3a → 060 S3b → 060 S4 → 060 S5 → 061 S2 → S3 → S4 → S6. 061 S0 can run at any time before 061 S2. The slices that wait for M2 (060 S6 and S7, 061 S5) start once M2's code is on `main`. 060 S6 must merge before 061 S6. If M2's bulk operations reach `main` before 061 S6, 061 S5 must merge before 061 S6. If they arrive later, 061 S5 must merge before the next release. 060 S4 and S5 must be released together.
+
+**M6 can't close until** 060 S7 and 061 S5 are done, import/export has its own spec and plan, the user has decided about webhooks, and M3's cycles allow the exit demo (AC-22).
+
+## 3. Modules touched
+
+`apps/server` (the new `mcp/` folder, executor, idempotency, auth, settings handlers, schema), `packages/operations` (the OpenAPI schema), `apps/web` (API settings), and docs. New server dependencies: the MCP SDK with its `core` package, the official Fastify adapter if S0 chooses it, and MiniSearch if M2 hasn't added it. There are no new synced models or schema hash changes: `Workspace.mcpEnabled` already exists.
+
+## 4. Migration & rollback
+
+- One migration, in S1, which adds only nullable columns. **Ask the M2 coordinator before generating it**, and follow PLAN-060 §4's rules for migrations.
+- **Migrations are forward-only.** After the upgrade, an older version refuses to start, so going back means restoring a backup ([PLAN-060 §4](PLAN-060-api-keys.md#4-migration--rollback)). A restore also brings back the saved retry data from that time, so a retry of a later change can run again, if the restore removed that change.
+- **Several replicas:** until it is replaced, an older replica doesn't follow the new retry rules. Its new entries leave the new columns empty, so they count as entries from before the upgrade. Only an older replica still running 24 hours later could take over an expired new entry and leave its old values there. Replace every replica promptly, as upgrade.md says. S1's notes must tell operators this.
+- After S6, MCP can be turned off with either switch, without going back to an older version. Changing `MCP_ENABLED` needs a restart.
+
+## 5. Test plan (AC → test)
+
+> ⏸ means held ([README §6](README.md#6-testing-hold-e2e-smoke-and-integration)). Paths are under `apps/server/test/` unless they say otherwise. If a name changes, the slice's "As built" note says so.
+
+| AC | Test |
+|---|---|
+| AC-1 | `mcp-protocol.test.ts` (S2; tool calls in S3 and S4) |
+| AC-2, AC-3, AC-4 | `mcp-routes.test.ts` (S2) |
+| AC-5 | `mcp-protocol.test.ts` snapshots for each address (S3, S4) |
+| AC-6 | `mcp-execute.test.ts`, `pnpm lint:deps` (S4; the boundary rule in S2) |
+| AC-7 | `mcp-search.test.ts`, property, every case in every tier (S3); API suggestions in PLAN-060 S1 |
+| AC-8, AC-9 | `mcp-search.test.ts` (S3) |
+| AC-10 | `mcp-size.test.ts`, property (search in S3, S4; skipped items in S5) |
+| AC-11 | `mcp-size.test.ts` (S4) |
+| AC-12 | `mcp-execute.test.ts` (S4) |
+| AC-13 | `mcp-routes.test.ts`, `api-settings-handlers.test.ts` (S2) |
+| AC-14 | `idempotency-rules.test.ts` and `api-key-races.int.test.ts` (S1; the exception in SPEC-060 Q11); large results and MCP in `mcp-execute.test.ts` (S4) |
+| AC-15 | `mcp-leak.int.test.ts`, leak (S1, S3, S4; skipped items in S5). Item 3: `mcp-search.test.ts` (S3) |
+| AC-16 | `mcp-execute.test.ts` (S4) |
+| AC-17 | `mcp-search.test.ts` (S3), `mcp-execute.test.ts` (S4). Shared limits: PLAN-060 S6 |
+| AC-18 | `mcp-logs.test.ts` (the SDK in S2, tools in S4) |
+| AC-19 | The network guard during the MCP tests (S2), and the review of the SDK's code (S0) |
+| AC-20 | `apps/web/test/api-settings.test.tsx`, Storybook axe (S6) |
+| AC-21 | ⏸ e2e. By hand (S6) |
+| AC-22 | ⏸ e2e. By hand, after M3 |
+| AC-23 | `mcp-readonly.test.ts`, property, every case in every tier (S2; search in S3, execute in S4) |
+| AC-24 | `idempotency-rules.test.ts`, property, every case in every tier (S1; `skipped` in S5) |
+| AC-25 | `mcp-routes.test.ts`, `mcp-protocol.test.ts` (S2; metrics in S4) |
+
+Each slice runs only the tests it needs while it is being built, then `pnpm check` once. Slices with leak or race tests also run those. S1 runs the full `pnpm test:int` as well, because it changes the executor's retries and adds a migration.
+
+## 6. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| **The SDK can't do what the spec needs** | S0 comes before any MCP code. If it fails, stop and revise the spec |
+| **A saved change looks like a failure, or is lost** | Sizes are handled after the executor returns. Property tests cover sizes and retries, and S1 starts with a failing test |
+| **A replay leaks private-team data** | Access is compared in one pure function, with a property test and a Postgres leak test. An answer without a result skips `fields` and `skipped` |
+| **A release turns MCP on before it is ready** | Both addresses answer `404` until S6 removes the constant, and a test checks that |
+| **A change runs through `/mcp/readonly`** | The executor refuses it, using a mark set from the matched route. A property test covers any key, input and headers |
+| **Search finds the wrong operation** | The fixed set of queries runs in the gate, and each new operation adds its own |
+| **Issue text tricks an AI client** | Key limits, session-only operations and the read-only address limit the damage. The guide explains what risk remains |
+| **M2 and M6 change the same code** | M2's limiter and skip channel merge first. The slices that need them wait, and the M2 coordinator is asked before each migration |
