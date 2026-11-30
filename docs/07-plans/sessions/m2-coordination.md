@@ -1,6 +1,6 @@
 # M2 coordination
 
-Status: **Approved, not started** (the user approved all M2 slices on 2026-11-30; they start once the plans are on `main`) · Created: 2026-11-30 · Milestone: **M2 Views and navigation** · Plans: [PLAN-020](../PLAN-020-display-options-board.md), [PLAN-021](../PLAN-021-filters-views-favorites.md), [PLAN-022](../PLAN-022-selection-bulk-undo.md), [PLAN-023](../PLAN-023-search-navigation.md) · M6's log: [m6-coordination.md](m6-coordination.md)
+Status: **In progress** (the user approved all M2 slices on 2026-11-30) · Created: 2026-11-30 · Milestone: **M2 Views and navigation** · Plans: [PLAN-020](../PLAN-020-display-options-board.md), [PLAN-021](../PLAN-021-filters-views-favorites.md), [PLAN-022](../PLAN-022-selection-bulk-undo.md), [PLAN-023](../PLAN-023-search-navigation.md) · M6's log: [m6-coordination.md](m6-coordination.md)
 
 One **coordinator** session starts and drives the agents, as in [M1](m1-coordination.md). On 2026-11-25 the user confirmed that M1's rules carry over to M2. These are the rules now, with later changes dated:
 - **As many implementation agents in parallel as the dependencies allow.** The user removed the limit of 4 tracks on 2026-11-30, to finish sooner. This sets how many agents run at once and doesn't approve any slice. The one-at-a-time rules in §4 still apply.
@@ -103,3 +103,5 @@ M6 (PLAN-060 and PLAN-061) runs in another session. **Neither session can give t
   - **Final checks:** scripts found no circular waits or unknown slice IDs. Each of the 169 ACs is in its plan's test table exactly once, every edge case is named in its plan, and the changed links work. They can't show that a slice meets its criteria.
   - **Coordinator's additions, not the user's decisions:** how bulk results store U+0000 and count `acked` changes (SPEC-022 §6.2), when a team leaves the saved list (SPEC-021 §5.4), and the UTF-8 check before migrations (SPEC-004 §8).
   - **Still open:** SPEC-002 E7 says a reload clears IndexedDB. PLAN-022's agent read the code and says queued changes are kept. The coordinator hasn't checked this or changed the spec.
+- **2026-11-30:** the M2 plans merged (`173812f`, docs only). The coordinator told M6 before merging, and nothing was pushed. **13 slices then started in parallel:** 020 S1, S3, S6, S13, S15 and S17; 021 S1, S10 and S17; 023 S3, S5, S21 and S26. Their planned files don't overlap with 060 S1's changed files. Agents share a queue that allows three full gates at once.
+  - **Docker isn't running.** 022 S1 and 023 S6a are waiting for it. 020 S6 can't merge until its Postgres tests pass, and neither can 021 S1 if its conformance test needs Postgres.
