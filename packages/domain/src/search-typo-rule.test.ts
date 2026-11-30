@@ -15,7 +15,7 @@ describe('the device typo rule', () => {
   });
 
   it('counts letters and digits, not marks or punctuation', () => {
-    expect(allowedEdits('café')).toBe(1);
+    expect(allowedEdits('cafe\u0301')).toBe(1);
     expect(allowedEdits('a-b')).toBe(0);
     expect(allowedEdits('ab-cd')).toBe(1);
   });
@@ -25,6 +25,11 @@ describe('the device typo rule', () => {
     expect(levenshtein('redirect', 'redirect')).toBe(0);
     expect(levenshtein('redirect', 'redirec')).toBe(1);
     expect(levenshtein('', 'abc')).toBe(3);
+  });
+
+  it('compares the NFC forms, so one decomposed letter is not two edits', () => {
+    expect(levenshtein('cafe\u0301', 'caf\u00e9')).toBe(0);
+    expect(levenshtein('cafe\u0301', 'cafe')).toBe(1);
     expect(levenshtein('kitten', 'sitting')).toBe(3);
   });
 });

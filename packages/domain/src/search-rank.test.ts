@@ -78,6 +78,17 @@ describe('compareSearchHits', () => {
   });
 });
 
+describe('compareSearchHits with a NaN score', () => {
+  it('treats NaN as the lowest score, equal to itself', () => {
+    expect(compareSearchHits(hit({ score: Number.NaN }), hit({ score: Number.NaN }))).toBe(0);
+    expect(compareSearchHits(hit({ score: Number.NaN }), hit({ score: -5 }))).toBeGreaterThan(0);
+    expect(compareSearchHits(hit({ score: -5 }), hit({ score: Number.NaN }))).toBeLessThan(0);
+    expect(
+      compareSearchHits(hit({ score: Number.NaN, id: 'a' }), hit({ score: Number.NaN, id: 'b' })),
+    ).toBeLessThan(0);
+  });
+});
+
 describe('compareSearchByTime (Last updated, Last created)', () => {
   it('sorts newest first, then by id', () => {
     const rows = [

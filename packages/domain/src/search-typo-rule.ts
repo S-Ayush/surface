@@ -19,10 +19,11 @@ export function allowedEdits(word: string): number {
   return edits;
 }
 
-/** Levenshtein distance over code points; a swap of two letters counts as two edits. */
+/** Levenshtein distance over the code points of the NFC forms; a swap of two letters counts as two edits. */
 export function levenshtein(a: string, b: string): number {
-  const x = Array.from(a);
-  const y = Array.from(b);
+  // NFC first, so a letter typed as two characters is one letter (D34).
+  const x = Array.from(a.normalize('NFC'));
+  const y = Array.from(b.normalize('NFC'));
   let previous = Array.from({ length: y.length + 1 }, (_, i) => i);
   for (let i = 1; i <= x.length; i += 1) {
     const row = [i];

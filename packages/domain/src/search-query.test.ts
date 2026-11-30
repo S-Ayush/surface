@@ -106,13 +106,65 @@ describe('words, phrases and the prefix', () => {
   });
 });
 
+describe('the last word is only ever the parse prefix (§4.3)', () => {
+  it('keeps a word before a lone dash as a word, with no prefix', () => {
+    const parse = parseSearchQuery('login -');
+    expect(parse.words).toEqual(['login']);
+    expect(parse.phrases).toEqual([]);
+    expect(parse.prefix).toBeUndefined();
+    expect(parse.terms).toEqual([{ kind: 'word', text: 'login', token: 0 }]);
+  });
+
+  it('makes the last unquoted word the prefix even when a phrase follows', () => {
+    const parse = parseSearchQuery('login "x y"');
+    expect(parse.words).toEqual([]);
+    expect(parse.phrases).toEqual(['x y']);
+    expect(parse.prefix).toBe('login');
+    expect(parse.terms).toEqual([
+      { kind: 'prefix', text: 'login', token: 0 },
+      { kind: 'phrase', text: 'x y', token: 1 },
+    ]);
+  });
+});
+
+describe('the NFC and NFD strings of the shared cases really differ (D34)', () => {
+  it('uses a different title and a different query in each form', () => {
+    const named = (name: string) => {
+      const found = SEARCH_CASES.find((c) => c.name === name);
+      if (found === undefined) throw new Error(`missing case ${name}`);
+      return { query: found.query, title: found.issues[0]?.title ?? '' };
+    };
+    const nfcNfc = named('NFC title, NFC query');
+    const nfcNfd = named('NFC title, NFD query');
+    const nfdNfc = named('NFD title, NFC query');
+    expect(nfdNfc.title).not.toBe(nfcNfc.title);
+    expect(nfcNfd.query).not.toBe(nfcNfc.query);
+    expect(nfdNfc.title.normalize('NFC')).toBe(nfcNfc.title);
+    expect(nfcNfd.query.normalize('NFC')).toBe(nfcNfc.query);
+    expect(nfcNfc.title.normalize('NFD')).not.toBe(nfcNfc.title);
+  });
+});
+
 describe('the 200-character limit (D34)', () => {
   it('counts the original before NFC', () => {
     // 150 decomposed é are 300 UTF-16 units but 150 code points per two: count code points.
-    const text = 'é'.repeat(150);
+    const text = 'e\u0301'.repeat(150);
     const parse = parseSearchQuery(text);
     // 200 code points are 100 decomposed letters, which compose to 100 characters.
-    expect(parse.prefix).toBe('é'.repeat(100));
+    expect(parse.prefix).toBe('\u00e9'.repeat(100));
+  });
+
+  it('cuts between two halves of a surrogate pair into a space, not a pair', () => {
+    // 199 letters then a pair: 200 code points keep the whole pair.
+    expect(parseSearchQuery('a'.repeat(199) + '\u{1d54f}').prefix).toBe(
+      'a'.repeat(199) + '\u{1d54f}',
+    );
+    // 200 letters then a pair: the pair is cut off whole.
+    expect(parseSearchQuery('a'.repeat(200) + '\u{1d54f}').prefix).toBe('a'.repeat(200));
+  });
+
+  it('answers a very long input quickly', () => {
+    expect(parseSearchQuery('word '.repeat(2_000_000)).terms.length).toBeLessThanOrEqual(40);
   });
 
   it('keeps at most 200 characters of a plain query', () => {
@@ -121,15 +173,15 @@ describe('the 200-character limit (D34)', () => {
 });
 
 describe('letters in any script and combining marks (D34, AC-5)', () => {
-  it('keeps Müller and straße whole', () => {
-    expect(parseSearchQuery('Müller straße x').words).toEqual(['Müller', 'straße']);
-    expect(parseSearchQuery('x Müller').prefix).toBe('müller');
+  it('keeps umlaut and sharp-s words whole', () => {
+    expect(parseSearchQuery('M\u00fcller straße x').words).toEqual(['M\u00fcller', 'straße']);
+    expect(parseSearchQuery('x M\u00fcller').prefix).toBe('m\u00fcller');
     expect(parseSearchQuery('x straße').prefix).toBe('straße');
   });
 
   it('gives the NFC and NFD forms of a query the same parse', () => {
-    const nfc = parseSearchQuery('café résumé');
-    const nfd = parseSearchQuery('café résumé');
+    const nfc = parseSearchQuery('caf\u00e9 r\u00e9sum\u00e9');
+    const nfd = parseSearchQuery('cafe\u0301 re\u0301sume\u0301');
     expect(nfd).toEqual(nfc);
   });
 
@@ -144,19 +196,19 @@ describe('letters in any script and combining marks (D34, AC-5)', () => {
   });
 
   it('treats a modifier letter as a letter, not as an apostrophe', () => {
-    expect(parseSearchQuery('donʼt').prefix).toBe('donʼt');
+    expect(parseSearchQuery('don\u02bct').prefix).toBe('don\u02bct');
   });
 
   it('separates words at a mark with no letter or digit before it', () => {
-    expect(parseSearchQuery('ab ́cd').prefix).toBe('cd');
-    expect(parseSearchQuery('ab-́cd').words).toEqual(['ab']);
+    expect(parseSearchQuery('ab \u0301cd').prefix).toBe('cd');
+    expect(parseSearchQuery('ab-\u0301cd').words).toEqual(['ab']);
   });
 
   it('counts letters and digits only, before lowercasing', () => {
     expect(searchWordLength('Istanbul')).toBe(8);
-    expect(searchWordLength('İstanbul')).toBe(8);
-    expect(searchWordLength('café')).toBe(4);
-    expect(searchWordLength('café')).toBe(4);
+    expect(searchWordLength('\u0130stanbul')).toBe(8);
+    expect(searchWordLength('cafe\u0301')).toBe(4);
+    expect(searchWordLength('caf\u00e9')).toBe(4);
     expect(searchWordLength('a-b')).toBe(2);
   });
 });
@@ -199,7 +251,7 @@ describe('identifiers (D29, AC-37, E9)', () => {
     ['eng-1a'],
     ['eng--1'],
     ['1-23'],
-    ['eng-１'],
+    ['eng-\uff11'],
     ['eng-2147483648'],
     [''],
   ])('does not take %s as an identifier', (text) => {

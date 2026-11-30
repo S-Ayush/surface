@@ -11,21 +11,40 @@ import {
 
 // Small ranges so ties on every rung are common.
 const hitArb: fc.Arbitrary<SearchHit> = fc.record({
-  id: fc.constantFrom('a', 'b', 'c', 'd', 'e', 'é'),
+  id: fc.constantFrom('a', 'b', 'c', 'd', 'e', '\u00e9'),
   exactIdentifier: fc.boolean(),
   bucket: fc.constantFrom<SearchBucket>(0, 1, 2, 3, 4),
   tier: fc.constantFrom<SearchTier>(0, 1, 2),
-  score: fc.constantFrom(0, -0, 0.5, 1, 2),
+  score: fc.constantFrom(0, -0, 0.5, 1, 2, Number.NaN),
   updatedAt: fc.integer({ min: 0, max: 3 }),
 });
 
 const sign = (n: number): number => Math.sign(n);
 
+/** `toBe` tells 0 from -0, so equal hits (both 0) must not be compared with it. */
+const mirrored = (a: SearchHit, b: SearchHit): void => {
+  // `-sign(0)` is -0 and `toBe` tells it from 0, so compare as numbers.
+  expect(sign(compareSearchHits(a, b)) === -sign(compareSearchHits(b, a))).toBe(true);
+};
+
+const fixed: SearchHit = {
+  id: 'x',
+  exactIdentifier: false,
+  bucket: 0,
+  tier: 0,
+  score: 1,
+  updatedAt: 1,
+};
+
 describe('compareSearchHits properties', () => {
+  it('is antisymmetric for two equal hits (0 against -0)', () => {
+    mirrored(fixed, { ...fixed });
+  });
+
   it('is antisymmetric, transitive and total', () => {
     fc.assert(
       fc.property(hitArb, hitArb, hitArb, (a, b, c) => {
-        expect(sign(compareSearchHits(a, b))).toBe(-sign(compareSearchHits(b, a)));
+        mirrored(a, b);
         if (compareSearchHits(a, b) <= 0 && compareSearchHits(b, c) <= 0) {
           expect(compareSearchHits(a, c)).toBeLessThanOrEqual(0);
         }

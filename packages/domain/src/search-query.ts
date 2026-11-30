@@ -40,7 +40,14 @@ const UNBINDABLE = /[\0\p{Cs}]/gu;
 
 /** Cleaning, always first (D34): limit, NFC, NUL and lone surrogates to spaces, trim. */
 function cleanQuery(text: string): string {
-  const limited = Array.from(text).slice(0, SEARCH_QUERY_MAX_LENGTH).join('');
+  // Read only the first 200 code points (a lone surrogate counts as one), never the whole input.
+  let limited = '';
+  let count = 0;
+  for (const point of text) {
+    if (count === SEARCH_QUERY_MAX_LENGTH) break;
+    limited += point;
+    count += 1;
+  }
   return limited.normalize('NFC').replace(UNBINDABLE, ' ').trim();
 }
 

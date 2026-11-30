@@ -43,7 +43,7 @@ export interface SearchHit {
   readonly exactIdentifier: boolean;
   readonly bucket: SearchBucket;
   readonly tier: SearchTier;
-  /** Higher is better. Must not be NaN. */
+  /** Higher is better. NaN counts as the lowest score, so the order stays total. */
   readonly score: number;
   /** Milliseconds since the epoch. */
   readonly updatedAt: number;
@@ -59,7 +59,9 @@ export function compareSearchHits(a: SearchHit, b: SearchHit): number {
   if (a.exactIdentifier !== b.exactIdentifier) return a.exactIdentifier ? -1 : 1;
   if (a.bucket !== b.bucket) return a.bucket - b.bucket;
   if (a.tier !== b.tier) return a.tier - b.tier;
-  if (a.score !== b.score) return a.score > b.score ? -1 : 1;
+  const scoreA = Number.isNaN(a.score) ? Number.NEGATIVE_INFINITY : a.score;
+  const scoreB = Number.isNaN(b.score) ? Number.NEGATIVE_INFINITY : b.score;
+  if (scoreA !== scoreB) return scoreA > scoreB ? -1 : 1;
   if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1;
   return byId(a.id, b.id);
 }

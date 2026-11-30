@@ -51,10 +51,10 @@ const SEVEN = MANY.filter((_, index) => index !== 6);
 const EIGHT = ['aa-1', 'bb-2', 'cc-3', 'dd-4', 'ee-5', 'ff-6', 'gg-7', 'hh-8'];
 
 /** "Café menu" saved and typed in each Unicode form (D34): all four combinations match. */
-const NFC_TITLE = 'Café menu';
-const NFD_TITLE = 'Café menu';
-const NFC_QUERY = 'café';
-const NFD_QUERY = 'café';
+const NFC_TITLE = 'Caf\u00e9 menu';
+const NFD_TITLE = 'Cafe\u0301 menu';
+const NFC_QUERY = 'caf\u00e9';
+const NFD_QUERY = 'cafe\u0301';
 
 export const SEARCH_CASES: readonly SearchCase[] = [
   {
