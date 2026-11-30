@@ -24,12 +24,33 @@ export class FakeLocks {
   readonly held: Held[] = [];
   readonly #waiting: Waiting[] = [];
   readonly #dead = new Set<string>();
+  /**
+   * What `query` does for every tab (PLAN-021 S10): answer with the held locks, reject, or be
+   * missing, as in a browser without `navigator.locks.query()`. Read when called, so a test can
+   * switch it after a tab got its locks.
+   */
+  queryMode: 'answer' | 'reject' | 'missing' = 'answer';
+  /** How many times any tab called `query`. */
+  queries = 0;
 
   /** The `navigator.locks` of tab `tab`. */
   forTab(tab: string): ReplicaLocks {
+    const queryMode = () => this.queryMode;
+    const query = () => this.#query();
     return {
       request: (name, options, callback) => this.#request(tab, name, options, callback),
+      // A getter, so `queryMode` applies to a tab that already has its locks.
+      get query() {
+        return queryMode() === 'missing' ? undefined : query;
+      },
     };
+  }
+
+  /** Every held lock of every tab, as `navigator.locks.query()` lists them. */
+  #query(): Promise<{ held: { name: string; mode: LockMode }[] }> {
+    this.queries += 1;
+    if (this.queryMode === 'reject') return Promise.reject(new Error('Locks are not readable.'));
+    return Promise.resolve({ held: this.held.map(({ name, mode }) => ({ name, mode })) });
   }
 
   /**

@@ -562,6 +562,30 @@ export class SyncStore {
   }
 
   /**
+   * The stored bytes of `teamId`'s Issue rows and eager children (SPEC-021 §5.4 item 3), 0 for a
+   * team with none, read from the replica so another tab's writes count. `undefined` when the
+   * sizes are not built or storage can't be read. The size is UTF-8 JSON, as `issue-size.test.ts`.
+   */
+  async teamBytes(teamId: string): Promise<number | undefined> {
+    const bytes = await this.#persistence.get()?.write((storage) => storage.readBytes());
+    return bytes === undefined ? undefined : (bytes.teamBytes[teamId] ?? 0);
+  }
+
+  /** The replica's stored size: every team, the user's own rows and the other eager models. */
+  async storedBytes(): Promise<number | undefined> {
+    const bytes = await this.#persistence.get()?.write((storage) => storage.readBytes());
+    return bytes?.storedBytes;
+  }
+
+  /**
+   * Whether the sizes were built at the last start (`SubscriptionManager.prepare`). False when
+   * the count failed: planning treats every stored non-member team as fixed.
+   */
+  get bytesBuilt(): boolean {
+    return this.#teams?.bytesBuilt ?? false;
+  }
+
+  /**
    * Open the replica, then warm start from it or bootstrap from the server.
    * Resolves once the pool is usable; the live connection then opens with
    * `since = lastSyncId` (SPEC-002 §3.1 step 3, §3.2 step 3).
@@ -1081,6 +1105,7 @@ export class SyncStore {
       names,
       this.#options.connectStorage,
       contentModels(this.#options.models),
+      this.#rules?.shape,
     );
     if (signal.aborted) {
       await storage.close();

@@ -16,6 +16,7 @@
  */
 import type { ModelRow } from '@surface/domain/model';
 import type { SyncGroup } from '@surface/sync-protocol';
+import type { ReplicaBytes } from './bytes-plan.js';
 
 export interface StoredMeta {
   readonly schemaHash: string;
@@ -32,6 +33,17 @@ export interface StoredMeta {
    * absent here must be loaded again (partial bootstrap) before its rows count as current.
    */
   readonly teamThrough?: Readonly<Record<string, number>>;
+  /**
+   * Replica sizes (SPEC-021 §5.4 item 3, ADR-0028; `bytes-plan.ts`). Written with the rows that
+   * change them, in the same transaction. `bytesBuilt` is the marker: a replica stored before
+   * this existed has none, and `buildBytes` counts it once. A writer that finds no marker
+   * updates no sizes.
+   */
+  readonly bytesBuilt?: true;
+  /** UTF-8 JSON bytes of every stored live row of a non-content model. */
+  readonly storedBytes?: number;
+  /** Per team: its stored Issue rows and eager children. A team without rows has no entry. */
+  readonly teamBytes?: Readonly<Record<string, number>>;
 }
 
 /** A row as stored. `row: null` is a tombstone. */
@@ -365,6 +377,20 @@ export interface SyncStorage {
    * later partial bootstrap at the same id loads them again. The caller holds the team's lock.
    */
   readonly removeTeamRows: (generation: string, removal: TeamRemoval) => Promise<void>;
+
+  /**
+   * The replica's sizes (`storedBytes`, `teamBytes`), read fresh because other tabs write them;
+   * `undefined` until `buildBytes` has run on a replica that has none.
+   */
+  readonly readBytes: () => Promise<ReplicaBytes | undefined>;
+
+  /**
+   * Count the stored rows into `meta` when it has no size marker (a replica from before sizes
+   * existed), in one transaction: an interrupted or failed count commits nothing and the next
+   * start counts again. Returns whether the sizes are there now (`true` also when they already
+   * were, and when there is no replica yet: a bootstrap starts its sizes at zero).
+   */
+  readonly buildBytes: () => Promise<boolean>;
 
   /** The on-demand teams, most recently opened first (kept across bootstraps). */
   readonly readOnDemand: () => Promise<readonly string[]>;

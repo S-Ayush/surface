@@ -7,7 +7,7 @@ import { IndexedDbStorage } from './indexeddb.js';
 import { MemoryStorage } from './memory.js';
 import type { MessagePortLike } from './rpc.js';
 import { connectStorage } from './rpc.js';
-import type { ContentModelRef, SyncStorage } from './types.js';
+import type { ContentModelRef, IssueShape, SyncStorage } from './types.js';
 
 /** `surface-<workspaceId>-<userId>` (PLAN-002 S6): one replica per user per workspace. */
 export function replicaName(workspaceId: string, userId: string): string {
@@ -28,6 +28,7 @@ export type StorageConnector = (
   name: string,
   models: readonly string[],
   content?: readonly ContentModelRef[],
+  shape?: IssueShape,
 ) => Promise<SyncStorage>;
 
 export interface WorkerLike extends MessagePortLike {
@@ -45,9 +46,10 @@ export async function connectWithFallback(
   models: readonly string[],
   createWorker: (() => WorkerLike) | undefined,
   content: readonly ContentModelRef[] = [],
+  shape?: IssueShape,
 ): Promise<SyncStorage> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is not available');
-  if (createWorker === undefined) return IndexedDbStorage.open(name, models, content);
+  if (createWorker === undefined) return IndexedDbStorage.open(name, models, content, shape);
   let worker: WorkerLike | undefined;
   try {
     const created = (worker = createWorker());
@@ -57,15 +59,16 @@ export async function connectWithFallback(
       models,
       { onClose: () => created.terminate() },
       content,
+      shape,
     );
   } catch {
     worker?.terminate();
-    return IndexedDbStorage.open(name, models, content);
+    return IndexedDbStorage.open(name, models, content, shape);
   }
 }
 
 /** The default connector: a module worker if available (see `connectWithFallback`). */
-export const defaultConnector: StorageConnector = (name, models, content = []) =>
+export const defaultConnector: StorageConnector = (name, models, content = [], shape) =>
   connectWithFallback(
     name,
     models,
@@ -74,6 +77,7 @@ export const defaultConnector: StorageConnector = (name, models, content = []) =
       : // Vite bundles this pattern as a separate worker chunk.
         () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
     content,
+    shape,
   );
 
 export async function openStorage(
@@ -81,12 +85,13 @@ export async function openStorage(
   models: readonly string[],
   connect: StorageConnector = defaultConnector,
   content: readonly ContentModelRef[] = [],
+  shape?: IssueShape,
 ): Promise<OpenStorageResult> {
   try {
-    return { storage: await connect(name, models, content), fallbackReason: undefined };
+    return { storage: await connect(name, models, content, shape), fallbackReason: undefined };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { storage: new MemoryStorage(models, content), fallbackReason: reason };
+    return { storage: new MemoryStorage(models, content, shape), fallbackReason: reason };
   }
 }
 

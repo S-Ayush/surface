@@ -20,6 +20,7 @@ import type {
   ContentRead,
   ContentRecord,
   ContentWrite,
+  IssueShape,
   OnDemandTeams,
   PartialWrite,
   PendingRecord,
@@ -35,6 +36,15 @@ import type {
   SyncStorage,
   TeamRemoval,
 } from './types.js';
+import type { ByteRules, ReplicaBytes } from './bytes-plan.js';
+import {
+  ByteLedger,
+  RecordView,
+  bytesOf,
+  byteRules,
+  countBytes,
+  emptyBytes,
+} from './bytes-plan.js';
 import {
   contentByModel,
   contentRowIsNewer,
@@ -97,27 +107,32 @@ export class IndexedDbStorage implements SyncStorage {
   readonly #content: readonly ContentModelRef[];
   readonly #contentByModel: ReadonlyMap<string, ContentModelRef>;
   readonly #parentModels: ReadonlySet<string>;
+  readonly #bytes: ByteRules;
 
   private constructor(
     db: IDBPDatabase,
     models: readonly string[],
     content: readonly ContentModelRef[],
+    shape: IssueShape | undefined,
   ) {
     this.#db = db;
     this.#models = new Set(models);
     this.#content = content.filter((ref) => this.#models.has(ref.model));
     this.#contentByModel = contentByModel(this.#content);
     this.#parentModels = new Set(this.#content.map((ref) => ref.parent));
+    this.#bytes = byteRules(this.#content, shape);
   }
 
   /**
    * Open (or create, or migrate) the replica database `name` for these models; `content` names
-   * the content models among them, whose stores get the parent index.
+   * the content models among them, whose stores get the parent index. `shape` says which models
+   * a team's size counts (`bytes-plan.ts`); without it only the replica's total is kept.
    */
   static async open(
     name: string,
     models: readonly string[],
     content: readonly ContentModelRef[] = [],
+    shape?: IssueShape,
   ): Promise<IndexedDbStorage> {
     const wanted = new Set([
       META_STORE,
@@ -190,7 +205,7 @@ export class IndexedDbStorage implements SyncStorage {
       db.close();
       db = await openUnblocked(name, version, callbacks);
     }
-    opened.storage = new IndexedDbStorage(db, models, content);
+    opened.storage = new IndexedDbStorage(db, models, content, shape);
     return opened.storage;
   }
 
@@ -209,6 +224,7 @@ export class IndexedDbStorage implements SyncStorage {
       generation,
       state: 'bootstrapping',
       teamThrough: startingTeamThrough(start),
+      ...emptyBytes(),
     };
     await tx.objectStore(META_STORE).put(meta, META_KEY);
     await tx.done;
@@ -225,10 +241,24 @@ export class IndexedDbStorage implements SyncStorage {
     const meta = await fence(tx, generation);
     // Queue every put before awaiting, so the transaction stays busy; await them all so a
     // failed put (e.g. quota) rejects here rather than as an unhandled rejection.
-    const puts = rows.map(({ model, row, archived }) => {
+    // The sizes need the row each put replaces, read in this transaction (several tabs write).
+    const ledger = new ByteLedger(meta, this.#bytes);
+    const before = await Promise.all(
+      rows.map(async ({ model, row }) => {
+        const stored: unknown = await tx.objectStore(rowStore(model)).get(row.id);
+        return isStoredRecord(stored) ? stored : undefined;
+      }),
+    );
+    const latest = new Map<string, StoredRecord>();
+    const puts = rows.map(({ model, row, archived }, index) => {
       const record: StoredRecord = { id: row.id, version: meta.lastSyncId, archived, row };
+      // A row twice in one chunk replaces its first copy, not the stored one.
+      const key = `${model}\u0000${row.id}`;
+      ledger.replace(model, latest.get(key) ?? before[index], record);
+      latest.set(key, record);
       return tx.objectStore(rowStore(model)).put(record);
     });
+    puts.push(tx.objectStore(META_STORE).put(ledger.into(meta), META_KEY));
     await Promise.all([...puts, tx.done]);
   }
 
@@ -276,6 +306,7 @@ export class IndexedDbStorage implements SyncStorage {
     const stores = models.map((m) => this.#rowStore(m));
     const tx = this.#write(content ? [...stores, HYDRATED_STORE] : stores);
     const meta = await fence(tx, generation);
+    const ledger = new ByteLedger(meta, this.#bytes);
     const hydrated = new Map<string, boolean>();
     const isHydrated = async (parent: string): Promise<boolean> => {
       const known = hydrated.get(parent);
@@ -297,15 +328,18 @@ export class IndexedDbStorage implements SyncStorage {
       const id = changedId(change);
       const existing: unknown = await store.get(id);
       const record = recordFor(change, isStoredRecord(existing) ? existing : undefined);
-      if (record) await store.put(record);
+      if (record) {
+        ledger.replace(change.model, isStoredRecord(existing) ? existing : undefined, record);
+        await store.put(record);
+      }
     }
     await this.#dropContent(tx, gone, lastSyncId);
     const teamThrough = advanceTeamThrough(meta.teamThrough, teams, lastSyncId);
-    const next: StoredMeta = {
+    const next: StoredMeta = ledger.into({
       ...meta,
       lastSyncId: Math.max(meta.lastSyncId, lastSyncId),
       ...(teamThrough === undefined ? {} : { teamThrough }),
-    };
+    });
     await tx.objectStore(META_STORE).put(next, META_KEY);
     await tx.done;
   }
@@ -427,14 +461,19 @@ export class IndexedDbStorage implements SyncStorage {
     const meta = await fence(tx, generation);
     const read = await readAll(tx, models);
     const puts = planPartialWrite(write, read);
+    const ledger = new ByteLedger(meta, this.#bytes);
+    const view = new RecordView(read);
     for (const { model, record } of puts) {
+      ledger.replace(model, view.get(model, record.id), record);
+      view.set(model, record);
       await tx.objectStore(rowStore(model)).put(record);
     }
     for (const issue of sweptIssues(write, puts)) {
       await tx.objectStore(HYDRATED_STORE).delete(issue);
     }
     const teamThrough = advanceTeamThrough(meta.teamThrough, write.teams, write.through) ?? {};
-    await tx.objectStore(META_STORE).put({ ...meta, teamThrough } satisfies StoredMeta, META_KEY);
+    const next = ledger.into({ ...meta, teamThrough } satisfies StoredMeta);
+    await tx.objectStore(META_STORE).put(next, META_KEY);
     await tx.done;
   }
 
@@ -447,12 +486,57 @@ export class IndexedDbStorage implements SyncStorage {
     for (const issue of teamIssues(removal.shape.issue, removal.teams, read)) {
       await tx.objectStore(HYDRATED_STORE).delete(issue);
     }
+    const ledger = new ByteLedger(meta, this.#bytes);
+    const view = new RecordView(read);
     for (const { model, id } of planTeamRemoval(removal, read)) {
+      ledger.replace(model, view.get(model, id), undefined);
+      view.delete(model, id);
       await tx.objectStore(rowStore(model)).delete(id);
     }
     const teamThrough = dropTeamThrough(meta.teamThrough, removal.teams);
-    await tx.objectStore(META_STORE).put({ ...meta, teamThrough } satisfies StoredMeta, META_KEY);
+    const next = ledger.into({ ...meta, teamThrough } satisfies StoredMeta);
+    await tx.objectStore(META_STORE).put(next, META_KEY);
     await tx.done;
+  }
+
+  async readBytes(): Promise<ReplicaBytes | undefined> {
+    return bytesOf(await this.readMeta());
+  }
+
+  async buildBytes(): Promise<boolean> {
+    const tx = this.#write([...[...this.#models].map(rowStore)]);
+    try {
+      return await this.#buildBytes(tx);
+    } catch (error) {
+      // An aborted transaction rejects `done`; nobody else awaits it on this path.
+      tx.done.catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async #buildBytes(tx: Tx): Promise<boolean> {
+    const value: unknown = await tx.objectStore(META_STORE).get(META_KEY);
+    // No replica yet: its bootstrap starts the sizes at zero. Marked already: another tab built it.
+    if (!isStoredMeta(value) || value.bytesBuilt === true) {
+      await tx.done;
+      return true;
+    }
+    // One scan in one transaction: if it fails or the tab dies before the commit, nothing is
+    // stored and the next start counts again. Rows written meanwhile by a tab that saw no marker
+    // are in the scan (IndexedDB serialises the two transactions).
+    const counted: { model: string; record: StoredRecord }[] = [];
+    for (const model of this.#models) {
+      const values: unknown[] = await tx.objectStore(rowStore(model)).getAll();
+      for (const record of values.filter(isStoredRecord)) counted.push({ model, record });
+    }
+    const next: StoredMeta = {
+      ...value,
+      bytesBuilt: true,
+      ...countBytes(counted, this.#bytes),
+    };
+    await tx.objectStore(META_STORE).put(next, META_KEY);
+    await tx.done;
+    return true;
   }
 
   async readOnDemand(): Promise<readonly string[]> {
@@ -679,7 +763,10 @@ function isStoredMeta(value: unknown): value is StoredMeta {
     typeof value.lastSyncId === 'number' &&
     Array.isArray(value.groups) &&
     (value.state === 'bootstrapping' || value.state === 'ready') &&
-    (value.teamThrough === undefined || isTeamThrough(value.teamThrough))
+    (value.teamThrough === undefined || isTeamThrough(value.teamThrough)) &&
+    (value.bytesBuilt === undefined || value.bytesBuilt === true) &&
+    (value.storedBytes === undefined || typeof value.storedBytes === 'number') &&
+    (value.teamBytes === undefined || isTeamThrough(value.teamBytes))
   );
 }
 

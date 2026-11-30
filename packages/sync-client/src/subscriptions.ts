@@ -104,6 +104,8 @@ export class TeamSubscriptions {
   /** This tab's on-demand teams, most recently opened first. */
   readonly #onDemand: IObservableArray<string> = observable.array([], { deep: false });
   #onDemandRead = false;
+  /** Whether the replica's sizes are built (`buildBytes`); false until a count has succeeded. */
+  #bytesBuilt = false;
   /** Teams whose shared team lock this tab holds (or doesn't need: no locks). */
   readonly #held: ObservableSet<string> = observable.set();
   readonly #holds = new Map<string, () => Promise<void>>();
@@ -250,6 +252,9 @@ export class TeamSubscriptions {
   async prepare(): Promise<void> {
     runInAction(() => this.#closed.set(false));
     const persistence = this.#host.persistence();
+    // PLAN-021 S10: a replica stored before sizes existed is counted once, before anything plans
+    // on them (the startup removal and the view source plan wait for this).
+    this.#bytesBuilt = await this.#buildBytes(persistence);
     if (!this.#onDemandRead && persistence !== undefined) {
       const stored = await persistence.write((storage) => storage.readOnDemand());
       this.#onDemandRead = true;
@@ -280,6 +285,25 @@ export class TeamSubscriptions {
       (now, before) => this.#membershipChanged(now, before),
     );
     runInAction(() => this.#prepared.set(true));
+  }
+
+  /**
+   * Whether `teamBytes` and the stored size can be trusted. False when the count failed: planning
+   * then treats every stored non-member team as fixed and pins nothing new until the next start
+   * (SPEC-021 §5.4, plan choice of PLAN-021 S10).
+   */
+  get bytesBuilt(): boolean {
+    return this.#bytesBuilt;
+  }
+
+  async #buildBytes(persistence: Persistence | undefined): Promise<boolean> {
+    if (persistence === undefined) return false;
+    try {
+      return await persistence.storage.buildBytes();
+    } catch {
+      // Nothing was committed (one transaction); the next start counts again.
+      return false;
+    }
   }
 
   /** The `teams` of a new connection's URL. Called as the socket dials. */

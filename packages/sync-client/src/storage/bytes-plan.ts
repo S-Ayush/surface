@@ -1,0 +1,170 @@
+/**
+ * Replica sizes (SPEC-021 §5.4 item 3, ADR-0028): the bytes of the stored rows, per team and in
+ * total, kept in `meta` so the plan of a multi-team view can tell what a stored team costs and
+ * what room is left. Shared by the storage backends, so IndexedDB and memory count alike.
+ *
+ * A row counts as its UTF-8 JSON (`groups` included), the form `issue-size.test.ts` measures.
+ * Only live rows of non-content models count: a tombstone is 0 bytes, and content rows are a cache
+ * with its own eviction (SPEC-011 §5.4), not part of what SPEC-021 §5.4 plans against.
+ *
+ * `teamBytes[team]` holds the Issue rows and the eager children of the team whose `groups` name
+ * `team:<id>`; every other eager model counts only in the total. A row is attributed from its own
+ * fields, so a recount of the stored rows (`countBytes`) gives exactly what the writers kept.
+ * An entry that reaches 0 is dropped: a team is stored when it has an entry.
+ */
+import { utf8Length } from '@surface/domain';
+import type { ModelRow } from '@surface/domain/model';
+import type { IssueShape, StoredMeta, StoredRecord } from './types.js';
+import { teamOf } from './types.js';
+
+export interface ByteRules {
+  readonly content: ReadonlySet<string>;
+  /** The Issue model and its eager children: the models `teamBytes` attributes to a team. */
+  readonly teamModels: ReadonlySet<string>;
+}
+
+export function byteRules(
+  content: readonly { readonly model: string }[],
+  shape: IssueShape | undefined,
+): ByteRules {
+  return {
+    content: new Set(content.map((ref) => ref.model)),
+    teamModels:
+      shape === undefined
+        ? new Set()
+        : new Set([shape.issue, ...shape.children.map((child) => child.model)]),
+  };
+}
+
+/** The size of a stored row: its compact JSON in UTF-8. */
+export function rowBytes(row: ModelRow): number {
+  return utf8Length(JSON.stringify(row));
+}
+
+/** The team whose bytes a row counts in, if any. */
+function teamOfRow(model: string, row: ModelRow, rules: ByteRules): string | undefined {
+  if (!rules.teamModels.has(model)) return undefined;
+  const team = teamOf(row);
+  if (team === undefined) return undefined;
+  const groups = row['groups'];
+  // A row held only through `user:` groups (SPEC-011 §5.7) is not part of the team's size.
+  if (Array.isArray(groups) && !groups.includes(`team:${team}`)) return undefined;
+  return team;
+}
+
+interface Measure {
+  readonly bytes: number;
+  readonly team: string | undefined;
+}
+
+function measure(model: string, record: StoredRecord | undefined, rules: ByteRules): Measure {
+  if (record?.row == null || rules.content.has(model)) return { bytes: 0, team: undefined };
+  return { bytes: rowBytes(record.row), team: teamOfRow(model, record.row, rules) };
+}
+
+/** The sizes a freshly cleared replica starts with. */
+export function emptyBytes(): Pick<StoredMeta, 'bytesBuilt' | 'storedBytes' | 'teamBytes'> {
+  return { bytesBuilt: true, storedBytes: 0, teamBytes: {} };
+}
+
+/** Sizes counted from scratch over `records`: what a writer's running totals must equal. */
+export function countBytes(
+  records: Iterable<{ readonly model: string; readonly record: StoredRecord }>,
+  rules: ByteRules,
+): { storedBytes: number; teamBytes: Record<string, number> } {
+  const ledger = new ByteLedger(emptyBytes(), rules);
+  for (const { model, record } of records) ledger.replace(model, undefined, record);
+  return ledger.counts();
+}
+
+/**
+ * The running totals of one write. Create it from the `meta` read inside the transaction, call
+ * `replace` for every record the write changes (with the record it replaces, read in the same
+ * transaction), then store `into(meta)` with the rows. A `meta` without the marker is left alone:
+ * its rows are not counted yet and `buildBytes` counts them (PLAN-021 S10).
+ */
+export class ByteLedger {
+  readonly #rules: ByteRules;
+  readonly #active: boolean;
+  #stored: number;
+  readonly #teams: Record<string, number>;
+
+  constructor(
+    meta: Pick<StoredMeta, 'bytesBuilt' | 'storedBytes' | 'teamBytes'>,
+    rules: ByteRules,
+  ) {
+    this.#rules = rules;
+    this.#active = meta.bytesBuilt === true;
+    this.#stored = meta.storedBytes ?? 0;
+    this.#teams = { ...meta.teamBytes };
+  }
+
+  /** `after` replaces `before` (`undefined`: no record). */
+  replace(model: string, before: StoredRecord | undefined, after: StoredRecord | undefined): void {
+    if (!this.#active) return;
+    this.#add(measure(model, before, this.#rules), -1);
+    this.#add(measure(model, after, this.#rules), 1);
+  }
+
+  counts(): { storedBytes: number; teamBytes: Record<string, number> } {
+    const teamBytes: Record<string, number> = {};
+    for (const [team, bytes] of Object.entries(this.#teams)) if (bytes > 0) teamBytes[team] = bytes;
+    return { storedBytes: this.#stored, teamBytes };
+  }
+
+  into(meta: StoredMeta): StoredMeta {
+    if (!this.#active) return meta;
+    return { ...meta, bytesBuilt: true, ...this.counts() };
+  }
+
+  #add({ bytes, team }: Measure, sign: 1 | -1): void {
+    this.#stored += sign * bytes;
+    if (team !== undefined) this.#teams[team] = (this.#teams[team] ?? 0) + sign * bytes;
+  }
+}
+
+/**
+ * The records of a write's models as read in its transaction, updated as the write plans changes,
+ * so a record replaced twice in one write is counted once (`ByteLedger.replace` needs the record
+ * it replaces).
+ */
+export class RecordView {
+  readonly #byModel = new Map<string, Map<string, StoredRecord>>();
+  readonly #read: (model: string) => readonly StoredRecord[];
+
+  constructor(read: (model: string) => readonly StoredRecord[]) {
+    this.#read = read;
+  }
+
+  get(model: string, id: string): StoredRecord | undefined {
+    return this.#table(model).get(id);
+  }
+
+  set(model: string, record: StoredRecord): void {
+    this.#table(model).set(record.id, record);
+  }
+
+  delete(model: string, id: string): void {
+    this.#table(model).delete(id);
+  }
+
+  #table(model: string): Map<string, StoredRecord> {
+    let table = this.#byModel.get(model);
+    if (table === undefined) {
+      table = new Map(this.#read(model).map((record) => [record.id, record]));
+      this.#byModel.set(model, table);
+    }
+    return table;
+  }
+}
+
+/** What `readBytes` returns: the sizes a replica reports, or `undefined` until they are built. */
+export interface ReplicaBytes {
+  readonly storedBytes: number;
+  readonly teamBytes: Readonly<Record<string, number>>;
+}
+
+export function bytesOf(meta: StoredMeta | undefined): ReplicaBytes | undefined {
+  if (meta?.bytesBuilt !== true) return undefined;
+  return { storedBytes: meta.storedBytes ?? 0, teamBytes: meta.teamBytes ?? {} };
+}

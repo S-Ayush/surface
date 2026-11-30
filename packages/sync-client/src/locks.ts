@@ -21,6 +21,17 @@ export interface ReplicaLocks {
     options: { mode: LockMode; signal?: AbortSignal; ifAvailable?: boolean },
     callback: (lock: unknown) => Promise<T>,
   ): Promise<T>;
+  /**
+   * The part of `navigator.locks.query()` used to read who holds what: its snapshot's `held` list,
+   * one entry per holder (SPEC-021 §5.4 item 4). Optional: a double without it is "unknown".
+   */
+  query?(): Promise<{ readonly held?: readonly HeldLock[] }>;
+}
+
+/** One holder in a `query()` snapshot. */
+export interface HeldLock {
+  readonly name?: string;
+  readonly mode?: LockMode;
 }
 
 /** `navigator.locks`, or `undefined` where Web Locks are unavailable. */
@@ -111,4 +122,38 @@ export function tryHold(locks: ReplicaLocks, name: string): Promise<(() => void)
       })
       .catch(() => resolve(undefined));
   });
+}
+
+/**
+ * The teams of `teamIds` another tab holds: those whose `teamLockName` has more holders than this
+ * tab's own (`own` is the set of teams this tab holds shared, so it holds each 0 or 1 times and
+ * never needs its client id). `undefined` when unknown: `query` is missing or rejects.
+ *
+ * It reads a snapshot and takes no lock, so it can't make another tab's request wait, nor fail
+ * against this tab's own hold, which a `tryHold` probe would. The snapshot can be stale: it only
+ * feeds the plan, and removal still takes the team's exclusive lock with `ifAvailable`
+ * (SPEC-021 §5.4 item 4).
+ */
+export async function teamsHeldElsewhere(
+  locks: ReplicaLocks,
+  replica: string,
+  teamIds: readonly string[],
+  own: ReadonlySet<string>,
+): Promise<Set<string> | undefined> {
+  if (locks.query === undefined) return undefined;
+  let held: readonly HeldLock[];
+  try {
+    held = (await locks.query()).held ?? [];
+  } catch {
+    return undefined;
+  }
+  const holders = new Map<string, number>();
+  for (const { name } of held) {
+    if (name !== undefined) holders.set(name, (holders.get(name) ?? 0) + 1);
+  }
+  return new Set(
+    teamIds.filter(
+      (team) => (holders.get(teamLockName(replica, team)) ?? 0) > (own.has(team) ? 1 : 0),
+    ),
+  );
 }

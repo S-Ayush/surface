@@ -45,3 +45,4 @@ export * from './view-display.js';
 export * from './sidebar-teams.js';
 export * from './view-teams.js';
 export * from './view-slug.js';
+export { utf8Length } from './sha1.js';

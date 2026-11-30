@@ -17,8 +17,8 @@ import { ManualTimers } from './timers.js';
 
 export const CLIENT_ID = '0190f4c4-0000-7000-8000-00000000c11e';
 
-export const memoryStorage: StorageConnector = (_name, models, content) =>
-  Promise.resolve(new MemoryStorage(models, content));
+export const memoryStorage: StorageConnector = (_name, models, content, shape) =>
+  Promise.resolve(new MemoryStorage(models, content, shape));
 
 /** A store wired to `hub`, with manual timers and no jitter. */
 export function liveStore(
@@ -66,8 +66,8 @@ export async function idle(turns = 20): Promise<void> {
 /** A memory-storage connector that keeps the storage it opened, to inspect the queue. */
 export function keptMemoryStorage() {
   const kept: { storage?: MemoryStorage } = {};
-  const connect: StorageConnector = (_name, models, content) => {
-    kept.storage = new MemoryStorage(models, content);
+  const connect: StorageConnector = (_name, models, content, shape) => {
+    kept.storage = new MemoryStorage(models, content, shape);
     return Promise.resolve(kept.storage);
   };
   const pending = async () => (await kept.storage?.readQueue())?.pending ?? [];

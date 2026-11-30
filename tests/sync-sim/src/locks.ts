@@ -17,6 +17,9 @@ export class BrowserLocks {
   forTab(tab: string): ReplicaLocks & { kill(): void } {
     return {
       request: (name, options, callback) => this.#request(tab, name, options, callback),
+      // Every held lock of every tab, as `navigator.locks.query()` lists them (PLAN-021 S10).
+      query: () =>
+        Promise.resolve({ held: this.#held.map(({ name, mode }) => ({ name, mode })) }),
       kill: () => this.#kill(tab),
     };
   }

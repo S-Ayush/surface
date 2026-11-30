@@ -11,6 +11,7 @@ import type {
   ContentRead,
   ContentRecord,
   ContentWrite,
+  IssueShape,
   OnDemandTeams,
   PartialWrite,
   PendingRecord,
@@ -26,6 +27,8 @@ import type {
   SyncStorage,
   TeamRemoval,
 } from './types.js';
+import type { ByteRules, ReplicaBytes } from './bytes-plan.js';
+import { ByteLedger, bytesOf, byteRules, countBytes, emptyBytes } from './bytes-plan.js';
 import {
   contentByModel,
   contentRowIsNewer,
@@ -67,10 +70,17 @@ export class MemoryStorage implements SyncStorage {
   /** The hydrated set (SPEC-011 §5.4): parent id → last opened (epoch ms). */
   readonly #hydrated = new Map<string, number>();
 
-  constructor(models: Iterable<string>, content: readonly ContentModelRef[] = []) {
+  readonly #bytes: ByteRules;
+
+  constructor(
+    models: Iterable<string>,
+    content: readonly ContentModelRef[] = [],
+    shape?: IssueShape,
+  ) {
     for (const model of models) this.#rows.set(model, new Map());
     this.#content = content;
     this.#contentByModel = contentByModel(content);
+    this.#bytes = byteRules(content, shape);
   }
 
   readMeta(): Promise<StoredMeta | undefined> {
@@ -87,6 +97,7 @@ export class MemoryStorage implements SyncStorage {
         generation,
         state: 'bootstrapping',
         teamThrough: startingTeamThrough(start),
+        ...emptyBytes(),
       };
       return generation;
     });
@@ -95,10 +106,13 @@ export class MemoryStorage implements SyncStorage {
   writeBootstrapRows(generation: string, rows: readonly BootstrapRecord[]): Promise<void> {
     return settle(() => {
       const meta = this.#check(generation);
+      const ledger = new ByteLedger(meta, this.#bytes);
       for (const { model, row, archived } of rows) {
         const record = { id: row.id, version: meta.lastSyncId, archived, row };
+        ledger.replace(model, this.#table(model).get(row.id), record);
         this.#table(model).set(row.id, record);
       }
+      this.#meta = ledger.into(meta);
     });
   }
 
@@ -133,6 +147,7 @@ export class MemoryStorage implements SyncStorage {
       const meta = this.#check(generation);
       // All or nothing, like the IndexedDB transaction: check every model first.
       for (const change of changes) this.#table(change.model);
+      const ledger = new ByteLedger(meta, this.#bytes);
       for (const parent of hydrate ?? []) {
         if (!this.#hydrated.has(parent)) this.#hydrated.set(parent, 0);
       }
@@ -143,15 +158,18 @@ export class MemoryStorage implements SyncStorage {
         const table = this.#table(change.model);
         const id = changedId(change);
         const record = recordFor(change, table.get(id));
-        if (record) table.set(id, record);
+        if (record) {
+          ledger.replace(change.model, table.get(id), record);
+          table.set(id, record);
+        }
       }
       this.#dropContent(goneParents(changes, this.#content), lastSyncId);
       const teamThrough = advanceTeamThrough(meta.teamThrough, teams, lastSyncId);
-      this.#meta = {
+      this.#meta = ledger.into({
         ...meta,
         lastSyncId: Math.max(meta.lastSyncId, lastSyncId),
         ...(teamThrough === undefined ? {} : { teamThrough }),
-      };
+      });
     });
   }
 
@@ -238,12 +256,16 @@ export class MemoryStorage implements SyncStorage {
     return settle(() => {
       const meta = this.#check(generation);
       const puts = planPartialWrite(write, (model) => [...this.#table(model).values()]);
-      for (const { model, record } of puts) this.#table(model).set(record.id, record);
+      const ledger = new ByteLedger(meta, this.#bytes);
+      for (const { model, record } of puts) {
+        ledger.replace(model, this.#table(model).get(record.id), record);
+        this.#table(model).set(record.id, record);
+      }
       for (const issue of sweptIssues(write, puts)) this.#hydrated.delete(issue);
-      this.#meta = {
+      this.#meta = ledger.into({
         ...meta,
         teamThrough: advanceTeamThrough(meta.teamThrough, write.teams, write.through) ?? {},
-      };
+      });
     });
   }
 
@@ -255,8 +277,31 @@ export class MemoryStorage implements SyncStorage {
         this.#hydrated.delete(issue);
       }
       const deletes = planTeamRemoval(removal, read);
-      for (const { model, id } of deletes) this.#table(model).delete(id);
-      this.#meta = { ...meta, teamThrough: dropTeamThrough(meta.teamThrough, removal.teams) };
+      const ledger = new ByteLedger(meta, this.#bytes);
+      for (const { model, id } of deletes) {
+        ledger.replace(model, this.#table(model).get(id), undefined);
+        this.#table(model).delete(id);
+      }
+      this.#meta = ledger.into({
+        ...meta,
+        teamThrough: dropTeamThrough(meta.teamThrough, removal.teams),
+      });
+    });
+  }
+
+  readBytes(): Promise<ReplicaBytes | undefined> {
+    return settle(() => bytesOf(this.#meta));
+  }
+
+  buildBytes(): Promise<boolean> {
+    return settle(() => {
+      const meta = this.#meta;
+      if (meta === undefined || meta.bytesBuilt === true) return true;
+      const counted = [...this.#rows].flatMap(([model, table]) =>
+        [...table.values()].map((record) => ({ model, record })),
+      );
+      this.#meta = { ...meta, bytesBuilt: true, ...countBytes(counted, this.#bytes) };
+      return true;
     });
   }
 

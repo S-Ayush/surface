@@ -4,7 +4,7 @@
  * responses are matched by id; errors keep their `name`, so a
  * `StorageFencedError` thrown in the worker is one on the main thread too.
  */
-import type { ContentModelRef, SyncStorage } from './types.js';
+import type { ContentModelRef, IssueShape, SyncStorage } from './types.js';
 import { QueueFencedError, StorageFencedError } from './types.js';
 
 /** The part of `MessagePort` / `Worker` / worker `self` used here. */
@@ -50,6 +50,8 @@ const STORAGE_METHODS = [
   'evictContent',
   'writePartialRows',
   'removeTeamRows',
+  'readBytes',
+  'buildBytes',
   'readOnDemand',
   'touchOnDemand',
   'readQueue',
@@ -97,7 +99,21 @@ export type OpenStorage = (
   name: string,
   models: readonly string[],
   content: readonly ContentModelRef[],
+  shape?: IssueShape,
 ) => Promise<SyncStorage>;
+
+function isIssueShape(value: unknown): value is IssueShape {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'issue' in value &&
+    typeof value.issue === 'string' &&
+    'children' in value &&
+    Array.isArray(value.children) &&
+    'content' in value &&
+    Array.isArray(value.content)
+  );
+}
 
 function isContentModelRef(value: unknown): value is ContentModelRef {
   return (
@@ -118,17 +134,18 @@ export function serveStorage(port: MessagePortLike, open: OpenStorage): void {
 
   const handle = async (request: Request): Promise<unknown> => {
     if (request.method === 'open') {
-      const [name, models, content = []] = request.args;
+      const [name, models, content = [], shape] = request.args;
       if (
         typeof name !== 'string' ||
         !Array.isArray(models) ||
         !models.every((m) => typeof m === 'string') ||
         !Array.isArray(content) ||
-        !content.every(isContentModelRef)
+        !content.every(isContentModelRef) ||
+        (shape !== undefined && !isIssueShape(shape))
       ) {
         throw new Error('open needs a database name, model names and content models');
       }
-      storage = open(name, models, content);
+      storage = open(name, models, content, shape);
       return (await storage).kind;
     }
     if (storage === undefined) throw new Error('Storage is not open');
@@ -167,6 +184,7 @@ export async function connectStorage(
   models: readonly string[],
   options: ConnectOptions = {},
   content: readonly ContentModelRef[] = [],
+  shape?: IssueShape,
 ): Promise<SyncStorage> {
   let nextId = 0;
   let failure: StorageUnavailableError | undefined;
@@ -227,7 +245,7 @@ export async function connectStorage(
       port.postMessage({ id, method, args } satisfies Request);
     });
 
-  const kind = await call('open', [name, [...models], [...content]], OPEN_TIMEOUT_MS);
+  const kind = await call('open', [name, [...models], [...content], shape], OPEN_TIMEOUT_MS);
   if (kind !== 'indexeddb' && kind !== 'memory') {
     throw new StorageUnavailableError('Local storage did not start.');
   }
@@ -254,6 +272,8 @@ export async function connectStorage(
     evictContent: typed('evictContent'),
     writePartialRows: typed('writePartialRows'),
     removeTeamRows: typed('removeTeamRows'),
+    readBytes: typed('readBytes'),
+    buildBytes: typed('buildBytes'),
     readOnDemand: typed('readOnDemand'),
     touchOnDemand: typed('touchOnDemand'),
     readQueue: typed('readQueue'),
