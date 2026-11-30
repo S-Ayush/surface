@@ -21,6 +21,7 @@ import {
 import type { ViewGrouping } from './view-state.js';
 
 const L: GroupLookups = lookups({
+  teamView: false,
   teams: [team('t2', 'DES'), team('t1', 'ENG')],
   statuses: [
     ...lookups().statuses,
@@ -202,6 +203,51 @@ describe('groupIssues (properties)', () => {
         for (const g of on) if (!off.some((o) => o.key === g.key)) expect(g.count).toBe(0);
       }),
       propertyParameters({ seed: 20_214, numRuns: 300 }),
+    );
+  });
+
+  it('shows the same issues under every grouping and sub-grouping, with Show empty groups on and off', () => {
+    const all = [
+      'none',
+      'status',
+      'statusType',
+      'assignee',
+      'priority',
+      'label',
+      'team',
+      { labelGroup: 'g' },
+    ] as const;
+    const statusIds = new Set(L.statuses.map((status) => status.id));
+    const teamIds = new Set(L.teams.map((t) => t.id));
+    fc.assert(
+      fc.property(issues, fc.boolean(), (list, teamView) => {
+        const lookup = { ...L, teamView };
+        // M1 shows no issue whose status or team it can't look up, whatever the grouping.
+        const expected = list
+          .filter((i) => statusIds.has(i.statusId) && teamIds.has(i.teamId))
+          .map((i) => i.id)
+          .sort();
+        for (const grouping of all) {
+          for (const subGrouping of all) {
+            for (const empty of [false, true]) {
+              const groups = groupIssues(
+                list,
+                state({ grouping, subGrouping, showEmptyGroups: { list: empty, board: empty } }),
+                lookup,
+                NOW,
+              );
+              // Sets of ids, not rows: a label can repeat an issue.
+              const shown = [...new Set(groups.flatMap((g) => g.issues.map((i) => i.id)))].sort();
+              expect(shown).toEqual(expected);
+              const inLeaves = new Set(
+                leaves(groups).flatMap((g) => g.rows.map((r) => r.issue.id)),
+              );
+              expect([...inLeaves].sort()).toEqual(expected);
+            }
+          }
+        }
+      }),
+      propertyParameters({ seed: 20_215, numRuns: 100 }),
     );
   });
 });

@@ -2,8 +2,7 @@
 // primary key only, Manual ignores it, and the order is bytes, never a language.
 import { describe, expect, it } from 'vitest';
 import { issue, lookups, status, user } from '../test/support/display-fixtures.js';
-import { compareIssues } from './issue-compare.js';
-import { compareBytes } from './issue-order.js';
+import { compareIssues, compareNames } from './issue-compare.js';
 import type { DisplayIssue } from './issue-groups.js';
 
 const L = {
@@ -51,14 +50,37 @@ describe('compareIssues', () => {
     expect(sorted(list, 'title', true)).toEqual(['4', '1', '2', '3']);
   });
 
-  it('Title ignores the browser language: bytes, not locale rules', () => {
-    // A locale order puts "ä" next to "a"; bytes put it after "z".
+  it('Title is alphabetical in English: an accent sorts with its letter, not after z', () => {
+    const list = [
+      issue('frank', { title: 'Frank' }),
+      issue('emile', { title: 'Émile' }),
+      issue('zed', { title: 'Zed' }),
+      issue('ed', { title: 'Ed' }),
+    ];
+    expect(sorted(list, 'title')).toEqual(['ed', 'emile', 'frank', 'zed']);
+  });
+
+  it('Title never calls two different texts equal: accents, case and Unicode form tie-break by text', () => {
+    const composed = '\u00e9'; // é
+    const decomposed = 'e\u0301'; // e + combining acute
+    const list = [
+      issue('b', { title: decomposed }),
+      issue('a', { title: composed }),
+      issue('c', { title: 'E' }),
+    ];
+    const order = sorted(list, 'title');
+    expect(order).toEqual(sorted([...list].reverse(), 'title'));
+    expect(new Set(order).size).toBe(3);
+    expect(compareNames(composed, decomposed)).not.toBe(0);
+  });
+
+  it('Title uses English rules whatever the machine language: Swedish would put ä after z', () => {
     const list = [
       issue('1', { title: 'ä' }),
       issue('2', { title: 'z' }),
-      issue('3', { title: 'a' }),
+      issue('3', { title: 'b' }),
     ];
-    expect(sorted(list, 'title')).toEqual(['3', '2', '1']);
+    expect(sorted(list, 'title')).toEqual(['1', '3', '2']);
   });
 
   it('Status orders Started, Unstarted, Backlog, Completed, Canceled, then position', () => {
@@ -169,14 +191,5 @@ describe('compareIssues', () => {
       expect(sorted(list, field, true).length).toBe(3);
       expect(sorted(list, field)).toEqual(['a', 'b', 'c']);
     }
-  });
-});
-
-describe('compareBytes', () => {
-  it('orders an astral character after U+FFFF, like UTF-8, not like UTF-16 units', () => {
-    expect(compareBytes('\u{1F600}', '�')).toBe(1);
-    expect(compareBytes('�', '\u{1F600}')).toBe(-1);
-    expect(compareBytes('a', 'a')).toBe(0);
-    expect(compareBytes('a', 'ab')).toBe(-1);
   });
 });

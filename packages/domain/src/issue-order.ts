@@ -72,28 +72,10 @@ function categoryRank(category: StatusCategory): number {
   return STATUS_CATEGORIES.indexOf(category);
 }
 
-/**
- * Byte order, like the database's `COLLATE "C"`: UTF-8 order, which is code point order. `<` on
- * strings compares UTF-16 units, which puts an astral character (a surrogate pair) before U+E000 to
- * U+FFFF, so the first differing pair of units is moved to code point order. Never locale-aware:
- * the browser's language must not change an order (SPEC-020 §3.4).
- */
-export function compareBytes(a: string, b: string): number {
-  const length = Math.min(a.length, b.length);
-  for (let i = 0; i < length; i++) {
-    let x = a.charCodeAt(i);
-    let y = b.charCodeAt(i);
-    if (x === y) continue;
-    if (x >= 0xd800 && y >= 0xd800) {
-      x = x < 0xe000 ? x + 0x2000 : x - 0x800;
-      y = y < 0xe000 ? y + 0x2000 : y - 0x800;
-    }
-    return x < y ? -1 : 1;
-  }
-  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+/** Byte order, like the database's `COLLATE "C"`. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
-
-const compareText = compareBytes;
 
 function compareIssues(a: GroupableIssue, b: GroupableIssue): number {
   return compareIssuesInGroup(a, b) || compareText(a.id, b.id);

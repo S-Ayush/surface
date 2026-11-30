@@ -11,6 +11,7 @@ import { DEFAULT_VIEW_STATE } from './view-state.js';
 
 const ONE = lookups();
 const MANY = lookups({
+  teamView: false,
   teams: [team('t1', 'ENG'), team('t2', 'DES')],
   statuses: [
     ...ONE.statuses,
@@ -18,6 +19,11 @@ const MANY = lookups({
     status('d-prog', 'In Progress', 'started', 'a0', 't2'),
     status('d-qa', 'QA', 'started', 'a0', 't2'),
     status('d-done', 'Done', 'completed', 'a9', 't2'),
+    // Names outside the basic plane and from U+E000 to U+FFFF tie on category and position, so
+    // M1's own name order decides, whatever it is (UTF-16 units).
+    status('d-x1', '\u{1F600}', 'started', 'a0', 't2'),
+    status('d-x2', '\uFFFD', 'started', 'a0', 't2'),
+    status('d-x3', '\uE000', 'started', 'a0', 't2'),
   ],
 });
 
@@ -77,6 +83,28 @@ describe('DEFAULT_VIEW_STATE against the M1 grouping functions (properties)', ()
         expect(mine.map((g) => g.key)).toEqual(m1.map((g) => `status:${g.category}:${g.name}`));
       }),
       propertyParameters({ seed: 20_222, numRuns: 300 }),
+    );
+  });
+
+  it('gives namedStatusGroups on My issues for someone in one team, and keeps the keys when they join another', () => {
+    const mineOne = { ...ONE, teamView: false };
+    const withSecond = {
+      ...MANY,
+      statuses: [...ONE.statuses, ...MANY.statuses.filter((s) => s.teamId === 't2')],
+    };
+    fc.assert(
+      fc.property(issues(ONE.statuses.map((s) => s.id)), (list) => {
+        const one = groupIssues(list, DEFAULT_VIEW_STATE, mineOne, NOW);
+        const m1 = namedStatusGroups(ONE.statuses, list);
+        expect(one.map((g) => g.issues.map((i) => i.id))).toEqual(
+          m1.map((g) => g.issues.map((i) => i.id)),
+        );
+        expect(one.map((g) => g.key)).toEqual(m1.map((g) => `status:${g.category}:${g.name}`));
+        // The same issues after a second team joins: the keys of the groups they are in don't change.
+        const two = groupIssues(list, DEFAULT_VIEW_STATE, withSecond, NOW);
+        expect(two.map((g) => g.key)).toEqual(one.map((g) => g.key));
+      }),
+      propertyParameters({ seed: 20_223, numRuns: 200 }),
     );
   });
 });

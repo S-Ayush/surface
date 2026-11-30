@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { lookups, user } from '../test/support/display-fixtures.js';
 import { compareIssues } from './issue-compare.js';
 import type { DisplayIssue } from './issue-groups.js';
-import { compareBytes, compareIssuesInGroup } from './issue-order.js';
+import { compareText } from './issue-compare.js';
+import { compareIssuesInGroup } from './issue-order.js';
 import { VIEW_ORDERING_FIELDS } from './view-state.js';
 
 const L = {
@@ -127,7 +128,7 @@ describe('compareIssues (properties)', () => {
         const mine = [...list].sort(
           compareIssues<DisplayIssue>({ field: 'priority', reversed: false }, L),
         );
-        const m1 = [...list].sort((a, b) => compareIssuesInGroup(a, b) || compareBytes(a.id, b.id));
+        const m1 = [...list].sort((a, b) => compareIssuesInGroup(a, b) || compareText(a.id, b.id));
         expect(mine.map((i) => i.id)).toEqual(m1.map((i) => i.id));
       }),
       propertyParameters({ seed: 20_205, numRuns: 300 }),

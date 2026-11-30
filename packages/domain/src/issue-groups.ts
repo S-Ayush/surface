@@ -1,19 +1,19 @@
 /**
  * `groupIssues`: the groups and sub-groups of a view (SPEC-020 §3.3, §3.9, §4.2). Pure: it reads
- * its arguments only, never the store, the clock (`now` is an argument) or the locale.
+ * its arguments only, never the store, the clock (`now` is an argument) or the machine's language.
  *
+ * - **Which issues show never depends on the grouping.** Before grouping, an issue whose status or
+ *   team the lookups lack is left out, as M1's lists do (`toRow` in the list model, and
+ *   `statusGroups`). Everything after that places every remaining issue: an unknown assignee reads
+ *   as No assignee (M1's rows show it unassigned), and unknown label ids are skipped (`labelsOf`).
  * - The issues are sorted once by the view's ordering, then dealt into groups in that order, so
  *   grouping is O(n log n) plus the output size, and no group sorts its own issues.
  * - An issue appears once per group its value selects (one row per label, so an issue with two
  *   labels has two rows), and **once** in any one group. Rows are keyed `(group path, issue id)`.
- * - An issue that a grouping can't place at all is left out: one whose status is unknown to the
- *   lookups under a Status or Status type (sub-)grouping (the rule of `statusGroups`), and one
- *   whose team is unknown under Team. Unknown assignees fall in No assignee and unknown label ids
- *   are skipped (`labelsOf`), so those issues are never lost.
  */
 import { completedWindowIncludes } from './completed-window.js';
-import { compareIssues, type ComparableIssue } from './issue-compare.js';
-import { compareBytes, type GroupableStatus } from './issue-order.js';
+import { compareIssues, compareNames, compareText, type ComparableIssue } from './issue-compare.js';
+import type { GroupableStatus } from './issue-order.js';
 import { PRIORITIES } from './priority.js';
 import { STATUS_CATEGORIES, type StatusCategory } from './status-category.js';
 import { NONE_KEY, idKey, labelNameKey, namedStatusKey, valueKey } from './view-state-keys.js';
@@ -56,11 +56,18 @@ export interface LookupTeam {
 }
 
 /**
- * What `groupIssues` looks up. `teams` are the view's teams **already in the user's sidebar order**
- * (SPEC-021's `sidebarTeams`, so this slice doesn't need it); a view of one team is a team view.
- * `statuses` are those of the view's teams; Show empty groups lists the groups of `teams` only.
+ * What `groupIssues` looks up.
+ * - `teamView` is **required and never worked out from `teams`**: true on a team's own pages (the
+ *   team's statuses, one group each, keyed `id:<uuid>`; Team grouping reads as None, E17), false on
+ *   My issues and on workspace and personal views (named status groups keyed
+ *   `status:<category>:<name>`, as M1's My issues, even for someone in one team, so a stored
+ *   `hiddenColumns` keeps matching when they join a second team).
+ * - `teams` are the view's teams **already in the user's sidebar order** (SPEC-021's
+ *   `sidebarTeams`, so this slice doesn't need it). An issue of another team is left out.
+ * - `statuses` are those of the view's teams; Show empty groups lists the groups of `teams` only.
  */
 export interface GroupLookups {
+  readonly teamView: boolean;
   readonly statuses: readonly LookupStatus[];
   readonly labels: readonly LookupLabel[];
   readonly users: readonly LookupUser[];
@@ -83,7 +90,11 @@ export type GroupRef =
   | { readonly type: 'statusType'; readonly category: StatusCategory }
   | { readonly type: 'assignee'; readonly user: LookupUser | null }
   | { readonly type: 'priority'; readonly priority: number }
-  /** The label of lowest id among the merged same-name labels; null for No label. */
+  /**
+   * The label of lowest id among **all** labels of the lookups that the group merges (same name,
+   * archived ones too), so it never changes with the issues or with Show empty groups. Null for
+   * No label.
+   */
   | { readonly type: 'label'; readonly label: LookupLabel | null }
   | {
       readonly type: 'labelGroup';
@@ -106,7 +117,7 @@ export interface DisplayGroup<I> {
   /** The header text. Empty for the one group of grouping None. */
   readonly name: string;
   readonly ref: GroupRef;
-  /** Issues in the group (rows, when it has no sub-groups). */
+  /** Issues in the group, each once (a group's rows, when it has no sub-groups). */
   readonly count: number;
   /** The sum of the stored estimates, issues with none skipped; "N pts" is the caller's text. */
   readonly estimateSum: number;
@@ -141,39 +152,42 @@ const NO_VALUE_RANK = Number.MAX_SAFE_INTEGER;
 
 const categoryRank = (category: StatusCategory): number => STATUS_CATEGORIES.indexOf(category);
 
+/**
+ * One group before it is built. `nameOrder` is how names of this grouping tie-break: human text for
+ * assignees, labels and label groups; M1's code-unit order for named status groups (M1's order
+ * wins there); none where the rank or position already decides. The key is always the last rule,
+ * so two groups with different keys never tie.
+ */
 interface GroupDef {
   readonly key: string;
   readonly name: string;
+  readonly nameOrder: ((a: string, b: string) => number) | null;
   ref: GroupRef;
   rank: number;
   pos: string;
-  /** Lower-cased text for the case-insensitive orders; empty where the order has none. */
-  fold: string;
 }
 
 function compareDefs(a: GroupDef, b: GroupDef): number {
   return (
     (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0) ||
-    compareBytes(a.pos, b.pos) ||
-    compareBytes(a.fold, b.fold) ||
-    compareBytes(a.name, b.name) ||
-    compareBytes(a.key, b.key)
+    compareText(a.pos, b.pos) ||
+    (a.nameOrder === null ? 0 : a.nameOrder(a.name, b.name)) ||
+    compareText(a.key, b.key)
   );
 }
 
+/** The status order of `namedStatusGroups`: category, position, then id. */
 function compareStatuses(a: GroupableStatus, b: GroupableStatus): number {
   return (
     categoryRank(a.category) - categoryRank(b.category) ||
-    compareBytes(a.position, b.position) ||
-    compareBytes(a.id, b.id)
+    compareText(a.position, b.position) ||
+    compareText(a.id, b.id)
   );
 }
 
 /** One level of grouping: which groups an issue is in, and every group that could exist. */
 interface Dimension<I> {
-  /** False when the grouping can't place the issue at all (it is then left out). */
-  accepts(issue: I): boolean;
-  /** The groups the issue is in: each key once. */
+  /** The groups the issue is in: each key once, at least one. */
   place(issue: I): readonly GroupDef[];
   /** Every possible group of §3.9 (the placed ones are the same objects). Call after all `place`s. */
   everything(): readonly GroupDef[];
@@ -185,16 +199,14 @@ interface Ctx {
   readonly labelById: ReadonlyMap<string, LookupLabel>;
   readonly userById: ReadonlyMap<string, LookupUser>;
   readonly teamById: ReadonlyMap<string, LookupTeam>;
-  /** The view's teams; empty means "no team restriction" for the lists of empty groups. */
-  readonly viewTeamIds: ReadonlySet<string>;
-  readonly teamView: boolean;
 }
 
+/** Whether a team's statuses and labels are listed by Show empty groups (workspace labels are). */
 const inView = (ctx: Ctx, teamId: string | null): boolean =>
-  teamId === null || ctx.viewTeamIds.size === 0 || ctx.viewTeamIds.has(teamId);
+  teamId === null || ctx.teamById.has(teamId);
 
-function noValue(name: string, ref: GroupRef): GroupDef {
-  return { key: NONE_KEY, name, ref, rank: NO_VALUE_RANK, pos: '', fold: '' };
+function noValue(name: string, ref: GroupRef, rank = NO_VALUE_RANK): GroupDef {
+  return { key: NONE_KEY, name, nameOrder: null, ref, rank, pos: '' };
 }
 
 /** A map of defs by key that creates a def on first use. */
@@ -226,35 +238,21 @@ function listedStatuses(ctx: Ctx): LookupStatus[] {
 
 function statusDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const { defs, get } = registry();
+  const define = (status: LookupStatus): GroupDef => ({
+    key: idKey(status.id),
+    name: status.name,
+    nameOrder: null,
+    ref: { type: 'status', status },
+    rank: categoryRank(status.category),
+    pos: status.position,
+  });
   return {
-    accepts: (issue) => ctx.statusById.has(issue.statusId),
     place(issue) {
       const status = ctx.statusById.get(issue.statusId);
-      if (status === undefined) return [];
-      return [
-        get(idKey(status.id), () => ({
-          key: idKey(status.id),
-          name: status.name,
-          ref: { type: 'status', status },
-          rank: categoryRank(status.category),
-          pos: status.position,
-          fold: '',
-        })),
-      ];
+      return status === undefined ? [] : [get(idKey(status.id), () => define(status))];
     },
-    everything() {
-      return listedStatuses(ctx).map(
-        (status) =>
-          defs.get(idKey(status.id)) ?? {
-            key: idKey(status.id),
-            name: status.name,
-            ref: { type: 'status', status },
-            rank: categoryRank(status.category),
-            pos: status.position,
-            fold: '',
-          },
-      );
-    },
+    everything: () =>
+      listedStatuses(ctx).map((status) => defs.get(idKey(status.id)) ?? define(status)),
   };
 }
 
@@ -264,13 +262,19 @@ function namedStatusDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const define = (status: LookupStatus, key: string): GroupDef => ({
     key,
     name: status.name,
+    // M1's order (`namedStatusGroups`): the plain name, never a collator.
+    nameOrder: compareText,
     ref: { type: 'namedStatus', status },
     rank: categoryRank(status.category),
     pos: status.position,
-    fold: status.name,
   });
+  const lower = (def: GroupDef, status: LookupStatus): void => {
+    if (def.ref.type === 'namedStatus' && compareStatuses(status, def.ref.status) < 0) {
+      def.ref = { type: 'namedStatus', status };
+      def.pos = status.position;
+    }
+  };
   return {
-    accepts: (issue) => ctx.statusById.has(issue.statusId),
     place(issue) {
       const status = ctx.statusById.get(issue.statusId);
       if (status === undefined) return [];
@@ -278,29 +282,22 @@ function namedStatusDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
       const def = get(key, () => define(status, key));
       // Among the statuses of its issues, like `namedStatusGroups`, so the order doesn't move when
       // a status that no issue uses is added or Show empty groups is switched.
-      if (def.ref.type === 'namedStatus' && compareStatuses(status, def.ref.status) < 0) {
-        def.ref = { type: 'namedStatus', status };
-        def.pos = status.position;
-      }
+      lower(def, status);
       return [def];
     },
     everything() {
-      const empty = new Map<string, GroupDef>();
+      const all = new Map<string, GroupDef>();
       for (const status of listedStatuses(ctx)) {
         const key = namedStatusKey(status.category, status.name);
         const placed = defs.get(key);
-        if (placed !== undefined) {
-          empty.set(key, placed);
-          continue;
-        }
-        const def = empty.get(key);
-        if (def === undefined) empty.set(key, define(status, key));
-        else if (def.ref.type === 'namedStatus' && compareStatuses(status, def.ref.status) < 0) {
-          def.ref = { type: 'namedStatus', status };
-          def.pos = status.position;
+        if (placed !== undefined) all.set(key, placed);
+        else {
+          const empty = all.get(key);
+          if (empty === undefined) all.set(key, define(status, key));
+          else lower(empty, status);
         }
       }
-      return [...empty.values()];
+      return [...all.values()];
     },
   };
 }
@@ -310,17 +307,17 @@ function statusTypeDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const define = (category: StatusCategory): GroupDef => ({
     key: valueKey(category),
     name: CATEGORY_NAMES[category],
+    nameOrder: null,
     ref: { type: 'statusType', category },
     rank: categoryRank(category),
     pos: '',
-    fold: '',
   });
   return {
-    accepts: (issue) => ctx.statusById.has(issue.statusId),
     place(issue) {
       const status = ctx.statusById.get(issue.statusId);
-      if (status === undefined) return [];
-      return [get(valueKey(status.category), () => define(status.category))];
+      return status === undefined
+        ? []
+        : [get(valueKey(status.category), () => define(status.category))];
     },
     everything: () =>
       STATUS_TYPE_CATEGORIES.map((category) => defs.get(valueKey(category)) ?? define(category)),
@@ -330,28 +327,26 @@ function statusTypeDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
 function assigneeDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const { defs, get } = registry();
   const none = noValue('No assignee', { type: 'assignee', user: null });
-  defs.set(NONE_KEY, none);
   const define = (user: LookupUser): GroupDef => ({
     key: idKey(user.id),
     name: user.displayName,
+    nameOrder: compareNames,
     ref: { type: 'assignee', user },
     rank: 0,
     pos: '',
-    fold: user.displayName.toLowerCase(),
   });
   return {
-    accepts: () => true,
     place(issue) {
-      // An assignee the lookups lack (deleted, or not visible) reads as no assignee.
+      // An assignee the lookups lack (deleted, or not visible) reads as no assignee, as M1's rows.
       const user = issue.assigneeId === null ? undefined : ctx.userById.get(issue.assigneeId);
       return [user === undefined ? none : get(idKey(user.id), () => define(user))];
     },
     everything() {
-      // A team view: the team's members; several teams: every active user (§3.9).
-      const members = ctx.teamView
+      // A team view: the team's members; otherwise every active user (§3.9).
+      const members = ctx.lookups.teamView
         ? new Set(
             ctx.lookups.memberships
-              .filter((membership) => ctx.viewTeamIds.has(membership.teamId))
+              .filter((membership) => ctx.teamById.has(membership.teamId))
               .map((membership) => membership.userId),
           )
         : null;
@@ -370,21 +365,18 @@ function assigneeDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
 
 function priorityDimension<I extends DisplayIssue>(): Dimension<I> {
   const { defs, get } = registry();
-  const none = noValue('No priority', { type: 'priority', priority: 0 });
-  // Priority 0 is the No-value group, but it sorts as Linear's list does: after Low (D3).
-  none.rank = 5;
-  defs.set(NONE_KEY, none);
+  // Priority 0 is the No-value group (`none`), but it follows Low (D3).
+  const none = noValue('No priority', { type: 'priority', priority: 0 }, 5);
   const define = (priority: number, name: string): GroupDef => ({
     key: valueKey(priority),
     name,
+    nameOrder: null,
     ref: { type: 'priority', priority },
     rank: priority,
     pos: '',
-    fold: '',
   });
   const valid = PRIORITIES.filter((entry) => entry.value >= 1);
   return {
-    accepts: () => true,
     place(issue) {
       const entry = valid.find((candidate) => candidate.value === issue.priority);
       return [
@@ -400,37 +392,46 @@ function priorityDimension<I extends DisplayIssue>(): Dimension<I> {
   };
 }
 
-/** The lower of two labels by id: the one a merged group's chip shows. */
-const lowerLabel = (a: LookupLabel, b: LookupLabel): LookupLabel =>
-  compareBytes(b.id, a.id) < 0 ? b : a;
+/** The labels of the lookups by name. A merged group's chip comes from all of them, archived too. */
+function labelsByName(labels: readonly LookupLabel[]): Map<string, LookupLabel[]> {
+  const byName = new Map<string, LookupLabel[]>();
+  for (const label of labels) {
+    const same = byName.get(label.name);
+    if (same === undefined) byName.set(label.name, [label]);
+    else same.push(label);
+  }
+  return byName;
+}
+
+/** The label of lowest id among those that share `label`'s name: the one a group's chip shows. */
+function lowestOfName(byName: ReadonlyMap<string, readonly LookupLabel[]>, label: LookupLabel) {
+  let lowest = label;
+  for (const other of byName.get(label.name) ?? []) {
+    if (compareText(other.id, lowest.id) < 0) lowest = other;
+  }
+  return lowest;
+}
 
 function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
-  const { defs, get } = registry();
+  const { get } = registry();
   const none = noValue('No label', { type: 'label', label: null });
-  defs.set(NONE_KEY, none);
-  const define = (label: LookupLabel): GroupDef => ({
-    key: labelNameKey(label.name),
-    name: label.name,
-    ref: { type: 'label', label },
-    rank: 0,
-    pos: '',
-    fold: label.name.toLowerCase(),
-  });
-  const note = (label: LookupLabel): GroupDef => {
-    const def = get(labelNameKey(label.name), () => define(label));
-    if (def.ref.type === 'label' && def.ref.label !== null) {
-      def.ref = { type: 'label', label: lowerLabel(def.ref.label, label) };
-    }
-    return def;
-  };
+  const byName = labelsByName(ctx.lookups.labels);
+  const defOf = (label: LookupLabel): GroupDef =>
+    get(labelNameKey(label.name), () => ({
+      key: labelNameKey(label.name),
+      name: label.name,
+      nameOrder: compareNames,
+      ref: { type: 'label', label: lowestOfName(byName, label) },
+      rank: 0,
+      pos: '',
+    }));
   return {
-    accepts: () => true,
     place(issue) {
       const placed: GroupDef[] = [];
       for (const id of issue.labelIds) {
         const label = ctx.labelById.get(id);
         if (label === undefined) continue; // deleted, or not visible: skipped like `labelsOf`
-        const def = note(label);
+        const def = defOf(label);
         if (!placed.includes(def)) placed.push(def);
       }
       return placed.length === 0 ? [none] : placed;
@@ -439,8 +440,8 @@ function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
       const result = new Map<string, GroupDef>([[NONE_KEY, none]]);
       for (const label of ctx.lookups.labels) {
         if (label.isGroup || label.archivedAt !== null || !inView(ctx, label.teamId)) continue;
-        const key = labelNameKey(label.name);
-        if (!result.has(key)) result.set(key, note(label));
+        const def = defOf(label);
+        result.set(def.key, def);
       }
       return [...result.values()];
     },
@@ -450,41 +451,35 @@ function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
 /** The labels of `group`, merged by name: a merged name's key is `label:<name>`, else the id. */
 function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabel): Dimension<I> {
   const groupId = group.id.toLowerCase();
-  const byName = new Map<string, LookupLabel[]>();
-  const childIds = new Map<string, LookupLabel>();
-  for (const label of ctx.lookups.labels) {
-    if (label.parentId === null || label.parentId.toLowerCase() !== groupId) continue;
-    childIds.set(label.id, label);
-    const same = byName.get(label.name);
-    if (same === undefined) byName.set(label.name, [label]);
-    else same.push(label);
-  }
+  const children = ctx.lookups.labels.filter(
+    (label) => label.parentId !== null && label.parentId.toLowerCase() === groupId,
+  );
+  const byName = labelsByName(children);
+  const childById = new Map(children.map((label) => [label.id, label]));
   const defs = new Map<string, GroupDef>();
   const none = noValue(`No ${group.name}`, { type: 'labelGroup', group, label: null });
-  defs.set(NONE_KEY, none);
   const defOf = (label: LookupLabel): GroupDef => {
-    const same = byName.get(label.name) ?? [label];
-    const key = same.length > 1 ? labelNameKey(label.name) : idKey(label.id);
+    const key =
+      (byName.get(label.name)?.length ?? 0) > 1 ? labelNameKey(label.name) : idKey(label.id);
     let def = defs.get(key);
     if (def === undefined) {
       def = {
         key,
         name: label.name,
-        ref: { type: 'labelGroup', group, label: same.reduce(lowerLabel) },
+        nameOrder: compareNames,
+        ref: { type: 'labelGroup', group, label: lowestOfName(byName, label) },
         rank: 0,
         pos: '',
-        fold: label.name.toLowerCase(),
       };
       defs.set(key, def);
     }
     return def;
   };
   return {
-    accepts: () => true,
     place(issue) {
       const placed: GroupDef[] = [];
       for (const id of issue.labelIds) {
-        const label = childIds.get(id);
+        const label = childById.get(id);
         if (label === undefined) continue;
         const def = defOf(label);
         if (!placed.includes(def)) placed.push(def);
@@ -492,15 +487,16 @@ function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabe
       if (placed.length === 0) return [none];
       // An exclusive group puts an issue in at most one group (INV-07); one that carries two
       // anyway (SPEC-010 D20) shows under the first in group order.
-      if (group.exclusive && placed.length > 1) return [placed.sort(compareDefs)[0] ?? none];
+      if (group.exclusive && placed.length > 1) {
+        return [placed.reduce((first, def) => (compareDefs(def, first) < 0 ? def : first))];
+      }
       return placed;
     },
     everything() {
       const result: GroupDef[] = [none];
       for (const same of byName.values()) {
-        if (same.every((label) => label.archivedAt !== null)) continue;
-        const first = same[0];
-        if (first !== undefined) result.push(defOf(first));
+        const live = same.find((label) => label.archivedAt === null);
+        if (live !== undefined) result.push(defOf(live));
       }
       return result;
     },
@@ -509,67 +505,65 @@ function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabe
 
 function teamDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const defs = new Map<string, GroupDef>();
-  const defOf = (team: LookupTeam, index: number): GroupDef => {
+  const rankOf = new Map(ctx.lookups.teams.map((team, index) => [team.id, index]));
+  const defOf = (team: LookupTeam): GroupDef => {
     let def = defs.get(idKey(team.id));
     if (def === undefined) {
       def = {
         key: idKey(team.id),
         name: team.name,
+        nameOrder: null,
         ref: { type: 'team', team },
-        rank: index,
+        rank: rankOf.get(team.id) ?? 0,
         pos: '',
-        fold: '',
       };
       defs.set(def.key, def);
     }
     return def;
   };
-  const indexOf = new Map(ctx.lookups.teams.map((team, index) => [team.id, index]));
   return {
-    accepts: (issue) => ctx.teamById.has(issue.teamId),
     place(issue) {
       const team = ctx.teamById.get(issue.teamId);
-      return team === undefined ? [] : [defOf(team, indexOf.get(team.id) ?? 0)];
+      return team === undefined ? [] : [defOf(team)];
     },
-    everything: () => ctx.lookups.teams.map((team, index) => defOf(team, index)),
+    everything: () => ctx.lookups.teams.map(defOf),
   };
 }
 
 function noneDimension<I extends DisplayIssue>(): Dimension<I> {
   const only = noValue('', { type: 'none' });
-  return { accepts: () => true, place: () => [only], everything: () => [only] };
+  return { place: () => [only], everything: () => [only] };
 }
 
 /**
- * The grouping a view really uses: Team on a view of at most one team reads as None (E17, AC-32),
- * and so does a label group the lookups don't hold (the view-state resolver normally replaces it
- * with Status first, E12; this keeps every issue if it didn't).
+ * The grouping a view really uses: Team on a team page reads as None (E17, AC-32), and so does a
+ * label group the lookups don't hold (the view-state resolver normally replaces it with Status
+ * first, E12; this keeps every issue if it didn't).
  */
 function effectiveGrouping(grouping: ViewGrouping, ctx: Ctx): ViewGrouping {
-  if (grouping === 'team') return ctx.lookups.teams.length > 1 ? 'team' : 'none';
+  if (grouping === 'team') return ctx.lookups.teamView ? 'none' : 'team';
   if (typeof grouping === 'object') {
-    const id = grouping.labelGroup.toLowerCase();
-    const found = ctx.lookups.labels.some(
-      (label) => label.isGroup && label.id.toLowerCase() === id,
-    );
-    return found ? grouping : 'none';
+    return findLabelGroup(grouping.labelGroup, ctx) === undefined ? 'none' : grouping;
   }
   return grouping;
 }
 
+/** Label group ids compare without case (PLAN-020 S1). */
+function findLabelGroup(id: string, ctx: Ctx): LookupLabel | undefined {
+  const wanted = id.toLowerCase();
+  return ctx.lookups.labels.find((label) => label.isGroup && label.id.toLowerCase() === wanted);
+}
+
 function dimensionOf<I extends DisplayIssue>(grouping: ViewGrouping, ctx: Ctx): Dimension<I> {
   if (typeof grouping === 'object') {
-    const id = grouping.labelGroup.toLowerCase();
-    const group = ctx.lookups.labels.find(
-      (label) => label.isGroup && label.id.toLowerCase() === id,
-    );
+    const group = findLabelGroup(grouping.labelGroup, ctx);
     return group === undefined ? noneDimension() : labelGroupDimension(ctx, group);
   }
   switch (grouping) {
     case 'none':
       return noneDimension();
     case 'status':
-      return ctx.teamView ? statusDimension(ctx) : namedStatusDimension(ctx);
+      return ctx.lookups.teamView ? statusDimension(ctx) : namedStatusDimension(ctx);
     case 'statusType':
       return statusTypeDimension(ctx);
     case 'assignee':
@@ -641,9 +635,10 @@ function materialize<I extends DisplayIssue>(
 }
 
 /**
- * The groups of a view (SPEC-020 §3.3, §4.2). `now` is epoch milliseconds, a finite time, for the
- * completed window (§3.9); this function never reads the clock. Show empty groups uses the
- * switch of the view's layout.
+ * The groups of a view (SPEC-020 §3.3, §4.2). `now` is epoch milliseconds and **must be a finite
+ * number** for the completed window (§3.9), as in `completedWindowFilter`; any other value is not
+ * supported, and is read as "no window" rather than silently hiding every closed issue. This
+ * function never reads the clock. Show empty groups uses the switch of the view's layout.
  */
 export function groupIssues<I extends DisplayIssue>(
   issues: readonly I[],
@@ -657,8 +652,6 @@ export function groupIssues<I extends DisplayIssue>(
     labelById: new Map(lookups.labels.map((label) => [label.id, label])),
     userById: new Map(lookups.users.map((user) => [user.id, user])),
     teamById: new Map(lookups.teams.map((team) => [team.id, team])),
-    viewTeamIds: new Set(lookups.teams.map((team) => team.id)),
-    teamView: lookups.teams.length === 1,
   };
   const grouping = effectiveGrouping(state.grouping, ctx);
   const requestedSub = effectiveGrouping(state.subGrouping, ctx);
@@ -667,20 +660,28 @@ export function groupIssues<I extends DisplayIssue>(
   const top = dimensionOf<I>(grouping, ctx);
   const sub = subGrouping === 'none' ? null : dimensionOf<I>(subGrouping, ctx);
 
-  const windowed = state.completedIssues !== 'all';
-  const kept = issues.filter((issue) => {
-    if (!top.accepts(issue) || (sub !== null && !sub.accepts(issue))) return false;
-    if (!windowed) return true;
-    return completedWindowIncludes(
-      {
-        statusCategory: ctx.statusById.get(issue.statusId)?.category,
-        completedAt: issue.completedAt,
-        canceledAt: issue.canceledAt,
-      },
-      state.completedIssues,
-      now,
-    );
-  });
+  const windowed = state.completedIssues !== 'all' && Number.isFinite(now);
+  const kept: I[] = [];
+  for (const issue of issues) {
+    const status = ctx.statusById.get(issue.statusId);
+    // The one rule for every grouping: M1 shows no issue whose status or team it can't look up.
+    if (status === undefined || !ctx.teamById.has(issue.teamId)) continue;
+    if (
+      windowed &&
+      !completedWindowIncludes(
+        {
+          statusCategory: status.category,
+          completedAt: issue.completedAt,
+          canceledAt: issue.canceledAt,
+        },
+        state.completedIssues,
+        now,
+      )
+    ) {
+      continue;
+    }
+    kept.push(issue);
+  }
   kept.sort(compareIssues<I>(state.ordering, lookups));
 
   const nodes = new Map<string, Node<I>>();

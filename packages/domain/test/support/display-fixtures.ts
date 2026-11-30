@@ -57,9 +57,10 @@ export const user = (id: string, displayName: string, active = true): LookupUser
 
 export const team = (id: string, key: string, name = key): LookupTeam => ({ id, key, name });
 
-/** One team, six statuses, no labels or users. */
+/** One team's own page (`teamView`), six statuses, no labels or users. */
 export function lookups(over: Partial<GroupLookups> = {}): GroupLookups {
   return {
+    teamView: true,
     statuses: [
       status('s-backlog', 'Backlog', 'backlog', 'a0'),
       status('s-todo', 'Todo', 'unstarted', 'a0'),

@@ -80,6 +80,7 @@ describe('groupIssues: Status (a team view)', () => {
 
 describe('groupIssues: named status groups across teams (AC-23)', () => {
   const l = lookups({
+    teamView: false,
     teams: [team('t1', 'ENG'), team('t2', 'DES')],
     statuses: [
       status('e-todo', 'Todo', 'unstarted', 'a1', 't1'),
@@ -125,6 +126,7 @@ describe('groupIssues: named status groups across teams (AC-23)', () => {
 
   it('keeps the same name in two categories as two groups', () => {
     const two = lookups({
+      teamView: false,
       teams: [team('t1', 'ENG'), team('t2', 'DES')],
       statuses: [
         status('a', 'Review', 'started', 'a0', 't1'),
@@ -202,7 +204,7 @@ describe('groupIssues: Assignee', () => {
   it('Show empty groups: the team view lists the active members, a multi-team view every active user', () => {
     const on = { ...base, showEmptyGroups: { list: true, board: true } };
     expect(keys(groupIssues([], on, l, NOW))).toEqual(['id:u-ada', 'id:u-bob', 'none']);
-    const multi = { ...l, teams: [team('t1', 'ENG'), team('t2', 'DES')] };
+    const multi = { ...l, teamView: false, teams: [team('t1', 'ENG'), team('t2', 'DES')] };
     expect(keys(groupIssues([], on, multi, NOW))).toEqual([
       'id:u-ada',
       'id:u-bob',
@@ -244,6 +246,7 @@ describe('groupIssues: Priority', () => {
 
 describe('groupIssues: Label', () => {
   const l = lookups({
+    teamView: false,
     teams: [team('t1', 'ENG'), team('t2', 'DES')],
     labels: [
       label('l-bug', 'Bug'),
@@ -387,7 +390,7 @@ describe('groupIssues: label group', () => {
 });
 
 describe('groupIssues: Team (AC-32, E17)', () => {
-  const multi = lookups({ teams: [team('t2', 'DES'), team('t1', 'ENG')] });
+  const multi = lookups({ teamView: false, teams: [team('t2', 'DES'), team('t1', 'ENG')] });
 
   it('orders the groups as the lookup gives the teams, not by name', () => {
     const groups = groupIssues(
