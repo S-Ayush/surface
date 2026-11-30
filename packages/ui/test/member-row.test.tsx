@@ -56,12 +56,27 @@ describe('MemberRow', () => {
     expect(html).toContain('+2');
   });
 
-  it('keeps avatar, name, handle and badges only in the compact variant', () => {
+  it('shows avatar, name, team chips and badges in the compact variant (SPEC-023 §7.3)', () => {
     const html = render(<MemberRow {...row} compact admin />);
-    expect(html.match(/role="gridcell"/g)).toHaveLength(2);
+    expect(html.match(/role="gridcell"/g)).toHaveLength(3);
+    expect(html).toContain('Ada Lovelace');
+    expect(html).toContain('Teams: ENG, DES');
+    expect(html).toContain('>ENG<');
+    expect(html).toContain('Admin');
+    expect(html).not.toContain('@ada');
     expect(html).not.toContain('ada@example.com');
-    expect(html).not.toContain('ENG');
     expect(html).toContain('data-compact');
+  });
+
+  it('shows two team chips when compact and collapses the rest into +N', () => {
+    const many = ['A', 'B', 'C', 'D'].map((key) => ({ id: key, key, color: 'teal' as const }));
+    const html = render(<MemberRow {...row} teams={many} compact />);
+    expect(html).toContain('+2');
+    expect(html).not.toContain('>C<');
+  });
+
+  it('takes its level from the page: 1 with no heading above it', () => {
+    expect(render(<MemberRow {...row} level={1} />)).toContain('aria-level="1"');
   });
 
   it('is clickable only with a handler, and takes the roving tabindex and focus marks', () => {

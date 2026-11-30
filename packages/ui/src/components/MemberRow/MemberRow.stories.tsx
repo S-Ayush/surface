@@ -64,13 +64,24 @@ export const Rows: Story = {
   ),
 };
 
-/** Below 768 px: avatar, name, handle and badges. */
+/** Below 768 px (SPEC-023 §7.3): avatar, name, team chips and badges. */
 export const Compact: Story = {
   render: () => (
     <div style={{ maxWidth: 375 }}>
-      <Grid count={2}>
+      <Grid count={3}>
         <MemberRow {...base} rowIndex={1} compact tabIndex={0} admin />
         <MemberRow {...base} rowIndex={2} compact name="Grace Hopper" displayName="grace" />
+        <MemberRow
+          {...base}
+          rowIndex={3}
+          compact
+          name="Many Teams"
+          teams={['ENG', 'DES', 'OPS', 'WEB'].map((key) => ({
+            id: key,
+            key,
+            color: 'teal' as const,
+          }))}
+        />
       </Grid>
     </div>
   ),

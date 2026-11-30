@@ -23,9 +23,13 @@ export type MemberRowProps = {
   deactivated?: boolean;
   /** The teams the viewer may see this member in; the caller has already left out the others. */
   teams?: readonly MemberRowTeam[];
-  /** Team chips shown before the rest collapse into "+N". */
+  /** Team chips shown before the rest collapse into "+N". Default 4, or 2 when `compact`. */
   maxTeams?: number;
-  /** Below 768 px: avatar, name, `@displayName` and the badges only. */
+  /**
+   * The screen is narrower than 768 px (SPEC-023 §7.3, NFR-20), not the density setting: the row
+   * shows the avatar, name and team chips (and the badges, which carry status), and leaves out
+   * `@displayName` and the email.
+   */
   compact?: boolean;
   focused?: boolean;
   /** Draw the keyboard-focus treatment for a focused row (the list turns it off until a key). */
@@ -55,7 +59,7 @@ export function MemberRow({
   admin = false,
   deactivated = false,
   teams = [],
-  maxTeams = 4,
+  maxTeams,
   compact = false,
   focused = false,
   showFocus = true,
@@ -66,7 +70,7 @@ export function MemberRow({
   onOpen,
   onContextMenu,
 }: MemberRowProps) {
-  const shown = teams.slice(0, maxTeams);
+  const shown = teams.slice(0, maxTeams ?? (compact ? 2 : 4));
   const hidden = teams.length - shown.length;
   return (
     <div
@@ -87,32 +91,30 @@ export function MemberRow({
       <div role="gridcell" className={cx(styles.cell, styles.person)}>
         <Avatar name={name} src={avatarUrl} size={24} />
         <span className={styles.name}>{name}</span>
-        <span className={styles.handle}>@{displayName}</span>
+        {!compact && <span className={styles.handle}>@{displayName}</span>}
       </div>
       <div role="gridcell" className={cx(styles.cell, styles.badges)}>
         {admin && <Badge variant="accent">Admin</Badge>}
         {deactivated && <Badge>Deactivated</Badge>}
       </div>
       {!compact && (
-        <>
-          <div role="gridcell" className={cx(styles.cell, styles.email)}>
-            <span className={styles.emailText}>{email}</span>
-          </div>
-          <div role="gridcell" className={cx(styles.cell, styles.teams)}>
-            {teams.length > 0 && (
-              <>
-                <VisuallyHidden>{`Teams: ${teams.map((team) => team.key).join(', ')}`}</VisuallyHidden>
-                <span aria-hidden="true" className={styles.teamsInner}>
-                  {shown.map((team) => (
-                    <LabelChip key={team.id} name={team.key} color={team.color} />
-                  ))}
-                  {hidden > 0 && <span className={styles.more}>+{hidden}</span>}
-                </span>
-              </>
-            )}
-          </div>
-        </>
+        <div role="gridcell" className={cx(styles.cell, styles.email)}>
+          <span className={styles.emailText}>{email}</span>
+        </div>
       )}
+      <div role="gridcell" className={cx(styles.cell, styles.teams)}>
+        {teams.length > 0 && (
+          <>
+            <VisuallyHidden>{`Teams: ${teams.map((team) => team.key).join(', ')}`}</VisuallyHidden>
+            <span aria-hidden="true" className={styles.teamsInner}>
+              {shown.map((team) => (
+                <LabelChip key={team.id} name={team.key} color={team.color} />
+              ))}
+              {hidden > 0 && <span className={styles.more}>+{hidden}</span>}
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 }

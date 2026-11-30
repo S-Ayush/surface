@@ -107,3 +107,9 @@
 .compact {
   gap: var(--space-6);
 }
+
+/* Below 768 px the chips take what the name leaves, not a share of the row. */
+.compact .teams {
+  width: auto;
+  max-width: 40%;
+}

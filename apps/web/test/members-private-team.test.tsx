@@ -6,9 +6,16 @@
 // non-member; the directory drops them anyway, so an over-wide replica can't leak one (permissions
 // §2, §5 leak checklist). Fixtures run with and without the private team's rows.
 import { overlayManager } from '@surface/ui';
+import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { directoryMembers } from '../src/features/directory/model.js';
-import { DirectoryApp, mountDirectory, VIEWER, type Mounted } from './directory-harness.js';
+import {
+  DirectoryApp,
+  mountDirectory,
+  VIEWER,
+  type FakeTeam,
+  type Mounted,
+} from './directory-harness.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class NoResize {
@@ -48,6 +55,11 @@ const secretMemberships = [
 
 // React's generated ids differ between mounts.
 const markup = () => document.body.innerHTML.replace(/_r_\d+_/g, 'id');
+const settle = (change: () => void) =>
+  act(async () => {
+    change();
+    await Promise.resolve();
+  });
 const page = () => document.body.textContent;
 
 describe('the members page and private teams', () => {
@@ -100,5 +112,69 @@ describe('the members page and private teams', () => {
       row.textContent.includes('Bob'),
     );
     expect(bob?.textContent).not.toContain('Teams:');
+  });
+});
+
+// Live changes: what the page shows after a delta must equal what a fresh page shows for the
+// resulting replica, hidden text included (the markup, not only the visible words).
+describe('the members page when private-team access changes live', () => {
+  const all = [...base, ...secretMemberships];
+  const withViewerIn = [...all, { teamId: 't-sec', userId: VIEWER }];
+
+  async function freshMarkup(teams: FakeTeam[], memberships: typeof all): Promise<string> {
+    const fresh = await mountDirectory(new DirectoryApp(USERS, [PUBLIC, ...teams], memberships));
+    const html = markup();
+    const text = page();
+    fresh.unmount();
+    document.body.innerHTML = '';
+    return `${html}\n${text}`;
+  }
+
+  it('shows the private team when the viewer joins it, and nothing of it again when they leave', async () => {
+    const app = new DirectoryApp(USERS, [PUBLIC, SECRET], all);
+    mounted = await mountDirectory(app);
+    expect(page()).not.toContain('SECRET');
+    await settle(() => app.setMemberships(withViewerIn));
+    expect(page()).toContain('Teams: ENG, SECRET');
+    await settle(() => app.setMemberships(all));
+    expect(page()).not.toContain('SECRET');
+    const live = `${markup()}\n${page()}`;
+    mounted.unmount();
+    document.body.innerHTML = '';
+    mounted = undefined;
+    expect(live).toBe(await freshMarkup([SECRET], all));
+  });
+
+  it('shows the same page as a fresh one after the viewer joins', async () => {
+    const app = new DirectoryApp(USERS, [PUBLIC, SECRET], all);
+    mounted = await mountDirectory(app);
+    await settle(() => app.setMemberships(withViewerIn));
+    const live = `${markup()}\n${page()}`;
+    mounted.unmount();
+    document.body.innerHTML = '';
+    mounted = undefined;
+    expect(live).toBe(await freshMarkup([SECRET], withViewerIn));
+  });
+
+  it('hides a team from everyone who is not in it the moment it becomes private', async () => {
+    const open = { ...SECRET, private: false };
+    const app = new DirectoryApp(USERS, [PUBLIC, open], all);
+    mounted = await mountDirectory(app);
+    expect(page()).toContain('Teams: ENG, SECRET');
+    await settle(() => app.setTeams([PUBLIC, SECRET]));
+    expect(page()).not.toContain('SECRET');
+    const live = `${markup()}\n${page()}`;
+    mounted.unmount();
+    document.body.innerHTML = '';
+    mounted = undefined;
+    expect(live).toBe(await freshMarkup([SECRET], all));
+  });
+
+  it('keeps a private team the viewer is in when it becomes private', async () => {
+    const open = { ...SECRET, private: false };
+    const app = new DirectoryApp(USERS, [PUBLIC, open], withViewerIn);
+    mounted = await mountDirectory(app);
+    await settle(() => app.setTeams([PUBLIC, SECRET]));
+    expect(page()).toContain('Teams: ENG, SECRET');
   });
 });

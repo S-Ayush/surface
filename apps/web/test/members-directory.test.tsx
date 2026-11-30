@@ -3,7 +3,7 @@
  */
 // PLAN-023 S21 (SPEC-023 §3.7 items 1 and 2, AC-18): the members directory lists active users from
 // the replica with name, display name, email, Admin badge and visible teams, filters locally,
-// moves with J/K, opens a member with Enter, shows "Manage members" to Admins only, and puts
+// moves with J/K (members-directory-keys.test.tsx, with Enter), shows "Manage members" to Admins only, and puts
 // deactivated users under their own heading.
 import { overlayManager } from '@surface/ui';
 import { act } from 'react';
@@ -87,12 +87,6 @@ const filterInput = () => {
   if (input === null) throw new Error('no filter field');
   return input;
 };
-const run = (m: Mounted, id: 'list:next' | 'list:previous' | 'list:open') =>
-  act(async () => {
-    m.commands().run(id);
-    await Promise.resolve();
-  });
-
 describe('the directory model', () => {
   it('sorts active people by name and puts deactivated ones apart', () => {
     const { active, deactivated } = directoryMembers(FULL, TEAMS_ROWS, MEMBERSHIPS, VIEWER);
@@ -161,37 +155,6 @@ describe('the members page', () => {
     expect(document.body.textContent).toContain('No members match "nobody".');
   });
 
-  it('moves with J and K, skips the heading, and stops at the ends', async () => {
-    mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS), { withOpen: true });
-    const focused = () => document.querySelector('[data-focused]')?.textContent ?? '';
-    await run(mounted, 'list:next');
-    expect(focused()).toContain('Ada');
-    await run(mounted, 'list:next');
-    await run(mounted, 'list:next');
-    expect(focused()).toContain('Zoe');
-    await run(mounted, 'list:next');
-    expect(focused()).toContain('Gone');
-    await run(mounted, 'list:next');
-    expect(focused()).toContain('Gone');
-    await run(mounted, 'list:previous');
-    expect(focused()).toContain('Zoe');
-  });
-
-  it('opens the focused member with Enter, through the profile seam', async () => {
-    mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS), { withOpen: true });
-    await run(mounted, 'list:next');
-    await run(mounted, 'list:open');
-    expect(mounted.opened.map((m) => m.displayName)).toEqual(['ada']);
-  });
-
-  it('opens nothing until the profile route exists (no link to a missing page)', async () => {
-    mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
-    await run(mounted, 'list:next');
-    await run(mounted, 'list:open');
-    expect(mounted.opened).toEqual([]);
-    expect(rowFor('Ada')?.hasAttribute('data-clickable')).toBe(false);
-  });
-
   it('shows Manage members to Admins only, linking to Settings → Members', async () => {
     mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
     expect(document.body.textContent).not.toContain('Manage members');
@@ -221,5 +184,26 @@ describe('the members page', () => {
       await Promise.resolve();
     });
     expect(rowFor('Newbie')).toBeDefined();
+  });
+
+  it('shows avatar, name, team chips and badges below 768 px, by width and not by density', async () => {
+    const before: unknown = Reflect.get(window, 'matchMedia');
+    Reflect.set(window, 'matchMedia', (query: string) => ({
+      matches: query.includes('max-width: 767.98px'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
+      const ada = rowFor('Ada');
+      expect(ada?.hasAttribute('data-compact')).toBe(true);
+      expect(ada?.textContent).toContain('Teams: DES, ENG');
+      expect(ada?.textContent).toContain('Admin');
+      expect(ada?.textContent).not.toContain('@ada');
+      expect(ada?.textContent).not.toContain('ada@example.com');
+    } finally {
+      Reflect.set(window, 'matchMedia', before);
+    }
   });
 });

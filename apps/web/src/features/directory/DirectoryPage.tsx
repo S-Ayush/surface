@@ -30,6 +30,7 @@ import {
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { resolveFocus } from '../issues/focus-model.js';
 import styles from './directory.module.css';
 import {
   directoryItems,
@@ -64,14 +65,25 @@ export type DirectoryPageProps = {
   onOpen?: (member: DirectoryMember) => void;
 };
 
+/** The user is typing in a field, or a dialog is open: the page doesn't take focus from them. */
+function userIsBusy(): boolean {
+  const active = document.activeElement;
+  const typing =
+    active instanceof HTMLElement &&
+    (active.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName));
+  return typing || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+type Focus = { readonly id: string | null; readonly order: readonly string[] };
+
 export function DirectoryPage({ onOpen }: DirectoryPageProps) {
   const app = useApp();
   const navigate = useNavigate();
   const compact = useCompact();
   const listRef = useRef<VirtualListHandle>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [focusedId, setFocusedId] = useState<string | null>(null);
   const [showFocus, setShowFocus] = useState(false);
 
   const people = useObserved(
@@ -99,15 +111,43 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     () => items.flatMap((item) => (item.kind === 'member' ? [item.id] : [])),
     [items],
   );
-  // Focus is an id; when the filter removes it, the first match takes it.
-  const focus = focusedId !== null && memberIds.includes(focusedId) ? focusedId : null;
+  // Focus is an id, so it follows its member across live re-sorts; when the member leaves (a live
+  // removal, the filter), the neighbour at the same position takes it, as in the issue lists
+  // (focus-model `resolveFocus`). Derived during render from the previous order.
+  const [focusState, setFocus] = useState<Focus>({ id: null, order: [] });
+  if (focusState.order !== memberIds) {
+    setFocus({ id: resolveFocus(focusState.order, memberIds, focusState.id), order: memberIds });
+  }
+  const focus = focusState.id;
   const focusedIndex = focus === null ? -1 : items.findIndex((item) => item.id === focus);
+  const setFocusedId = (id: string | null) => {
+    setFocus({ id, order: memberIds });
+  };
 
-  // The list's own scope, like the issue lists: keys act only while focus is inside it.
+  // Whether DOM focus is (or was, until something else took it) inside the grid: the `list`
+  // shortcuts act only there (shortcuts §2).
+  const inList = useRef(false);
+
+  // On arrival the first member takes focus, so `J`/`K` work at once (as IssueList does), unless
+  // the user is typing or a dialog is open, or has already chosen a row. Members that load later
+  // get the same one chance; after that focus is only ever the user's. `claim` is the member the
+  // page itself focused, so the effect below knows to move DOM focus to it.
+  const [arrived, setArrived] = useState(false);
+  const [claim, setClaim] = useState<string | null>(null);
+  if (!arrived && memberIds.length > 0) {
+    setArrived(true);
+    const first = memberIds[0] ?? null;
+    if (focus === null && first !== null && !userIsBusy()) {
+      setFocus({ id: first, order: memberIds });
+      setClaim(first);
+    }
+  }
+
   const move = (delta: 1 | -1) => {
     if (memberIds.length === 0) return;
     const at = focus === null ? -1 : memberIds.indexOf(focus);
     const next = Math.min(memberIds.length - 1, Math.max(0, at + delta));
+    inList.current = true;
     setShowFocus(true);
     setFocusedId(memberIds[next] ?? null);
   };
@@ -122,10 +162,13 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     if (item?.kind === 'member') onOpen?.(item.member);
   });
 
-  // DOM focus follows the focused row, which the virtual list may have re-used.
-  const inList = useRef(false);
+  // DOM focus follows the focused member when that changes (a key, or a neighbour taking over),
+  // and when the member moves to another position, as in IssueList. It doesn't depend on `items`,
+  // so an update that leaves the focused member where it is neither scrolls nor moves focus.
   useEffect(() => {
-    if (focusedIndex < 0 || !inList.current) return;
+    if (focusedIndex < 0) return;
+    if (claim !== null && claim === focus) inList.current = true;
+    if (!inList.current) return;
     listRef.current?.scrollToIndex(focusedIndex);
     const element = grid.current?.querySelector<HTMLElement>(
       `[role="row"][aria-rowindex="${String(focusedIndex + 1)}"]`,
@@ -133,7 +176,17 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     if (element !== null && element !== undefined && element !== document.activeElement) {
       element.focus({ preventScroll: true });
     }
-  }, [focusedIndex, items]);
+  }, [focus, focusedIndex, claim]);
+
+  // The last row went away under the user's focus (a live removal): the filter takes it. Someone
+  // typing in the filter already has it there, and `inList` is false.
+  const noRows = memberIds.length === 0;
+  useEffect(() => {
+    if (!noRows || !inList.current) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) filterRef.current?.focus();
+    inList.current = false;
+  }, [noRows]);
 
   const itemHeight = useCallback(
     (index: number) =>
@@ -145,6 +198,8 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     [items, compact],
   );
   const isHeader = useCallback((index: number) => items[index]?.kind === 'heading', [items]);
+
+  const hasHeading = items.some((item) => item.kind === 'heading');
 
   if (people === null) return <PageHeader crumbs={['Members']} title="Members" />;
 
@@ -181,11 +236,12 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
         admin={member.admin}
         deactivated={!member.active}
         teams={member.teams}
+        level={hasHeading ? 2 : 1}
         compact={compact}
         focused={item.id === focus}
         showFocus={showFocus}
         tabIndex={tabIndex}
-        style={{ ...style, height: style.height }}
+        style={style}
         {...(onOpen === undefined
           ? {}
           : {
@@ -206,7 +262,12 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     if (id !== undefined && memberIds.includes(id)) setFocusedId(id);
   };
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) inList.current = false;
+    // A null target is the row being removed or the window losing focus: not a decision.
+    const next = event.relatedTarget;
+    if (next !== null && !event.currentTarget.contains(next)) {
+      inList.current = false;
+      setClaim(null);
+    }
   };
 
   const empty = items.length === 0;
@@ -233,6 +294,7 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
       <div className={styles.area}>
         <div className={styles.search}>
           <Input
+            ref={filterRef}
             type="search"
             label="Filter members"
             placeholder="Filter by name or email…"

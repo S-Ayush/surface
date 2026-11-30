@@ -58,6 +58,8 @@ export class DirectoryApp extends AppModel {
   readonly teamRows = observable.box<readonly FakeTeam[]>([], { deep: false });
   readonly membershipRows = observable.box<readonly FakeMembership[]>([], { deep: false });
   readonly #store: SyncStore;
+  /** False until the replica is ready (a cold start): the page shows its header only. */
+  readonly #ready = observable.box(true);
 
   constructor(
     users: readonly FakeUser[],
@@ -69,6 +71,7 @@ export class DirectoryApp extends AppModel {
     this.userRows.set(users);
     this.teamRows.set(teams);
     this.membershipRows.set(memberships);
+    const ready = this.#ready;
     const byModel = new Map<unknown, () => readonly unknown[]>([
       [
         User,
@@ -91,7 +94,9 @@ export class DirectoryApp extends AppModel {
       [TeamMembership, () => this.membershipRows.get()],
     ]);
     this.#store = {
-      status: 'ready',
+      get status() {
+        return ready.get() ? 'ready' : 'loading';
+      },
       connection: 'offline',
       pool: {
         all: (model: unknown) => byModel.get(model)?.() ?? [],
@@ -107,6 +112,24 @@ export class DirectoryApp extends AppModel {
 
   override get session(): Session {
     return { userId: VIEWER, workspaceId: 'w-1' };
+  }
+
+  setReady(ready: boolean): void {
+    runInAction(() => {
+      this.#ready.set(ready);
+    });
+  }
+
+  setTeams(next: readonly FakeTeam[]): void {
+    runInAction(() => {
+      this.teamRows.set(next);
+    });
+  }
+
+  setMemberships(next: readonly FakeMembership[]): void {
+    runInAction(() => {
+      this.membershipRows.set(next);
+    });
   }
 
   setUsers(next: readonly FakeUser[]): void {
