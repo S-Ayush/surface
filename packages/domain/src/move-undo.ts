@@ -93,18 +93,18 @@ export function positionInverses(
   const out: InversePatch[] = [];
   for (const run of runs) {
     const sequence = [run.pred, ...run.members, run.succ];
+    // One backward pass: `nextUnmoved[i]` is the first element after `i` that is not in `applied`
+    // (`null` at the end of the sequence, or when that element is the missing `succ`).
+    const nextUnmoved: (string | null)[] = new Array<string | null>(sequence.length).fill(null);
+    for (let i = sequence.length - 2; i >= 0; i--) {
+      const next = sequence[i + 1] ?? null;
+      nextUnmoved[i] = next === null || !applied.has(next) ? next : (nextUnmoved[i + 1] ?? null);
+    }
     for (let i = 1; i <= run.members.length; i++) {
       const id = sequence[i];
       if (id === null || id === undefined || !applied.has(id)) continue;
       const after = sequence[i - 1] ?? null;
-      let before: string | null = null;
-      for (let j = i + 1; j < sequence.length; j++) {
-        const next = sequence[j] ?? null;
-        if (next === null || !applied.has(next)) {
-          before = next;
-          break;
-        }
-      }
+      const before = nextUnmoved[i] ?? null;
       const startsLaterChunk = out.length > 0 && out.length % chunkSize === 0;
       let position: MovePosition | null;
       if (startsLaterChunk && before !== null) position = { before };

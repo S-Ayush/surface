@@ -34,15 +34,20 @@ export interface BlockChunk {
  * `line` is the number of rows above the line (0 to `rows.length`), and `moved` are the issues
  * being moved. The anchors are the nearest rows above and below the line whose id is **not** in
  * `moved`, walking outward past rows that are: the dragged issue's own row, selected rows and
- * another copy of the dragged issue are never an anchor (E38).
+ * another copy of the dragged issue are never an anchor (E38). Throws when `line` isn't a whole
+ * number from 0 to `rows.length`.
  */
 export function positionFor(
   rows: readonly string[],
   line: number,
   moved: Iterable<string>,
 ): MoveAnchors {
+  // SPEC-020 doesn't allow a line outside the rows, so a caller bug is loud, not clamped.
+  if (!Number.isInteger(line) || line < 0 || line > rows.length) {
+    throw new Error(`Drop line must be a whole number from 0 to ${rows.length}, got ${line}`);
+  }
   const skip = new Set(moved);
-  const at = Math.min(Math.max(Math.trunc(line), 0), rows.length);
+  const at = line;
   let up: string | null = null;
   for (let i = at - 1; i >= 0; i--) {
     const id = rows[i];

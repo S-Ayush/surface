@@ -157,7 +157,7 @@ All ordering and grouping logic as pure functions, extending `packages/domain/sr
 - **Covers:** AC-2, AC-3, AC-23 (grouping half), AC-26 (row keys), AC-32 (Team grouping order and reading as none), E13, E17.
 - **Docs:** none.
 
-### S3: Order keys and move helpers · L · ✅ Done 2026-11-30
+### S3: Order keys and move helpers · L
 The pure position math that the server, the client and PLAN-022 S19 to S23 share. All in `packages/domain`. This slice and S4 own every pure move helper PLAN-022 uses (listed in §0.2).
 - **`order-key.ts`**: `keysBetween(lo, hi, n, limit, random)` as SPEC-020 §4.2: the shortest length `ℓ ≤ limit` with at least `4n` valid keys between the bounds, else the shortest with at least `n`, else the shortest with at least `n` over the limit; Floyd's algorithm over `random(bound)` for distinct indices, sorted, mapped to keys. `random` is injected (`crypto.randomInt` in production, a scripted source in tests).
 - **`move-anchors.ts`** (new): `positionFor(rows, line, moved)` (the nearest row above and below the line whose issue id is not in `moved`, as ids or `null`) and `blockPositions(ids, anchors, chunkSize)` with the three cases of §3.6 item 6 (a `down` anchor; only `up`; neither), the chunk dispatch order (view order, or reverse for cases (b) and (c)), first patches `{before: down}` or `{after: up}` or no position for the block's first issue, and no patch that names an issue of another chunk.
@@ -171,15 +171,25 @@ The pure position math that the server, the client and PLAN-022 S19 to S23 share
 
 > **As built (2026-11-30).** Everything is in `packages/domain/src`, exported from `index.ts` (three `export *` lines appended). The plan fixed names but not shapes, so the shapes are choices of this slice:
 >
-> - `keysBetween(lo, hi, n, limit, random): string[]`. "Keys of length `ℓ`" means keys of exactly `ℓ` characters; they are counted and indexed with BigInt (no search). When more than 2^48 keys fit, the sample is drawn from the lowest 2^48, because `random(bound)` is `crypto.randomInt`.
-> - `positionFor(rows: string[], line: number, moved: Iterable<string>): {up, down}`; `rows` are issue ids in view order (one per copy), `line` is the number of rows above the line.
+> - `keysBetween(lo, hi, n, limit, random): string[]`. "Keys of length `ℓ`" means keys of exactly `ℓ` characters; they are counted and indexed with BigInt (no search). The draw (`order-sample.ts`, `sampleIndexes`, not exported from the package index) is always uniform over every key that fits: if more than 2^48 − 1 fit at the chosen length (Node 24's `crypto.randomInt` fails at 2^48) it throws instead of sampling some of them. Real calls never get there (`n` is about 1,000 at most and `ℓ` is the shortest length with room).
+> - `positionFor(rows: string[], line: number, moved: Iterable<string>): {up, down}`; `rows` are issue ids in view order (one per copy), `line` is the number of rows above the line; it throws if `line` isn't a whole number from 0 to `rows.length` (the spec allows nothing else).
 > - `blockPositions(ids, {up, down}, chunkSize): BlockChunk[]`, `BlockChunk = {index, patches: {id, position: {after?, before?} | null}[]}`, **already in dispatch order** (reverse for cases (b) and (c)); `index` is the chunk's place in view order.
 > - `resolveSkippedAnchors(patches: {id, position?: {after?, before?}}[], skippedIndexes): (MovePosition | null)[]`, one entry per patch, `null` for a skipped patch or one left with no side. It compares id strings, so the caller passes refs already resolved to one id form.
 > - `preOrderRuns(moved: {id, sortOrder}[], read): {pred, members, succ}[]` (ids); `read.neighbour(id, 'prev' | 'next', skip: ReadonlySet<string>)` returns `{id, sortOrder} | null`.
 > - `positionInverses(runs, moved, chunkSize = 250): {id, position | null}[]`, a flat list in ascending pre-dispatch order; the caller splits it at multiples of `chunkSize`. The later-chunk `{before}`-alone rule is applied inside it, so pass the same chunk size the stack dispatches with.
 > - `placedNeighbours(issueId, moved, read): {prev, next}` (ids). **Added, not in the plan:** `isStillPlaced(issueId, placed, get)`, the "unchanged by places" check of §4.3 item 11, so PLAN-022 S23 and the AC-30 tests share one implementation.
 >
-> Tests: `order-key.test.ts` (extended; brute-force check of the counting against every 3-character key), `order-key.prop.test.ts`, `move-anchors.test.ts` (AC-31, AC-33's 600-issue cases in all three anchor shapes, with and without the hidden row), `move-anchors.prop.test.ts`, `move-skips.test.ts`, `move-skips.prop.test.ts`, `move-undo.test.ts` (the five AC-27 traces, narrowing, E44, AC-30), `move-undo.prop.test.ts`. The fake order and fake server are in `packages/domain/test/move-sim.ts`. Not run: nothing needs Postgres or a browser.
+> Tests: `order-key.test.ts` (extended; brute-force check of the counting against every 3-character key), `order-key.prop.test.ts`, `move-anchors.test.ts` (AC-31, AC-33's 600-issue cases in all three anchor shapes, with and without the hidden row), `move-anchors.prop.test.ts`, `move-skips.test.ts`, `move-skips.prop.test.ts`, `move-undo.test.ts` (the five AC-27 traces, narrowing, E44, AC-30), `move-undo.prop.test.ts`. The fake order and fake server are in `packages/domain/test/move-sim.ts`: for "after A, before B" with A above B it puts the issue in a random slot between them (the property's seeded source), otherwise directly after A or before B; it uses none of the code under test. `order-sample.test.ts` covers the 2^48 − 1 limit with an injected source.
+>
+> **Notes for later slices.**
+> - Split the `positionInverses` list with the same `chunkSize` it was given. After a partial skip, recompute the whole list with the narrower `moved` and send it again as one list; never delete patches from the old one.
+> - `blockPositions` returns chunks already in dispatch order: don't reverse them.
+> - `resolveSkippedAnchors` returns `null` both for a skipped patch and for one with no side left. A patch that names itself is `INVALID_INPUT` and must be marked skipped by the caller before it calls this.
+> - `read.neighbour` needs PLAN-022 S21's wrapper over `OptimisticStore.neighbour`; its rows are `{id, sortOrder}`.
+> - PLAN-022 S23 should use `isStillPlaced` rather than write that check again. It still has to handle issues that aren't held itself (AC-44).
+> - `positionInverses` scans each run once (a backward pass), so a long run is linear.
+>
+> **What ran.** The full gate (`pnpm check`, 44 of 44 tasks) passed on the content of `37ab846`. After the review the following changed and **has not been run on this commit**: the removal of the 2^48 truncation and `order-sample.ts`, the `positionFor` range check, the backward pass in `positionInverses`, the fake server's random slot, and the new and changed tests. Tests are paused until the end of M2, so ✅ Done is removed until `pnpm check` is green on the final code. Run on this commit: typecheck, ESLint and Prettier on the changed files only (see the report).
 
 ### S4: `dropPatch` · M
 The `issue.update` input a drop or `Alt+←/→` sends, and the refusal text. Pure.

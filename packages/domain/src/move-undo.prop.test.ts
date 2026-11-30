@@ -4,7 +4,7 @@
 import fc from 'fast-check';
 import { propertyParameters } from '@surface/config/properties';
 import { describe, expect, it } from 'vitest';
-import { fakeStore, place } from '../test/move-sim.js';
+import { fakeStore, place, seeded } from '../test/move-sim.js';
 import { isStillPlaced, placedNeighbours, positionInverses, preOrderRuns } from './move-undo.js';
 
 const scenario = fc.record({
@@ -14,12 +14,13 @@ const scenario = fc.record({
   /** Where each moved issue lands, as an index into the list left after taking them out. */
   targets: fc.array(fc.nat(), { minLength: 30, maxLength: 30 }),
   chunkSize: fc.integer({ min: 1, max: 6 }),
+  seed: fc.nat(),
 });
 
 describe('a move then its inverse (AC-27)', () => {
   it('restores each moved issue’s predecessor and successor, whole or narrowed', () => {
     fc.assert(
-      fc.property(scenario, ({ size, movedMask, appliedMask, targets, chunkSize }) => {
+      fc.property(scenario, ({ size, movedMask, appliedMask, targets, chunkSize, seed }) => {
         const before = Array.from({ length: size }, (_, i) => `i${i}`);
         const moved = before.filter((_, i) => movedMask[i] === true);
         fc.pre(moved.length > 0);
@@ -36,7 +37,8 @@ describe('a move then its inverse (AC-27)', () => {
         expect(patches.map((p) => p.id)).toEqual(before.filter((id) => applied.includes(id)));
 
         const restored = [...forward];
-        for (const { id, position } of patches) place(restored, id, position);
+        const random = seeded(seed);
+        for (const { id, position } of patches) place(restored, id, position, random);
         expect(restored).toEqual(before);
       }),
       propertyParameters({ numRuns: 1500, seed: 20_030_031 }),

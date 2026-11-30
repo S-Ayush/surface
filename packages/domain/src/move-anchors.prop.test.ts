@@ -4,7 +4,7 @@
 import fc from 'fast-check';
 import { propertyParameters } from '@surface/config/properties';
 import { describe, expect, it } from 'vitest';
-import { column, runBlock } from '../test/move-sim.js';
+import { column, runBlock, seeded } from '../test/move-sim.js';
 import { blockPositions, positionFor } from './move-anchors.js';
 
 const scenario = fc.record({
@@ -14,12 +14,13 @@ const scenario = fc.record({
   skipMask: fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }),
   rejectMask: fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }),
   hidden: fc.boolean(),
+  seed: fc.nat(),
 });
 
 describe('block moves with any skip or rejection pattern (AC-33)', () => {
   it('keep the applied issues in selection order, together, directly against the anchor', () => {
     fc.assert(
-      fc.property(scenario, ({ count, chunkSize, kind, skipMask, rejectMask, hidden }) => {
+      fc.property(scenario, ({ count, chunkSize, kind, skipMask, rejectMask, hidden, seed }) => {
         const ids = Array.from({ length: count }, (_, i) => `s${i}`);
         const up = kind === 'both' || kind === 'up' ? 'up' : null;
         const down = kind === 'both' || kind === 'down' ? 'down' : null;
@@ -41,7 +42,11 @@ describe('block moves with any skip or rejection pattern (AC-33)', () => {
           ...(down === null ? [] : ['down']),
           'tail',
         ];
-        const run = runBlock(start, ids, { up, down }, chunkSize, { skipped, rejected });
+        const run = runBlock(start, ids, { up, down }, chunkSize, {
+          skipped,
+          rejected,
+          random: seeded(seed),
+        });
         const members = new Set([...run.applied, ...(up ? [up] : []), ...(down ? [down] : [])]);
         expect(column(run.list, members)).toEqual([
           ...(up ? [up] : []),
@@ -95,8 +100,9 @@ describe('positionFor (AC-31 property)', () => {
         fc.array(fc.constantFrom('a', 'b', 'c', 'd', 'e'), { maxLength: 12 }),
         fc.nat({ max: 12 }),
         fc.uniqueArray(fc.constantFrom('a', 'b', 'c', 'd', 'e')),
-        (rows, line, moved) => {
-          const at = Math.min(line, rows.length);
+        (rows, lineSeed, moved) => {
+          const at = lineSeed % (rows.length + 1);
+          const line = at;
           const { up, down } = positionFor(rows, line, moved);
           expect(moved).not.toContain(up);
           expect(moved).not.toContain(down);

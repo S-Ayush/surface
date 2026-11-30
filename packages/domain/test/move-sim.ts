@@ -1,7 +1,9 @@
 // Test support for PLAN-020 S3: a fake global order and a fake server for block moves. It places
-// an issue the way SPEC-020 §4.3 item 3 describes at the level the tests need: "after A" puts it
-// directly after A (also when `before` is given, which only bounds the gap), "before B" alone puts
-// it directly before B, and an anchor that isn't in the list is absent.
+// an issue the way SPEC-020 §4.3 item 3 describes at the level the tests need, and uses nothing
+// of the code under test: "after A" alone puts it directly after A, "before B" alone directly
+// before B, "after A, before B" with A above B puts it in a random place between them (the real
+// key is random jitter in that gap), and an anchor that isn't in the list is absent. With A not
+// above B ("lo >= hi") it goes directly after A.
 import {
   blockPositions,
   resolveSkippedAnchors,
@@ -12,8 +14,26 @@ import {
   type OrderRow,
 } from '../src/index.js';
 
-/** Moves `id` in `list` (in place) to where `position` says; no usable position keeps its place. */
-export function place(list: string[], id: string, position: MovePosition | null): void {
+/** A deterministic, roughly uniform source from a seed (a 32-bit LCG, enough for tests). */
+export function seeded(seed: number): (bound: number) => number {
+  let state = seed >>> 0;
+  return (bound) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 2 ** 32) * bound);
+  };
+}
+
+/**
+ * Moves `id` in `list` (in place) to where `position` says; no usable position keeps its place.
+ * `random(bound)` picks the slot between two anchors; the default always takes the lowest, which
+ * is "directly after A", so fixed examples read plainly.
+ */
+export function place(
+  list: string[],
+  id: string,
+  position: MovePosition | null,
+  random: (bound: number) => number = () => 0,
+): void {
   const index = list.indexOf(id);
   if (position === null) return;
   const hasAfter = position.after !== undefined && list.includes(position.after);
@@ -21,7 +41,11 @@ export function place(list: string[], id: string, position: MovePosition | null)
   if (!hasAfter && !hasBefore) return;
   if (index >= 0) list.splice(index, 1);
   if (hasAfter && position.after !== undefined) {
-    list.splice(list.indexOf(position.after) + 1, 0, id);
+    const after = list.indexOf(position.after);
+    const before = position.before === undefined ? -1 : list.indexOf(position.before);
+    // The slots between A and B: right after A up to right before B.
+    const slot = hasBefore && before > after ? after + 1 + random(before - after) : after + 1;
+    list.splice(slot, 0, id);
   } else if (position.before !== undefined) {
     list.splice(list.indexOf(position.before), 0, id);
   }
@@ -46,7 +70,15 @@ export function runBlock(
   ids: readonly string[],
   anchors: MoveAnchors,
   chunkSize: number,
-  { skipped = new Set<string>(), rejected = new Set<number>() } = {},
+  {
+    skipped = new Set<string>(),
+    rejected = new Set<number>(),
+    random = (): number => 0,
+  }: {
+    skipped?: ReadonlySet<string>;
+    rejected?: ReadonlySet<number>;
+    random?: (bound: number) => number;
+  } = {},
 ): BlockRun {
   const list = [...start];
   const applied = new Set<string>();
@@ -60,7 +92,7 @@ export function runBlock(
     );
     chunk.patches.forEach((patch, i) => {
       if (skipped.has(patch.id)) return;
-      place(list, patch.id, positions[i] ?? null);
+      place(list, patch.id, positions[i] ?? null, random);
       applied.add(patch.id);
     });
   }

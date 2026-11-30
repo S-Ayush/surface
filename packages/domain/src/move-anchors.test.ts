@@ -1,6 +1,6 @@
 // PLAN-020 S3, SPEC-020 §3.6 items 2 and 6, §4.2: AC-31, AC-33 (pure half), E32, E38, E39, E41.
 import { describe, expect, it } from 'vitest';
-import { column, runBlock } from '../test/move-sim.js';
+import { column, place, runBlock } from '../test/move-sim.js';
 import { blockPositions, positionFor } from './move-anchors.js';
 
 describe('positionFor (AC-31)', () => {
@@ -28,9 +28,33 @@ describe('positionFor (AC-31)', () => {
     expect(positionFor(['x', 'y'], 1, ['x', 'y'])).toEqual({ up: null, down: null });
   });
 
-  it('keeps a line outside the rows on the nearest end', () => {
-    expect(positionFor(['a', 'b'], 9, [])).toEqual({ up: 'b', down: null });
-    expect(positionFor(['a', 'b'], -3, [])).toEqual({ up: null, down: 'a' });
+  it('throws for a line that is not a whole number or is out of range', () => {
+    expect(() => positionFor(['a', 'b'], 3, [])).toThrow(/Drop line/);
+    expect(() => positionFor(['a', 'b'], -1, [])).toThrow(/Drop line/);
+    expect(() => positionFor(['a', 'b'], 0.5, [])).toThrow(/Drop line/);
+    expect(() => positionFor(['a', 'b'], Number.NaN, [])).toThrow(/Drop line/);
+    expect(() => positionFor([], 1, [])).toThrow(/Drop line/);
+    expect(positionFor([], 0, [])).toEqual({ up: null, down: null });
+  });
+});
+
+describe('the fake server the block tests use', () => {
+  it('honours `before`: a wrong one is caught, because the slot is bounded by it', () => {
+    // "After A, before B" puts the issue between them, wherever the gap's slot falls.
+    const low = ['A', 'x', 'y', 'B'];
+    place(low, 'S', { after: 'A', before: 'B' }, () => 0);
+    expect(low).toEqual(['A', 'S', 'x', 'y', 'B']);
+    const high = ['A', 'x', 'y', 'B'];
+    place(high, 'S', { after: 'A', before: 'B' }, (bound) => bound - 1);
+    expect(high).toEqual(['A', 'x', 'y', 'S', 'B']);
+    // A `before` that names x instead of B would stop S above y: the highest slot differs.
+    const wrong = ['A', 'x', 'y', 'B'];
+    place(wrong, 'S', { after: 'A', before: 'x' }, (bound) => bound - 1);
+    expect(wrong).not.toEqual(high);
+    // With `before` above `after` (lo >= hi) it goes directly after A.
+    const crossed = ['B', 'x', 'A'];
+    place(crossed, 'S', { after: 'A', before: 'B' }, (bound) => bound - 1);
+    expect(crossed).toEqual(['B', 'x', 'A', 'S']);
   });
 });
 

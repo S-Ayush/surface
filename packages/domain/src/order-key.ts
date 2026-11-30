@@ -12,6 +12,7 @@
  * lengthens its fraction, and never ends in `0`.
  */
 import { fractionalKeyBetween, fractionalKeyProblem } from './fractional-key.js';
+import { sampleIndexes } from './order-sample.js';
 
 /** Base-62 digits in ascending byte order, the alphabet of fractional keys. */
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -113,9 +114,6 @@ const BASE = BigInt(DIGITS.length);
 const HEADS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 /** `A` + 26 zeros, the one integer-only key the scheme reserves (`fractional-key.ts`). */
 const RESERVED = `A${'0'.repeat(26)}`;
-/** The most `random(bound)` can be asked for: `crypto.randomInt` takes a range below 2^48. */
-const MAX_RANDOM_BOUND = 2 ** 48;
-
 const powers: bigint[] = [1n];
 function pow62(n: number): bigint {
   for (let i = powers.length; i <= n; i++) powers.push((powers[i - 1] ?? 1n) * BASE);
@@ -234,8 +232,10 @@ function checkBound(key: string | null): void {
  * `ℓ <= limit` with at least `4n` keys between the bounds; else the shortest `ℓ <= limit` with
  * at least `n`; else the shortest `ℓ` with at least `n`, over the limit (the cap fallback).
  * Indexes come from Floyd's algorithm over `random(bound)` (a uniform integer in `[0, bound)`),
- * so there is no rejection loop, and nothing but the arguments can reach the result. When more
- * than 2^48 keys fit, the sample is drawn from the lowest 2^48 of them.
+ * so there is no rejection loop, and nothing but the arguments can reach the result. The sample
+ * is always drawn from every key that fits: when more than 2^48 - 1 fit at the chosen length (the
+ * most `crypto.randomInt` takes), it throws instead of sampling some of them. Real calls never
+ * get there: `n` is at most about 1,000 and `ℓ` is the shortest length with room.
  */
 export function keysBetween(
   lo: string | null,
@@ -275,16 +275,8 @@ export function keysBetween(
   }
 
   const [start, end] = indexRange(lo, hi, ell);
-  const bound = end - start > BigInt(MAX_RANDOM_BOUND) ? MAX_RANDOM_BOUND : Number(end - start);
-  // Floyd's algorithm: n distinct indexes in [0, bound) from n draws.
-  const chosen = new Set<number>();
-  for (let j = bound - n; j < bound; j++) {
-    const t = random(j + 1);
-    if (!Number.isSafeInteger(t) || t < 0 || t > j) {
-      throw new Error(`The random source returned ${t} for a bound of ${j + 1}`);
-    }
-    chosen.add(chosen.has(t) ? j : t);
-  }
   const length_ = ell;
-  return [...chosen].sort((a, b) => a - b).map((index) => keyAt(start + BigInt(index), length_));
+  return sampleIndexes(end - start, n, random).map((index) =>
+    keyAt(start + BigInt(index), length_),
+  );
 }

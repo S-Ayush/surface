@@ -3,7 +3,7 @@
 import fc from 'fast-check';
 import { propertyParameters } from '@surface/config/properties';
 import { describe, expect, it } from 'vitest';
-import { place } from '../test/move-sim.js';
+import { place, seeded } from '../test/move-sim.js';
 import { resolveSkippedAnchors, type PositionPatch } from './move-skips.js';
 
 describe('resolveSkippedAnchors (properties)', () => {
@@ -13,7 +13,9 @@ describe('resolveSkippedAnchors (properties)', () => {
         fc.integer({ min: 1, max: 30 }),
         fc.array(fc.boolean(), { minLength: 30, maxLength: 30 }),
         fc.boolean(),
-        (count, mask, hasAfter) => {
+        fc.nat(),
+        (count, mask, hasAfter, seed) => {
+          const random = seeded(seed);
           const ids = Array.from({ length: count }, (_, i) => `S${i}`);
           const patches: PositionPatch[] = ids.map((id, i) => ({
             id,
@@ -37,14 +39,17 @@ describe('resolveSkippedAnchors (properties)', () => {
               expect(skipped.map((s) => ids[s])).not.toContain(named);
             }
             // The block hangs off X (or, without an `after`, F): place it as the server does.
-            place(list, id, position ?? (hasAfter ? { after: 'X' } : { before: 'F' }));
+            place(list, id, position ?? (hasAfter ? { after: 'X' } : { before: 'F' }), random);
             applied.push(id);
           });
-          // The applied issues are consecutive and in selection order directly before F, or
-          // directly after X, never split by an issue of the call that wasn't applied.
-          const first = list.indexOf(applied[0] ?? 'X');
-          if (applied.length > 0) {
-            expect(list.slice(first, first + applied.length)).toEqual(applied);
+          // The applied issues keep the selection's order, below F's gap and above X (a random
+          // slot between two anchors can put rows of the gap between them, so they are not
+          // required to touch; the chains of the block tests in `move-anchors` cover that).
+          const positions = applied.map((id) => list.indexOf(id));
+          expect(positions).toEqual([...positions].sort((a, b) => a - b));
+          for (const at of positions) {
+            expect(at).toBeLessThan(list.indexOf('F'));
+            if (hasAfter) expect(at).toBeGreaterThan(list.indexOf('X'));
           }
         },
       ),
