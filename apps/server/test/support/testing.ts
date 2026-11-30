@@ -270,6 +270,15 @@ export interface TestServer {
    */
   autoArchive(issueId: string): Promise<boolean>;
   /**
+   * One operation as the system actor through an executor with `retries: 0`, so a deadlock
+   * (`40P01`) or serialization failure surfaces as `CONFLICT` instead of being retried away
+   * (PLAN-022 S1). The system actor skips permission checks.
+   */
+  runOnce(
+    name: string,
+    input: unknown,
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: string }>;
+  /**
    * Retention runs now: `sync_log` keeps only its newest row, so a client behind it gets
    * `resync(too_old)` when it next connects (SPEC-002 E8). The job's own pruning, all at once.
    */
@@ -512,11 +521,28 @@ export async function startTestServer(options: TestServerOptions): Promise<TestS
         publicUrl: config.publicUrl,
         syncedModels: serverSyncRegistry({ syncFixtures: true }).models.map((m) => m.name),
       }));
+    // No retries: PLAN-022 S1 needs to see the failure a retry would hide.
+    let once: Executor | undefined;
+    const noRetryExecutor = (): Executor =>
+      (once ??= createExecutor({
+        pool: db,
+        registry,
+        handlers: HANDLERS,
+        log: logger,
+        allowInternal: true,
+        publicUrl: config.publicUrl,
+        syncedModels: serverSyncRegistry({ syncFixtures: true }).models.map((m) => m.name),
+        retries: 0,
+      }));
     return {
       get url() {
         return url;
       },
       users,
+      runOnce: async (name, input) => {
+        const result = await noRetryExecutor().execute(name, input, systemActor());
+        return result.ok ? { ok: true } : { ok: false, code: result.error.code };
+      },
       schemaHash: serverSyncRegistry({ syncFixtures: true }).schemaHash,
       run: runOp,
       head: async () => {

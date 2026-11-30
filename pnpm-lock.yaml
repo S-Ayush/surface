@@ -500,12 +500,18 @@ importers:
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.2
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       fake-indexeddb:
         specifier: ^6.2.7
         version: 6.2.7
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
 
 packages:
 
