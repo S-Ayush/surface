@@ -64,7 +64,7 @@ export const Rows: Story = {
   ),
 };
 
-/** Below 768 px (SPEC-023 §7.3): avatar, name, team chips and badges. */
+/** Below 768 px (SPEC-023 §7.3): avatar, name and team chips only (no badges). */
 export const Compact: Story = {
   render: () => (
     <div style={{ maxWidth: 375 }}>

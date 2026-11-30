@@ -27,8 +27,8 @@ export type MemberRowProps = {
   maxTeams?: number;
   /**
    * The screen is narrower than 768 px (SPEC-023 §7.3, NFR-20), not the density setting: the row
-   * shows the avatar, name and team chips (and the badges, which carry status), and leaves out
-   * `@displayName` and the email.
+   * shows the avatar, name and team chips only. `@displayName`, the email and the Admin and
+   * Deactivated badges are not rendered, so assistive tech gets what the screen shows.
    */
   compact?: boolean;
   focused?: boolean;
@@ -93,10 +93,12 @@ export function MemberRow({
         <span className={styles.name}>{name}</span>
         {!compact && <span className={styles.handle}>@{displayName}</span>}
       </div>
-      <div role="gridcell" className={cx(styles.cell, styles.badges)}>
-        {admin && <Badge variant="accent">Admin</Badge>}
-        {deactivated && <Badge>Deactivated</Badge>}
-      </div>
+      {!compact && (
+        <div role="gridcell" className={cx(styles.cell, styles.badges)}>
+          {admin && <Badge variant="accent">Admin</Badge>}
+          {deactivated && <Badge>Deactivated</Badge>}
+        </div>
+      )}
       {!compact && (
         <div role="gridcell" className={cx(styles.cell, styles.email)}>
           <span className={styles.emailText}>{email}</span>

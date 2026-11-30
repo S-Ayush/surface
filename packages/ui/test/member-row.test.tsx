@@ -56,13 +56,14 @@ describe('MemberRow', () => {
     expect(html).toContain('+2');
   });
 
-  it('shows avatar, name, team chips and badges in the compact variant (SPEC-023 §7.3)', () => {
+  it('shows avatar, name and team chips only in the compact variant (SPEC-023 §7.3)', () => {
     const html = render(<MemberRow {...row} compact admin />);
-    expect(html.match(/role="gridcell"/g)).toHaveLength(3);
+    expect(html.match(/role="gridcell"/g)).toHaveLength(2);
     expect(html).toContain('Ada Lovelace');
     expect(html).toContain('Teams: ENG, DES');
     expect(html).toContain('>ENG<');
-    expect(html).toContain('Admin');
+    expect(html).not.toContain('Admin');
+    expect(render(<MemberRow {...row} compact deactivated />)).not.toContain('Deactivated');
     expect(html).not.toContain('@ada');
     expect(html).not.toContain('ada@example.com');
     expect(html).toContain('data-compact');

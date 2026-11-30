@@ -186,7 +186,7 @@ describe('the members page', () => {
     expect(rowFor('Newbie')).toBeDefined();
   });
 
-  it('shows avatar, name, team chips and badges below 768 px, by width and not by density', async () => {
+  it('shows avatar, name and team chips only below 768 px, by width and not by density', async () => {
     const before: unknown = Reflect.get(window, 'matchMedia');
     Reflect.set(window, 'matchMedia', (query: string) => ({
       matches: query.includes('max-width: 767.98px'),
@@ -199,7 +199,10 @@ describe('the members page', () => {
       const ada = rowFor('Ada');
       expect(ada?.hasAttribute('data-compact')).toBe(true);
       expect(ada?.textContent).toContain('Teams: DES, ENG');
-      expect(ada?.textContent).toContain('Admin');
+      expect(ada?.textContent).not.toContain('Admin');
+      expect(rowFor('Gone')?.textContent).not.toContain('Deactivated');
+      // The heading is part of the list, not a row's badge, and stays.
+      expect(document.querySelector('[aria-label="Deactivated, 1"]')).not.toBeNull();
       expect(ada?.textContent).not.toContain('@ada');
       expect(ada?.textContent).not.toContain('ada@example.com');
     } finally {
