@@ -70,12 +70,13 @@ Keyboard: `Enter` advances each step. `Esc` does nothing (setup can't be skipped
 ### 3.6 Members (Admin)
 - List of users: avatar, name, email, role, teams, joined date. Filter by role.
 - Actions: change role (Member ↔ Admin), generate reset link. *Deactivate* comes in M7.
+- *Changed 2026-11-30 (SPEC-022 §3.11, M2 gate; not built yet):* right-click on a member row, here and in a team's members list (§3.7), opens the `member` commands of SPEC-022 §3.11, built from the same sources and availability rules as `Mod+K`. The slice that builds the menu adds the missing `Mod+K` commands.
 
 ### 3.7 Teams
 - **Create team** (any member): from the sidebar *+*, or `Cmd+K` → "Create team". Name, key (suggested), icon and color, timezone (defaults to the creator's). The creator becomes a member.
 - **Team settings → General:** name, icon, color, timezone. The key is shown read-only (changing it is v2).
 - **Team settings → Members:** list, plus *Add member* (members of the team, and Admins) and *Remove*.
-- **Join / leave:** the team ⋯ menu offers *Join team* (non-member) or *Leave team* (member). The browse list at Settings → Teams shows all teams with a member count and a Join button.
+- **Join / leave:** the team ⋯ menu offers *Join team* (non-member) or *Leave team* (member). The browse list at Settings → Teams shows all teams with a member count and a Join button. *Changed 2026-11-30 (SPEC-022 §3.11, M2 gate; not built yet):* right-click on a sidebar team opens the `team` commands of SPEC-022 §3.11, *Join team* or *Leave team* among them.
 
 ## 4. Domain changes
 

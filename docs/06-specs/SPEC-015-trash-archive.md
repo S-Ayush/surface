@@ -46,8 +46,8 @@ This spec is also the **single source of the lifecycle rules** that every other 
 
 1. On the issue page, or on a focused list row, press `Mod+Backspace` (or "…" menu → Delete, or `Mod+K` → "Delete issue").
 2. A dialog asks `Delete "ENG-42 – <title>"?` with the text "Deleted issues are available in the "Recently deleted" view for 30 days, before they are permanently deleted." Buttons: **Cancel** and **Delete**. `Enter` confirms.
-3. The issue moves to Recently deleted and leaves lists (optimistic: it leaves the replica, §5.1). There is **no Undo toast**. On the issue page, the page stays and shows the deleted state (§3.4), starting from the row it already had.
-4. `Mod+Z` right after a delete restores it. It covers only the last delete made in this browser tab, until M2's general undo stack replaces it. The client forgets that delete once it is restored, once another delete replaces it, or on reload. After that, restore from Recently deleted (§3.3). The replica no longer holds the deleted issue, so the restore has no row to patch (§6.2). The toast says "Restoring ENG-42…" until the mutation is **confirmed**, then "Restored ENG-42". It doesn't wait for packets: a connection that doesn't subscribe to the issue's team may never get them. If the issue's team isn't subscribed, the open page refetches the issue with `issue.get`, and subscribes the team if the user opens the issue (SPEC-011 §5.7).
+3. The issue moves to Recently deleted and leaves lists (optimistic: it leaves the replica, §5.1). There is **no Undo toast**. On the issue page, the page stays and shows the deleted state (§3.4), starting from the row it already had. *Changed 2026-11-30 (SPEC-022 §3.2 item 6, D7, M2 gate; not built yet):* a confirmed delete shows the toast "Deleted ENG-42" with the action **View recently deleted**; "no Undo toast" keeps meaning **no Undo button**. A selection deletes with one dialog (`Delete 12 issues?`) through `issue.bulkDelete`.
+4. `Mod+Z` right after a delete restores it. It covers only the last delete made in this browser tab, until M2's general undo stack replaces it. *Changed 2026-11-30 (SPEC-022 §3.6 item 1, §4.3, M2 gate; not built yet; [ADR-0030](../04-architecture/adr/0030-undo-redo-inverse-operations.md)):* `Mod+Z` undoes the delete **as the newest entry of the undo stack** (an `issue.restore` inverse), so it works after other entries too, per tab, up to 100 steps; the last-delete slot is gone. An archived issue's restore has no inverse (there is no user archive operation). The rest of this item describes the M1 behaviour: The client forgets that delete once it is restored, once another delete replaces it, or on reload. After that, restore from Recently deleted (§3.3). The replica no longer holds the deleted issue, so the restore has no row to patch (§6.2). The toast says "Restoring ENG-42…" until the mutation is **confirmed**, then "Restored ENG-42". It doesn't wait for packets: a connection that doesn't subscribe to the issue's team may never get them. If the issue's team isn't subscribed, the open page refetches the issue with `issue.get`, and subscribes the team if the user opens the issue (SPEC-011 §5.7).
 5. `Mod+Z` does nothing special while focus is in a text field or the editor: the field undoes its own typing.
 
 `Mod+Backspace` does not fire while focus is in a text field or the editor (SPEC-005 engine change, §12), so it never deletes an issue while someone is deleting a word.
@@ -152,6 +152,9 @@ This table is the one place that says how each operation treats an issue's lifec
 | `issue.delete` | → Deleted | → Deleted | no-op |
 | `issue.restore` | no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` |
 | `issue.purge`, and the `trash-purge` job, which runs it as the system actor for each issue it selects (§6.3, D20) | `CONFLICT` | `CONFLICT` | → Purged |
+| `issue.bulkUpdate` (SPEC-022; added 2026-11-30, M2 gate, not built yet) | as `issue.update`, per issue | `CONFLICT` for that issue (skipped) | `CONFLICT` for that issue (skipped) |
+| `issue.bulkDelete` (SPEC-022; added 2026-11-30) | as `issue.delete`, per issue: → Deleted | → Deleted | no-op |
+| `issue.bulkRestore` (SPEC-022; added 2026-11-30) | as `issue.restore`, per issue: no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` for that issue (skipped) |
 | `label.delete` removing the label from `labelIds` (SPEC-010) | applies | applies, stays archived | applies, stays deleted |
 | `attachment.setPreview` (system, SPEC-014), `files-cleanup` | applies | applies, stays archived | applies, stays deleted |
 | `issue.autoArchive`, `issue.autoClose` (system, §6.3) | applies (live issues only) | skipped | skipped |
@@ -161,13 +164,13 @@ Status deletion is not a row: SPEC-010 refuses it while any issue, archived or d
 
 Cascades and system writes also leave `updatedAt` alone and write no per-issue history (SPEC-010 owns the cascade details).
 
-A new operation that writes an issue or its children **must** add a row here, and its spec must cite it. The registry lint can't check this, so the table has a unit test per row (AC-1).
+The three bulk operations apply the rules of their single forms **per issue**, in one transaction: an issue the rules refuse is **skipped** with the single operation's own code and message, writes nothing, and the rest commit (SPEC-022 §4.2, [ADR-0029](../04-architecture/adr/0029-bulk-issue-operations.md)). A new operation that writes an issue or its children **must** add a row here, and its spec must cite it. The registry lint can't check this, so the table has a unit test per row (AC-1).
 
 *As built (2026-11-24):* the table lives in `packages/domain/src/issue-lifecycle.ts` (`ISSUE_LIFECYCLE_RULES`), and every row above is built. The attachment rows came with PLAN-014 S4a, which also made restore log the issue's Attachment rows again (§5.1) and made purge delete them and their files (§4.5). `apps/server/test/issue-lifecycle-table.test.ts` fails while any row is still marked pending (PLAN-015 S5).
 
 ### 4.4 `lockIssueForWrite`
 
-SPEC-011 §4.8 defines the helper, its lock and the lock order; this section defines its modes from the §4.3 table. Every issue write and every child write takes the issue's row lock before any child row lock and before reading its lifecycle (only workspace, team, status and label locks come earlier, per SPEC-011 §4.8). Without it, a comment can read "live", a delete can commit, and the comment then lands on a deleted issue. A purge can also fail on a foreign key to a comment inserted after its child delete.
+SPEC-011 §4.8 defines the helper, its lock and the lock order; this section defines its modes from the §4.3 table. Every issue write and every child write takes the issue's row lock before any child row lock and before reading its lifecycle (only the order lock, and the workspace, team, status and label locks, come earlier, per SPEC-011 §4.8). Without it, a comment can read "live", a delete can commit, and the comment then lands on a deleted issue. A purge can also fail on a foreign key to a comment inserted after its child delete.
 
 ```
 lockIssueForWrite(tx, issueId, ctx, mode) → { issue }
@@ -181,7 +184,7 @@ lockIssueForWrite(tx, issueId, ctx, mode) → { issue }
    - `cascade`: no checks; used by settings cascades and system writes, which lock many issues in ascending id (through `repo.updateWhere` or `repo.deleteWhere`, SPEC-011 §5.1).
 3. Returns the locked row, so the handler re-reads nothing it already holds.
 
-**Lock order:** SPEC-011 §4.8's single order, workspace row → team row → status and label rows → issue rows in ascending id → thread root comment. Each writer takes the subset it needs in that order, so writers never deadlock. Handlers resolve refs before the lock (under READ COMMITTED), so they re-read any ref they rely on after taking it. The issue's sync groups come from the locked issue row, not from a team-row read.
+**Lock order:** SPEC-011 §4.8's single order, workspace row → team row → status and label rows → issue rows in ascending id → thread root comment. Each writer takes the subset it needs in that order, so writers never deadlock. *Changed 2026-11-30 (SPEC-020 §4.3 item 3, SPEC-022 §5, M2 gate; not built yet; [ADR-0027](../04-architecture/adr/0027-shared-manual-order.md)):* the order starts with the **order lock** (`LOCKS.issueOrder`), taken first by every writer of `sortOrder`; **none of this section's lifecycle operations is one**, so none takes it. The key locks are **statuses in ascending id, then labels in ascending id**. The label cascade (SPEC-010 `label.delete`) locks the team row **`FOR NO KEY UPDATE`**, not `FOR UPDATE`, because an edit's `IssueHistory` insert needs `FOR KEY SHARE` on the team row through its foreign key and the two could wait for each other (the cycle is inferred from the code, not reproduced; SPEC-011 §4.8). `issue.autoArchive` and `issue.autoClose` keep the team row `FOR SHARE`. Handlers resolve refs before the lock (under READ COMMITTED), so they re-read any ref they rely on after taking it. The issue's sync groups come from the locked issue row, not from a team-row read.
 
 The helper lives in `apps/server/src/issues/lifecycle.ts`. Every handler named in the §4.3 table calls it; a unit test fails if one doesn't (AC-1).
 
@@ -195,6 +198,7 @@ Purging an issue runs in **one transaction**, through the repo layer:
    2. Attachments (SPEC-014).
    3. IssueHistory and IssueContent (SPEC-011).
    4. When they exist: relations (M3), subscriptions and notifications pointing at it (M4). Sub-issues follow §4.7 (M3).
+   5. *Added 2026-11-30 (SPEC-021 §4.5, SPEC-023 §4.5, M2 gate; not built yet):* the issue's **Favorite** rows and **every user's `Recent` rows** of it, through the repo (`repo.deleteWhere`), **each `D` sent only to its owner's `user:<id>` group**, never to the team's. They are user-scoped rows with no foreign key to `issues` (their target ids are resolved when written), so the registry test above can't catch a missing step: these two steps are registered by hand, and a unit test names them.
 3. Delete **every `files` row the issue owns**: attachment files, inline files (images and file chips in the description and comments) and previews, as SPEC-014 §4.7 defines. This follows SPEC-014 §4.5's byte protocol: take the per-key advisory lock for each storage key (in key order), delete the rows, and record each key in the server-only `blob_release` table. No bytes are removed in the transaction.
 4. Delete the Issue row.
 5. Record the audit line with `ctx.audit('issue.purged', { issueId, teamId, number, actorId })` (SPEC-001 §10). Never the title. The executor writes it only once the transaction commits.
@@ -203,7 +207,7 @@ Purging an issue runs in **one transaction**, through the repo layer:
 
 **Deltas.**
 
-- **Eager rows** (the Issue and its Attachments) each log a `D` delta.
+- **Eager rows** (the Issue and its Attachments) each log a `D` delta. *Added 2026-11-30 (M2 gate; not built yet):* so do the issue's Favorite and Recent rows, but each `D` reaches only its owner.
 - **Content rows** (IssueContent, IssueHistory, Comment, Reaction) log **no** `D` (Q2). The client already drops them: after a delta batch is applied, the content rows and hydration mark of any parent whose Issue row is absent are removed (SPEC-011 §5.3). A group change's `D`+`U` pair leaves the Issue present after the batch, so it keeps content; only a real delete removes it.
 
 This keeps a purge to a handful of `sync_log` rows instead of thousands, so it holds the global sync lock only briefly and doesn't flood every client with deletes for rows they never loaded. It relaxes "every synced write is logged" for content rows whose parent is deleted, which [ADR-0022](../04-architecture/adr/0022-purge-content-unlogged.md) records (§12; the decision is Q2, 2026-11-12). The per-row fallback stays in the code: a constant `LOG_CONTENT_DELETES` in `purge-steps.ts`, `false` by default and not a setting, is passed as `log` to every content step; set to `true`, content rows log one `D` each through `repo.deleteWhere`'s chunked insert, and nothing else in this spec changes.
@@ -466,7 +470,7 @@ None. Q3 was accepted as proposed at the M1 gate on 2026-11-12 and moved to the 
 |---|---|---|
 | D1 | Deleted issues stay in the client replica, flagged by `deletedAt`: the archive page and restore work offline, a restore needs no refetch, and the replica holds at most 30 days of them. **Superseded by D17.** | 2026-11-12 |
 | D2 | Who deleted an issue is stored on the row (`deletedById`, SPEC-011), so the Recently deleted tab shows it without reading history. (It said "offline"; D17 made the tab need the network.) | 2026-11-12 |
-| D3 | Copy Linear: deleting asks for confirmation (`Delete "ENG-42 – <title>"?`, with the 30-day text) and shows no Undo toast. `Mod+Z` right after a delete restores the last delete of the tab until M2's general undo. This replaces the first draft's "no dialog, 8 s Undo toast" and design-system §4's rule for reversible deletes (§12). | 2026-11-12 |
+| D3 | Copy Linear: deleting asks for confirmation (`Delete "ENG-42 – <title>"?`, with the 30-day text) and shows no Undo toast. `Mod+Z` right after a delete restores the last delete of the tab until M2's general undo. This replaces the first draft's "no dialog, 8 s Undo toast" and design-system §4's rule for reversible deletes (§12). *Changed 2026-11-30 (SPEC-022 §3.2 item 6, §3.6, D7, M2 gate; not built yet):* the toast reads "Deleted ENG-42" with **View recently deleted** and no Undo button, and `Mod+Z` undoes the delete as an entry of the undo stack, not a last-delete slot (§3.1). | 2026-11-12 |
 | D4 | Children are not archived or deleted row by row; their state derives from the issue. Fewer deltas, and a restore is exact. state-machines §2 changes to match (§12). | 2026-11-12 |
 | D5 | Copy Linear: archive is automatic only. There is no archive or unarchive operation, command, menu entry or key. A daily job archives closed issues after the team's period. This removes the earlier "open issues can be archived manually" rule. | 2026-11-12 |
 | D6 | No restore at or after `purgeAfter`, even if the job hasn't run: the 30 days are the rule, not the job's timing. | 2026-11-12 |

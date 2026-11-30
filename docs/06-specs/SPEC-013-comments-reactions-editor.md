@@ -51,7 +51,7 @@ Hovering a comment shows a **Reply** button, and `R` on a focused comment does t
 
 ### 3.3 Edit and delete
 
-Hovering or focusing a comment shows **Reply**, **Add reaction** and an **options** menu (Linear's, D7): Resolve thread (Reopen thread when resolved), Copy link to comment, Copy content as Markdown, New issue from comment…, Edit (own), Delete (own, or any for Admins).
+Hovering or focusing a comment shows **Reply**, **Add reaction** and an **options** menu (Linear's, D7): Resolve thread (Reopen thread when resolved), Copy link to comment, Copy content as Markdown, New issue from comment…, Edit (own), Delete (own, or any for Admins). *Changed 2026-11-30 (SPEC-022 §3.11, M2 gate; not built yet):* **right-click on a comment or reply opens the same items** (and the context-menu key or `Shift+F10` on the focused comment), which are also the `Mod+K` commands of the `comment` context (command-menu §3.3). The editor of a comment being written or edited keeps the browser's own menu. Items the user may not use are left out (no Edit on another person's comment; no Delete unless the author or an Admin). Any of these commands that has no `ui` entry yet (**Copy content as Markdown**, **New issue from comment…**, **Resolve thread**) gets one in the slice that builds the menu.
 
 **New issue from comment…** opens SPEC-012's composer with the comment's body as the description and the title field focused. It is a command-menu command and a menu entry, not a registry operation: the issue is created by `issue.create` when the user submits. Inline files in the body are copied per SPEC-014 §4.3.
 
