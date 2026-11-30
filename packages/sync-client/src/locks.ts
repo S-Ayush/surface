@@ -141,19 +141,32 @@ export async function teamsHeldElsewhere(
   own: ReadonlySet<string>,
 ): Promise<Set<string> | undefined> {
   if (locks.query === undefined) return undefined;
-  let held: readonly HeldLock[];
+  // Anything the snapshot can't be read as, an entry included, is "unknown": a team must never
+  // look free because a lock couldn't be read.
   try {
-    held = (await locks.query()).held ?? [];
+    const snapshot: unknown = await locks.query();
+    const held = typeof snapshot === 'object' && snapshot !== null ? readHeld(snapshot) : undefined;
+    if (held === undefined) return undefined;
+    const holders = new Map<string, number>();
+    for (const entry of held) {
+      const name: unknown =
+        typeof entry === 'object' && entry !== null && 'name' in entry ? entry.name : undefined;
+      // An entry that can't be read might be a holder of any team: the answer is unknown.
+      if (typeof name !== 'string') return undefined;
+      holders.set(name, (holders.get(name) ?? 0) + 1);
+    }
+    return new Set(
+      teamIds.filter(
+        (team) => (holders.get(teamLockName(replica, team)) ?? 0) > (own.has(team) ? 1 : 0),
+      ),
+    );
   } catch {
     return undefined;
   }
-  const holders = new Map<string, number>();
-  for (const { name } of held) {
-    if (name !== undefined) holders.set(name, (holders.get(name) ?? 0) + 1);
-  }
-  return new Set(
-    teamIds.filter(
-      (team) => (holders.get(teamLockName(replica, team)) ?? 0) > (own.has(team) ? 1 : 0),
-    ),
-  );
+}
+
+/** The `held` array of a `query()` snapshot, or `undefined` when it is not one. */
+function readHeld(snapshot: object): readonly unknown[] | undefined {
+  const held: unknown = 'held' in snapshot ? snapshot.held : undefined;
+  return Array.isArray(held) ? held : undefined;
 }

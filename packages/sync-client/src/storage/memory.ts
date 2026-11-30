@@ -29,7 +29,7 @@ import type {
   TeamRemoval,
 } from './types.js';
 import type { ByteRules } from './bytes-plan.js';
-import { ByteLedger, bytesOf, byteRules, countBytes, emptyBytes } from './bytes-plan.js';
+import { ByteLedger, bytesOf, byteRules, countBytes, emptyBytes, withBytes } from './bytes-plan.js';
 import {
   contentByModel,
   contentRowIsNewer,
@@ -98,7 +98,7 @@ export class MemoryStorage implements SyncStorage {
         generation,
         state: 'bootstrapping',
         teamThrough: startingTeamThrough(start),
-        ...emptyBytes(),
+        ...(this.#bytes.sized ? emptyBytes() : {}),
       };
       return generation;
     });
@@ -108,12 +108,17 @@ export class MemoryStorage implements SyncStorage {
     return settle(() => {
       const meta = this.#check(generation);
       const ledger = new ByteLedger(meta, this.#bytes);
+      const staged = this.#staged();
       for (const { model, row, archived } of rows) {
         const record = { id: row.id, version: meta.lastSyncId, archived, row };
-        ledger.replace(model, this.#table(model).get(row.id), record);
-        this.#table(model).set(row.id, record);
+        ledger.replace(model, staged.get(model, row.id), record);
+        staged.set(model, record);
       }
-      this.#meta = ledger.into(meta);
+      // Rows and sizes are written together once every row has been measured: a row that fails
+      // leaves both as they were, as the aborted IndexedDB transaction does.
+      const next = ledger.into(meta);
+      staged.commit();
+      this.#meta = next;
     });
   }
 
@@ -152,25 +157,28 @@ export class MemoryStorage implements SyncStorage {
       for (const parent of hydrate ?? []) {
         if (!this.#hydrated.has(parent)) this.#hydrated.set(parent, 0);
       }
+      const staged = this.#staged();
       for (const change of changes) {
         // SPEC-011 §5.3 step 4: content of a parent no tab hydrated would be partial.
         const parent = upsertParent(change, this.#contentByModel);
         if (parent !== undefined && !this.#hydrated.has(parent)) continue;
-        const table = this.#table(change.model);
         const id = changedId(change);
-        const record = recordFor(change, table.get(id));
+        const existing = staged.get(change.model, id);
+        const record = recordFor(change, existing);
         if (record) {
-          ledger.replace(change.model, table.get(id), record);
-          table.set(id, record);
+          ledger.replace(change.model, existing, record);
+          staged.set(change.model, record);
         }
       }
-      this.#dropContent(goneParents(changes, this.#content), lastSyncId);
       const teamThrough = advanceTeamThrough(meta.teamThrough, teams, lastSyncId);
-      this.#meta = ledger.into({
+      const next = ledger.into({
         ...meta,
         lastSyncId: Math.max(meta.lastSyncId, lastSyncId),
         ...(teamThrough === undefined ? {} : { teamThrough }),
       });
+      staged.commit();
+      this.#dropContent(goneParents(changes, this.#content), lastSyncId);
+      this.#meta = next;
     });
   }
 
@@ -258,15 +266,18 @@ export class MemoryStorage implements SyncStorage {
       const meta = this.#check(generation);
       const puts = planPartialWrite(write, (model) => [...this.#table(model).values()]);
       const ledger = new ByteLedger(meta, this.#bytes);
+      const staged = this.#staged();
       for (const { model, record } of puts) {
-        ledger.replace(model, this.#table(model).get(record.id), record);
-        this.#table(model).set(record.id, record);
+        ledger.replace(model, staged.get(model, record.id), record);
+        staged.set(model, record);
       }
-      for (const issue of sweptIssues(write, puts)) this.#hydrated.delete(issue);
-      this.#meta = ledger.into({
+      const next = ledger.into({
         ...meta,
         teamThrough: advanceTeamThrough(meta.teamThrough, write.teams, write.through) ?? {},
       });
+      staged.commit();
+      for (const issue of sweptIssues(write, puts)) this.#hydrated.delete(issue);
+      this.#meta = next;
     });
   }
 
@@ -279,29 +290,34 @@ export class MemoryStorage implements SyncStorage {
       }
       const deletes = planTeamRemoval(removal, read);
       const ledger = new ByteLedger(meta, this.#bytes);
+      const staged = this.#staged();
       for (const { model, id } of deletes) {
-        ledger.replace(model, this.#table(model).get(id), undefined);
-        this.#table(model).delete(id);
+        ledger.replace(model, staged.get(model, id), undefined);
+        staged.delete(model, id);
       }
-      this.#meta = ledger.into({
+      const next = ledger.into({
         ...meta,
         teamThrough: dropTeamThrough(meta.teamThrough, removal.teams),
       });
+      staged.commit();
+      this.#meta = next;
     });
   }
 
   readBytes(): Promise<ReplicaBytes | undefined> {
-    return settle(() => bytesOf(this.#meta));
+    return settle(() => bytesOf(this.#meta, this.#bytes));
   }
 
   buildBytes(): Promise<boolean> {
     return settle(() => {
+      // Without an issue shape team sizes can't be kept: never claim they are ready.
+      if (!this.#bytes.sized) return false;
       const meta = this.#meta;
       if (meta === undefined || meta.bytesBuilt === true) return true;
-      const counted = [...this.#rows].flatMap(([model, table]) =>
-        [...table.values()].map((record) => ({ model, record })),
-      );
-      this.#meta = { ...meta, bytesBuilt: true, ...countBytes(counted, this.#bytes) };
+      const counted = [...this.#rows]
+        .filter(([model]) => !this.#bytes.content.has(model))
+        .flatMap(([model, table]) => [...table.values()].map((record) => ({ model, record })));
+      this.#meta = withBytes(meta, countBytes(counted, this.#bytes));
       return true;
     });
   }
@@ -400,6 +416,11 @@ export class MemoryStorage implements SyncStorage {
     }
   }
 
+  /** Row writes held back until the whole write has been planned and measured. */
+  #staged(): StagedRows {
+    return new StagedRows((model) => this.#table(model));
+  }
+
   #check(generation: string): StoredMeta {
     if (this.#meta?.generation !== generation) throw new StorageFencedError();
     return this.#meta;
@@ -409,5 +430,44 @@ export class MemoryStorage implements SyncStorage {
     const table = this.#rows.get(model);
     if (table === undefined) throw new Error(`Unknown model ${model}`);
     return table;
+  }
+}
+
+/**
+ * Row writes of one memory-storage call, kept apart until `commit`, so a call that fails while
+ * planning or measuring (an unknown model, a row that can't be serialised) changes no row. The
+ * IndexedDB backend gets this from its transaction, which it aborts on any error.
+ */
+class StagedRows {
+  readonly #pending = new Map<
+    string,
+    { readonly model: string; readonly id: string; readonly record: StoredRecord | undefined }
+  >();
+  readonly #table: (model: string) => Map<string, StoredRecord>;
+
+  constructor(table: (model: string) => Map<string, StoredRecord>) {
+    this.#table = table;
+  }
+
+  get(model: string, id: string): StoredRecord | undefined {
+    const pending = this.#pending.get(`${model}\u0000${id}`);
+    return pending === undefined ? this.#table(model).get(id) : pending.record;
+  }
+
+  set(model: string, record: StoredRecord): void {
+    this.#table(model);
+    this.#pending.set(`${model}\u0000${record.id}`, { model, id: record.id, record });
+  }
+
+  delete(model: string, id: string): void {
+    this.#table(model);
+    this.#pending.set(`${model}\u0000${id}`, { model, id, record: undefined });
+  }
+
+  commit(): void {
+    for (const { model, id, record } of this.#pending.values()) {
+      if (record === undefined) this.#table(model).delete(id);
+      else this.#table(model).set(id, record);
+    }
   }
 }

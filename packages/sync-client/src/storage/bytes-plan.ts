@@ -18,6 +18,8 @@ import type { IssueShape, ReplicaBytes, StoredMeta, StoredRecord } from './types
 import { teamOf } from './types.js';
 
 export interface ByteRules {
+  /** False without an issue shape: team sizes can't be kept, so no sizes are reported at all. */
+  readonly sized: boolean;
   readonly content: ReadonlySet<string>;
   /** The Issue model and its eager children: the models `teamBytes` attributes to a team. */
   readonly teamModels: ReadonlySet<string>;
@@ -28,6 +30,7 @@ export function byteRules(
   shape: IssueShape | undefined,
 ): ByteRules {
   return {
+    sized: shape !== undefined,
     content: new Set(content.map((ref) => ref.model)),
     teamModels:
       shape === undefined
@@ -67,6 +70,19 @@ export function emptyBytes(): Pick<StoredMeta, 'bytesBuilt' | 'storedBytes' | 't
   return { bytesBuilt: true, storedBytes: 0, teamBytes: {} };
 }
 
+/** `meta` with the sizes `counts` and the marker. */
+export function withBytes(
+  meta: StoredMeta,
+  counts: { readonly storedBytes: number; readonly teamBytes: Readonly<Record<string, number>> },
+): StoredMeta {
+  return {
+    ...meta,
+    bytesBuilt: true,
+    storedBytes: counts.storedBytes,
+    teamBytes: counts.teamBytes,
+  };
+}
+
 /** Sizes counted from scratch over `records`: what a writer's running totals must equal. */
 export function countBytes(
   records: Iterable<{ readonly model: string; readonly record: StoredRecord }>,
@@ -75,6 +91,11 @@ export function countBytes(
   const ledger = new ByteLedger(emptyBytes(), rules);
   for (const { model, record } of records) ledger.replace(model, undefined, record);
   return ledger.counts();
+}
+
+/** Whether sizes are kept at all: without an issue shape they can't be (no team attribution). */
+export function keepsBytes(rules: ByteRules): boolean {
+  return rules.sized;
 }
 
 /**
@@ -94,7 +115,7 @@ export class ByteLedger {
     rules: ByteRules,
   ) {
     this.#rules = rules;
-    this.#active = meta.bytesBuilt === true;
+    this.#active = meta.bytesBuilt === true && rules.sized;
     this.#stored = meta.storedBytes ?? 0;
     this.#teams = { ...meta.teamBytes };
   }
@@ -106,15 +127,20 @@ export class ByteLedger {
     this.#add(measure(model, after, this.#rules), 1);
   }
 
+  /**
+   * The totals, never below zero. A negative figure means rows changed without their sizes (an
+   * older app version in another tab writes rows and leaves `meta` alone); the saved figure is
+   * clamped to 0 rather than reported, and the next recount after a bootstrap or a missing marker
+   * puts it right. Clamping can hide that drift: it doesn't fix it.
+   */
   counts(): { storedBytes: number; teamBytes: Record<string, number> } {
     const teamBytes: Record<string, number> = {};
     for (const [team, bytes] of Object.entries(this.#teams)) if (bytes > 0) teamBytes[team] = bytes;
-    return { storedBytes: this.#stored, teamBytes };
+    return { storedBytes: Math.max(0, this.#stored), teamBytes };
   }
 
   into(meta: StoredMeta): StoredMeta {
-    if (!this.#active) return meta;
-    return { ...meta, bytesBuilt: true, ...this.counts() };
+    return this.#active ? withBytes(meta, this.counts()) : meta;
   }
 
   #add({ bytes, team }: Measure, sign: 1 | -1): void {
@@ -159,7 +185,7 @@ export class RecordView {
 }
 
 /** The sizes in `meta`, or `undefined` until they are built. */
-export function bytesOf(meta: StoredMeta | undefined): ReplicaBytes | undefined {
-  if (meta?.bytesBuilt !== true) return undefined;
+export function bytesOf(meta: StoredMeta | undefined, rules: ByteRules): ReplicaBytes | undefined {
+  if (!rules.sized || meta?.bytesBuilt !== true) return undefined;
   return { storedBytes: meta.storedBytes ?? 0, teamBytes: meta.teamBytes ?? {} };
 }

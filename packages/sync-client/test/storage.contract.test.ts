@@ -1,5 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { PendingRecord, QueueClaim, StoredChange, SyncStorage } from '../src/storage/types.js';
+import type {
+  IssueShape,
+  PendingRecord,
+  QueueClaim,
+  StoredChange,
+  SyncStorage,
+} from '../src/storage/types.js';
 import { QueueFencedError, StorageFencedError } from '../src/storage/types.js';
 import { debugRow, id, noteRow } from './support/models.js';
 import { BACKENDS, closePorts, uniqueName } from './support/storage.js';
@@ -764,5 +770,169 @@ describe.each(BACKENDS)('$name content storage', (backend) => {
     expect(await storage.readHydrated()).toEqual([]);
     expect(await content(storage, 1)).toEqual({ hydrated: false, rows: [] });
     await storage.close();
+  });
+});
+
+// PLAN-021 S10: replica sizes. The byte counts below are written out by hand from the row's JSON
+// (one byte per character except where noted), so the test does not check the counting code
+// against itself. Rows use one-character ids and a one-character team so the counts stay readable.
+describe.each(BACKENDS)('$name storage, replica size contract', (backend) => {
+  const SIZE_MODELS = ['Task', 'TaskPart', 'Other'];
+  const SHAPE: IssueShape = {
+    issue: 'Task',
+    children: [{ model: 'TaskPart', field: 'issueId' }],
+    content: [],
+  };
+  type Row = { id: string; [field: string]: unknown };
+  /** `{"id":"a","teamId":"t","groups":["team:t"]}` is 43 bytes. */
+  const row = (rowId: string, extra: Record<string, unknown> = {}): Row => ({
+    id: rowId,
+    teamId: 't',
+    groups: ['team:t'],
+    ...extra,
+  });
+  const record = (model: string, r: Row) => ({ model, row: r, archived: false });
+  const T = 't';
+
+  async function open() {
+    const storage = await backend.open(uniqueName(), SIZE_MODELS, [], SHAPE);
+    const generation = await storage.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    return { storage, generation };
+  }
+  const sizes = (storage: SyncStorage) => storage.readBytes();
+  /** An independent recount: the stored rows measured with a TextEncoder. */
+  async function recount(storage: SyncStorage) {
+    let stored = 0;
+    const teams: Record<string, number> = {};
+    for (const model of SIZE_MODELS) {
+      const page = await storage.readRows(model, undefined, 1000);
+      for (const { row: r } of page.rows) {
+        const bytes = new TextEncoder().encode(JSON.stringify(r)).length;
+        stored += bytes;
+        const groups = r['groups'];
+        const team = r['teamId'];
+        const inTeam =
+          model !== 'Other' &&
+          typeof team === 'string' &&
+          (!Array.isArray(groups) || groups.includes(`team:${team}`));
+        if (inTeam) teams[team] = (teams[team] ?? 0) + bytes;
+      }
+    }
+    return { storedBytes: stored, teamBytes: teams };
+  }
+
+  it('measures rows by hand-counted UTF-8 JSON bytes', async () => {
+    const { storage, generation } = await open();
+    await storage.writeBootstrapRows(generation, [
+      record('Task', row('a')), // 43
+      record('Task', row('b', { title: 'é' })), // 43 + 13: `,"title":"é"` with é as 2 bytes
+      record('Task', row('c', { title: '🚀' })), // 43 + 15: the emoji is 4 bytes
+      record('Task', row('d', { title: '\uD800' })), // 43 + 17: a lone surrogate is escaped, `"\ud800"`
+      record('Task', { id: 'e', teamId: T }), // 23: `{"id":"e","teamId":"t"}`, no groups
+      record('Task', row('f', { note: undefined })), // 43: an undefined field is not in the JSON
+      record('Task', { id: 'u', teamId: T, groups: ['user:m'] }), // 43, in the total only
+      record('Other', { id: 'o', n: 1 }), // 16: `{"id":"o","n":1}`
+    ]);
+    // Team t: 43 + 56 + 58 + 60 + 23 + 43 = 283. Total: 283 + 43 + 16 = 342.
+    expect(await sizes(storage)).toEqual({ storedBytes: 342, teamBytes: { [T]: 283 } });
+    expect(await recount(storage)).toEqual({ storedBytes: 342, teamBytes: { [T]: 283 } });
+  });
+
+  it('counts rows sent again, and a row twice in one chunk, once', async () => {
+    const { storage, generation } = await open();
+    const chunk = [record('Task', row('a')), record('Task', row('b'))];
+    await storage.writeBootstrapRows(generation, chunk);
+    await storage.writeBootstrapRows(generation, chunk);
+    expect(await sizes(storage)).toEqual({ storedBytes: 86, teamBytes: { [T]: 86 } });
+    await storage.writeBootstrapRows(generation, [
+      record('Task', row('c')),
+      record('Task', row('c', { title: 'é' })),
+    ]);
+    // `c` counts as its last copy, 56: 86 + 56.
+    expect(await sizes(storage)).toEqual({ storedBytes: 142, teamBytes: { [T]: 142 } });
+  });
+
+  it('replaces and deletes by the size of the stored row, and drops an entry that reaches zero', async () => {
+    const { storage, generation } = await open();
+    await storage.writeBootstrapRows(generation, [record('Task', row('a'))]);
+    await storage.applyChanges(
+      generation,
+      [{ kind: 'upsert', model: 'Task', version: 11, row: row('a', { title: 'é' }) }],
+      11,
+    );
+    expect(await sizes(storage)).toEqual({ storedBytes: 56, teamBytes: { [T]: 56 } });
+    await storage.applyChanges(
+      generation,
+      [{ kind: 'delete', model: 'Task', version: 12, id: 'a' }],
+      12,
+    );
+    expect(await sizes(storage)).toEqual({ storedBytes: 0, teamBytes: {} });
+  });
+
+  it('keeps sizes untouched when a write names another generation', async () => {
+    const { storage, generation } = await open();
+    await storage.writeBootstrapRows(generation, [record('Task', row('a'))]);
+    await expect(
+      storage.applyChanges(
+        'elsewhere',
+        [{ kind: 'upsert', model: 'Task', version: 11, row: row('b') }],
+        11,
+      ),
+    ).rejects.toBeInstanceOf(StorageFencedError);
+    await expect(
+      storage.writePartialRows('elsewhere', {
+        shape: SHAPE,
+        teams: [T],
+        version: 11,
+        through: 11,
+        rows: [record('Task', row('b'))],
+      }),
+    ).rejects.toBeInstanceOf(StorageFencedError);
+    await expect(
+      storage.removeTeamRows('elsewhere', { shape: SHAPE, teams: [T], keep: [] }),
+    ).rejects.toBeInstanceOf(StorageFencedError);
+    expect(await sizes(storage)).toEqual({ storedBytes: 43, teamBytes: { [T]: 43 } });
+    expect((await storage.readRows('Task', undefined, 10)).rows).toHaveLength(1);
+  });
+
+  it('leaves rows and sizes as they were when a row in the write cannot be measured', async () => {
+    const { storage, generation } = await open();
+    await storage.writeBootstrapRows(generation, [record('Task', row('a'))]);
+    const cyclic = row('x');
+    cyclic['self'] = cyclic;
+    const unchanged = async () => {
+      expect(await sizes(storage)).toEqual({ storedBytes: 43, teamBytes: { [T]: 43 } });
+      const ids = (await storage.readRows('Task', undefined, 10)).rows.map((r) => r.row.id);
+      expect(ids).toEqual(['a']);
+    };
+    await expect(
+      storage.writeBootstrapRows(generation, [record('Task', row('b')), record('Task', cyclic)]),
+    ).rejects.toThrow();
+    await unchanged();
+    await expect(
+      storage.applyChanges(
+        generation,
+        [
+          { kind: 'upsert', model: 'Task', version: 11, row: row('b') },
+          { kind: 'upsert', model: 'Task', version: 11, row: cyclic },
+        ],
+        11,
+      ),
+    ).rejects.toThrow();
+    await unchanged();
+    await expect(
+      storage.writePartialRows(generation, {
+        shape: SHAPE,
+        teams: [T],
+        version: 12,
+        through: 12,
+        rows: [record('Task', row('b')), record('Task', cyclic)],
+      }),
+    ).rejects.toThrow();
+    await unchanged();
   });
 });

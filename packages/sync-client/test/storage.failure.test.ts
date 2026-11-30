@@ -43,6 +43,7 @@ const MODELS = ['DebugItem'];
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('storage worker failures', () => {
@@ -122,5 +123,132 @@ describe('a worker that cannot run', () => {
     });
     expect(storage.kind).toBe('indexeddb');
     await storage.close();
+  });
+});
+
+// PLAN-021 S10: a write that fails inside IndexedDB (a full disk, an aborted transaction) leaves
+// the rows and the sizes as they were, because both are in one transaction.
+describe('replica sizes when an IndexedDB write fails', () => {
+  const SIZE_MODELS = ['Task'];
+  const SHAPE = { issue: 'Task', children: [], content: [] };
+  const row = (n: string) => ({ id: n, teamId: 't', groups: ['team:t'] });
+
+  async function seeded() {
+    const storage = await IndexedDbStorage.open(uniqueName(), SIZE_MODELS, [], SHAPE);
+    const generation = await storage.beginBootstrap({
+      schemaHash: 'a'.repeat(64),
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    await storage.writeBootstrapRows(generation, [
+      { model: 'Task', row: row('a'), archived: false },
+    ]);
+    return { storage, generation };
+  }
+  const unchanged = async (storage: IndexedDbStorage) => {
+    // `{"id":"a","teamId":"t","groups":["team:t"]}` is 43 bytes.
+    expect(await storage.readBytes()).toEqual({ storedBytes: 43, teamBytes: { t: 43 } });
+    expect((await storage.readRows('Task', undefined, 10)).rows.map((r) => r.row.id)).toEqual([
+      'a',
+    ]);
+  };
+
+  /** Make the `nth` `put` into the Task store fail, as `how` says. */
+  function failPut(nth: number, how: (store: IDBObjectStore) => void) {
+    const original: unknown = Object.getOwnPropertyDescriptor(
+      IDBObjectStore.prototype,
+      'put',
+    )?.value;
+    if (typeof original !== 'function') throw new Error('IDBObjectStore.put is missing');
+    let seen = 0;
+    return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'row:Task') {
+        seen += 1;
+        if (seen === nth) how(this);
+      }
+      return Reflect.apply(original, this, [value, key]) as IDBRequest<IDBValidKey>;
+    });
+  }
+  const full = () => {
+    throw new DOMException('The disk is full.', 'QuotaExceededError');
+  };
+  const abort = (store: IDBObjectStore) => {
+    store.transaction.abort();
+  };
+
+  it.each([
+    ['a full disk', full],
+    ['an aborted transaction', abort],
+  ])('keeps rows and sizes whole through %s in a bootstrap chunk', async (_label, how) => {
+    const { storage, generation } = await seeded();
+    failPut(2, how);
+    await expect(
+      storage.writeBootstrapRows(generation, [
+        { model: 'Task', row: row('b'), archived: false },
+        { model: 'Task', row: row('c'), archived: false },
+      ]),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    await unchanged(storage);
+  });
+
+  it.each([
+    ['a full disk', full],
+    ['an aborted transaction', abort],
+  ])('keeps rows and sizes whole through %s in a delta', async (_label, how) => {
+    const { storage, generation } = await seeded();
+    failPut(2, how);
+    await expect(
+      storage.applyChanges(
+        generation,
+        [
+          { kind: 'upsert', model: 'Task', version: 11, row: row('b') },
+          { kind: 'upsert', model: 'Task', version: 11, row: row('c') },
+        ],
+        11,
+      ),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    await unchanged(storage);
+    expect((await storage.readMeta())?.lastSyncId).toBe(10);
+  });
+
+  it('keeps rows and sizes whole through a full disk in a partial write and a removal', async () => {
+    const { storage, generation } = await seeded();
+    failPut(1, full);
+    await expect(
+      storage.writePartialRows(generation, {
+        shape: SHAPE,
+        teams: ['t'],
+        version: 11,
+        through: 11,
+        rows: [{ model: 'Task', row: row('b'), archived: false }],
+      }),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    await unchanged(storage);
+    // The meta put of a removal fails after the delete: the row stays and so do the sizes.
+    const original: unknown = Object.getOwnPropertyDescriptor(
+      IDBObjectStore.prototype,
+      'put',
+    )?.value;
+    if (typeof original !== 'function') throw new Error('IDBObjectStore.put is missing');
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'meta') full();
+      return Reflect.apply(original, this, [value, key]) as IDBRequest<IDBValidKey>;
+    });
+    await expect(
+      storage.removeTeamRows(generation, { shape: SHAPE, teams: ['t'], keep: [] }),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    await unchanged(storage);
   });
 });

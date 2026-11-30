@@ -1,5 +1,6 @@
 // PLAN-021 S10, SPEC-021 AC-43 and E54: which teams another tab holds, read from a lock snapshot.
 import { describe, expect, it } from 'vitest';
+import type { ReplicaLocks } from '../src/locks.js';
 import { holdShared, teamLockName, teamsHeldElsewhere, tryHold } from '../src/locks.js';
 import { FakeLocks } from './support/locks.js';
 
@@ -79,5 +80,44 @@ describe('teams held elsewhere', () => {
       ): Promise<T> => callback({}),
     };
     expect(await teamsHeldElsewhere(bare, REPLICA, [A], new Set())).toBeUndefined();
+  });
+
+  /** Locks whose `query` answers `answer` (which may be anything a browser or a double returns). */
+  const answering = (answer: () => unknown): ReplicaLocks => ({
+    request: <T>(_name: string, _options: unknown, callback: (lock: unknown) => Promise<T>) =>
+      callback({}),
+    query: answer as ReplicaLocks['query'],
+  });
+
+  it.each([
+    ['an empty answer', () => Promise.resolve({})],
+    ['held: null', () => Promise.resolve({ held: null })],
+    ['held that is a string', () => Promise.resolve({ held: 'team-a' })],
+    ['held that is an object', () => Promise.resolve({ held: { name: 'x' } })],
+    ['an answer that is null', () => Promise.resolve(null)],
+    ['an entry that is null', () => Promise.resolve({ held: [null] })],
+    ['an entry without a name', () => Promise.resolve({ held: [{ mode: 'shared' }] })],
+    ['an entry whose name is not text', () => Promise.resolve({ held: [{ name: 7 }] })],
+    [
+      'a query that throws at once',
+      () => {
+        throw new Error('Locks are not readable.');
+      },
+    ],
+    ['a query that rejects', () => Promise.reject(new Error('Locks are not readable.'))],
+  ])('answers unknown, never free, for %s', async (_label, answer) => {
+    const held = await teamsHeldElsewhere(answering(answer), REPLICA, [A, B], new Set());
+    expect(held).toBeUndefined();
+  });
+
+  it('reads a readable answer next to unreadable ones as before', async () => {
+    const name = teamLockName(REPLICA, A);
+    const held = await teamsHeldElsewhere(
+      answering(() => Promise.resolve({ held: [{ name }, { name: 'other', mode: 'shared' }] })),
+      REPLICA,
+      [A, B],
+      new Set(),
+    );
+    expect(held).toEqual(new Set([A]));
   });
 });

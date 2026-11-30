@@ -6,6 +6,7 @@ import { openDB } from 'idb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { byteRules, countBytes } from '../src/storage/bytes-plan.js';
 import { IndexedDbStorage } from '../src/storage/indexeddb.js';
+import { MemoryStorage } from '../src/storage/memory.js';
 import type { IssueShape, StoredChange, StoredRecord } from '../src/storage/types.js';
 import { PROPERTY_SEED, propertyParameters } from './support/fc.js';
 import { id } from './support/models.js';
@@ -267,5 +268,89 @@ describe('two tabs writing one replica', () => {
       ),
       propertyParameters({ seed: PROPERTY_SEED, numRuns: 60 }),
     );
+  });
+});
+
+describe('what the build counts and when it refuses', () => {
+  it('skips content rows, as the writers do', async () => {
+    const name = uniqueName();
+    const { storage, generation } = await bootstrapped(name);
+    await storage.writeContent(generation, {
+      parents: [id(1)],
+      rows: [
+        { model: 'TaskNote', row: { id: id(21), issueId: id(1), body: 'a note' }, archived: false },
+      ],
+      version: 11,
+      openedAt: 1,
+      replay: [],
+    });
+    const expected = await storage.readBytes();
+    await storage.close();
+    await withoutMarker(name);
+    const old = await open(name);
+    expect(await old.buildBytes()).toBe(true);
+    expect(await old.readBytes()).toEqual(expected);
+  });
+
+  it('reports not built, and writes nothing, for a meta it cannot read', async () => {
+    const name = uniqueName();
+    const { storage } = await bootstrapped(name);
+    await storage.close();
+    const db = await openDB(name);
+    await db.put('meta', { unexpected: true }, 'meta');
+    db.close();
+    const broken = await open(name);
+    expect(await broken.buildBytes()).toBe(false);
+    expect(await broken.readBytes()).toBeUndefined();
+    const raw = await openDB(name);
+    expect(await raw.get('meta', 'meta')).toEqual({ unexpected: true });
+    raw.close();
+  });
+
+  it('never claims sizes for a storage opened without an issue shape', async () => {
+    const name = uniqueName();
+    const storage = await IndexedDbStorage.open(name, MODELS, CONTENT);
+    const generation = await storage.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    await storage.writeBootstrapRows(generation, ROWS);
+    expect(await storage.buildBytes()).toBe(false);
+    expect(await storage.readBytes()).toBeUndefined();
+    expect((await storage.readMeta())?.bytesBuilt).toBeUndefined();
+    const memory = new MemoryStorage(MODELS, CONTENT);
+    const memoryGeneration = await memory.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    await memory.writeBootstrapRows(memoryGeneration, ROWS);
+    expect(await memory.buildBytes()).toBe(false);
+    expect(await memory.readBytes()).toBeUndefined();
+  });
+
+  it('never saves a negative figure when rows changed without their sizes', async () => {
+    const name = uniqueName();
+    const { storage, generation } = await bootstrapped(name);
+    await storage.close();
+    // An older app version in another tab removed a row and left the sizes alone: make `meta`
+    // report less than the rows hold.
+    const db = await openDB(name);
+    const tx = db.transaction('meta', 'readwrite');
+    const stored: unknown = await tx.store.get('meta');
+    const meta = typeof stored === 'object' && stored !== null ? { ...stored } : {};
+    await tx.store.put({ ...meta, storedBytes: 1, teamBytes: { [TEAMS[0] ?? '']: 1 } }, 'meta');
+    await tx.done;
+    db.close();
+    const tab = await open(name);
+    await tab.applyChanges(
+      generation,
+      [{ kind: 'delete', model: 'Task', version: 11, id: id(1) }],
+      11,
+    );
+    const bytes = await tab.readBytes();
+    expect(bytes?.storedBytes).toBeGreaterThanOrEqual(0);
+    for (const size of Object.values(bytes?.teamBytes ?? {})) expect(size).toBeGreaterThan(0);
   });
 });
