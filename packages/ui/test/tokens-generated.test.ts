@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { OUTPUTS, duplicateNames, render } from '../scripts/build-tokens.js';
 import {
   CARD_CHIP_ROW_HEIGHT,
+  CARD_LABEL_MAX_WIDTH,
   CARD_ID_HEIGHT,
   CARD_INNER_WIDTH,
   CARD_LINE_HEIGHT,
@@ -95,6 +96,7 @@ describe('PLAN-020 S15 board tokens', () => {
     expect(px('board-card-id-height')).toBe(CARD_ID_HEIGHT);
     expect(px('board-card-line-height')).toBe(CARD_LINE_HEIGHT);
     expect(px('board-card-chip-height')).toBe(CARD_CHIP_ROW_HEIGHT);
+    expect(px('board-card-label-max-width')).toBe(CARD_LABEL_MAX_WIDTH);
     expect(px('board-card-min-height')).toBe(CARD_MIN_HEIGHT);
     expect(px('board-column-width') - 2 * 8 - 2 * px('board-card-padding')).toBe(CARD_INNER_WIDTH);
   });

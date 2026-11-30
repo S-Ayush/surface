@@ -107,6 +107,45 @@ export const States: Story = {
         { name: 'Focused', props: { ...full, focused: true } },
         { name: 'Selected', props: { ...full, identifier: 'ENG-43', selected: true } },
         { name: 'Pending', props: { ...full, identifier: 'ENG-…', pending: true } },
+        {
+          name: 'Overdue and off scale',
+          props: {
+            ...full,
+            identifier: 'ENG-44',
+            estimate: { label: '7', offScale: true },
+            dueDate: { label: 'Nov 1', overdue: true },
+          },
+        },
+      ]}
+    />
+  ),
+};
+
+/**
+ * Chips that do not fit two rows: status, three labels called "Customer-reported", a fourth label
+ * and an estimate. By the width rule the estimate is cut off. SPEC-020 §3.5 and §4.5 do not say
+ * what happens to such chips (undecided, PLAN-020 S15 "As built"), so nothing here asserts it.
+ */
+export const ChipsThatDoNotFit: Story = {
+  render: () => (
+    <Column
+      cards={[
+        {
+          name: 'Chips that do not fit',
+          props: {
+            identifier: 'ENG-6',
+            title: 'Five chips and a label too many',
+            status: full.status,
+            labels: [
+              { id: 'a', name: 'Customer-reported', color: 'red' },
+              { id: 'b', name: 'Customer-reported', color: 'blue' },
+              { id: 'c', name: 'Customer-reported', color: 'amber' },
+              { id: 'd', name: 'Web', color: 'teal' },
+            ],
+            estimate: { label: '3' },
+            assignee: full.assignee,
+          },
+        },
       ]}
     />
   ),

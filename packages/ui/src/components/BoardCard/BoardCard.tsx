@@ -1,5 +1,5 @@
 import { priorityLabel, type Priority, type StatusCategory } from '@surface/domain';
-import type { CSSProperties, MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import {
   cardHeight,
   CARD_MAX_LABELS,
@@ -50,22 +50,135 @@ export type BoardCardProps = {
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
 };
 
-/** The chips a card with these props draws, in order: the input of `cardHeight` (SPEC-020 §3.8). */
-export function boardCardChips(
+type ChipItem = {
+  readonly spec: ChipSpec;
+  /** What the card draws for this chip; `null` for a label past the third (it is in "+n"). */
+  readonly node: ReactNode;
+};
+
+/**
+ * The card's chips in one list, in SPEC-020 §3.8's order: priority, status, labels, estimate, due
+ * date, created, updated. The card draws this list and `cardHeight` counts its `spec`s, so the
+ * two cannot differ (SPEC-020 §4.5).
+ */
+function chipItems(
   props: Pick<
     BoardCardProps,
     'status' | 'priority' | 'labels' | 'estimate' | 'dueDate' | 'createdLabel' | 'updatedLabel'
   >,
-): ChipSpec[] {
-  const chips: ChipSpec[] = [];
-  if (props.status) chips.push({ kind: 'status' });
-  if (props.priority !== undefined && props.priority !== 0) chips.push({ kind: 'priority' });
-  for (const label of props.labels ?? []) chips.push({ kind: 'label', name: label.name });
-  if (props.estimate) chips.push({ kind: 'estimate' });
-  if (props.dueDate) chips.push({ kind: 'due' });
-  if (props.createdLabel !== undefined) chips.push({ kind: 'created' });
-  if (props.updatedLabel !== undefined) chips.push({ kind: 'updated' });
-  return chips;
+): ChipItem[] {
+  const { status, priority, labels = [], estimate, dueDate, createdLabel, updatedLabel } = props;
+  const items: ChipItem[] = [];
+  if (priority !== undefined && priority !== 0) {
+    items.push({
+      spec: { kind: 'priority' },
+      node: (
+        <PropertyPill
+          key="priority"
+          readOnly
+          className={styles.chip}
+          property="Priority"
+          value={priorityLabel(priority)}
+          iconOnly
+          icon={<PriorityIcon priority={priority} />}
+        />
+      ),
+    });
+  }
+  if (status) {
+    items.push({
+      spec: { kind: 'status' },
+      node: (
+        <PropertyPill
+          key="status"
+          readOnly
+          className={styles.chip}
+          property="Status"
+          value={status.name}
+          icon={<StatusIcon category={status.category} color={status.color} />}
+        />
+      ),
+    });
+  }
+  labels.forEach((label, index) => {
+    let node: ReactNode = null;
+    if (index < CARD_MAX_LABELS) {
+      node = (
+        <LabelChip key={label.id} className={styles.chip} name={label.name} color={label.color} />
+      );
+    } else if (index === CARD_MAX_LABELS) {
+      node = (
+        <span key="more" className={styles.overflow}>
+          {`+${labels.length - CARD_MAX_LABELS}`}
+        </span>
+      );
+    }
+    items.push({ spec: { kind: 'label', name: label.name }, node });
+  });
+  if (estimate) {
+    items.push({
+      spec: { kind: 'estimate' },
+      node: (
+        <PropertyPill
+          key="estimate"
+          readOnly
+          className={cx(styles.chip, estimate.offScale && styles.offScale)}
+          property="Estimate"
+          value={estimate.label}
+        />
+      ),
+    });
+  }
+  if (dueDate) {
+    items.push({
+      spec: { kind: 'due' },
+      node: (
+        <PropertyPill
+          key="due"
+          readOnly
+          className={cx(styles.chip, dueDate.overdue && styles.overdue)}
+          property="Due date"
+          // The visible text stays the date; the accessible value adds "overdue".
+          value={dueDate.overdue ? `${dueDate.label}, overdue` : dueDate.label}
+          valueContent={dueDate.label}
+        />
+      ),
+    });
+  }
+  if (createdLabel !== undefined) {
+    items.push({
+      spec: { kind: 'created' },
+      node: (
+        <PropertyPill
+          key="created"
+          readOnly
+          className={styles.chip}
+          property="Created"
+          value={createdLabel}
+        />
+      ),
+    });
+  }
+  if (updatedLabel !== undefined) {
+    items.push({
+      spec: { kind: 'updated' },
+      node: (
+        <PropertyPill
+          key="updated"
+          readOnly
+          className={styles.chip}
+          property="Updated"
+          value={updatedLabel}
+        />
+      ),
+    });
+  }
+  return items;
+}
+
+/** The chips a card with these props draws, in order: the input of `cardHeight` (SPEC-020 §3.8). */
+export function boardCardChips(props: Parameters<typeof chipItems>[0]): ChipSpec[] {
+  return chipItems(props).map((item) => item.spec);
 }
 
 /**
@@ -76,13 +189,6 @@ export function BoardCard(props: BoardCardProps) {
   const {
     identifier,
     title,
-    status,
-    priority,
-    labels = [],
-    estimate,
-    dueDate,
-    createdLabel,
-    updatedLabel,
     showIdentifier = true,
     assignee,
     pending = false,
@@ -97,11 +203,10 @@ export function BoardCard(props: BoardCardProps) {
     onContextMenu,
   } = props;
 
-  const chips = boardCardChips(props);
+  const items = chipItems(props);
+  const chips = items.map((item) => item.spec);
   const height = cardHeight({ title, chips });
   const rows = chipRowCount(chips);
-  const shownLabels = labels.slice(0, CARD_MAX_LABELS);
-  const hiddenLabels = labels.length - shownLabels.length;
   const cardStyle: CSSProperties & Record<`--${string}`, number> = {
     ...style,
     height,
@@ -134,70 +239,7 @@ export function BoardCard(props: BoardCardProps) {
           {assignee && <Avatar name={assignee.name} src={assignee.avatarUrl} size={20} />}
         </span>
       </div>
-      {rows > 0 && (
-        <div className={styles.chips}>
-          {status && (
-            <PropertyPill
-              readOnly
-              className={styles.chip}
-              property="Status"
-              value={status.name}
-              icon={<StatusIcon category={status.category} color={status.color} />}
-            />
-          )}
-          {priority !== undefined && priority !== 0 && (
-            <PropertyPill
-              readOnly
-              className={styles.chip}
-              property="Priority"
-              value={priorityLabel(priority)}
-              iconOnly
-              icon={<PriorityIcon priority={priority} />}
-            />
-          )}
-          {shownLabels.map((label) => (
-            <LabelChip
-              key={label.id}
-              className={styles.chip}
-              name={label.name}
-              color={label.color}
-            />
-          ))}
-          {hiddenLabels > 0 && <span className={styles.overflow}>{`+${hiddenLabels}`}</span>}
-          {estimate && (
-            <PropertyPill
-              readOnly
-              className={styles.chip}
-              property="Estimate"
-              value={estimate.label}
-            />
-          )}
-          {dueDate && (
-            <PropertyPill
-              readOnly
-              className={cx(styles.chip, dueDate.overdue && styles.overdue)}
-              property="Due date"
-              value={dueDate.label}
-            />
-          )}
-          {createdLabel !== undefined && (
-            <PropertyPill
-              readOnly
-              className={styles.chip}
-              property="Created"
-              value={createdLabel}
-            />
-          )}
-          {updatedLabel !== undefined && (
-            <PropertyPill
-              readOnly
-              className={styles.chip}
-              property="Updated"
-              value={updatedLabel}
-            />
-          )}
-        </div>
-      )}
+      {rows > 0 && <div className={styles.chips}>{items.map((item) => item.node)}</div>}
     </div>
   );
 }

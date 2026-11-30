@@ -121,6 +121,16 @@
   line-height: var(--board-card-chip-height);
 }
 
-.overdue {
+.chips .overdue {
   color: var(--danger);
+}
+
+/* A stored value the team's scale no longer allows (SPEC-010 §4.3), as in the list. */
+.chips .offScale {
+  color: var(--warning);
+  font-style: italic;
+}
+
+.root[data-pending] .identifier {
+  font-style: italic;
 }

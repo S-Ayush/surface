@@ -53,10 +53,13 @@ export const CHIP_WIDTH = {
 /** Measured: "Bug" 54.4, "Web" 57.7, a 17-letter name 141.8 (capped at the chip's max width of 120). */
 const LABEL_BASE = 38;
 const LABEL_PER_CHAR = 7;
-const LABEL_MAX = 120;
+/** The chip's `max-width` (`--board-card-label-max-width`). */
+export const CARD_LABEL_MAX_WIDTH = 120;
+/** The 4 px between chips (`--space-4`), folded into every chip width. */
+export const CHIP_GAP = 4;
 
 export function labelChipWidth(name: string): number {
-  return Math.min(LABEL_MAX, LABEL_BASE + LABEL_PER_CHAR * Array.from(name).length);
+  return Math.min(CARD_LABEL_MAX_WIDTH, LABEL_BASE + LABEL_PER_CHAR * Array.from(name).length);
 }
 
 /** Greedy word wrap over code points; a word longer than a line breaks at the limit. Empty is one line. */
@@ -85,22 +88,23 @@ export function wrapLines(text: string, charsPerLine: number): number {
   return lines;
 }
 
-/** The chips the card draws: the labels past the third become one overflow chip. */
-export function visibleChipWidths(chips: readonly ChipSpec[]): number[] {
+/**
+ * The widths the height rule sums (SPEC-020 §4.5 item 2). The card shows the first three labels in
+ * order, but the sum counts the three widest, so adding a chip anywhere never lowers it (AC-24):
+ * with the first three, a short label added in front could push a wide one into "+n". Any three
+ * labels the card shows are never wider than the three widest, so the card still fits its row
+ * count; the cost is a little slack (§3.5). More than three labels add one "+n" chip, always.
+ */
+export function chipWidthsForHeight(chips: readonly ChipSpec[]): number[] {
   const widths: number[] = [];
-  let labels = 0;
-  let hidden = 0;
+  const labels: number[] = [];
   for (const chip of chips) {
-    if (chip.kind !== 'label') {
-      widths.push(CHIP_WIDTH[chip.kind]);
-    } else if (labels < CARD_MAX_LABELS) {
-      labels += 1;
-      widths.push(labelChipWidth(chip.name) + 4);
-    } else {
-      hidden += 1;
-    }
+    if (chip.kind === 'label') labels.push(labelChipWidth(chip.name) + CHIP_GAP);
+    else widths.push(CHIP_WIDTH[chip.kind]);
   }
-  if (hidden > 0) widths.push(CHIP_WIDTH.overflow);
+  labels.sort((a, b) => b - a);
+  widths.push(...labels.slice(0, CARD_MAX_LABELS));
+  if (labels.length > CARD_MAX_LABELS) widths.push(CHIP_WIDTH.overflow);
   return widths;
 }
 
@@ -110,7 +114,7 @@ export function titleLineCount(title: string): number {
 
 export function chipRowCount(chips: readonly ChipSpec[]): number {
   if (chips.length === 0) return 0;
-  const sum = visibleChipWidths(chips).reduce((total, width) => total + width, 0);
+  const sum = chipWidthsForHeight(chips).reduce((total, width) => total + width, 0);
   return Math.min(CARD_MAX_CHIP_ROWS, Math.max(1, Math.ceil(sum / CARD_INNER_WIDTH)));
 }
 

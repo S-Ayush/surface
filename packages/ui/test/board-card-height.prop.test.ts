@@ -59,12 +59,21 @@ describe('cardHeight properties', () => {
     );
   });
 
-  it('never gives a smaller height when a chip is added', () => {
+  it('does not depend on the order of the chips', () => {
+    fc.assert(
+      fc.property(title, chips, (t, c) => {
+        expect(cardHeight({ title: t, chips: [...c].reverse() })).toBe(
+          cardHeight({ title: t, chips: c }),
+        );
+      }),
+      propertyParameters(PARAMS),
+    );
+  });
+
+  it('never gives a smaller height when any chip is added at any position (AC-24)', () => {
     fc.assert(
       fc.property(title, chips, chip, fc.nat(), (t, c, added, at) => {
-        // A label goes last: a label inserted before others can push a wide one into "+n", which
-        // is narrower (the card renders in this order, SPEC-020 §3.8).
-        const index = added.kind === 'label' ? c.length : at % (c.length + 1);
+        const index = at % (c.length + 1);
         const more = [...c.slice(0, index), added, ...c.slice(index)];
         expect(cardHeight({ title: t, chips: more })).toBeGreaterThanOrEqual(
           cardHeight({ title: t, chips: c }),

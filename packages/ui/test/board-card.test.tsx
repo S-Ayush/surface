@@ -105,6 +105,58 @@ describe('BoardCard fields follow the display properties (AC-16)', () => {
   });
 });
 
+describe('BoardCard chip order (SPEC-020 §3.8)', () => {
+  const everyChip = {
+    status,
+    priority: 2,
+    labels,
+    estimate: { label: '5' },
+    dueDate: { label: 'Dec 3' },
+    createdLabel: 'Nov 6',
+    updatedLabel: 'Nov 30',
+  } as const;
+
+  it('lists the chips as priority, status, labels, estimate, due date, created, updated', () => {
+    expect(boardCardChips(everyChip).map((chip) => chip.kind)).toEqual([
+      'priority',
+      'status',
+      'label',
+      'label',
+      'label',
+      'label',
+      'label',
+      'estimate',
+      'due',
+      'created',
+      'updated',
+    ]);
+  });
+
+  it('draws the chips in the order cardHeight counts them', () => {
+    const html = render(everyChip);
+    const at = [
+      'Priority: High',
+      'Status: Todo',
+      'Bug',
+      'Web',
+      'API',
+      '+2',
+      'Estimate: 5',
+      'Due date: Dec 3',
+      'Created: Nov 6',
+      'Updated: Nov 30',
+    ].map((text) => html.indexOf(text));
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it('says "overdue" to screen readers, and shows only the date', () => {
+    const html = render({ dueDate: { label: 'Nov 1', overdue: true } });
+    expect(html).toContain('Due date: Nov 1, overdue');
+    expect(render({ dueDate: { label: 'Nov 1' } })).not.toContain('overdue');
+  });
+});
+
 describe('BoardCard states and role', () => {
   it('marks focus, selection and pending, and takes its option role from the column', () => {
     const html = render({

@@ -4,7 +4,9 @@ import {
   CARD_MAX_HEIGHT,
   CARD_MIN_HEIGHT,
   cardHeight,
+  CHIP_WIDTH,
   chipRowCount,
+  chipWidthsForHeight,
   wrapLines,
   type ChipSpec,
 } from '../src/board-card-height.js';
@@ -69,6 +71,37 @@ describe('cardHeight', () => {
     const base = cardHeight({ title: 't', chips: three });
     expect(cardHeight({ title: 't', chips: thirty })).toBeLessThanOrEqual(CARD_MAX_HEIGHT);
     expect(cardHeight({ title: 't', chips: thirty })).toBeGreaterThanOrEqual(base);
+  });
+
+  it('does not lower the height when a short label is added in front of a wide one (AC-24)', () => {
+    // The reviewer's example. Counting the first three labels, the new label pushes the wide one
+    // into "+n" and the sum drops to one row; counting the three widest, it cannot.
+    const label = (name: string): ChipSpec => ({ kind: 'label', name });
+    const before: ChipSpec[] = [
+      label('Bug'),
+      label('Bug'),
+      label('Customer-reported'),
+      { kind: 'estimate' },
+    ];
+    const after: ChipSpec[] = [label('a'), ...before];
+    expect(chipRowCount(before)).toBe(2);
+    expect(chipRowCount(after)).toBe(2);
+    expect(cardHeight({ title: 't', chips: after })).toBeGreaterThanOrEqual(
+      cardHeight({ title: 't', chips: before }),
+    );
+  });
+
+  it('counts a fourth label as one "+n" chip and sums the three widest labels', () => {
+    const label = (name: string): ChipSpec => ({ kind: 'label', name });
+    const widths = chipWidthsForHeight([
+      label('a'),
+      label('Customer-reported'),
+      label('b'),
+      label('c'),
+    ]);
+    expect(widths).toHaveLength(4);
+    expect(widths.at(-1)).toBe(CHIP_WIDTH.overflow);
+    expect(chipWidthsForHeight([label('a'), label('b'), label('c')])).toHaveLength(3);
   });
 
   it('stays within the bounds for a very long label name', () => {
