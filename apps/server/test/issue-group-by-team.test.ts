@@ -5,8 +5,9 @@
 //
 // SQL expectations checked by reading Drizzle 0.45.4 (`pg-core/dialect.js`, `sql/expressions/
 // conditions.js`) and `list-model.ts`: ` where `, ` group by `, ` limit ` and ` and ` are lower case;
-// a single-table select writes the columns of a `sql` field without their table; `inArray(col, [])`
-// is `false`; `arrayOverlaps` binds a text[] literal like `{"workspace","user:…"}`.
+// `buildSelection` drops the table only for a column that is a top-level chunk of a `sql` field, and
+// here the grouping's `key` and `label` are nested `sql` values, so the column stays qualified
+// (`"issues"."team_id"::text`); `inArray(col, [])` is `false`; `arrayOverlaps` binds a text[] literal like `{"workspace","user:…"}`.
 import type { Actor } from '@surface/domain';
 import { ISSUE_GROUP_LIMIT, issueCount, issueGroupBy, issueList } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
@@ -76,9 +77,9 @@ describe('issue.groupBy by team', () => {
 
   it('keys on the team id and names it from a subquery that applies the actor’s groups', async () => {
     const { select } = await groupAs(MEMBER);
-    expect(select.text).toMatch(/(?:"issues"\.)?"team_id"::text/);
+    expect(select.text).toContain('"issues"."team_id"::text');
     expect(select.text).toMatch(
-      /FROM teams t\s+WHERE t\.id = (?:"issues"\.)?"team_id" AND t\.sync_groups && \$\d+::text\[\]/,
+      /FROM teams t\s+WHERE t\.id = "issues"\."team_id" AND t\.sync_groups && \$\d+::text\[\]/,
     );
     // The subquery's groups are a raw array (`sql.param`); the rows' visibility is a text[] literal.
     const raw = select.params.filter(Array.isArray);

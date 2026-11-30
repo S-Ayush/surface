@@ -25,10 +25,12 @@
 // `and(present, live, scoped, filtered, narrowed ?? visible)`. Only a request that SENDS `scope`
 // changes (without one, `visible` still applies), so only these tests should fail, for each of
 // the four actors: "only narrows…", "pages with the same cursors…", "treats negation like the
-// control…", "counts the same through issue.count and issue.list"; plus "an API key limited to no
-// team … lists, counts and groups nothing", and the property. These should still pass (the
-// deactivated creator's test too: ENG is visible to those actors anyway): the SEC id and name tests, the bad filter/scope order, the
-// 8 level and 200 node tests, `issue.groupBy` (no `scope`) and the SEC member's control. Nobody
+// control…", and only the SECOND check of "counts the same through issue.count and issue.list"
+// (the first compares two reads that both send the same `scope`, so both would change alike);
+// plus "an API key limited to no team … lists, counts and groups nothing" for its list and count
+// parts only (its groupBy part would not fail: groupBy takes no `scope`), and the property.
+// These should still pass (the deactivated creator's test too: ENG is visible to those actors
+// anyway): the SEC id and name tests, the bad filter/scope order, the 8 level and 200 node tests, `issue.groupBy` (no `scope`) and the SEC member's control. Nobody
 // has run this, so it is a prediction, not a result.
 import { randomUUID } from 'node:crypto';
 import { filterIssues, type Actor, type Filter } from '@surface/domain';

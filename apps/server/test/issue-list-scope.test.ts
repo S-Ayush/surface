@@ -154,12 +154,14 @@ describe('issue.list scope', () => {
   it('keeps visibility when scope names a private team in an or, and never lifts it', async () => {
     const scope: Filter = { or: [priority(1), team(PRIVATE_TEAM)] };
     const { select } = await listAs(MEMBER, { scope });
-    const where = whereOf(select);
-    // The where is `((visibility) and … and (a OR b))`: visibility first, the OR inside its own parens.
-    expect(positionOf(where, '"issues"."sync_groups" && $')).toBeLessThan(
-      positionOf(where, ' OR '),
+    // The whole where, as Drizzle and `compileNode` write it: one and(...) of visibility, not
+    // deleted, not archived and the scope's own parenthesised OR. `or(visible, narrowed)` or a scope
+    // that replaced visibility would give a different text and fail here.
+    expect(whereOf(select)).toMatch(
+      /^ where \("issues"\."sync_groups" && \$1 and "issues"\."deleted_at" is null and "issues"\."archived_at" is null and \("issues"\."priority" = \$2::numeric OR "issues"\."team_id" = \$3::uuid\)\) order by /,
     );
-    expect(positionOf(where, ' OR ')).toBeGreaterThan(positionOf(where, ' and '));
+    expect(select.params[1]).toBe(1);
+    expect(select.params[2]).toBe(PRIVATE_TEAM);
     expect(select.params).toContain(PRIVATE_TEAM);
     // The same visibility parameter as a list without scope.
     const plain = await listAs(MEMBER);
