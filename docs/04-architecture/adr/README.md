@@ -9,7 +9,7 @@
 | [0005](0005-api-surface.md) | API surface |
 | [0006](0006-postgres-drizzle.md) | PostgreSQL + Drizzle |
 | [0007](0007-auth.md) | Authentication |
-| [0008](0008-search.md) | Search |
+| [0008](0008-search.md) | Search (superseded by 0031) |
 | [0009](0009-editor-tiptap.md) | Rich text editor |
 | [0010](0010-jobs-pg-boss.md) | Background jobs (queue list superseded by 0024) |
 | [0011](0011-operation-registry.md) | Operation Registry |
@@ -21,12 +21,17 @@
 | [0017](0017-sync-react-package.md) | Where the sync inspector and UI hooks live (`@surface/sync-react`) |
 | [0018](0018-offline-start.md) | Opening the app while the server can't be reached (remembered session) |
 | [0019](0019-offline-app-cache.md) | Keeping the app's own files in the browser (offline app cache) |
-| [0020](0020-partial-issue-sync.md) | Partial issue sync: your teams up front, other issues on demand (supersedes the full-metadata clause of 0002) |
+| [0020](0020-partial-issue-sync.md) | Partial issue sync: your teams up front, other issues on demand (supersedes the full-metadata clause of 0002; the on-demand team limit superseded in part by 0028) |
 | [0021](0021-issue-files.md) | Issue files: claiming, background previews and the byte protocol (supersedes 0014) |
 | [0022](0022-purge-content-unlogged.md) | Purging an issue logs no `D` for its content rows (exception to architecture rule 2) |
 | [0023](0023-document-migration-unlogged.md) | Document schema migrations rewrite synced rows without logging them (exception to architecture rule 2) |
 | [0024](0024-job-queues.md) | Job queue names and the M1 queues (supersedes the queue list of 0010) |
 | [0025](0025-opaque-draft-ids.md) | Opaque ids in draft operations (exception to registry rule 4) |
 | [0026](0026-open-source-mit.md) | Surface is open source under MIT |
+| [0027](0027-shared-manual-order.md) | Shared manual order of issues (`position` on `issue.update`, key limit and re-spacing) |
+| [0028](0028-views-pin-teams.md) | Views pin the teams they show (partly supersedes the on-demand team limit of 0020) |
+| [0029](0029-bulk-issue-operations.md) | Bulk issue operations with per-issue outcomes |
+| [0030](0030-undo-redo-inverse-operations.md) | Undo and redo as inverse operations |
+| [0031](0031-search-partial-replica.md) | Search across a partial replica (supersedes 0008) |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.
