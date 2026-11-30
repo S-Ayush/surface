@@ -1,6 +1,6 @@
 # Surface: Product Requirements Document (PRD)
 
-Status: **Draft v0.1**  ·  Date: 2026-11-06  ·  Inputs: [`VISION.md`](../01-vision/VISION.md), [`linear-product-map.md`](../00-research/linear-product-map.md), [`METHODOLOGY.md`](../METHODOLOGY.md)
+Status: **Draft v0.1**  ·  Date: 2026-11-06 (M2 gate changes: 2026-11-30)  ·  Inputs: [`VISION.md`](../01-vision/VISION.md), [`linear-product-map.md`](../00-research/linear-product-map.md), [`METHODOLOGY.md`](../METHODOLOGY.md)
 Next: Domain model (`03-domain/`), then feature specs (`06-specs/`).
 
 ---
@@ -92,7 +92,7 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 | FR-AUTH-07 | Sessions in secure, HTTP-only cookies. Users can see and revoke their own sessions. | v1 | Must | M0 |
 | FR-AUTH-08 | Login rate limiting and temporary lockout after repeated failures | v1 | Must | M0 |
 | FR-AUTH-09 | Profile: name, display name, avatar, timezone | v1 | Must | M0 |
-| FR-AUTH-10 | Preferences: theme (light / dark / system), default home view, font size | v1 | Should | M2 |
+| FR-AUTH-10 | Preferences: theme (light / dark / system), default home view, font size. Theme, font size and a home view shipped in M0; M2 adds the home choices All issues and Active issues next to My issues ([SPEC-023](../06-specs/SPEC-023-search-navigation.md) §3.10) | v1 | Should | M0, M2 |
 | FR-AUTH-11 | Two-factor authentication (TOTP) | v2 | — | — |
 | FR-AUTH-12 | SSO / SAML / OIDC / SCIM | **Never** | — | — |
 
@@ -108,7 +108,7 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 | FR-MEM-01 | Two roles: **Admin** (workspace settings, members, teams, API/MCP settings, audit log) and **Member** (everything else) | v1 | Must | M0 |
 | FR-MEM-02 | Admins can promote or demote members. There must always be at least one Admin. | v1 | Must | M0 |
 | FR-MEM-03 | Deactivate and reactivate users. Their issues and history keep their name, and they stop counting in assignee pickers. | v1 | Must | M7 |
-| FR-MEM-04 | Members directory with each member's teams and their assigned and created issues | v1 | Should | M2 |
+| FR-MEM-04 | Members directory (`/members`) with each member's teams, and a profile per member (`/profiles/:username`) with their assigned and created issues ([SPEC-023](../06-specs/SPEC-023-search-navigation.md) §3.7) | v1 | Should | M2 |
 | FR-MEM-05 | Guest role | **Never** | — | — |
 
 ### 5.4 Teams: `FR-TEAM` (M0, M1, M7)
@@ -161,7 +161,7 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 | FR-ISS-10 | **Soft delete** to "Recently deleted": an issue can be restored for 30 days, then it is purged. Admins can delete permanently. Archive is automatic only (FR-WF-09). Archived issues are listed in the team's archive and can be restored; they become searchable with global search in M2. | v1 | Must | M1 |
 | FR-ISS-11 | Drafts saved on the server and synced to all devices, with a Drafts page | v1 | Must | M1 |
 | FR-ISS-12 | ~~Saved drafts synced across devices~~ Merged into FR-ISS-11 (M1, SPEC-012) | — | — | — |
-| FR-ISS-13 | Pre-filled create URL (`/new?team=ENG&title=…&priority=high&assignee=me`) | v1 | Could | M2 |
+| FR-ISS-13 | Pre-filled create URL (`/new?team=ENG&title=…&priority=high&assignee=me`, or `/team/ENG/new?title=…`) ([SPEC-023](../06-specs/SPEC-023-search-navigation.md) §3.9) | v1 | Could | M2 |
 | FR-ISS-14 | Description version history with restore | v2 | — | — |
 | FR-ISS-15 | Recurring issues | v2 | — | — |
 | FR-ISS-16 | SLA timers | Later | — | — |
@@ -170,7 +170,7 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 **Key acceptance criteria**
 - Creating an issue by keyboard (`C`, type a title, `Cmd+Enter`) takes under 2 s end to end, and the issue appears on teammates' screens within 150 ms on a LAN.
 - Issue IDs stay unique and gap-tolerant even when many clients create issues concurrently. The server assigns the number, and the client shows a temporary placeholder until it does.
-- Every property change can be undone with `Cmd+Z` (see FR-NAV-06). This arrives in M2 with FR-NAV-06. In M1, `Cmd+Z` restores only the last deleted issue.
+- Every property change can be undone with `Cmd+Z` (see FR-NAV-06, [SPEC-022](../06-specs/SPEC-022-selection-bulk-undo.md)). This arrives in M2 with FR-NAV-06.
 
 ### 5.7 Hierarchy & relations: `FR-REL` (M3)
 
@@ -190,14 +190,14 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 |---|---|---|---|---|
 | FR-VIEW-01 | Default team views: **All issues, Active** (Unstarted + Started), **Backlog** | v1 | Must | M2 |
 | FR-VIEW-02 | **List** and **Board** layouts (`Cmd+B` toggles between them) | v1 | Must | M1/M2 |
-| FR-VIEW-03 | **Grouping** by status, assignee, priority, project, cycle, label (group), or none. **Sub-grouping** (board swimlanes). | v1 | Must | M2 |
-| FR-VIEW-04 | **Ordering** by manual, priority, status, created, updated, due date, or estimate, with reverse. Manual order is shared by everyone. | v1 | Must | M2 |
+| FR-VIEW-03 | **Grouping** by status, status type, assignee, priority, label, a label group, team (on views that can hold several teams), or none. Project and cycle grouping arrive with M3. **Sub-grouping** (board swimlanes). ([SPEC-020](../06-specs/SPEC-020-display-options-board.md)) | v1 | Must | M2–M3 |
+| FR-VIEW-04 | **Ordering** by manual, title, status, priority, assignee, estimate, last updated, last created, or due date, with reverse (not for manual). The names follow Linear. Manual order is shared by everyone. ([SPEC-020](../06-specs/SPEC-020-display-options-board.md)) | v1 | Must | M2 |
 | FR-VIEW-05 | Dragging between groups updates the property (e.g. status column → status) | v1 | Must | M2 |
 | FR-VIEW-06 | **Display properties**: toggle which properties appear on rows and cards | v1 | Must | M2 |
-| FR-VIEW-07 | Toggles: show sub-issues, show empty groups, completed issues (all / past week / month / none) | v1 | Must | M2 |
-| FR-VIEW-08 | **Filters** on every issue property plus creator, created/updated/completed dates (relative), "has blockers", and "no X". Options are *is*, *is not*, *any of*. | v1 | Must | M2 |
+| FR-VIEW-07 | Toggles: show empty groups (off by default in both layouts) and completed issues (all / past day / past week / past month / none). "Show sub-issues" arrives with M3 (sub-issues). ([SPEC-020](../06-specs/SPEC-020-display-options-board.md)) | v1 | Must | M2–M3 |
+| FR-VIEW-08 | **Filters** on every issue property plus creator, created/updated/completed dates (relative), and "no X". Operators use Linear's words: *is*, *is not*, *is either of*; *includes any of* / *all of* / *neither of*; *before* / *after*. **Advanced filters** with nested AND/OR groups are in M2. "Has blockers" arrives with relations (M3). ([SPEC-021](../06-specs/SPEC-021-filters-views-favorites.md)) | v1 | Must | M2–M3 |
 | FR-VIEW-09 | Filters are encoded in the URL (shareable, temporary) | v1 | Should | M2 |
-| FR-VIEW-10 | **Custom views** (issue and project views): name, icon, filters, and display settings. Scoped to the workspace or a team. Has an owner. Editable by anyone with access. | v1 | Must | M2 |
+| FR-VIEW-10 | **Custom views** (issue views in M2, project views with projects in M3): name, icon, filters, and display settings. Scoped to the workspace, a team, or personal. Has an owner. Editable by anyone with access. ([SPEC-021](../06-specs/SPEC-021-filters-views-favorites.md)) | v1 | Must | M2–M3 |
 | FR-VIEW-11 | Personal display overrides versus "set as default for everyone" | v1 | Should | M2 |
 | FR-VIEW-12 | Subscribe to a view: get notified when an issue enters it | v2 | — | — |
 | FR-VIEW-13 | **Timeline** layout for projects (and initiatives), zoomable from week to year | v1 | Should | M5 |
@@ -207,17 +207,18 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 
 | ID | Requirement | Tier | Pri | M |
 |---|---|---|---|---|
-| FR-NAV-01 | **Sidebar**: Inbox, My Issues, Views, Projects, Initiatives, Favorites, Your teams (Triage / Issues / Cycles / Projects / Views / Archive, with Recently deleted inside it), Drafts | v1 | Must | M0–M2 |
+| FR-NAV-01 | **Sidebar**: Inbox, My Issues, Views, Projects, Initiatives, Favorites, Your teams (Triage / Issues / Cycles / Projects / Views / Archive, with Recently deleted inside it), Drafts. Your teams are listed in the user's own order, set by dragging a team and synced across devices ([SPEC-021](../06-specs/SPEC-021-filters-views-favorites.md) §3.12) | v1 | Must | M0–M2 |
 | FR-NAV-02 | **Command menu (`Cmd+K`)**: every action from the Operation Registry, aware of the current context (selected issues, current page) | v1 | Must | M0+ |
 | FR-NAV-03 | **Keyboard shortcuts** for navigation (`G I`, `G M`, `G T`, `G A`, `G B`, `J/K`…) and actions, plus a `?` help overlay listing all of them | v1 | Must | M1 |
-| FR-NAV-04 | **Global search** (`/` or `Cmd+K`) over issues (ID, title, description, comments), projects, documents, and people. Fuzzy and instant, run on the local replica. Can include archived items. | v1 | Must | M2 |
-| FR-NAV-05 | **Multi-select** (`X`, shift-click, `Cmd+A`) and **bulk edit** of any property | v1 | Must | M2 |
-| FR-NAV-06 | **Undo / redo** (`Cmd+Z` / `Cmd+Shift+Z`) for property changes, moves, and deletes | v1 | Must | M2 |
-| FR-NAV-07 | **Peek** an issue (`Space`) without leaving the list | v1 | Should | M2 |
-| FR-NAV-08 | **Favorites**: star issues, views, projects, cycles, and docs into the sidebar | v1 | Should | M2 |
+| FR-NAV-04 | **Global search** (`/` or `Cmd+K`) over issues (ID, title, description, comments) and people; projects (M3) and documents (M4) join when they exist. Identifier and title results are instant and local over the issues the device holds; full text and every other visible issue come from the server. Includes archived issues. ([SPEC-023](../06-specs/SPEC-023-search-navigation.md)) | v1 | Must | M2 |
+| FR-NAV-05 | **Multi-select** (`X`, shift-click, `Cmd+A`) and **bulk edit** of any property ([SPEC-022](../06-specs/SPEC-022-selection-bulk-undo.md)) | v1 | Must | M2 |
+| FR-NAV-06 | **Undo / redo** (`Cmd+Z` / `Cmd+Shift+Z`) for property changes, moves, and deletes: per tab, 100 steps; changes made by others since are left alone ([SPEC-022](../06-specs/SPEC-022-selection-bulk-undo.md)) | v1 | Must | M2 |
+| FR-NAV-07 | **Peek** an issue (`Space`) without leaving the list ([SPEC-022](../06-specs/SPEC-022-selection-bulk-undo.md)) | v1 | Should | M2 |
+| FR-NAV-08 | **Favorites**: star issues, views, team views, teams, labels and users into the sidebar in M2; projects and cycles join in M3 and documents in M4 ([SPEC-021](../06-specs/SPEC-021-filters-views-favorites.md)) | v1 | Should | M2–M4 |
 | FR-NAV-09 | Favorites folders | v2 | — | — |
-| FR-NAV-10 | **My Issues**: tabs for Assigned, Created, and Subscribed. Assigned and Created ship in M1. | v1 | Must | M1–M2 |
-| FR-NAV-11 | Context menu (right-click) on any item, mirroring the command menu | v1 | Should | M2 |
+| FR-NAV-10 | **My Issues**: tabs for Assigned, Created, and Subscribed. Assigned and Created ship in M1, and take filters and display options in M2 ([SPEC-023](../06-specs/SPEC-023-search-navigation.md) §3.8). Subscribed arrives with subscriptions (M4). | v1 | Must | M1, M4 |
+| FR-NAV-11 | Context menu (right-click) on any item, mirroring the command menu ([SPEC-022](../06-specs/SPEC-022-selection-bulk-undo.md)) | v1 | Should | M2 |
+| FR-NAV-12 | **Find in view** (`Cmd+F`, Linear's search within the current list). Not in M2 ([SPEC-023](../06-specs/SPEC-023-search-navigation.md), D3) | Later | — | — |
 
 ### 5.10 Cycles: `FR-CYC` (M3)
 
