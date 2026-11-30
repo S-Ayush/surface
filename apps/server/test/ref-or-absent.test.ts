@@ -7,9 +7,10 @@ import {
   SURFACE_REF_MODE_KEY,
   TeamRef,
   StatusRef,
+  UserRef,
   type Actor,
 } from '@surface/domain';
-import { defineOperation } from '@surface/operations';
+import { ALL_OPERATIONS, defineOperation } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SurfaceError } from '../src/executor/errors.js';
@@ -321,4 +322,34 @@ describe('the reference plan reads and checks the marker', () => {
       refPlan(operation(z.object({ items: z.array(z.object({ after: orAbsent(IssueRef) })) }))),
     ).toThrow(/position the resolver does not support/);
   });
+});
+
+describe('ambiguous names and the whole registry', () => {
+  it('still fails an orAbsent reference whose name is ambiguous, with the lookup own error', async () => {
+    const row = (id: string, displayName: string) => ({
+      id,
+      email: `${id}@example.test`,
+      name: displayName,
+      displayName,
+      role: 'member',
+      active: true,
+      syncGroups: ['workspace'],
+    });
+    const db = {
+      query: () => Promise.resolve({ rows: [row('u2', 'Sam'), row('u3', 'SAM')] }),
+    };
+    const def = operation(z.object({ owner: orAbsent(UserRef).optional() }));
+    const error = await failure(resolveRefs(def, { owner: 'sam' }, actor(), db as never));
+    expect(error.code).toBe('INVALID_INPUT');
+    expect(error.message).toContain('2 users match "sam"');
+  });
+
+  // The plan is built when an operation first runs, so a wrong marker would fail only on a
+  // request. Building every plan here finds it in the unit tests instead.
+  it.each(ALL_OPERATIONS.map((op) => [op.name, op] as const))(
+    'builds the reference plan of %s',
+    (_name, op) => {
+      expect(() => refPlan(op)).not.toThrow();
+    },
+  );
 });

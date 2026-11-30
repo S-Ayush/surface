@@ -11,7 +11,7 @@ import { refPlan, type RefLocation } from './plan.js';
 import { teamIdOf } from '../key-scope.js';
 import { isRefNotFound, lookup, type ResolveActor } from './sources.js';
 
-export { isRefNotFound, refNotFound, type ResolveActor } from './sources.js';
+export { refNotFound, type ResolveActor } from './sources.js';
 export { refPlan, RefPlanError, type RefLocation } from './plan.js';
 
 /**
@@ -82,6 +82,9 @@ async function lookupOrAbsent(
     if (isRefNotFound(error)) return undefined;
     throw error;
   }
+  // Keep this check (SPEC-003 §4). Without it a row outside the key's teams would stay in `refs`
+  // and `refOutsideKeyTeams` would answer `NOT_FOUND` for a hidden item, while an unknown one is
+  // absent. It repeats the backstop's rule on purpose: sharing it would mean editing `key-scope.ts`.
   const teamIds = keyTeamLimit(actor);
   const teamId = teamIdOf(location.type, row);
   return teamIds !== null && teamId !== null && !teamIds.includes(teamId) ? undefined : row;

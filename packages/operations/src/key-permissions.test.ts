@@ -4,13 +4,23 @@
 // These are the *expected* answers, written out by hand. Never fill one in from what the registry
 // says: a failing line is a question for a person (does a key need Write or Admin for it? may a key
 // limited to some teams call it?), not a number to update.
-import { bindPredicates, userActor, type ApiKeyScope } from '@surface/domain';
+import {
+  bindPredicates,
+  IssueRef,
+  orAbsent,
+  SURFACE_REF_KEY,
+  SURFACE_REF_MODE_KEY,
+  TeamRef,
+  userActor,
+  type ApiKeyScope,
+} from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import { isPublicOperation, toOpenApi } from './catalog.js';
 import type { AnyOperation } from './define.js';
 import { evaluatePermission } from './permission.js';
 import { ALL_OPERATIONS } from './ops/index.js';
-import { toJsonSchema } from './schema.js';
+import { toJsonSchema, type JsonSchema } from './schema.js';
+import { z } from 'zod';
 
 const publicOps = ALL_OPERATIONS.filter(isPublicOperation);
 const byName = (name: string): AnyOperation => {
@@ -190,13 +200,40 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     'AttachmentRef',
   ]);
 
-  /** Whether the input names a team, or a row that belongs to one (`teamIdOf` in the server). */
-  const hasTeamBoundRef = (op: AnyOperation): boolean => {
-    const json = JSON.stringify(toJsonSchema(op.input, 'input'));
-    return [...json.matchAll(/"x-surface-ref":"([A-Za-z]+)"/g)].some(([, type]) =>
-      TEAM_REF_TYPES.has(type ?? ''),
-    );
+  /**
+   * Whether the input names a team, or a row that belongs to one (`teamIdOf` in the server). A
+   * lenient reference (`x-surface-ref-mode`) doesn't count: when it is absent it names no team, so
+   * an operation whose only team references are lenient still needs its answer below. This is the
+   * coordinator's reading of SPEC-060 §5.3, not a decision by the user; PLAN-022 S4's forms and
+   * every later operation follow it.
+   */
+  const hasTeamBoundRefIn = (input: z.ZodType): boolean => {
+    const visit = (node: unknown): boolean => {
+      if (Array.isArray(node)) return node.some(visit);
+      if (typeof node !== 'object' || node === null) return false;
+      const schema = node as JsonSchema;
+      const type = schema[SURFACE_REF_KEY];
+      if (
+        typeof type === 'string' &&
+        TEAM_REF_TYPES.has(type) &&
+        schema[SURFACE_REF_MODE_KEY] === undefined
+      ) {
+        return true;
+      }
+      return Object.values(schema).some(visit);
+    };
+    return visit(toJsonSchema(input, 'input'));
   };
+  const hasTeamBoundRef = (op: AnyOperation): boolean => hasTeamBoundRefIn(op.input);
+
+  it('ignores a lenient team reference, and counts a required one beside it', () => {
+    const lenient = orAbsent(IssueRef).optional();
+    expect(hasTeamBoundRefIn(z.object({ after: lenient }))).toBe(false);
+    expect(hasTeamBoundRefIn(z.object({ after: orAbsent(TeamRef) }))).toBe(false);
+    expect(hasTeamBoundRefIn(z.object({ issue: IssueRef }))).toBe(true);
+    expect(hasTeamBoundRefIn(z.object({ issue: IssueRef, after: lenient }))).toBe(true);
+    expect(hasTeamBoundRefIn(z.object({ after: lenient, issue: IssueRef }))).toBe(true);
+  });
 
   // Every public mutation that isn't session-only and names no team-bound reference. A limited
   // key may call it, or not: the answer is SPEC-060 §5.3's, written out here.
