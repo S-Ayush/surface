@@ -340,7 +340,12 @@ describe('visibility', () => {
     };
     const secKey = actorFor(user, {
       kind: 'api',
-      apiKey: { id: randomUUID(), scope: 'read', teamIds: [h.teams.sec], allowDestructive: false },
+      apiKey: {
+        id: randomUUID(),
+        permissions: ['read'],
+        teamIds: [h.teams.sec],
+        allowDestructive: false,
+      },
     });
     expect((await listQuery(ctxFor(secKey), taskList, {})).nodes.map((n) => n.id)).toEqual([sec]);
     expect(await countQuery(ctxFor(secKey), taskList, {})).toBe(1);

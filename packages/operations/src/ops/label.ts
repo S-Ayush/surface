@@ -84,7 +84,7 @@ function mayChange(p: PermissionPredicates, refs: ResolvedRefs): boolean {
   const label = refs['label'];
   if (label === undefined || !('id' in label)) return false;
   const teamId = label['teamId'];
-  if (typeof teamId !== 'string') return p.any() && p.allTeamsKey();
+  if (typeof teamId !== 'string') return p.any() && p.allTeamsKey('change workspace labels');
   // The label's own team, never the team named in the input: a label id resolves to any visible
   // label whatever `team` says, so naming ENG must not unlock a DES label (SPEC-010 §5). The
   // named team's row is used only when it is that team, for the reason's team name.
@@ -249,7 +249,7 @@ export const labelCreate = defineOperation({
   output: LabelSchema,
   permission: (p, refs) =>
     refs['team'] === undefined
-      ? p.any() && p.allTeamsKey()
+      ? p.any() && p.allTeamsKey('change workspace labels')
       : p.admin() || p.teamMember(refs['team']),
   destructive: false,
   examples: [{ team: 'ENG', name: 'Needs design', color: 'orange' }],
@@ -353,7 +353,7 @@ export const labelMoveToWorkspace = defineOperation({
   keywords: ['move label to workspace', 'share label with all teams', 'make label global'],
   input: z.object({ label: LabelRef, team: TeamRef }),
   output: LabelSchema,
-  permission: (p, refs) => mayChange(p, refs) && p.allTeamsKey(),
+  permission: (p, refs) => mayChange(p, refs) && p.allTeamsKey('change workspace labels'),
   destructive: false,
   examples: [{ team: 'ENG', label: 'Needs design' }],
   optimistic: (store, input) => {

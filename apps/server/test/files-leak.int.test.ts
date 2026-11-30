@@ -396,7 +396,7 @@ describe('FileRef resolves by the same rule (permissions.md §4)', () => {
       memberships: [{ teamId: h.teams.eng, private: false }],
       publicTeams: [h.teams.eng],
     });
-  const key = (teamIds: string[]) => () =>
+  const key = (teamIds: string[] | null) => () =>
     actorFor(
       {
         id: users.ada,
@@ -405,7 +405,7 @@ describe('FileRef resolves by the same rule (permissions.md §4)', () => {
       },
       {
         kind: 'api',
-        apiKey: { id: randomUUID(), scope: 'read_write', teamIds, allowDestructive: false },
+        apiKey: { id: randomUUID(), permissions: null, teamIds, allowDestructive: false },
       },
     );
 
@@ -461,7 +461,7 @@ describe('FileRef resolves by the same rule (permissions.md §4)', () => {
     expect(await resolve('unusedAvatar', narrowed)).toBe(ids['unusedAvatar']);
     expect(await resolve('engAttachment', narrowed)).toBe(ids['engAttachment']);
     // A key for every team reads like its owner's session.
-    expect(await resolve('unclaimedAttachment', key([])())).toBe(ids['unclaimedAttachment']);
+    expect(await resolve('unclaimedAttachment', key(null)())).toBe(ids['unclaimedAttachment']);
   });
 
   it('a key limited to other teams reads none of an issue’s files, public team included', async () => {

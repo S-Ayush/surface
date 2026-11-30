@@ -52,7 +52,9 @@ export const workspaceUpdate = defineOperation({
   keywords: ['rename workspace', 'change workspace name', 'workspace logo', 'workspace settings'],
   input: z.object({ name: WorkspaceName.optional(), logo: FileRef.nullable().optional() }),
   output: WorkspaceSchema,
-  permission: (p) => p.admin(),
+  permission: (p) => p.admin() && p.allTeamsKey('change workspace settings'),
   destructive: false,
+  // SPEC-060 §5.6: nobody but an Admin may run it.
+  keyPermission: 'admin',
   examples: [{ name: 'Acme' }, { logo: null }],
 });

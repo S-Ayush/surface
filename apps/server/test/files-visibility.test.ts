@@ -163,6 +163,17 @@ describe('the detached-file lookup of an undo (SPEC-014 §3.5, D28)', () => {
     expect(params).toEqual([FILE, narrowedKey.groups, [TEAM]]);
   });
 
+  it('narrows to no team at all for an empty list, and admits no unclaimed upload', () => {
+    const none: FileReader = { ...session, keyTeamIds: [] };
+    const { text, params } = compile(none);
+    expect(text).toContain('i.team_id = ANY($4::uuid[])');
+    expect(params).toEqual([FILE, ADA, session.groups, []]);
+    expect(text).not.toContain('s.issue_id IS NULL');
+    const reattach = compileReattach(none);
+    expect(reattach.text).toContain('i.team_id = ANY($3::uuid[])');
+    expect(reattach.params).toEqual([FILE, none.groups, []]);
+  });
+
   it('is never part of the download rule', () => {
     expect(compile(session).text).not.toContain('detached_at IS NOT NULL');
   });
@@ -177,9 +188,9 @@ describe('fileReaderOf', () => {
       groups,
       keyTeamIds: null,
     });
-    const key = { id: 'k', scope: 'read' as const, allowDestructive: false };
+    const key = { id: 'k', permissions: ['read'] as const, allowDestructive: false };
     expect(
-      fileReaderOf({ userId: ADA, groups, publicTeams, apiKey: { ...key, teamIds: [] } }),
+      fileReaderOf({ userId: ADA, groups, publicTeams, apiKey: { ...key, teamIds: null } }),
     ).toEqual({
       userId: ADA,
       groups,
@@ -191,6 +202,18 @@ describe('fileReaderOf', () => {
       userId: ADA,
       groups,
       keyTeamIds: ['t'],
+    });
+  });
+
+  // SPEC-060 §4.1: only null means every team. An empty list is a key for no team, so it must
+  // reach the reader as [] and never be turned back into null.
+  it('keeps an empty team list as [], which is a key for no team and never for all of them', () => {
+    const groups = ['workspace', `user:${ADA}`];
+    const key = { id: 'k', permissions: ['read'] as const, allowDestructive: false, teamIds: [] };
+    expect(fileReaderOf({ userId: ADA, groups, publicTeams: [], apiKey: key })).toEqual({
+      userId: ADA,
+      groups,
+      keyTeamIds: [],
     });
   });
 

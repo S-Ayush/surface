@@ -244,7 +244,7 @@ describe('who may change automations, and who may call the jobs’ operations (A
     const key = (teamIds: string[]): Actor => ({
       ...member,
       kind: 'api',
-      apiKey: { id: 'k1', scope: 'read_write', teamIds, allowDestructive: false },
+      apiKey: { id: 'k1', permissions: null, teamIds, allowDestructive: false },
     });
     expect(allowed(narrowToKeyTeams(key([TEAM_ID])))).toBe(true);
     expect(allowed(narrowToKeyTeams(key([OTHER_TEAM_ID])))).toBe(false);
@@ -261,7 +261,7 @@ describe('who may change automations, and who may call the jobs’ operations (A
     allowInternal: true,
     syncedModels: [],
   });
-  const apiKey = { id: 'k1', scope: 'read_write', teamIds: [], allowDestructive: true } as const;
+  const apiKey = { id: 'k1', permissions: null, teamIds: null, allowDestructive: true } as const;
   const adminSeat = { userId: 'u1', role: 'admin', memberships: [] } as const;
   const callers: [string, Actor][] = [
     ['user', userActor(adminSeat)],

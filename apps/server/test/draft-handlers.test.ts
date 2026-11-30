@@ -248,8 +248,8 @@ describe('the owner and the references', () => {
     expect(draftOwner(userActor({ userId: ME, role: 'member', memberships: [] }))).toBe(ME);
     const apiKey: ApiKeyScope = {
       id: randomUUID(),
-      scope: 'read_write',
-      teamIds: [],
+      permissions: null,
+      teamIds: null,
       allowDestructive: false,
     };
     for (const kind of ['api', 'mcp'] as const) {

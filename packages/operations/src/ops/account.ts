@@ -22,6 +22,8 @@ export const userCreateResetLink = defineOperation({
   }),
   permission: (p) => p.admin(),
   destructive: false,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   secretOutput: {
     replayMessage:
       'This reset link was already created, and it is shown only once. Create a new one: it turns the old one off.',

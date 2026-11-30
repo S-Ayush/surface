@@ -75,7 +75,7 @@ export const userUpdateProfile = defineOperation({
   }),
   output: UserSchema,
   // Anyone signed in, for their own row only: the handler writes the actor's user row.
-  permission: (p) => p.any(),
+  permission: (p) => p.any() && p.allTeamsKey('change your profile'),
   destructive: false,
   examples: [{ timezone: 'Europe/Berlin' }, { name: 'Ada Lovelace', avatar: null }],
   // Live in every client (AC-15): the user row is synced, so the change shows at once. A display
@@ -116,6 +116,8 @@ export const userChangePassword = defineOperation({
   permission: (p) => p.any(),
   // It ends sessions: every one of them for an API key (M6), as `session.revokeOthers` does.
   destructive: true,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   examples: [
     { currentPassword: EXAMPLE_CURRENT_PASSWORD, newPassword: 'a-new-example-passphrase' },
   ],

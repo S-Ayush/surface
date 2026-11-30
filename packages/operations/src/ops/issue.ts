@@ -340,6 +340,7 @@ export const issueCreate = defineOperation({
   output: IssueOutputSchema,
   permission: (p) => p.any(),
   destructive: false,
+  createKeyPermission: 'create_issues',
   examples: [
     { team: 'ENG', title: 'Fix the login redirect loop' },
     { team: 'ENG', title: 'Write the release notes', status: 'Todo', priority: 3, assignee: 'me' },

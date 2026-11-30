@@ -202,7 +202,7 @@ describe('the label.delete handler on SQL (AC-12, AC-21 reaching the bulk path)'
     const keyActor: Actor = {
       ...member,
       kind: 'api',
-      apiKey: { id: 'k', scope: 'read_write', teamIds: [TEAM], allowDestructive: true },
+      apiKey: { id: 'k', permissions: null, teamIds: [TEAM], allowDestructive: true },
     };
     const { statements } = await runHandler(keyActor);
     const count = statements.find((s) => s.text.includes('count(*)'));

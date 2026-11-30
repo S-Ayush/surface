@@ -12,7 +12,9 @@ import { definitionChecks, type AnyOperation } from './define.js';
 import { connectionOf, listInput } from './list.js';
 import { toCompactSchema, toJsonSchema, type CompactField, type JsonSchema } from './schema.js';
 
-export type LintRule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+// Rule 9 is M2's (SPEC-003 §11: lenient references and `inverse`); it isn't built yet, so the
+// number stays unused here. Rule 10 is SPEC-060 §5.2's.
+export type LintRule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10;
 
 export const LINT_RULES: Readonly<Record<LintRule, string>> = {
   1: 'required fields',
@@ -23,6 +25,7 @@ export const LINT_RULES: Readonly<Record<LintRule, string>> = {
   6: 'list conventions',
   7: 'naming and summary',
   8: 'no breaking changes',
+  10: 'secret output is session-only',
 };
 
 export interface LintProblem {
@@ -132,6 +135,7 @@ export function lintOperations(
     referenceTypes(op, add);
     destructive(op, add);
     listConventions(op, add);
+    secretOutputSessionOnly(op, add);
   }
   if (options.snapshot) problems.push(...breakingChanges(operations, options.snapshot));
   return problems.sort(
@@ -218,6 +222,16 @@ function referenceTypes(op: AnyOperation, add: Add): void {
     if (!paths.includes(path)) {
       add(4, `opaqueIds names ${path}, which is not a uuid in the input. Remove it`);
     }
+  }
+}
+
+/** Rule 10 (SPEC-060 §5.2): showing a secret to a script is how it leaks. */
+function secretOutputSessionOnly(op: AnyOperation, add: Add): void {
+  if (op.secretOutput !== undefined && op.sessionOnly !== true) {
+    add(
+      10,
+      'has secretOutput, so set sessionOnly: true. A key must never receive a secret shown once',
+    );
   }
 }
 

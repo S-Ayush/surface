@@ -65,6 +65,8 @@ export const inviteCreate = defineOperation({
   }),
   permission: (p) => p.admin(),
   destructive: false,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   secretOutput: {
     replayMessage:
       'This invite was already created, and its link is shown only once. Revoke it in Members and invite again.',
@@ -85,8 +87,10 @@ export const inviteList = defineOperation({
   keywords: ['list invites', 'pending invites', 'who was invited', 'open invitations'],
   input: z.object({ ...listInput }),
   output: connectionOf(InviteSchema),
-  permission: (p) => p.admin(),
+  permission: (p) => p.admin() && p.allTeamsKey('list invites'),
   destructive: false,
+  // SPEC-060 §5.6: nobody but an Admin may run it.
+  keyPermission: 'admin',
   examples: [{ filter: { field: 'status', op: 'eq', value: 'pending' } }],
 });
 
@@ -100,8 +104,10 @@ export const inviteRevoke = defineOperation({
   keywords: ['revoke invite', 'cancel invite', 'withdraw invitation', 'disable invite link'],
   input: z.object({ invite: InviteRef }),
   output: InviteSchema,
-  permission: (p) => p.admin(),
+  permission: (p) => p.admin() && p.allTeamsKey('revoke invites'),
   destructive: false,
+  // SPEC-060 §5.6: nobody but an Admin may run it.
+  keyPermission: 'admin',
   // The seed fixture's pending invite (apps/server/test/seed.ts).
   examples: [{ invite: '01930000-0000-7000-8000-000000000501' }],
 });

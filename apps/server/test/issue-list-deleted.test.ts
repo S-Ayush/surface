@@ -35,7 +35,7 @@ const MEMBER: Actor = {
 const keyActor = (teamIds: string[]): Actor => ({
   ...MEMBER,
   kind: 'api',
-  apiKey: { id: 'k1', scope: 'read', teamIds, allowDestructive: false },
+  apiKey: { id: 'k1', permissions: ['read'], teamIds, allowDestructive: false },
 });
 
 /** The `issues` row as the database returns it, keyed by column name. */

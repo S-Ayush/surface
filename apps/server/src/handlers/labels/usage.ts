@@ -9,7 +9,7 @@
  * Both apply `visibleTo` (`visibleGroups` and an API key's teams), so a private team's labels,
  * issues and team never show to a non-member (permissions §5).
  */
-import type { Actor } from '@surface/domain';
+import { keyTeamLimit, type Actor } from '@surface/domain';
 import { LABEL_USAGE_LIMIT, labelUsage, type OutputOf } from '@surface/operations';
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { issues, labels, teams } from '../../db/schema/index.js';
@@ -38,9 +38,9 @@ export function labelScopeCondition(actor: Actor, input: UsageScope): SQL | unde
         : inTeam === undefined
           ? undefined
           : or(inTeam, isNull(labels.teamId));
-  const keyTeams = actor.kind === 'system' ? [] : (actor.apiKey?.teamIds ?? []);
+  const keyTeams = actor.kind === 'system' ? null : keyTeamLimit(actor);
   const key =
-    keyTeams.length > 0
+    keyTeams !== null
       ? or(isNull(labels.teamId), inArray(labels.teamId, [...keyTeams]))
       : undefined;
   return and(visibleTo(actor, labels.syncGroups, null), scope, key);

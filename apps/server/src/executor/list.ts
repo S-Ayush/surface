@@ -9,6 +9,7 @@
 import {
   FilterError,
   FilterSchema,
+  keyTeamLimit,
   visibleGroups,
   type Actor,
   type Filter,
@@ -271,10 +272,11 @@ export function visibleTo(
   teamColumn: Column | null,
 ): SQL | undefined {
   if (actor.kind === 'system') return undefined;
-  const keyTeams = actor.apiKey?.teamIds ?? [];
+  const keyTeams = keyTeamLimit(actor);
   return and(
     arrayOverlaps(syncGroups, [...visibleGroups(actor)]),
-    keyTeams.length > 0 && teamColumn ? inArray(teamColumn, [...keyTeams]) : undefined,
+    // An empty list matches no team: only null means every team (SPEC-060 §4.1).
+    keyTeams !== null && teamColumn ? inArray(teamColumn, [...keyTeams]) : undefined,
   );
 }
 

@@ -7,14 +7,39 @@ import type { RefEntity } from './refs.js';
 export type ActorKind = 'user' | 'api' | 'mcp' | 'system';
 export type Role = 'admin' | 'member';
 
-/** What an API key may do (permissions.md §3.5). Wired to real keys in M6. */
+/**
+ * The permissions a key can hold (SPEC-060 §5.6). Linear's names; what each allows is Surface's
+ * and is decided by `keyOperationProblem` below.
+ */
+export const KEY_PERMISSIONS = [
+  'read',
+  'write',
+  'admin',
+  'create_issues',
+  'create_comments',
+] as const;
+export type KeyPermission = (typeof KEY_PERMISSIONS)[number];
+
+/** What an API key may do (permissions.md §3.5, SPEC-060 §4.1). Wired to real keys in M6. */
 export interface ApiKeyScope {
   /** The key's id, recorded as `actor.apiKeyId` in events and audit (events.md envelope). */
   readonly id: string;
-  readonly scope: 'read' | 'read_write';
-  /** Teams the key is limited to. Empty means every team the owner can see. */
-  readonly teamIds: readonly string[];
+  /**
+   * `null` means full access. A list never does: an empty one allows nothing (SPEC-060 §4.1,
+   * "null and empty must never be confused").
+   */
+  readonly permissions: readonly KeyPermission[] | null;
+  /**
+   * Teams the key is limited to. **`null` means every team.** A list, even an empty one, reaches
+   * only the teams it names, so clearing it can never widen a key (SPEC-060 §4.1).
+   */
+  readonly teamIds: readonly string[] | null;
   readonly allowDestructive: boolean;
+}
+
+/** The teams a key is limited to, or `null` when the actor has no key or the key covers every team. */
+export function keyTeamLimit(actor: Pick<Actor, 'apiKey'>): readonly string[] | null {
+  return actor.apiKey?.teamIds ?? null;
 }
 
 /**
@@ -136,6 +161,112 @@ export function canSeeGroups(actor: Actor, rowGroups: readonly string[]): boolea
 }
 
 // ---------------------------------------------------------------------------------------------
+// Key permissions (SPEC-060 §5.2, §5.6)
+
+/** The level an operation needs: `read` for queries and `write` for mutations, unless it says `admin`. */
+export type KeyLevel = 'read' | 'write' | 'admin';
+/** The permission that allows exactly one create operation (`issue.create`, `comment.create`). */
+export type KeyCreatePermission = 'create_issues' | 'create_comments';
+
+/** The facts of an operation the key check reads. A registry definition satisfies it. */
+export interface KeyOperation {
+  readonly name: string;
+  readonly kind: 'query' | 'mutation';
+  readonly destructive: boolean;
+  readonly sessionOnly?: boolean;
+  readonly keyPermission?: KeyLevel;
+  readonly createKeyPermission?: KeyCreatePermission;
+}
+
+/** The level an operation needs from a key (SPEC-003 §3.1 `keyPermission`). */
+export function keyLevelOf(op: Pick<KeyOperation, 'kind' | 'keyPermission'>): KeyLevel {
+  return op.keyPermission ?? (op.kind === 'query' ? 'read' : 'write');
+}
+
+const LEVEL_LABEL: Record<KeyPermission, string> = {
+  read: 'Read',
+  write: 'Write',
+  admin: 'Admin',
+  create_issues: 'Create issues',
+  create_comments: 'Create comments',
+};
+
+/**
+ * Whether a selection of permissions covers an operation (SPEC-060 §5.6). Write and Admin each
+ * include Read, Admin doesn't include Write, and each Create permission covers its one
+ * operation. An empty selection covers nothing. `null` (full access) covers everything that
+ * isn't session-only. The owner's role and `allowDestructive` are checked separately.
+ */
+export function permissionsCover(
+  permissions: readonly KeyPermission[] | null,
+  op: Pick<KeyOperation, 'kind' | 'keyPermission' | 'createKeyPermission'>,
+): boolean {
+  if (permissions === null) return true;
+  const has = (permission: KeyPermission): boolean => permissions.includes(permission);
+  switch (keyLevelOf(op)) {
+    case 'read':
+      return has('read') || has('write') || has('admin');
+    case 'write':
+      return has('write') || (op.createKeyPermission !== undefined && has(op.createKeyPermission));
+    case 'admin':
+      return has('admin');
+  }
+}
+
+/** Whether the key has only Create permissions, so it can't read (SPEC-060 §5.6). */
+export function keyCannotRead(key: Pick<ApiKeyScope, 'permissions'>): boolean {
+  const { permissions } = key;
+  return (
+    permissions !== null &&
+    permissions.length > 0 &&
+    permissions.every(
+      (permission) => permission === 'create_issues' || permission === 'create_comments',
+    )
+  );
+}
+
+function needsMessage(op: KeyOperation): string {
+  const level = keyLevelOf(op);
+  const names =
+    level === 'write' && op.createKeyPermission !== undefined
+      ? `${LEVEL_LABEL.write} or ${LEVEL_LABEL[op.createKeyPermission]}`
+      : LEVEL_LABEL[level];
+  return `This API key needs the ${names} permission to run ${op.name}.`;
+}
+
+/**
+ * Why an API or MCP actor may not run an operation (SPEC-003 §5, SPEC-060 §5.2 and §5.6), or
+ * `undefined` when it may. Checked at executor step 3, before input is read, and by the catalog
+ * and "did you mean" suggestions, so a key is never told the name of an operation it can't run.
+ * Session and system actors always pass; an `api` or `mcp` actor with no key details is refused
+ * everything. The order is: session-only, permissions, the Admin
+ * owner, then `allowDestructive`.
+ */
+export function keyOperationProblem(
+  op: KeyOperation,
+  actor: Pick<Actor, 'kind' | 'role' | 'apiKey'>,
+): string | undefined {
+  const key = actor.apiKey;
+  if (actor.kind !== 'api' && actor.kind !== 'mcp' && key === undefined) return undefined;
+  if (op.sessionOnly === true) {
+    return `${op.name} can't be run with an API key. Sign in to Surface to do this.`;
+  }
+  // A key actor with no key details fails closed: real keys always have a scope (SPEC-060 §5.6).
+  if (key === undefined) {
+    return `This request has no API key permissions, so it can't run ${op.name}. Use a valid API key.`;
+  }
+  if (!permissionsCover(key.permissions, op)) return needsMessage(op);
+  // Admin operations need an Admin owner now, not when the key was made (SPEC-060 §5.6, E21).
+  if (keyLevelOf(op) === 'admin' && actor.role !== 'admin') {
+    return `${op.name} needs an Admin. This API key's owner isn't one.`;
+  }
+  if (op.destructive && !key.allowDestructive) {
+    return `This API key can't run destructive operations like ${op.name}. Use a key with "allow destructive" turned on.`;
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Predicates
 
 /** One resolved reference field: a single row, or the rows of a list of references. */
@@ -166,10 +297,11 @@ export interface PermissionPredicates {
   owner(entity: ResolvedRef | undefined, field?: string): boolean;
   /**
    * The actor's API key, if any, covers every team (permissions §3.5): a key narrowed by
-   * `teamIds` fails it. Workspace-wide changes (workspace labels) need it, because they affect
-   * teams the key can't see.
+   * `teamIds` fails it, an empty list included. Workspace-wide operations need it, because they
+   * affect teams the key can't see. `action` completes the refusal: "This API key is limited to
+   * some teams, so it can't <action>. Use a key for all teams." (SPEC-060 §5.3).
    */
-  allTeamsKey(): boolean;
+  allTeamsKey(action: string): boolean;
 }
 
 /** Predicates bound to an actor, plus who would have passed the ones that failed. */
@@ -223,10 +355,9 @@ export function bindPredicates(actor: Actor): BoundPredicates {
         isUser && every(entity, (row) => row[field] === actor.userId),
         field === 'creatorId' ? 'its creator' : 'its owner',
       ),
-    allTeamsKey: () => {
-      if (system || actor.apiKey === undefined || actor.apiKey.teamIds.length === 0) return true;
-      fixedReason ??=
-        'This API key is limited to some teams. Changing workspace labels needs a key for all teams.';
+    allTeamsKey: (action) => {
+      if (system || keyTeamLimit(actor) === null) return true;
+      fixedReason ??= `This API key is limited to some teams, so it can't ${action}. Use a key for all teams.`;
       return false;
     },
   };

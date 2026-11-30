@@ -157,7 +157,7 @@ beforeAll(async () => {
     },
     {
       kind: 'api',
-      apiKey: { id: 'key-1', scope: 'read_write', teamIds: [h.teams.eng], allowDestructive: false },
+      apiKey: { id: 'key-1', permissions: null, teamIds: [h.teams.eng], allowDestructive: false },
     },
   );
   engDestructiveKeyActor = actorFor(
@@ -169,7 +169,7 @@ beforeAll(async () => {
     },
     {
       kind: 'api',
-      apiKey: { id: 'key-2', scope: 'read_write', teamIds: [h.teams.eng], allowDestructive: true },
+      apiKey: { id: 'key-2', permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
     },
   );
   const { rows } = await h.pool.query<{ id: string }>(

@@ -451,7 +451,7 @@ describe('IssueRef', () => {
   const keyFor = (teamIds: string[]): ResolveActor => ({
     ...member,
     kind: 'api',
-    apiKey: { id: randomUUID(), scope: 'read_write', teamIds, allowDestructive: false },
+    apiKey: { id: randomUUID(), permissions: null, teamIds, allowDestructive: false },
   });
   /**
    * The error with the quoted reference blanked, so two errors compare by wording alone (the

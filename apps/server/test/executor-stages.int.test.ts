@@ -34,8 +34,8 @@ beforeEach(() => {
 const denyAll: RateLimiter = { take: () => ({ allowed: false, retryAfterSeconds: 7 }) };
 const readKey: ApiKeyScope = {
   id: randomUUID(),
-  scope: 'read',
-  teamIds: [],
+  permissions: ['read'],
+  teamIds: null,
   allowDestructive: false,
 };
 
@@ -69,12 +69,13 @@ describe('1–2: operation lookup', () => {
 });
 
 describe('3: key scope', () => {
-  it('refuses a mutation for a read-only key (403) before rate limits and validation', async () => {
+  it('refuses a mutation for a key with only Read (403) before rate limits and validation', async () => {
     const { executor } = testExecutor(h.pool, { rateLimiter: denyAll });
     const api = actorFor({ id: randomUUID() }, { kind: 'api', apiKey: readKey });
     const error = failed(await executor.execute('debug.teamNote', { note: '' }, api));
     expect(error).toMatchObject({ code: 'FORBIDDEN', status: 403, operation: 'debug.teamNote' });
-    expect(error.message).toMatch(/read-only/);
+    // SPEC-060 §5.6
+    expect(error.message).toBe('This API key needs the Write permission to run debug.teamNote.');
   });
 });
 
@@ -125,7 +126,7 @@ describe('7: reference resolution', () => {
         kind: 'api',
         apiKey: {
           id: randomUUID(),
-          scope: 'read_write',
+          permissions: null,
           teamIds: [h.teams.sec],
           allowDestructive: false,
         },
@@ -249,7 +250,7 @@ describe('9–13: handler and result', () => {
       { id: randomUUID(), memberships: [{ teamId: h.teams.eng, private: false }] },
       {
         kind: 'mcp',
-        apiKey: { id: apiKeyId, scope: 'read_write', teamIds: [], allowDestructive: false },
+        apiKey: { id: apiKeyId, permissions: null, teamIds: null, allowDestructive: false },
       },
     );
     expect(

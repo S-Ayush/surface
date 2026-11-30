@@ -132,6 +132,8 @@ export const issuePurge = defineOperation({
   // this runs (step 7), never FORBIDDEN (E12).
   permission: (p) => p.admin(),
   destructive: true,
+  // SPEC-060 §5.6: nobody but an Admin may run it.
+  keyPermission: 'admin',
   // ENG-4 is the seed's deleted issue.
   examples: [{ issue: 'ENG-4' }],
   ui: {

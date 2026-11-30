@@ -379,7 +379,7 @@ describe('claimInlineFiles (SPEC-014 §4.3, AC-8)', () => {
       },
       {
         kind: 'api',
-        apiKey: { id: 'k', scope: 'read_write', teamIds: [ENG], allowDestructive: false },
+        apiKey: { id: 'k', permissions: null, teamIds: [ENG], allowDestructive: false },
       },
     );
 

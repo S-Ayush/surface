@@ -166,7 +166,7 @@ describe('lockIssueForWrite', () => {
     const keyed: Actor = {
       ...ada,
       kind: 'api',
-      apiKey: { id: 'key-1', scope: 'read_write', teamIds: [OPS], allowDestructive: false },
+      apiKey: { id: 'key-1', permissions: null, teamIds: [OPS], allowDestructive: false },
     };
     const { db, statements } = connection(LIVE);
     await lockIssueForWrite(db, ISSUE, { actor: keyed }, 'edit');

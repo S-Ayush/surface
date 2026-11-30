@@ -8,8 +8,8 @@ import { actorFor, systemActor } from './helpers.js';
 
 const key = (): ApiKeyScope => ({
   id: randomUUID(),
-  scope: 'read_write',
-  teamIds: [],
+  permissions: null,
+  teamIds: null,
   allowDestructive: false,
 });
 const user = { id: randomUUID() };

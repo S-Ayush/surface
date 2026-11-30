@@ -4,7 +4,7 @@
  *
  *  1–2  look up the operation (internal ones only for users outside production, `systemOnly`
  *       ones only for the system actor)
- *  3    API-key scope                         → FORBIDDEN
+ *  3    API-key scope (session-only, permissions, allowDestructive; before the input is read) → FORBIDDEN
  *  4    rate limit                            → RATE_LIMITED
  *  5    validate input                        → INVALID_INPUT
  *  6    BEGIN (read-only for queries); claim a `clientMutationId` or replay its result
@@ -278,6 +278,14 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     def.systemOnly === true
       ? actor.kind === 'system'
       : !def.internal || (deps.allowInternal && actor.kind === 'user');
+
+  /**
+   * What the actor may know exists: callable, and for a key, allowed by its scope. Catalogs
+   * (`operations(actor)`) and "did you mean" suggestions both use it, so a key is never told the
+   * name of an operation it can't run (SPEC-060 §5.2, SPEC-003 §6 step 1).
+   */
+  const knownTo = (op: AnyOperation, actor: Actor) =>
+    callable(op, actor) && keyScopeProblem(op, actor) === undefined;
 
   /** Steps 3–5: nothing here touches the database. `beforeInput` is step 4, the rate limit. */
   function prepare(
@@ -560,11 +568,18 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         await client.query('SAVEPOINT mutation');
         let applied: Applied;
         try {
-          if (!def) throw unknownOperation(opName, deps.registry, (op) => callable(op, actor));
+          if (!def) throw unknownOperation(opName, deps.registry, (op) => knownTo(op, actor));
           if (def.kind !== 'mutation') {
             throw new SurfaceError(
               'INVALID_INPUT',
               `${def.name} is a query. Sync sends mutations only; run queries through the operations API.`,
+            );
+          }
+          // SPEC-060 §5.2: this path would run the operation and throw away its secret.
+          if (def.secretOutput !== undefined) {
+            throw new SurfaceError(
+              'INVALID_INPUT',
+              `${def.name} shows a secret once, so sync can't run it. Run it with POST /api/ops/${def.name}.`,
             );
           }
           const prepared = prepare(def, rawInput, actor, undefined, () => {
@@ -606,8 +621,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     operations: (actor) =>
       deps.registry.list().filter(
         // `GET /api/ops` never lists a `systemOnly` op, whoever asks (SPEC-003 §9).
-        (op) =>
-          op.systemOnly !== true && callable(op, actor) && keyScopeProblem(op, actor) === undefined,
+        (op) => op.systemOnly !== true && knownTo(op, actor),
       ),
 
     async execute(opName, rawInput, actor, options = {}) {
@@ -621,7 +635,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
 
       let outcome: ExecuteResult;
       try {
-        if (!def) throw unknownOperation(opName, deps.registry, (op) => callable(op, actor));
+        if (!def) throw unknownOperation(opName, deps.registry, (op) => knownTo(op, actor));
         outcome = await run(def, rawInput, actor, options, log);
       } catch (error) {
         outcome = { ok: false, error: toOperationError(error, def?.name, correlationId) };

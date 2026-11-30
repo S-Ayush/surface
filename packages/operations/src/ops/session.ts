@@ -36,6 +36,8 @@ export const sessionList = defineOperation({
   output: connectionOf(SessionSchema),
   permission: (p) => p.any(),
   destructive: false,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   examples: [{}, { filter: { field: 'current', op: 'eq', value: false } }],
 });
 
@@ -51,6 +53,8 @@ export const sessionRevoke = defineOperation({
   output: z.object({ revoked: z.boolean() }),
   permission: (p) => p.any(),
   destructive: false,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   examples: [{ session: EXAMPLE_SESSION_ID }],
 });
 
@@ -68,5 +72,7 @@ export const sessionRevokeOthers = defineOperation({
   // Run with an API key (M6), which has no session to keep, it logs the person out everywhere:
   // only a key allowed destructive operations may (SPEC-001 §6.2, S6 review).
   destructive: true,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   examples: [{}],
 });

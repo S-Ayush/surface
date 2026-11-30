@@ -163,7 +163,7 @@ beforeAll(async () => {
       kind: 'api',
       apiKey: {
         id: randomUUID(),
-        scope: 'read_write',
+        permissions: null,
         teamIds: [h.teams.eng],
         allowDestructive: false,
       },

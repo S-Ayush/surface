@@ -1,23 +1,27 @@
 /**
- * API-key narrowing (SPEC-003 §5, permissions.md §3.5). Unit-tested in M0; real keys arrive
- * in M6. The executor runs `keyScopeProblem` at step 3, `narrowToKeyTeams` before resolving,
- * and `refOutsideKeyTeams` right after resolving (step 7).
+ * API-key narrowing (SPEC-003 §5, permissions.md §3.5, SPEC-060 §5). The executor runs
+ * `keyScopeProblem` at step 3, `narrowToKeyTeams` before resolving, and `refOutsideKeyTeams`
+ * right after resolving (step 7).
  */
-import { teamGroup, type Actor, type RefEntity, type RefType } from '@surface/domain';
+import {
+  keyOperationProblem,
+  keyTeamLimit,
+  teamGroup,
+  type Actor,
+  type RefEntity,
+  type RefType,
+} from '@surface/domain';
 import type { AnyOperation, ResolvedRefs } from '@surface/operations';
 import type { RefLocation } from './refs/plan.js';
 
-/** `FORBIDDEN` reason when the key may not run this operation at all, else `undefined`. */
+/**
+ * `FORBIDDEN` reason when a key may not run this operation at all, else `undefined` (step 3,
+ * before the input is read). Session-only operations, the key's permissions and
+ * `allowDestructive` are one check in `@surface/domain`, so the catalog (`operations(actor)`),
+ * "did you mean" suggestions and this step can never disagree (SPEC-060 §5.2, §5.6).
+ */
 export function keyScopeProblem(def: AnyOperation, actor: Actor): string | undefined {
-  const key = actor.apiKey;
-  if (key === undefined) return undefined;
-  if (key.scope === 'read' && def.kind === 'mutation') {
-    return `This API key is read-only, so it can't run ${def.name}. Use a read-write key.`;
-  }
-  if (def.destructive && !key.allowDestructive) {
-    return `This API key can't run destructive operations like ${def.name}. Use a key with "allow destructive" turned on.`;
-  }
-  return undefined;
+  return keyOperationProblem(def, actor);
 }
 
 /**
@@ -27,8 +31,9 @@ export function keyScopeProblem(def: AnyOperation, actor: Actor): string | undef
  * (`visibleTo`, SPEC-011 §5.6).
  */
 export function narrowToKeyTeams(actor: Actor): Actor {
-  const teamIds = actor.apiKey?.teamIds;
-  if (teamIds === undefined || teamIds.length === 0) return actor;
+  // Only null means every team: an empty list reaches no team (SPEC-060 §4.1).
+  const teamIds = keyTeamLimit(actor);
+  if (teamIds === null) return actor;
   const allowedGroups = new Set(teamIds.map(teamGroup));
   return {
     ...actor,
@@ -48,8 +53,8 @@ export function refOutsideKeyTeams(
   plan: readonly RefLocation[],
   refs: ResolvedRefs,
 ): { readonly location: RefLocation; readonly index?: number } | undefined {
-  const teamIds = actor.apiKey?.teamIds;
-  if (teamIds === undefined || teamIds.length === 0) return undefined;
+  const teamIds = keyTeamLimit(actor);
+  if (teamIds === null) return undefined;
   const outside = (type: RefType, row: RefEntity) => {
     const teamId = teamIdOf(type, row);
     return teamId !== null && !teamIds.includes(teamId);

@@ -64,7 +64,9 @@ export const userSetRole = defineOperation({
   input: z.object({ user: UserRef, role: z.enum(USER_ROLES) }),
   output: UserSchema,
   permission: (p) => p.admin(),
-  destructive: false,
+  destructive: true,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   // Back to Member after: the registry contract test runs examples in order on one seed.
   examples: [
     { user: 'iris@example.com', role: 'admin' },

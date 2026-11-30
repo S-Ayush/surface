@@ -702,7 +702,7 @@ describe('SessionRef and FileRef (SPEC-003 §4; PLAN-001 S6)', () => {
     const narrowed = {
       ...actor,
       kind: 'api' as const,
-      apiKey: { id: 'k', scope: 'read_write' as const, teamIds: ['t'], allowDestructive: false },
+      apiKey: { id: 'k', permissions: null, teamIds: ['t'], allowDestructive: false },
     };
     await expect(lookup('FileRef', FILE, at(found, 'avatar', narrowed))).rejects.toMatchObject({
       code: 'NOT_FOUND',

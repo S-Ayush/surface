@@ -32,7 +32,7 @@ const BOB_ID = '0192f0c1-7e5a-7b3c-9d4e-0000000000b0';
 const viaKey = (kind: 'api' | 'mcp'): Actor => ({
   ...ADA_ACTOR,
   kind,
-  apiKey: { id: KEY_ID, scope: 'read_write', teamIds: [], allowDestructive: false },
+  apiKey: { id: KEY_ID, permissions: null, teamIds: null, allowDestructive: false },
 });
 const bob: Actor = { ...ADA_ACTOR, userId: BOB_ID, groups: ['workspace', `user:${BOB_ID}`] };
 

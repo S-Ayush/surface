@@ -8,7 +8,7 @@
  * `If-None-Match` path and the `FileRef` resolver. Its SQL is built by one function,
  * `visibleFileQuery`, so a later branch is added there and never as a second predicate.
  */
-import { visibleGroups, type Actor } from '@surface/domain';
+import { keyTeamLimit, visibleGroups, type Actor } from '@surface/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { z } from 'zod';
@@ -51,12 +51,7 @@ export function fileReaderOf(
   actor: Pick<Actor, 'userId' | 'groups' | 'publicTeams' | 'apiKey'>,
 ): FileReader | undefined {
   if (actor.userId === undefined) return undefined;
-  const teamIds = actor.apiKey?.teamIds ?? [];
-  return {
-    userId: actor.userId,
-    groups: visibleGroups(actor),
-    keyTeamIds: teamIds.length > 0 ? teamIds : null,
-  };
+  return { userId: actor.userId, groups: visibleGroups(actor), keyTeamIds: keyTeamLimit(actor) };
 }
 
 /**

@@ -133,7 +133,7 @@ describe('Create label… (command menu)', () => {
       memberships: [],
       via: {
         kind: 'api',
-        apiKey: { id: 'k', scope: 'read_write', teamIds: ['t-eng'], allowDestructive: true },
+        apiKey: { id: 'k', permissions: null, teamIds: ['t-eng'], allowDestructive: true },
       },
     });
     const ctx: CommandContext = { ...context([]), actor: key };

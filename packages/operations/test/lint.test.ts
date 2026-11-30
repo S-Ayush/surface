@@ -15,8 +15,8 @@ import committedSnapshot from '../catalog.snapshot.json' with { type: 'json' };
 import { LINT_FIXTURES } from './lint-fixtures/index.js';
 
 describe('one fixture per rule (AC-9)', () => {
-  it('has a fixture for each of the 8 rules', () => {
-    expect(LINT_FIXTURES.map((f) => f.rule)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  it('has a fixture for each rule built so far (9 is M2’s)', () => {
+    expect(LINT_FIXTURES.map((f) => f.rule)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10]);
   });
 
   it('passes the valid operation the fixtures are made from', () => {

@@ -9,6 +9,9 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
+import { compileFilter } from '../src/executor/filter-sql.js';
+import type { Filter } from '@surface/domain';
+import labelList, { labelListModel } from '../src/handlers/labels/list.js';
 import labelUsage, {
   labelScopeCondition,
   shapeUsage,
@@ -34,7 +37,7 @@ const ada: Actor = {
 const narrowed: Actor = {
   ...ada,
   kind: 'api',
-  apiKey: { id: 'key', scope: 'read', teamIds: [ENG], allowDestructive: false },
+  apiKey: { id: 'key', permissions: ['read'], teamIds: [ENG], allowDestructive: false },
 };
 
 const dialect = new PgDialect({ casing: 'snake_case' });
@@ -76,6 +79,94 @@ describe('the labels in scope (as label.list, archived included)', () => {
       '("labels"."sync_groups" && $1 and ("labels"."team_id" is null or "labels"."team_id" in ($2)))',
     );
     expect(params[1]).toBe(ENG);
+  });
+});
+
+// SPEC-060 §4.1, AC-9: only teamIds null means every team. A key for no team (an empty list) sees
+// the workspace's labels and nothing else. These render the SQL and need no database; AC-10's
+// real-Postgres half is left for a later slice.
+describe('a key with an empty team list (SPEC-060 §4.1)', () => {
+  const keyFor = (teamIds: readonly string[] | null): Actor => ({
+    ...ada,
+    kind: 'api',
+    apiKey: { id: 'key', permissions: ['read'], teamIds, allowDestructive: false },
+  });
+  const noTeams = keyFor([]);
+  const allTeams = keyFor(null);
+
+  it('allows the workspace’s labels only, with no team in the SQL (labelScopeCondition)', () => {
+    const { sql, params } = render(labelScopeCondition(noTeams, { scope: 'all' }));
+    // Drizzle turns `inArray(col, [])` into `false`, so this is `team_id is null or false`.
+    expect(sql).toBe('("labels"."sync_groups" && $1 and ("labels"."team_id" is null or false))');
+    expect(params).toHaveLength(1);
+  });
+
+  it('adds no key condition for null, and a list restricts to its teams', () => {
+    expect(render(labelScopeCondition(allTeams, { scope: 'all' })).sql).toBe(
+      '"labels"."sync_groups" && $1',
+    );
+    expect(render(labelScopeCondition(narrowed, { scope: 'all' })).sql).toContain(
+      '"labels"."team_id" in ($2)',
+    );
+  });
+
+  it('counts the issues of no team (usageStatement), and filters by team only for a list', () => {
+    const none = render(usageStatement(noTeams, [BUG]));
+    expect(none.sql).toContain('and false');
+    expect(none.sql).not.toContain('"issues"."team_id" in');
+    expect(render(usageStatement(allTeams, [BUG])).sql).not.toContain('"issues"."team_id" in');
+    expect(render(usageStatement(allTeams, [BUG])).sql).not.toContain('and false');
+  });
+
+  describe('label.list', () => {
+    /** The filter the handler passes to `ctx.query.list`, compiled to SQL. */
+    async function listed(actor: Actor): Promise<{ filter: Filter | undefined; sql: string }> {
+      let filter: Filter | undefined;
+      const ctx = {
+        actor,
+        refs: {},
+        query: {
+          list: (_model: unknown, args: { filter?: Filter }) => {
+            filter = args.filter;
+            return Promise.resolve({ nodes: [], nextCursor: null });
+          },
+        },
+      } as unknown as HandlerContext;
+      await labelList.run(ctx, { scope: 'all', limit: 50, includeArchived: false });
+      const compiled =
+        filter === undefined
+          ? ''
+          : dialect.sqlToQuery(
+              compileFilter(
+                filter,
+                labelListModel.filter,
+                { now: 0, timeZone: 'UTC', me: null },
+                { groups: [] },
+              ),
+            ).sql;
+      return { filter, sql: compiled };
+    }
+
+    it('shows workspace labels only to a key with an empty list', async () => {
+      const { filter, sql } = await listed(noTeams);
+      expect(filter).toEqual({ and: [{ field: 'teamId', op: 'exists', value: false }] });
+      expect(sql).toContain('"labels"."team_id" IS NULL');
+      expect(sql).not.toContain(ENG);
+    });
+
+    it('adds no team filter for null, and the list’s teams plus the workspace’s for a list', async () => {
+      expect((await listed(allTeams)).filter).toBeUndefined();
+      expect((await listed(narrowed)).filter).toEqual({
+        and: [
+          {
+            or: [
+              { field: 'teamId', op: 'exists', value: false },
+              { field: 'teamId', op: 'in', value: [ENG] },
+            ],
+          },
+        ],
+      });
+    });
   });
 });
 

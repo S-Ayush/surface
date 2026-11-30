@@ -1,4 +1,4 @@
-import { COLOR_HUES, defineFilterFields, type Filter } from '@surface/domain';
+import { COLOR_HUES, defineFilterFields, keyTeamLimit, type Filter } from '@surface/domain';
 import { labelList } from '@surface/operations';
 import { sql } from 'drizzle-orm';
 import { labels } from '../../db/schema/index.js';
@@ -55,9 +55,14 @@ export default handler(labelList, async (ctx, input) => {
   } else if (inTeam !== undefined) conditions.push({ or: [inTeam, WORKSPACE] });
 
   // A key narrowed to some teams sees those teams' labels and the workspace's (permissions §3.5).
-  const keyTeams = ctx.actor.apiKey?.teamIds ?? [];
-  if (keyTeams.length > 0) {
-    conditions.push({ or: [WORKSPACE, { field: 'teamId', op: 'in', value: [...keyTeams] }] });
+  // An empty list leaves only the workspace's labels: only null means every team (SPEC-060 §4.1).
+  const keyTeams = keyTeamLimit(ctx.actor);
+  if (keyTeams !== null) {
+    conditions.push(
+      keyTeams.length === 0
+        ? WORKSPACE
+        : { or: [WORKSPACE, { field: 'teamId', op: 'in', value: [...keyTeams] }] },
+    );
   }
   if (input.group !== undefined) {
     conditions.push({

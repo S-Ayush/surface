@@ -1,7 +1,12 @@
 import type { z } from 'zod';
 import { isOperationDomain, type OperationDomain } from './domains.js';
 import type { OptimisticStore } from './optimistic.js';
-import type { PermissionPredicates, ResolvedRefs } from '@surface/domain';
+import type {
+  KeyCreatePermission,
+  KeyLevel,
+  PermissionPredicates,
+  ResolvedRefs,
+} from '@surface/domain';
 import type { OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
@@ -85,6 +90,23 @@ export interface OperationDef<
    * (SPEC-003 §3.1, §11).
    */
   readonly systemOnly?: true;
+  /**
+   * `true`: only `user` actors (a signed-in browser) and the system actor may call it. A key gets
+   * `FORBIDDEN` at step 3, before its input is read, and never sees the name in a catalog or in
+   * "did you mean" suggestions. OpenAPI marks it `x-surface-session-only`. Every operation that
+   * gives another person access, and every `secretOutput` operation, sets it (SPEC-060 §5.2;
+   * SPEC-003 §3.1, lint rule 10). A registry test pins the exact list.
+   */
+  readonly sessionOnly?: true;
+  /**
+   * The permission an API key needs (SPEC-060 §5.6): `read` for queries and `write` for
+   * mutations unless this says otherwise. Only `admin` is ever set, for operations nobody but an
+   * Admin may run. A registry test pins the result for every public operation that isn't
+   * `sessionOnly`, so each new operation is a reviewed choice.
+   */
+  readonly keyPermission?: Extract<KeyLevel, 'admin'>;
+  /** The Create permission that also allows this one mutation (`issue.create`, `comment.create`). */
+  readonly createKeyPermission?: KeyCreatePermission;
   readonly deprecated?: Deprecation;
 }
 
@@ -198,6 +220,20 @@ export function definitionChecks(def: AnyOperation): DefinitionCheck[] {
   }
   if (systemOnly === true && def.ui !== undefined) {
     add(7, 'a systemOnly operation is hidden from the command menu, so it cannot have ui');
+  }
+  const sessionOnly: unknown = def.sessionOnly;
+  if (sessionOnly !== undefined && sessionOnly !== true) {
+    add(7, 'sessionOnly must be true or left out');
+  }
+  const keyPermission: unknown = def.keyPermission;
+  if (keyPermission !== undefined && keyPermission !== 'admin') {
+    add(
+      7,
+      'keyPermission must be "admin" or left out: queries default to read, mutations to write',
+    );
+  }
+  if (def.createKeyPermission !== undefined && kind !== 'mutation') {
+    add(7, 'createKeyPermission is for mutations: it names the Create permission that allows one');
   }
   return problems;
 }

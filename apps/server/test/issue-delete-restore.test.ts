@@ -118,7 +118,7 @@ describe('issue.delete (§4.2)', () => {
       groups: ['workspace'],
       publicTeams: [],
       memberOf: [],
-      apiKey: { id: 'key-1', scope: 'read_write', teamIds: [], allowDestructive: true },
+      apiKey: { id: 'key-1', permissions: null, teamIds: null, allowDestructive: true },
     };
     const byKey = await issueIn('live');
     expect(

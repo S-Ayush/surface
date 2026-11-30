@@ -15,6 +15,7 @@ import {
   parseNamedRef,
   parseTeamRef,
   parseUserRef,
+  keyTeamLimit,
   REF_AVAILABLE_FROM,
   visibleGroups,
   type Actor,
@@ -189,7 +190,7 @@ async function lookupTeam(value: string, ctx: LookupContext): Promise<TeamRow> {
   const groups = groupsFilter(ctx.actor);
   // permissions.md §3.5: a key limited to some teams sees no others, public ones included.
   // Statuses and labels resolve within a team ref, so this one filter covers them too.
-  const keyTeams = ctx.actor.apiKey?.teamIds.length ? ctx.actor.apiKey.teamIds : null;
+  const keyTeams = keyTeamLimit(ctx.actor);
   let rows: TeamRow[] = [];
   if (ref?.by === 'id') {
     ({ rows } = await ctx.db.query<TeamRow>(
@@ -418,7 +419,7 @@ function isIssueNumberInRange(n: number): boolean {
 async function lookupIssue(value: string, ctx: LookupContext): Promise<IssueRow> {
   const ref = parseIssueRef(value);
   const groups = groupsFilter(ctx.actor);
-  const keyTeams = ctx.actor.apiKey?.teamIds.length ? ctx.actor.apiKey.teamIds : null;
+  const keyTeams = keyTeamLimit(ctx.actor);
   const select = `SELECT i.id, i.team_id AS "teamId", t.key AS "teamKey", i.number,
                          i.sync_groups AS "syncGroups"
                     FROM issues i JOIN teams t ON t.id = i.team_id`;
@@ -464,7 +465,7 @@ interface CommentRow extends RefEntity {
 async function lookupComment(value: string, ctx: LookupContext): Promise<CommentRow> {
   const ref = parseIdRef(value);
   const groups = groupsFilter(ctx.actor);
-  const keyTeams = ctx.actor.apiKey?.teamIds.length ? ctx.actor.apiKey.teamIds : null;
+  const keyTeams = keyTeamLimit(ctx.actor);
   const { rows } =
     ref?.by === 'id'
       ? await ctx.db.query<CommentRow>(
@@ -504,7 +505,7 @@ interface AttachmentRow extends RefEntity {
 async function lookupAttachment(value: string, ctx: LookupContext): Promise<AttachmentRow> {
   const ref = parseIdRef(value);
   const groups = groupsFilter(ctx.actor);
-  const keyTeams = ctx.actor.apiKey?.teamIds.length ? ctx.actor.apiKey.teamIds : null;
+  const keyTeams = keyTeamLimit(ctx.actor);
   const { rows } =
     ref?.by === 'id'
       ? await ctx.db.query<AttachmentRow>(
@@ -541,7 +542,7 @@ async function lookupLabel(value: string, ctx: LookupContext): Promise<LabelRow>
   const ref = parseLabelRef(value);
   const groups = groupsFilter(ctx.actor);
   // An API key limited to teams sees their labels and workspace labels only, as for issues.
-  const keyTeams = ctx.actor.apiKey?.teamIds.length ? ctx.actor.apiKey.teamIds : null;
+  const keyTeams = keyTeamLimit(ctx.actor);
   let rows: LabelRow[] = [];
   const columns = `l.id, l.team_id AS "teamId", l.parent_id AS "parentId", p.name AS "groupName",
               l.name, l.is_group AS "isGroup", l.sync_groups AS "syncGroups"`;

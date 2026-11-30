@@ -138,9 +138,10 @@ describe('team inputs', () => {
     }
   });
 
-  it('flags removing a member as destructive, and nothing else', () => {
+  it('flags removing a member and leaving a team as destructive, and nothing else (SPEC-060 Q10)', () => {
     expect(teamRemoveMember.destructive).toBe(true);
-    for (const op of [teamCreate, teamUpdate, teamJoin, teamLeave, teamAddMember]) {
+    expect(teamLeave.destructive).toBe(true);
+    for (const op of [teamCreate, teamUpdate, teamJoin, teamAddMember]) {
       expect(op.destructive).toBe(false);
     }
   });

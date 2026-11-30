@@ -46,7 +46,7 @@ const apiKey = actorFor(
   { id: randomUUID(), publicTeams: [ENG] },
   {
     kind: 'api',
-    apiKey: { id: randomUUID(), scope: 'read', teamIds: [ENG], allowDestructive: false },
+    apiKey: { id: randomUUID(), permissions: ['read'], teamIds: [ENG], allowDestructive: false },
   },
 );
 

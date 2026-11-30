@@ -3,11 +3,17 @@ import { describe, expect, it } from 'vitest';
 import {
   bindPredicates,
   canSeeGroups,
+  keyCannotRead,
+  keyOperationProblem,
+  keyTeamLimit,
+  permissionsCover,
   syncGroupsFor,
   systemActor,
   userActor,
   visibleGroups,
   type Actor,
+  type ApiKeyScope,
+  type KeyOperation,
 } from './permissions.js';
 
 const ENG = { id: 'team-eng', name: 'Engineering', syncGroups: ['workspace'] };
@@ -46,7 +52,12 @@ describe('actors', () => {
   });
 
   it('builds API and MCP actors that act as their owner, narrowed by the key', () => {
-    const apiKey = { id: 'key-1', scope: 'read' as const, teamIds: [], allowDestructive: false };
+    const apiKey = {
+      id: 'key-1',
+      permissions: ['read'] as const,
+      teamIds: null,
+      allowDestructive: false,
+    };
     const actor = userActor({
       userId: 'u-1',
       role: 'admin',
@@ -64,7 +75,12 @@ describe('actors', () => {
       sessionId: 's-1',
     });
     expect(signedIn.sessionId).toBe('s-1');
-    const apiKey = { id: 'key-1', scope: 'read' as const, teamIds: [], allowDestructive: false };
+    const apiKey = {
+      id: 'key-1',
+      permissions: ['read'] as const,
+      teamIds: null,
+      allowDestructive: false,
+    };
     const viaKey = userActor({
       userId: 'u-1',
       role: 'member',
@@ -185,5 +201,101 @@ describe('predicates', () => {
     const allowed = bound.p.admin() || bound.p.teamMember(OPS) || bound.p.admin();
     expect(allowed).toBe(false);
     expect(bound.allowedWho()).toEqual(['Admins', 'members of Operations']);
+  });
+});
+
+// SPEC-060 §4.1, §5.6: null is full access, and a list never is.
+describe('key permissions', () => {
+  const op = (overrides: Partial<KeyOperation> = {}): KeyOperation => ({
+    name: 'issue.update',
+    kind: 'mutation',
+    destructive: false,
+    ...overrides,
+  });
+  const keyActor = (permissions: ApiKeyScope['permissions']) =>
+    userActor({
+      userId: 'u-1',
+      role: 'admin',
+      memberships: [],
+      via: {
+        kind: 'api',
+        apiKey: { id: 'k', permissions, teamIds: null, allowDestructive: false },
+      },
+    });
+
+  it('reads an empty list as no permission at all, never as full access', () => {
+    expect(permissionsCover([], op())).toBe(false);
+    expect(permissionsCover([], op({ kind: 'query', name: 'issue.get' }))).toBe(false);
+    expect(permissionsCover(null, op())).toBe(true);
+    expect(keyOperationProblem(op(), keyActor([]))).toMatch(/needs the Write permission/);
+  });
+
+  // SPEC-060 §5.6: a key actor with no key details fails closed. Real keys always have a scope.
+  it('refuses every operation to an API or MCP actor with no key details', () => {
+    const NO_KEY = `This request has no API key permissions, so it can't run issue.get. Use a valid API key.`;
+    for (const kind of ['api', 'mcp'] as const) {
+      const actor: Actor = { ...member, kind };
+      expect(actor.apiKey).toBeUndefined();
+      expect(keyOperationProblem(op({ kind: 'query', name: 'issue.get' }), actor)).toBe(NO_KEY);
+      expect(keyOperationProblem(op({ name: 'issue.update' }), actor)).toMatch(/no API key/);
+      expect(keyOperationProblem(op({ keyPermission: 'admin' }), actor)).toMatch(/no API key/);
+      // Session-only operations keep their own message.
+      expect(keyOperationProblem(op({ name: 'user.setRole', sessionOnly: true }), actor)).toBe(
+        "user.setRole can't be run with an API key. Sign in to Surface to do this.",
+      );
+    }
+    // User and system actors are not subject to it.
+    expect(keyOperationProblem(op(), member)).toBeUndefined();
+    expect(keyOperationProblem(op(), systemActor())).toBeUndefined();
+  });
+
+  it('needs an Admin owner for Admin operations, with full access too (E21)', () => {
+    const owned = (role: 'admin' | 'member', permissions: ApiKeyScope['permissions']) =>
+      userActor({
+        userId: 'u-1',
+        role,
+        memberships: [],
+        via: {
+          kind: 'api',
+          apiKey: { id: 'k', permissions, teamIds: null, allowDestructive: true },
+        },
+      });
+    const adminOp = op({ name: 'workspace.update', keyPermission: 'admin' });
+    const NOT_ADMIN = "workspace.update needs an Admin. This API key's owner isn't one.";
+    expect(keyOperationProblem(adminOp, owned('member', null))).toBe(NOT_ADMIN);
+    expect(keyOperationProblem(adminOp, owned('member', ['admin']))).toBe(NOT_ADMIN);
+    expect(keyOperationProblem(adminOp, owned('admin', null))).toBeUndefined();
+    expect(keyOperationProblem(adminOp, owned('admin', ['admin']))).toBeUndefined();
+    // A Member-owned full-access key still runs everything that isn't Admin.
+    expect(keyOperationProblem(op(), owned('member', null))).toBeUndefined();
+  });
+
+  it('detects a key that can only create', () => {
+    expect(keyCannotRead({ permissions: ['create_issues', 'create_comments'] })).toBe(true);
+    expect(keyCannotRead({ permissions: ['create_issues', 'read'] })).toBe(false);
+    expect(keyCannotRead({ permissions: [] })).toBe(false);
+    expect(keyCannotRead({ permissions: null })).toBe(false);
+  });
+
+  it('treats an empty teamIds list as a limit, and only null as every team', () => {
+    const limited = (teamIds: readonly string[] | null) =>
+      userActor({
+        userId: 'u-1',
+        role: 'admin',
+        memberships: [],
+        via: {
+          kind: 'api',
+          apiKey: { id: 'k', permissions: null, teamIds, allowDestructive: false },
+        },
+      });
+    expect(keyTeamLimit(limited(null))).toBeNull();
+    expect(keyTeamLimit(limited([]))).toEqual([]);
+    expect(keyTeamLimit(member)).toBeNull();
+    const refuse = (actor: Actor) => bindPredicates(actor).p.allTeamsKey('create teams');
+    expect(refuse(limited(null))).toBe(true);
+    expect(refuse(limited([]))).toBe(false);
+    expect(refuse(limited(['t']))).toBe(false);
+    expect(refuse(member)).toBe(true);
+    expect(refuse(systemActor())).toBe(true);
   });
 });

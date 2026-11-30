@@ -58,7 +58,7 @@ const sam = randomUUID(); // the only member of private SEC
 let anaActor: Actor;
 let zoeActor: Actor;
 let samActor: Actor;
-/** Sam's own read-write key, limited to ENG: it must not reach SEC either (permissions §3.5). */
+/** Sam's own full-access key (with "allow destructive"), limited to ENG: it must not reach SEC either (permissions §3.5). */
 let samKeyActor: Actor;
 
 const secIssue = uuidv7();
@@ -178,7 +178,7 @@ beforeAll(async () => {
     { id: sam, memberships: [{ teamId: h.teams.sec, private: true }], publicTeams },
     {
       kind: 'api',
-      apiKey: { id: 'key-1', scope: 'read_write', teamIds: [h.teams.eng], allowDestructive: true },
+      apiKey: { id: 'key-1', permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
     },
   );
 

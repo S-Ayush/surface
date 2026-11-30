@@ -174,7 +174,12 @@ beforeAll(async () => {
     },
     {
       kind: 'api',
-      apiKey: { id: 'key-1', scope: 'read', teamIds: [h.teams.eng], allowDestructive: false },
+      apiKey: {
+        id: 'key-1',
+        permissions: ['read'],
+        teamIds: [h.teams.eng],
+        allowDestructive: false,
+      },
     },
   );
 

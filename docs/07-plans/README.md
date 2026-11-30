@@ -3,7 +3,7 @@
 M0 (§1–§5): Status **Ready** · Date: 2026-11-06 · Milestone **M0 Foundations** · Specs: [06-specs](../06-specs/README.md) (all Accepted).
 M1 (§7): Status **Ready** · Date: 2026-11-12 · Milestone **M1 Core issues** · Specs: SPEC-010 to SPEC-015 (Accepted 2026-11-12). Built by parallel agents: [sessions/m1-coordination.md](sessions/m1-coordination.md). The testing hold (§6) applies to both.
 M2 (§8): Status **Ready** (the user approved all slices on 2026-11-30) · Date: 2026-11-30 · Milestone **M2 Views and navigation** · Specs: SPEC-020 to SPEC-023 (Accepted 2026-11-30). Built by parallel agents: [sessions/m2-coordination.md](sessions/m2-coordination.md). The testing hold (§6) applies.
-M6: Status **Ready** (plans accepted 2026-11-30; each slice needs the user's go-ahead) · Date: 2026-11-30 · Milestone **M6 Platform: API + MCP** · Specs: SPEC-060 and SPEC-061 (Accepted 2026-11-30) · Plans: [PLAN-060](PLAN-060-api-keys.md) and [PLAN-061](PLAN-061-mcp-server.md) · Log: [sessions/m6-coordination.md](sessions/m6-coordination.md). The testing hold (§6) applies.
+M6: Status **Ready** (plans accepted and every slice approved by the user, 2026-11-30; 061 S0 and 060 S1 done) · Date: 2026-11-30 · Milestone **M6 Platform: API + MCP** · Specs: SPEC-060 and SPEC-061 (Accepted 2026-11-30) · Plans: [PLAN-060](PLAN-060-api-keys.md) and [PLAN-061](PLAN-061-mcp-server.md) · Log: [sessions/m6-coordination.md](sessions/m6-coordination.md). The testing hold (§6) applies.
 
 ---
 

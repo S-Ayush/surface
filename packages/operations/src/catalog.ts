@@ -74,6 +74,8 @@ export function toOpenApi(
         description: def.description,
         tags: [def.domain],
         ...(def.deprecated ? { deprecated: true } : {}),
+        // SPEC-060 §5.2: tells API readers that no key can run it.
+        ...(def.sessionOnly === true ? { 'x-surface-session-only': true } : {}),
         requestBody: {
           required: true,
           content: {

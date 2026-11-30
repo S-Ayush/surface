@@ -227,7 +227,7 @@ export const teamCreate = defineOperation({
     timezone: TimeZone.optional(),
   }),
   output: TeamSchema,
-  permission: (p) => p.any(),
+  permission: (p) => p.any() && p.allTeamsKey('create teams'),
   destructive: false,
   examples: [{ name: 'Mobile Platform', key: 'MP', color: 'blue' }],
   ui: { title: 'Create team…', icon: 'plus', contexts: ['global'], shortcut: null },
@@ -319,7 +319,7 @@ export const teamLeave = defineOperation({
   output: TeamMembershipStateSchema,
   // Not `teamMember`: a leave replayed after someone removed you must still succeed.
   permission: (p) => p.any(),
-  destructive: false,
+  destructive: true,
   examples: [{ team: 'ENG' }],
   // A team page's command menu (SPEC-005 §4.1). It asks first (features/teams/commands.ts).
   ui: { title: 'Leave team…', icon: 'log-out', contexts: ['team'], shortcut: null },
@@ -341,6 +341,8 @@ export const teamAddMember = defineOperation({
   output: TeamMembershipStateSchema,
   permission: (p, { team }) => p.admin() || p.teamMember(team),
   destructive: false,
+  // SPEC-060 §5.2: no API key may run it.
+  sessionOnly: true,
   examples: [{ team: 'ENG', user: 'iris@example.com' }],
   optimistic: (store, input) => {
     const teamId = idOf(visibleTeam(store, input.team, idOf(store.get('User', 'me'))));

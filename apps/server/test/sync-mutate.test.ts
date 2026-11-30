@@ -63,6 +63,41 @@ const peek = defineOperation({
   internal: true,
 });
 
+/** A secret shown once (SPEC-060 §5.2): the sync path would run it and throw the secret away. */
+const secret = defineOperation({
+  name: 'debug.secret',
+  kind: 'mutation',
+  domain: 'debug',
+  summary: 'Make a secret (test only)',
+  description: 'Test fixture: a session-only operation whose output is a secret shown once.',
+  keywords: ['test', 'secret'],
+  input: z.object({ key: z.string() }),
+  output: z.object({ secret: z.string() }),
+  permission: (p) => p.any(),
+  destructive: false,
+  sessionOnly: true,
+  secretOutput: { replayMessage: 'This secret was already shown.' },
+  examples: [{ key: 'a' }],
+  internal: true,
+});
+
+/** Session-only without a secret: the browser's queue may still carry it (SPEC-060 §5.2). */
+const sessionCount = defineOperation({
+  name: 'debug.sessionCount',
+  kind: 'mutation',
+  domain: 'debug',
+  summary: 'Count a key, session only (test only)',
+  description: 'Test fixture: one write per call, for signed-in browsers only.',
+  keywords: ['test', 'session'],
+  input: z.object({ key: z.string() }),
+  output: z.object({}),
+  permission: (p) => p.any(),
+  destructive: false,
+  sessionOnly: true,
+  examples: [{ key: 'a' }],
+  internal: true,
+});
+
 const SCHEMA_HASH = syncRegistry({ includeFixtures: true }).schemaHash;
 const ada = actorFor({ id: randomUUID() });
 const bob = actorFor({ id: randomUUID() });
@@ -70,7 +105,7 @@ const key = actorFor(
   { id: randomUUID() },
   {
     kind: 'api',
-    apiKey: { id: randomUUID(), scope: 'read_write', teamIds: [], allowDestructive: false },
+    apiKey: { id: randomUUID(), permissions: null, teamIds: null, allowDestructive: false },
   },
 );
 
@@ -264,7 +299,7 @@ async function server(
   const lifecycle = new Lifecycle();
   const logs = options.logs ?? captureLogs();
   const logger = createLogger(config, logs.stream);
-  const registry = createRegistry([count, peek]);
+  const registry = createRegistry([count, peek, secret, sessionCount]);
   const resolveActor = headerActor({ ada, bob, key });
   const deadlocked = new Set<string>();
   // Bootstrap is registered next to mutate and needs a pool; nothing here reaches it.
@@ -305,6 +340,14 @@ async function server(
               return Promise.resolve({});
             }),
             handler(peek, () => Promise.resolve({})),
+            handler(secret, (_ctx, input) => {
+              db.write(`secret:${input.key}`);
+              return Promise.resolve({ secret: 'sfc_shown-once' });
+            }),
+            handler(sessionCount, (_ctx, input) => {
+              db.write(`session:${input.key}`);
+              return Promise.resolve({});
+            }),
           ],
           log: logger,
           allowInternal: true,
@@ -498,6 +541,40 @@ describe('POST /sync/mutate', () => {
     expect(counts(db)).toEqual({ a: 1 });
     expect(db.committed().ledger.get(clientId)?.lastSeq).toBe(5);
     expect(await results(app, batch, { clientId })).toEqual(got);
+  });
+
+  // SPEC-060 §5.2, AC-6: `/sync/mutate` would run an operation with a secret output and throw the
+  // secret away, so it is refused before it runs. The rest of the batch goes on.
+  it('refuses a secret-output operation with INVALID_INPUT before running it, and runs the rest', async () => {
+    const db = fakeDatabase();
+    const app = await server(db);
+    const clientId = randomUUID();
+    const batch = [op(1, { key: 'a' }, 'debug.secret'), op(2, { key: 'b' })];
+    const got = await results(app, batch, { clientId });
+    expect(got).toEqual([
+      {
+        seq: 1,
+        status: 'error',
+        error: {
+          code: 'INVALID_INPUT',
+          message:
+            "debug.secret shows a secret once, so sync can't run it. Run it with POST /api/ops/debug.secret.",
+        },
+      },
+      { seq: 2, status: 'ok', lastSyncId: 1 },
+    ]);
+    // Neither the handler nor a write happened for the refused one.
+    expect(counts(db)).toEqual({ b: 1 });
+    expect(await results(app, batch, { clientId })).toEqual(got);
+  });
+
+  it('still runs a session-only operation without a secret for a signed-in browser', async () => {
+    const db = fakeDatabase();
+    const app = await server(db);
+    expect(
+      await results(app, [op(1, { key: 'a' }, 'debug.sessionCount')], { clientId: randomUUID() }),
+    ).toEqual([{ seq: 1, status: 'ok', lastSyncId: 1 }]);
+    expect(counts(db)).toEqual({ 'session:a': 1 });
   });
 
   it('sends a rejection’s issues as the operations API does, without candidates, and replays them', async () => {

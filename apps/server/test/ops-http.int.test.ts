@@ -30,14 +30,14 @@ async function appFor(options: { allowInternal?: boolean; mutationsPerMinute?: n
     { id: randomUUID(), memberships: [{ teamId: h.teams.eng, private: false }] },
     {
       kind: 'api',
-      apiKey: { id: randomUUID(), scope: 'read', teamIds: [], allowDestructive: false },
+      apiKey: { id: randomUUID(), permissions: ['read'], teamIds: null, allowDestructive: false },
     },
   );
   const writeKey = actorFor(
     { id: randomUUID(), memberships: [{ teamId: h.teams.eng, private: false }] },
     {
       kind: 'api',
-      apiKey: { id: randomUUID(), scope: 'read_write', teamIds: [], allowDestructive: false },
+      apiKey: { id: randomUUID(), permissions: null, teamIds: null, allowDestructive: false },
     },
   );
   const life = new Lifecycle();

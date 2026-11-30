@@ -332,7 +332,7 @@ describe('label operation permissions (AC-14, E15)', () => {
   const workspaceLabel = { label: { id: WS_BUG, teamId: null, name: 'Bug' } };
   const narrowed = {
     kind: 'api' as const,
-    apiKey: { id: 'k', scope: 'read_write' as const, teamIds: [ENG], allowDestructive: true },
+    apiKey: { id: 'k', permissions: null, teamIds: [ENG], allowDestructive: true },
   };
   const actor = (
     role: 'admin' | 'member',
@@ -425,7 +425,7 @@ describe('label operation permissions (AC-14, E15)', () => {
   it('refuses a key narrowed to some teams any workspace-label change, with the reason (E15)', () => {
     const key = actor('admin', true, narrowed);
     const reason =
-      'This API key is limited to some teams. Changing workspace labels needs a key for all teams.';
+      "This API key is limited to some teams, so it can't change workspace labels. Use a key for all teams.";
     expect(evaluatePermission(labelCreate, key, {}, { name: 'Chore' })).toEqual({
       allowed: false,
       reason,
@@ -451,7 +451,7 @@ describe('label operation permissions (AC-14, E15)', () => {
     expect(result).toEqual({
       allowed: false,
       reason:
-        'This API key is limited to some teams. Changing workspace labels needs a key for all teams.',
+        "This API key is limited to some teams, so it can't change workspace labels. Use a key for all teams.",
     });
     // It can still change its own team's labels.
     expect(evaluatePermission(labelUpdate, key, teamLabel, { label: 'Defect' }).allowed).toBe(true);
@@ -470,7 +470,7 @@ describe('label.archive and label.unarchive permissions (AC-14, E15)', () => {
   const workspaceLabel = { label: { id: WS_BUG, teamId: null, name: 'Bug' } };
   const narrowed = {
     kind: 'api' as const,
-    apiKey: { id: 'k', scope: 'read_write' as const, teamIds: [ENG], allowDestructive: true },
+    apiKey: { id: 'k', permissions: null, teamIds: [ENG], allowDestructive: true },
   };
   const actor = (role: 'admin' | 'member', member: boolean, via?: typeof narrowed) =>
     userActor({
@@ -510,7 +510,7 @@ describe('label.archive and label.unarchive permissions (AC-14, E15)', () => {
         {
           allowed: false,
           reason:
-            'This API key is limited to some teams. Changing workspace labels needs a key for all teams.',
+            "This API key is limited to some teams, so it can't change workspace labels. Use a key for all teams.",
         },
       );
     });

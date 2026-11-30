@@ -40,6 +40,17 @@ describe('Suggested on a team page with no focused issue', () => {
     expect(items.some((i) => i.command.destructive === true)).toBe(false);
   });
 
+  // SPEC-060 §5.2, Q10: `team.leave` and `user.setRole` are destructive now, so the menu treats
+  // them like the other destructive commands.
+  it('marks Leave team… as destructive, so it is never suggested with an empty query', () => {
+    const all = rank('', teamTarget()).flatMap((s) => s.items);
+    const leave = all.find((i) => i.command.id === 'op:team.leave');
+    expect(leave?.command.destructive).toBe(true);
+    expect(suggestedItems('', teamTarget()).map((i) => i.command.id)).not.toContain(
+      'op:team.leave',
+    );
+  });
+
   it('still finds "Rename team…" first when typing "rename"', () => {
     const first = rank('rename', teamTarget()).flatMap((s) => s.items)[0];
     expect(first?.command.title).toBe('Rename team…');

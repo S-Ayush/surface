@@ -1,6 +1,6 @@
 // Executor building blocks that need no database: suggestions, ids, retry detection, errors,
 // and who may call a `systemOnly` operation (against a connection that answers nothing).
-import { systemActor, userActor, type Actor } from '@surface/domain';
+import { systemActor, userActor, type Actor, type ApiKeyScope } from '@surface/domain';
 import { createRegistry, defineOperation, registry, toOpenApi } from '@surface/operations';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
@@ -139,7 +139,7 @@ describe('a systemOnly operation (SPEC-003 §6 step 2)', () => {
       allowInternal,
       syncedModels: [],
     });
-  const apiKey = { id: 'k1', scope: 'read_write', teamIds: [], allowDestructive: true } as const;
+  const apiKey = { id: 'k1', permissions: null, teamIds: null, allowDestructive: true } as const;
   const admin = { userId: 'u1', role: 'admin', memberships: [] } as const;
   const people: [string, Actor][] = [
     ['user', userActor(admin)],
@@ -198,5 +198,169 @@ describe('a systemOnly operation (SPEC-003 §6 step 2)', () => {
       expect(outcome).toMatchObject({ ok: true, result: { ran: true } });
       expect(executor(allowInternal).operations(systemActor())).toEqual([]);
     }
+  });
+});
+
+// SPEC-060 §5.2 and §5.6, AC-6: the key check runs at step 3, before the input is read, and the
+// catalog and the "did you mean" suggestions use the same check. The connection answers nothing,
+// so reaching it would fail these tests.
+describe('what an API key can run, see and be told about (SPEC-060 §5.2)', () => {
+  const pool = { connect: () => Promise.reject(new Error('no database')) } as unknown as Pool;
+  const run = createExecutor({
+    pool,
+    registry,
+    handlers: HANDLERS,
+    log: pino({ level: 'silent' }),
+    allowInternal: false,
+    syncedModels: [],
+  });
+  const owner = { userId: 'u1', role: 'admin', memberships: [] } as const;
+  const keyActor = (permissions: ApiKeyScope['permissions'], kind: 'api' | 'mcp' = 'api') =>
+    userActor({
+      ...owner,
+      via: {
+        kind,
+        apiKey: { id: 'k1', permissions, teamIds: null, allowDestructive: true },
+      },
+    });
+  const sessionOnlyNames = registry
+    .list()
+    .filter((op) => op.sessionOnly === true)
+    .map((op) => op.name);
+
+  it.each(['api', 'mcp'] as const)(
+    'refuses a session-only operation to a %s key with FORBIDDEN, before reading its input',
+    async (kind) => {
+      expect(sessionOnlyNames.length).toBeGreaterThan(0);
+      for (const name of sessionOnlyNames) {
+        // `{}` is invalid input for each of them: INVALID_INPUT would mean the input was read.
+        const outcome = await run.execute(name, {}, keyActor(null, kind));
+        expect(outcome, name).toMatchObject({
+          ok: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: `${name} can't be run with an API key. Sign in to Surface to do this.`,
+          },
+        });
+      }
+    },
+  );
+
+  it('names the missing permission before reading the input', async () => {
+    const outcome = await run.execute('issue.update', {}, keyActor(['read']));
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        code: 'FORBIDDEN',
+        message: 'This API key needs the Write permission to run issue.update.',
+      },
+    });
+  });
+
+  it('leaves session-only operations, and anything the permissions refuse, out of a key’s catalog', () => {
+    const full = run.operations(keyActor(null)).map((op) => op.name);
+    for (const name of sessionOnlyNames) expect(full, name).not.toContain(name);
+    expect(full).toContain('issue.update');
+    expect(full).toContain('workspace.update');
+
+    const read = run.operations(keyActor(['read']));
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every((op) => op.kind === 'query' && op.keyPermission !== 'admin')).toBe(true);
+
+    expect(run.operations(keyActor([])).map((op) => op.name)).toEqual([]);
+    expect(run.operations(keyActor(['create_issues'])).map((op) => op.name)).toEqual([
+      'issue.create',
+    ]);
+
+    // A browser session still sees them: they are for people.
+    const session = run.operations(userActor(owner)).map((op) => op.name);
+    for (const name of sessionOnlyNames) expect(session, name).toContain(name);
+  });
+
+  // SPEC-060 §5.6: a Member who owns a full-access key can't run Admin operations, so the key is
+  // neither allowed them at step 3 nor told they exist. The 'admin' operation's own p.admin() stays.
+  it('refuses an Admin operation to a full-access key with a Member owner at step 3, and hides it', async () => {
+    const adminOps = registry
+      .list()
+      .filter((op) => op.keyPermission === 'admin' && op.sessionOnly !== true);
+    expect(adminOps.map((op) => op.name).sort()).toEqual([
+      'invite.list',
+      'invite.revoke',
+      'issue.purge',
+      'workspace.update',
+    ]);
+    const memberKey = (permissions: ApiKeyScope['permissions']) =>
+      userActor({
+        userId: 'u2',
+        role: 'member',
+        memberships: [],
+        via: {
+          kind: 'api',
+          apiKey: { id: 'k2', permissions, teamIds: null, allowDestructive: true },
+        },
+      });
+    const adminNames = adminOps.map((op) => op.name);
+    for (const name of adminNames) {
+      const outcome = await run.execute(name, {}, memberKey(null));
+      expect(outcome, name).toMatchObject({
+        ok: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: `${name} needs an Admin. This API key's owner isn't one.`,
+        },
+      });
+    }
+    const memberCatalog = run.operations(memberKey(null)).map((op) => op.name);
+    for (const name of adminNames) expect(memberCatalog, name).not.toContain(name);
+    expect(memberCatalog).toContain('issue.update');
+    // An Admin owner sees them, with full access or the Admin permission.
+    for (const permissions of [null, ['admin' as const]]) {
+      const names = run.operations(keyActor(permissions)).map((op) => op.name);
+      for (const name of adminNames) expect(names, name).toContain(name);
+    }
+    // And is not told about them by a suggestion either.
+    const hint = await run.execute('workspace.updat', {}, memberKey(null));
+    expect(hint.ok ? '' : hint.error.message).not.toContain('workspace.update');
+    const adminHint = await run.execute('workspace.updat', {}, keyActor(null));
+    expect(adminHint.ok ? '' : adminHint.error.message).toContain('workspace.update');
+  });
+
+  it.each(['api', 'mcp'] as const)(
+    'refuses every operation to an %s actor with no key details, and lists and suggests none',
+    async (kind) => {
+      const bare: Actor = { ...userActor(owner), kind };
+      expect(bare.apiKey).toBeUndefined();
+      const outcome = await run.execute('issue.get', {}, bare);
+      expect(outcome).toMatchObject({
+        ok: false,
+        error: {
+          code: 'FORBIDDEN',
+          message:
+            "This request has no API key permissions, so it can't run issue.get. Use a valid API key.",
+        },
+      });
+      const session = await run.execute(sessionOnlyNames[0] ?? '', {}, bare);
+      expect(session.ok ? '' : session.error.message).toMatch(/can't be run with an API key/);
+      expect(run.operations(bare)).toEqual([]);
+      const typo = await run.execute('issue.ge', {}, bare);
+      expect(typo.ok ? '' : typo.error.message).not.toContain('issue.get');
+    },
+  );
+
+  it('never suggests an operation the key could not run, but does for a session', async () => {
+    // One letter off a session-only name, and a name in the same domain as one.
+    for (const typo of ['user.setRol', 'invite.creat', 'session.revokeOther', 'team.addMembe']) {
+      const forKey = await run.execute(typo, {}, keyActor(null));
+      expect(forKey).toMatchObject({ ok: false, error: { code: 'UNKNOWN_OPERATION' } });
+      // Only the suggestions: the message repeats the name the caller typed.
+      const hint = (forKey.ok ? '' : forKey.error.message).split('Did you mean')[1] ?? '';
+      for (const name of sessionOnlyNames) expect(hint, `${typo} → ${name}`).not.toContain(name);
+    }
+    const forSession = await run.execute('user.setRol', {}, userActor(owner));
+    expect(forSession.ok ? '' : forSession.error.message).toContain('user.setRole');
+
+    // A Read key is not told the names of mutations either.
+    const readKey = await run.execute('issue.updat', {}, keyActor(['read']));
+    expect(readKey.ok ? '' : readKey.error.message).not.toContain('issue.update');
   });
 });

@@ -86,7 +86,7 @@ const ops = randomUUID(); // a second public team, nobody's
 let anaActor: Actor;
 let zoeActor: Actor;
 let samActor: Actor;
-/** Zoe through a read-write API key limited to ENG, with "allow destructive". */
+/** Zoe through a full-access API key limited to ENG, with "allow destructive". */
 let engKeyActor: Actor;
 
 const SECRET = 'Rotate the leaked signing key';
@@ -304,7 +304,7 @@ beforeAll(async () => {
     },
     {
       kind: 'api',
-      apiKey: { id: 'key-1', scope: 'read_write', teamIds: [h.teams.eng], allowDestructive: true },
+      apiKey: { id: 'key-1', permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
     },
   );
 

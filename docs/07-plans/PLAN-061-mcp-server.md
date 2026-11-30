@@ -1,6 +1,6 @@
 # PLAN-061: MCP server
 
-Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** (accepted by the user, 2026-11-30; each slice still needs the user's go-ahead) · Date: 2026-11-30 · Milestone: **M6** · Decisions: [ADR-0033](../04-architecture/adr/0033-mcp-transport.md), [ADR-0012](../04-architecture/adr/0012-mcp-shape.md) · Depends on: PLAN-060 (each slice says which part). S5 needs M2's skip channel (PLAN-022). The M6 exit demo needs M3's cycles.
+Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** (accepted by the user, 2026-11-30, who then approved every slice ([rules](sessions/m6-coordination.md#rules))) · Date: 2026-11-30 · Milestone: **M6** · Decisions: [ADR-0033](../04-architecture/adr/0033-mcp-transport.md), [ADR-0012](../04-architecture/adr/0012-mcp-shape.md) · Depends on: PLAN-060 (each slice says which part). S5 needs M2's skip channel (PLAN-022). The M6 exit demo needs M3's cycles.
 
 > **Owns:** `/mcp` and `/mcp/readonly`, the two tools, response sizes, and the retry rules of SPEC-061 §4.7. Branch per slice: `p061-sN-topic`.
 >

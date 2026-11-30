@@ -5,7 +5,13 @@
 // `purge-steps.test.ts` checks the registry itself; the bytes (AC-5, E7, E8) arrive with PLAN-014
 // S4a's file step and `purge-bytes.test.ts`.
 import { randomUUID } from 'node:crypto';
-import { bindPredicates, systemActor, userActor, type Actor } from '@surface/domain';
+import {
+  bindPredicates,
+  systemActor,
+  userActor,
+  type Actor,
+  type KeyPermission,
+} from '@surface/domain';
 import { issuePurge } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
@@ -239,11 +245,15 @@ describe('issue.purge refuses', () => {
 });
 
 describe('who may purge (§5.3, AC-10)', () => {
-  const key = (allowDestructive: boolean, scope: 'read' | 'read_write' = 'read_write'): Actor => ({
+  const key = (
+    allowDestructive: boolean,
+    permissions: readonly KeyPermission[] | null = null,
+    role: 'admin' | 'member' = 'admin',
+  ): Actor => ({
     ...ADA_ACTOR,
     kind: 'api',
-    role: 'admin',
-    apiKey: { id: 'key-1', scope, teamIds: [], allowDestructive },
+    role,
+    apiKey: { id: 'key-1', permissions, teamIds: null, allowDestructive },
   });
 
   it('is Admin only: a Member is refused, an Admin and the system actor pass', () => {
@@ -254,10 +264,15 @@ describe('who may purge (§5.3, AC-10)', () => {
     expect(allowed(systemActor())).toBe(true);
   });
 
-  it('needs an API key with "allow destructive", and read-write', () => {
+  it('needs an API key with "allow destructive", the Admin permission (or full access) and an Admin owner', () => {
     expect(keyScopeProblem(issuePurge, key(false))).toMatch(/allow destructive/);
-    expect(keyScopeProblem(issuePurge, key(true, 'read'))).toMatch(/read-only/);
+    expect(keyScopeProblem(issuePurge, key(true, ['read']))).toMatch(/needs the Admin permission/);
+    // Admin doesn't include Write, and Write doesn't include Admin (SPEC-060 §5.6).
+    expect(keyScopeProblem(issuePurge, key(true, ['write']))).toMatch(/needs the Admin permission/);
+    expect(keyScopeProblem(issuePurge, key(true, ['admin']))).toBeUndefined();
     expect(keyScopeProblem(issuePurge, key(true))).toBeUndefined();
+    expect(keyScopeProblem(issuePurge, key(true, ['admin'], 'member'))).toMatch(/needs an Admin/);
+    expect(keyScopeProblem(issuePurge, key(true, null, 'member'))).toMatch(/needs an Admin/);
   });
 });
 

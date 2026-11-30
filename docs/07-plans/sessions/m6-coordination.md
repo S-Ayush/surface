@@ -1,6 +1,6 @@
 # M6 coordination log
 
-Plans: [PLAN-060](../PLAN-060-api-keys.md) and [PLAN-061](../PLAN-061-mcp-server.md). Both were accepted on 2026-11-30. **The user approved every slice in both plans on 2026-11-30.** 061 S0 is done, and 060 S1 has been reviewed and is being fixed.
+Plans: [PLAN-060](../PLAN-060-api-keys.md) and [PLAN-061](../PLAN-061-mcp-server.md). Both were accepted on 2026-11-30. **The user approved every slice in both plans on 2026-11-30.** 061 S0 and 060 S1 are done.
 
 ## Rules
 - **All PLAN-060 and PLAN-061 slices are approved** (the user, 2026-11-30: "evry thing is approved", in reply to a request to approve all of them, and to commit and merge each one once it passes review and tests). Each slice starts once everything it needs is on `main`. Before it merges, it needs an independent review, a passing `pnpm check`, and the Postgres tests its plan requires. The M6 doc updates are approved too. **Still ask the user** before changing one of their decisions, running the MCP demo that sends data to an AI provider, or pushing to GitHub. Webhooks, CSV import and export, and M7 aren't included.
@@ -18,7 +18,7 @@ Both sessions agreed this order on 2026-11-30. Being in this order doesn't appro
 - **Migrations, one branch at a time:** 023 S6a → 060 S3a → 061 S1 → 021 S4 → 021 S5 → 021 S6 → 023 S10. 023 S9 might need one later. 023 S6a needs Docker. Each session still checks with the other before generating one.
 - **060 S2** cuts the result to `createOnlyFields`, then applies `fields`. 022 S5 adds `skipped` after both, on new calls and replays, so neither can remove it.
 - **023 S6a** adds a UTF-8 startup check in `db/checks.ts`, run from `prepareDatabase()` and by `doctor`. Tell M2 before an M6 slice changes those files.
-- **Full integration suites:** only one session runs one at a time. Tell the other before starting.
+- **Postgres tests:** only one session runs them at a time, full suite or not. Ask first and wait for the other session's reply, because an empty `docker ps` doesn't mean Docker is free. Before each run, check the images with `docker image inspect postgres:17 testcontainers/ryuk:0.14.0`. The M2 coordinator reported that the user approved downloading only those two. Any other download needs the user's permission. If a test fails only on a time limit, rerun it alone with the same limit and report both results.
 
 ## Held or later
 - **Webhooks (FR-API-04):** need the user's decision and an ADR, because rule 5, FR-OPS-09 and NFR-16 allow outbound calls only to SMTP.
@@ -50,4 +50,6 @@ Both sessions agreed this order on 2026-11-30. Being in this order doesn't appro
 - **2026-11-30:** The M2 plans were merged into local `main` as `173812f` (docs only). Both M6 branches were moved onto it, with their uncommitted changes kept.
 - **2026-11-30:** An independent Sonnet review of 060 S1 found no blockers and one required fix: no test checked that an empty team list returns nothing from the SQL. A Sonnet agent is fixing that, along with a wrong comment and some out-of-date text. The main session also asked for two stricter checks at step 3. Keys with no scope are refused everything (the review called this optional). A full-access key needs an Admin owner for Admin operations, so a Member's key no longer sees them in catalogs or suggestions (the review accepted the old behaviour; SPEC-060 §5.6 says catalogs use the same check).
 - **2026-11-30:** **The user approved everything asked for:** all slices in both plans, committing and merging each one once it passes review and tests, and the doc updates. They also asked for Docker to be set up.
-- **Next:** finish the 060 S1 fixes and check them. Run its integration tests, then commit and merge it. Then start 060 S2 and 060 S3a when their turns come.
+- **2026-11-30:** The S0 docs were merged into local `main` as `a6b9108`. Docker is running. An M6 test run (18:17:43 to about 18:20:45) overlapped M2's 022 S1 run because messages crossed. M2 discounted that window, and its result was the same in a later clean run. Both sessions now wait for a reply first.
+- **2026-11-30:** **060 S1 is done.** The results are in PLAN-060 S1's "As built" note.
+- **Next:** 060 S2 after 022 S2 and 020 S7, and 060 S3a after 023 S6a, or sooner if those aren't ready.

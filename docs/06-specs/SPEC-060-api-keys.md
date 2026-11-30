@@ -95,7 +95,7 @@ The examples in `docs/ops/api.md` read the key from an environment variable. The
 | `revokedAt?` · `revokedById?` | instant, User | Set together, except after a password reset or deactivation (§4.5), when `revokedById` is null. A password change that revokes keys sets it to the owner |
 
 - **Server-only, not synced (Q1, ADR-0032).** domain-model §2 lists ApiKey as user-scoped. But every write to a synced row is logged and broadcast, and `lastUsedAt` changes whenever a key is used (SPEC-001 keeps password hashes in their own table for the same reason). So keys follow Session and Invite: they are read through operations and never reach the replica. This also leaves the schema hash alone while M2 adds its models.
-- **Null and empty must never be confused**, in `teamIds` or `permissions`. `ApiKeyScope.teamIds` uses an empty list for "every team", so only null may map to it. No cleanup may remove ids from `teamIds`: an emptied list would turn a limited key into an unlimited one. An id that no longer names a visible team simply matches nothing.
+- **Null and empty must never be confused**, in `teamIds` or `permissions`. `ApiKeyScope.teamIds` used an empty list for "every team" until PLAN-060 S1 (2026-11-30), so only null may map to it. No cleanup may remove ids from `teamIds`: an emptied list would turn a limited key into an unlimited one. An id that no longer names a visible team simply matches nothing.
 - **Rows are never deleted**, because history refers to them. `issue_history.api_key_id` gets the foreign key that SPEC-011 left for M6, with no `ON DELETE` action. That is a foreign key from a synced table to a server-only one. The stored **key id isn't a secret**: it can reach people who can see the issue's history, but it doesn't sign anyone in, and `ApiKeyRef` (§5.1) doesn't resolve it for other Members.
 - At most **50 active keys** per user. The check runs under the lock on the owner's user row (§4.6), so two creates at once can't pass it.
 
@@ -182,6 +182,8 @@ No model is synced and no sync group changes. The settings pages need a connecti
 
 ### 5.2 Session-only operations
 
+> **Built 2026-11-30 (PLAN-060 S1):** `sessionOnly`, the step 3 check, the catalog and suggestion filter, the OpenAPI marker, lint rule 10, the sync refusal of `secretOutput`, and the pinned lists, for the eight operations below that exist today. `apiKey.*` and `apiSettings.update` are session-only from S3b. `user.setRole` and `team.leave` are `destructive`. The `no-store` header is S4.
+
 Without this rule, an Admin's key that can make changes could call `user.createResetLink`, `invite.create` or `user.setRole`, even without `allowDestructive`, because none of the three is flagged `destructive`. Each one can turn a leaked key into an Admin account. `allowDestructive` is also the wrong protection: someone who wants a script to delete issues isn't agreeing to let it change roles.
 
 SPEC-003 gains the definition field **`sessionOnly: true`**:
@@ -209,6 +211,8 @@ A registry test lists every operation that gives **another person** access (toda
 **The sync queue must refuse `secretOutput` operations.** Today nothing stops `/sync/mutate` from running `apiKey.create`, which would make a key and throw away its secret. The executor's sync path rejects these operations with `INVALID_INPUT` before they run. Other session-only operations can still use the queue, which accepts only browser sessions.
 
 ### 5.3 Keys limited to some teams
+
+> **Built 2026-11-30 (PLAN-060 S1):** `p.allTeamsKey(action)` on every operation in the table except the upload route (S4), and the pinned list of mutations with no team reference. `ApiKeyScope.teamIds` is `null` for every team; an empty list reaches no team.
 
 SPEC-003 and permissions §3.5 already narrow references, lists and counts in SQL. They don't cover operations that aren't about a team. These now also require a key for all teams, through `p.allTeamsKey()`:
 
@@ -248,6 +252,8 @@ The §5.3 registry test must include every operation M2 adds. **AC-8, AC-16 and 
 
 ### 5.6 Key permissions (Q8)
 
+> **Built 2026-11-30 (PLAN-060 S1):** `keyPermission`, the pure rules in `packages/domain/src/permissions.ts` and the pinned permission of every public operation. `ApiKeyScope.scope` is now `permissions`. **Not built yet:** keys that can't read (`createOnlyFields`, fixed errors, no `lastSyncId`; PLAN-060 S2).
+
 The names are Linear's. **Linear's docs don't say what each one allows, so these meanings are Surface's.** A permission never gives a key more than its owner has, and never allows session-only operations.
 
 | Permission | Allows |
@@ -263,7 +269,7 @@ The names are Linear's. **Linear's docs don't say what each one allows, so these
 - Selected permissions add up. A **destructive** operation also needs `allowDestructive`, whatever the permissions, so `issue.purge` needs an Admin owner, Admin or full access, and `allowDestructive`.
 - **In the registry:** `keyPermission` is `read` for queries and `write` for mutations, unless the definition says `admin`. `issue.create` and `comment.create` also name the create permission that allows them. A test pins the permission of every public operation that isn't session-only, so each new one, M2's included, is a reviewed choice.
 - The check is step 3, before input is read. The message names what is missing, such as "This API key needs the Write permission to run issue.update." Catalogs, MCP search and suggestions use the same check.
-- **In the code:** `ApiKeyScope.scope` becomes `permissions`. Test keys that use `read_write` today become full-access keys.
+- **In the code:** `ApiKeyScope.scope` becomes `permissions`. Test keys that use `read_write` today become full-access keys. *Done in PLAN-060 S1.*
 
 **Keys that can't read** have only Create issues, Create comments or both. A create's normal answer, or its errors, could show them existing data. So:
 
