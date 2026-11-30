@@ -24,6 +24,10 @@ export function builtInFilter(tab: BuiltInTab): Filter | undefined {
 /**
  * The filter the bar shows: `urlFilter` when `?filter` is present (an empty `{and: []}`
  * included), else the view's saved filter.
+ *
+ * Callers pass the result of `urlFilterFor(chips, saved)`, never `filterFromChips(chips)`: an
+ * `undefined` here means "the saved filter", so passing the bar's own filter would bring the saved
+ * chips back after the user removed every one (E51). `urlFilterFor` writes `{and: []}` then.
  */
 export function effectiveFilter(
   saved: Filter | undefined,

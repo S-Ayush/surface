@@ -89,7 +89,8 @@ function resolveNode(
     };
   }
 
-  const field = fields[node.field];
+  // Own keys only: `constructor`, `toString` or `__proto__` is an unknown field like any other.
+  const field = Object.hasOwn(fields, node.field) ? fields[node.field] : undefined;
   if (!field) {
     throw new FilterError(
       `Unknown filter field "${node.field}". Use one of: ${Object.keys(fields).join(', ')}.`,

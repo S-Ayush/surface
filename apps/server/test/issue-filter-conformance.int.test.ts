@@ -125,13 +125,17 @@ const seedArb: fc.Arbitrary<Seed> = fc.record({
 
 const seedsArb = fc.array(seedArb, { maxLength: 25 });
 
-const { filterArb } = createFilterGenerator({
-  team: [ENG, SEC],
-  status: [...engWorkflow.statuses, ...secWorkflow.statuses].map((s) => s.id),
-  assignee: USERS,
-  creator: USERS,
-  labels: LABELS,
-});
+const { filterArb } = createFilterGenerator(
+  {
+    team: [ENG, SEC],
+    status: [...engWorkflow.statuses, ...secWorkflow.statuses].map((s) => s.id),
+    assignee: USERS,
+    creator: USERS,
+    labels: LABELS,
+  },
+  // Ids compare as lowercase text on both sides; this one reaches every reference field upper-cased.
+  [USERS[1]],
+);
 
 const ctxArb: fc.Arbitrary<FilterContext> = pick(ZONES).map((timeZone) => ({
   now: NOW,

@@ -102,7 +102,11 @@ export interface FilterGenerator {
 }
 
 /** `refPools` names the ids a reference filter draws from (besides `me` and an upper-cased id). */
-export function createFilterGenerator(refPools: RefPools): FilterGenerator {
+export function createFilterGenerator(
+  refPools: RefPools,
+  /** Ids that may appear in a reference filter upper-cased, whatever field it is on. */
+  upperCased: readonly string[] = [],
+): FilterGenerator {
   function scalarArb(field: FieldName, op: FilterOp): fc.Arbitrary<string | number> {
     const def = ISSUE_FILTER_FIELDS[field];
     switch (def.type) {
@@ -120,7 +124,12 @@ export function createFilterGenerator(refPools: RefPools): FilterGenerator {
       case 'refs': {
         const pool = refPools[field] ?? [];
         const [first] = pool;
-        return fc.oneof(pick(pool), fc.constant('me'), fc.constant((first ?? 'me').toUpperCase()));
+        return fc.oneof(
+          pick(pool),
+          fc.constant('me'),
+          fc.constant((first ?? 'me').toUpperCase()),
+          ...upperCased.map((id) => fc.constant(id.toUpperCase())),
+        );
       }
     }
   }
