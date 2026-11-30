@@ -68,7 +68,7 @@ One definition per term. Docs, code, UI copy, and MCP operation names all use th
 | **Peek** | A small read-only card with an issue's main fields, opened with `Space` on a row or card (SPEC-022 §3.8). |
 | **Undo entry** | One user action on the undo stack, whatever number of operations it sent. The stack is per tab, in memory, at most 100 entries ([ADR-0030](../04-architecture/adr/0030-undo-redo-inverse-operations.md)). |
 | **Bulk action bar** | The toolbar at the bottom of a list or board while issues are selected. |
-| **Command context** | The kind of thing a command acts on (an issue, a selection of issues, a list, a view, a team, and so on). `Mod+K` and a right-click menu list the same commands for the same context. |
+| **Command context** | The kind of thing a command acts on (an issue, a selection of issues, a list, a view, a team, and so on). `Mod+K` and a right-click menu list the same commands for the same context. An item type tells the menu which context it has by registering a *context target* (PLAN-022 S28). |
 | **Search page** | The page at `/search`, opened with `/`, that searches every issue the user can see with filters and display options (SPEC-023). |
 | **Recent items** | The issues and people a user opened and the commands they ran lately, synced across their devices as ids only. Recent searches stay on the device. |
 | **Profile** | A member's page at `/profiles/:username`, with their assigned and created issues. |

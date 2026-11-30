@@ -1,0 +1,484 @@
+/**
+ * @vitest-environment jsdom
+ */
+// PLAN-022 S28, SPEC-022 AC-32 (and the registry rules of §3.11): synthetic `contextmenu` events
+// decide between a Surface menu and the browser's. A fake item type ("widget", context `draft`)
+// stands in for the item types S29 to S33 add. Written, not run (tests are paused, 2026-11-30).
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ContextTargetRegistry,
+  handleContextMenu,
+  type ContextTargetType,
+} from '../src/command-menu/context-targets.js';
+import {
+  fakeCommand,
+  fire,
+  inAct,
+  mountHost,
+  removeFromReplica,
+  replica,
+  sourceOf,
+  widgetProps,
+  widgetType,
+  type MountedHost,
+} from './context-menu-fixtures.js';
+import type { CommandContext } from '../src/command-menu/model.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+class NoResize {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+globalThis.ResizeObserver ??= NoResize;
+
+let mounted: MountedHost | undefined;
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = undefined;
+  document.body.replaceChildren();
+});
+
+const WIDGETS = () =>
+  replica([
+    ['w1', 'Widget one'],
+    ['w2', 'Widget two'],
+  ]);
+
+/** The decision function alone, with `commands` standing for "the menu has this many items". */
+function decide(
+  event: MouseEvent,
+  registry: ContextTargetRegistry,
+  commands = 1,
+): ReturnType<typeof handleContextMenu> {
+  return handleContextMenu(event, {
+    registry,
+    env: { store: null },
+    hasCommands: () => commands > 0,
+  });
+}
+
+function setup(over: Partial<ContextTargetType> = {}) {
+  const widgets = WIDGETS();
+  const registry = new ContextTargetRegistry();
+  registry.register(widgetType(widgets, over));
+  const row = document.createElement('div');
+  Object.entries(widgetProps('w1')).forEach(([k, v]) => {
+    row.setAttribute(k, v);
+  });
+  row.tabIndex = 0;
+  document.body.append(row);
+  return { widgets, registry, row };
+}
+
+describe('the browser keeps its menu (AC-32, E34, E35, E37)', () => {
+  it('opens a Surface menu for a registered item with commands, and calls preventDefault', () => {
+    const { registry, row } = setup();
+    const event = fire(row);
+    const request = decide(event, registry);
+    expect(request).toMatchObject({ type: 'widget', id: 'w1', keyboard: false });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('does not call preventDefault when the item has no available command', () => {
+    const { registry, row } = setup();
+    const event = fire(row);
+    expect(decide(event, registry, 0)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('does not call preventDefault on a sidebar page link nobody registered', () => {
+    const { registry } = setup();
+    const nav = document.createElement('nav');
+    const link = document.createElement('a');
+    link.href = '/my-issues';
+    link.textContent = 'My issues';
+    nav.append(link);
+    document.body.append(nav);
+    const event = fire(link);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('does not call preventDefault on an item type that has no menu yet (E37)', () => {
+    const { registry } = setup();
+    const card = document.createElement('div');
+    card.setAttribute('data-context-target', 'project');
+    card.setAttribute('data-context-id', 'p1');
+    document.body.append(card);
+    const event = fire(card);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    ['an input', () => document.createElement('input')],
+    ['a text area', () => document.createElement('textarea')],
+    [
+      'a contenteditable element',
+      () => {
+        const el = document.createElement('div');
+        el.setAttribute('contenteditable', 'true');
+        return el;
+      },
+    ],
+    [
+      'the editor',
+      () => {
+        const el = document.createElement('div');
+        el.className = 'ProseMirror';
+        return el;
+      },
+    ],
+  ])('does not call preventDefault inside %s that sits in an item', (_name, make) => {
+    const { registry, row } = setup();
+    const editable = make();
+    const inner = document.createElement('span');
+    inner.textContent = 'text';
+    editable.append(inner);
+    row.append(editable);
+    for (const origin of [editable, inner]) {
+      const event = fire(origin);
+      expect(decide(event, registry)).toBeNull();
+      expect(event.defaultPrevented).toBe(false);
+    }
+  });
+
+  it('opens the item menu from a checkbox in the row, which is not text', () => {
+    const { registry, row } = setup();
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    row.append(box);
+    expect(decide(fire(box), registry)).toMatchObject({ id: 'w1' });
+  });
+
+  it('does not call preventDefault when the item left the replica (E32)', () => {
+    const { registry, row, widgets } = setup();
+    removeFromReplica(widgets, 'w1');
+    const event = fire(row);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('does not call preventDefault when the element was removed while the event was handled', () => {
+    const { registry, row } = setup();
+    const event = fire(row);
+    row.remove();
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('does not call preventDefault behind a modal (aria-hidden or inert)', () => {
+    const { registry, row } = setup();
+    document.body.setAttribute('aria-hidden', 'true');
+    const event = fire(row);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+    document.body.removeAttribute('aria-hidden');
+  });
+
+  it('leaves an event another handler already took (the M1 row menu) alone', () => {
+    const { registry, row } = setup();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5 });
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+    row.dispatchEvent(event);
+    expect(decide(event, registry)).toBeNull();
+  });
+
+  it('refuses a context the entry did not declare, and `global`', () => {
+    const { registry, row } = setup({
+      describe: () => ({ label: 'X', kind: 'issue' }),
+    });
+    const event = fire(row);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+    const other = new ContextTargetRegistry();
+    expect(() =>
+      other.register({
+        type: 'bad',
+        contexts: ['global' as 'draft'],
+        describe: () => ({ label: 'x' }),
+      }),
+    ).toThrow(/not an item context/);
+    expect(() =>
+      other.register({
+        type: 'bad2',
+        contexts: ['nonsense' as 'draft'],
+        describe: () => ({ label: 'x' }),
+      }),
+    ).toThrow(/not an item context/);
+  });
+
+  it('refuses two entries with one name', () => {
+    const { registry, widgets } = setup();
+    expect(() => registry.register(widgetType(widgets))).toThrow(/already registered/);
+  });
+});
+
+describe('what is under the pointer', () => {
+  it('opens for text inside the item (a text node target)', () => {
+    const { registry, row } = setup();
+    row.textContent = 'Fix login';
+    const text = row.firstChild;
+    if (text === null) throw new Error('no text');
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 9,
+      clientY: 9,
+    });
+    text.dispatchEvent(event);
+    expect(decide(event, registry)).toMatchObject({ id: 'w1' });
+  });
+
+  it('opens for a button inside the row', () => {
+    const { registry, row } = setup();
+    const button = document.createElement('button');
+    row.append(button);
+    expect(decide(fire(button), registry)).toMatchObject({ id: 'w1' });
+  });
+
+  it('opens for a link inside the row unless the type keeps the browser link menu', () => {
+    const link = document.createElement('a');
+    link.href = '/x';
+    const plain = setup();
+    plain.row.append(link);
+    expect(decide(fire(link), plain.registry)).toMatchObject({ id: 'w1' });
+    document.body.replaceChildren();
+    const kept = setup({ keepLinkMenu: true });
+    const keptLink = document.createElement('a');
+    keptLink.href = '/x';
+    kept.row.append(keptLink);
+    const event = fire(keptLink);
+    expect(decide(event, kept.registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+    // The item itself being a link is not "a link inside".
+    const itself = setup({ keepLinkMenu: true });
+    const anchor = document.createElement('a');
+    anchor.href = '/y';
+    Object.entries(widgetProps('w2')).forEach(([k, v]) => {
+      anchor.setAttribute(k, v);
+    });
+    document.body.append(anchor);
+    expect(decide(fire(anchor), itself.registry)).toMatchObject({ id: 'w2' });
+  });
+
+  it('takes the nearest registered item when items sit inside items', () => {
+    const { registry, row } = setup();
+    const inner = document.createElement('div');
+    Object.entries(widgetProps('w2')).forEach(([k, v]) => {
+      inner.setAttribute(k, v);
+    });
+    row.append(inner);
+    expect(decide(fire(inner), registry)).toMatchObject({ id: 'w2' });
+  });
+
+  it('does not fall through to an outer item when the inner one has no commands', () => {
+    const { registry, row } = setup();
+    const inner = document.createElement('div');
+    Object.entries(widgetProps('w2')).forEach(([k, v]) => {
+      inner.setAttribute(k, v);
+    });
+    row.append(inner);
+    const event = fire(inner);
+    const request = handleContextMenu(event, {
+      registry,
+      env: { store: null },
+      hasCommands: (target) => target.ids[0] === 'w1',
+    });
+    expect(request).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('finds an item shown through a portal by where it is in the page', () => {
+    const { registry } = setup();
+    const portal = document.createElement('div');
+    const item = document.createElement('div');
+    Object.entries(widgetProps('w2')).forEach(([k, v]) => {
+      item.setAttribute(k, v);
+    });
+    portal.append(item);
+    document.body.append(portal);
+    expect(decide(fire(item), registry)).toMatchObject({ id: 'w2' });
+  });
+});
+
+describe('the keyboard (the browser turns Menu and Shift+F10 into contextmenu)', () => {
+  it('treats a (0, 0) position as the keyboard and anchors under the item', () => {
+    const { registry, row } = setup();
+    row.getBoundingClientRect = () =>
+      ({ left: 20, right: 220, top: 100, bottom: 130, width: 200, height: 30 }) as DOMRect;
+    const request = decide(fire(row, null), registry);
+    expect(request).toMatchObject({ keyboard: true, anchor: { x: 20, y: 130 } });
+  });
+
+  it('treats a position outside the item as the keyboard', () => {
+    const { registry, row } = setup();
+    row.getBoundingClientRect = () =>
+      ({ left: 20, right: 220, top: 100, bottom: 130, width: 200, height: 30 }) as DOMRect;
+    expect(decide(fire(row, { x: 900, y: 900 }), registry)).toMatchObject({ keyboard: true });
+    expect(decide(fire(row, { x: 50, y: 110 }), registry)).toMatchObject({
+      keyboard: false,
+      anchor: { x: 50, y: 110 },
+    });
+  });
+});
+
+describe('the mounted menu', () => {
+  const open = async (widgets = WIDGETS()) => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(widgets));
+    const run = vi.fn();
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open', { title: 'Open widget', run }))],
+      children: (
+        <>
+          <div {...widgetProps('w1')} tabIndex={0} data-testid="w1">
+            Widget one
+          </div>
+          <div {...widgetProps('w2')} tabIndex={0} data-testid="w2">
+            Widget two
+          </div>
+        </>
+      ),
+    });
+    return { widgets, registry, run };
+  };
+  const item = (id: string) => document.querySelector<HTMLElement>(`[data-context-id="${id}"]`)!;
+
+  it('opens one menu for one event, named for the item, listing the command', async () => {
+    await open();
+    const event = fire(item('w1'));
+    await inAct(() => undefined);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.textContent).toContain('Widget one');
+    expect(menu?.querySelector('[role="menuitem"]')?.textContent).toContain('Open widget');
+  });
+
+  it('opens no menu and does not call preventDefault with no command available', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:never', { when: () => false }))],
+      children: <div {...widgetProps('w1')} tabIndex={0} />,
+    });
+    const event = fire(item('w1'));
+    await inAct(() => undefined);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('right-click moves the roving focus to the item and Esc returns it there', async () => {
+    await open();
+    item('w2').focus();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    expect(document.activeElement).toBe(item('w1'));
+    await inAct(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(item('w1'));
+  });
+
+  it('opens from the keyboard event of the focused item (Menu key, Shift+F10) with one menu per key', async () => {
+    await open();
+    item('w2').focus();
+    // The browser sends one contextmenu to the focused element for either key.
+    fire(item('w2'), null);
+    await inAct(() => undefined);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Widget two');
+    fire(item('w2'), null);
+    await inAct(() => undefined);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+  });
+
+  it('opening and closing a menu runs no command', async () => {
+    const { run } = await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    await inAct(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('runs the chosen command for the item id, through the same execute as Mod+K', async () => {
+    const { run } = await open();
+    fire(item('w2'));
+    await inAct(() => undefined);
+    const choice = document.querySelector<HTMLElement>('[role="menuitem"]');
+    await inAct(() => {
+      choice?.click();
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    const ctx = run.mock.calls[0]?.[0] as CommandContext;
+    expect(ctx.target).toMatchObject({ kind: 'draft', ids: ['w2'] });
+  });
+
+  it('closes when its target leaves the replica, keeps no name, and focus is not left on <body> (E32)', async () => {
+    const { widgets } = await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await inAct(() => {
+      removeFromReplica(widgets, 'w1');
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Open widget');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.getElementById('main'));
+  });
+
+  it('a menu opened on w1 never acts on w2 when the row element is reused for w2', async () => {
+    const { run } = await open();
+    const reused = item('w1');
+    fire(reused);
+    await inAct(() => undefined);
+    // A virtual list reuses the element for another issue while the menu is open.
+    reused.setAttribute('data-context-id', 'w2');
+    const choice = document.querySelector<HTMLElement>('[role="menuitem"]');
+    await inAct(() => {
+      choice?.click();
+    });
+    const ctx = run.mock.calls[0]?.[0] as CommandContext | undefined;
+    // Either it did not run, or it ran for the id the menu was opened with: never for w2.
+    if (ctx !== undefined) expect(ctx.target).toMatchObject({ ids: ['w1'] });
+  });
+
+  it('a choice made as the target disappears fails safely and runs nothing', async () => {
+    const { widgets, run } = await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    const choice = document.querySelector<HTMLElement>('[role="menuitem"]');
+    await act(async () => {
+      removeFromReplica(widgets, 'w1');
+      choice?.click();
+      await Promise.resolve();
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('a right-click on the open menu does not open the browser menu over it', async () => {
+    await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    const inside = document.querySelector('[role="menuitem"]');
+    if (inside === null) throw new Error('no item');
+    const event = fire(inside);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+  });
+});

@@ -50,7 +50,7 @@ export const PERF = {
   filter: 'command-menu:filter',
 } as const;
 
-const COMMAND_ERROR = "That command didn't finish. Try again.";
+export const COMMAND_ERROR = "That command didn't finish. Try again.";
 
 export type CommandMenuProps = {
   open: boolean;
@@ -114,7 +114,7 @@ export function visibleRange(view: {
 }
 
 /** Runs a command after the menu has closed: a failure is a toast (§3.4). */
-function runSafely(effect: Effect): void {
+export function runSafely(effect: Effect): void {
   try {
     const result = effect();
     if (result instanceof Promise) {

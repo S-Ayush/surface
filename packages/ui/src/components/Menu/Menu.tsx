@@ -1,6 +1,6 @@
 import { Check, ChevronRight } from 'lucide-react';
 import { ContextMenu as RadixContextMenu, DropdownMenu as RadixDropdownMenu } from 'radix-ui';
-import type { ComponentType, ReactElement, ReactNode } from 'react';
+import { useEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { ariaKeyShortcuts } from '../../keys.js';
 import { LayerMarker, useAnchoredLayer } from '../../overlays/layer.js';
 import { usePlatform } from '../../platform.js';
@@ -285,5 +285,93 @@ export function ContextMenu({ children, items, onOpenChange }: ContextMenuProps)
         </RadixContextMenu.Content>
       </RadixContextMenu.Portal>
     </RadixContextMenu.Root>
+  );
+}
+
+export type PointMenuProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Viewport coordinates: the pointer, or the corner of the focused item. */
+  anchor: { readonly x: number; readonly y: number };
+  /** Names the menu for assistive technology (the target's name; also its first row). */
+  label: string;
+  items: readonly MenuEntry[];
+  /** Focus the first item as it opens (a menu opened from the keyboard). */
+  focusFirst?: boolean;
+  /**
+   * Called when the menu closes, in place of Radix's focus return (its trigger here is a hidden
+   * anchor). The caller puts focus back on the item the menu was for.
+   */
+  onCloseFocus?: () => void;
+};
+
+/**
+ * One menu opened at a point, for a host that finds the item itself (the context target registry,
+ * SPEC-022 §3.11): a controlled Radix menu anchored to a hidden zero-size trigger, built from the
+ * same entries as <Menu> and <ContextMenu>. Items take no release until the pointer has gone down
+ * inside the menu, so the release that ends the gesture that opened it (a mouse on macOS, where
+ * `contextmenu` fires on press) never chooses an item.
+ */
+export function PointMenu({
+  open,
+  onOpenChange,
+  anchor,
+  label,
+  items,
+  focusFirst = false,
+  onCloseFocus,
+}: PointMenuProps) {
+  const pressedInside = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    pressedInside.current = false;
+    // Opened from the keyboard: the first item has focus, as a menu opened with Enter does.
+    if (open && focusFirst) {
+      content.current
+        ?.querySelector<HTMLElement>('[role^="menuitem"]')
+        ?.focus({ preventScroll: true });
+    }
+  }, [open, focusFirst]);
+  return (
+    <RadixDropdownMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
+      <RadixDropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          aria-label={label}
+          className={styles.anchor}
+          style={{ left: anchor.x, top: anchor.y }}
+        />
+      </RadixDropdownMenu.Trigger>
+      <RadixDropdownMenu.Portal>
+        <RadixDropdownMenu.Content
+          className={styles.content}
+          ref={content}
+          data-point-menu=""
+          align="start"
+          side="bottom"
+          sideOffset={OVERLAY_SIDE_OFFSET}
+          collisionPadding={OVERLAY_COLLISION_PADDING}
+          loop
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            onCloseFocus?.();
+          }}
+          onPointerDownCapture={() => {
+            pressedInside.current = true;
+          }}
+          onPointerUpCapture={(event) => {
+            if (!pressedInside.current) {
+              event.stopPropagation();
+              event.preventDefault();
+            }
+          }}
+        >
+          <LayerMarker kind="menu" />
+          <Entries parts={DROPDOWN_PARTS} items={items} />
+        </RadixDropdownMenu.Content>
+      </RadixDropdownMenu.Portal>
+    </RadixDropdownMenu.Root>
   );
 }

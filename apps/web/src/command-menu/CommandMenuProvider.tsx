@@ -15,9 +15,16 @@ import {
 } from 'react';
 import { useCommand, useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
 import { CommandMenu, PERF } from './CommandMenu.js';
+import { ContextMenuHost } from './ContextMenuHost.js';
 import { TargetContext, TargetStore, useCurrentTarget } from './context.js';
 import { Frecency } from './frecency.js';
-import type { CommandContext, CommandSource, CommandTarget, TeamSummary } from './model.js';
+import type {
+  Command,
+  CommandContext,
+  CommandSource,
+  CommandTarget,
+  TeamSummary,
+} from './model.js';
 import { appSource } from './sources/app.js';
 import { OPEN_TEAM, navigationSource, teamsPage } from './sources/navigation.js';
 import { OPERATION_COMMANDS, PROPERTY_COMMANDS } from '../features/commands.js';
@@ -69,6 +76,13 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
 type OpenState =
   | { readonly page?: 'teams'; readonly request?: undefined }
   | { readonly request: PickerRequest; readonly released: boolean }
+  /** A command chosen in a context menu that opens a page: shown for that menu's target. */
+  | {
+      readonly menuPage: Command;
+      readonly menuTarget: CommandTarget;
+      readonly page?: undefined;
+      readonly request?: undefined;
+    }
   | null;
 
 /** The issue a request acts on as the menu's target, whatever was focused when the key went down. */
@@ -175,29 +189,51 @@ function MenuHost({
     when: () => navigate !== undefined,
   });
 
-  const menuTarget = adopted === undefined ? target : requestTarget(adopted, target);
+  const paged = open !== null && 'menuPage' in open ? open : undefined;
+  const pagedTarget = paged?.menuTarget;
+  const menuTarget =
+    pagedTarget ?? (adopted === undefined ? target : requestTarget(adopted, target));
 
   return (
-    <CommandMenu
-      key={adoptions}
-      open={open !== null}
-      onClose={finish}
-      onPageBack={() => {
-        setOpen((current) =>
-          current?.request === undefined ? current : { ...current, released: true },
-        );
-      }}
-      sources={sources}
-      context={context}
-      target={menuTarget}
-      frecency={frecency}
-      initialPage={
-        adopted !== undefined
-          ? (ctx) => propertyPage(adopted, ctx)
-          : open?.page === 'teams'
-            ? (ctx) => ({ command: OPEN_TEAM, page: teamsPage(ctx) })
-            : undefined
-      }
-    />
+    <>
+      <ContextMenuHost
+        sources={sources}
+        context={context}
+        store={store}
+        onOpenPage={(command, pageTarget) => {
+          show({ menuPage: command, menuTarget: pageTarget });
+        }}
+      />
+      <CommandMenu
+        key={adoptions}
+        open={open !== null}
+        onClose={finish}
+        onPageBack={() => {
+          setOpen((current) =>
+            current?.request === undefined ? current : { ...current, released: true },
+          );
+        }}
+        sources={sources}
+        context={context}
+        target={menuTarget}
+        frecency={frecency}
+        initialPage={
+          adopted !== undefined
+            ? (ctx) => propertyPage(adopted, ctx)
+            : paged !== undefined
+              ? (ctx) => {
+                  // The same command, found again among the sources and checked for the target.
+                  const id = paged.menuPage.id;
+                  const command = collect(sources, ctx).find((c) => c.id === id);
+                  return command?.page !== undefined && isOffered(command, ctx)
+                    ? { command, page: command.page(ctx) }
+                    : undefined;
+                }
+              : open?.page === 'teams'
+                ? (ctx) => ({ command: OPEN_TEAM, page: teamsPage(ctx) })
+                : undefined
+        }
+      />
+    </>
   );
 }

@@ -163,3 +163,15 @@
     transform: scale(var(--motion-scale));
   }
 }
+
+/* PointMenu anchor (SPEC-022 §3.11): a zero-size hidden button where the menu opens; its position
+   (the pointer or the focused item) is set inline. It takes no pointer, focus or space. */
+.anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}

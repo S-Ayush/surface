@@ -79,8 +79,13 @@ export { Banner, BannerRegion } from './components/Banner/Banner.js';
 export type { BannerProps } from './components/Banner/Banner.js';
 export { Dialog, DialogClose } from './components/Dialog/Dialog.js';
 export type { DialogProps, DialogSize } from './components/Dialog/Dialog.js';
-export { ContextMenu, Menu } from './components/Menu/Menu.js';
-export type { ContextMenuProps, MenuEntry, MenuProps } from './components/Menu/Menu.js';
+export { ContextMenu, Menu, PointMenu } from './components/Menu/Menu.js';
+export type {
+  ContextMenuProps,
+  MenuEntry,
+  MenuProps,
+  PointMenuProps,
+} from './components/Menu/Menu.js';
 export {
   Popover,
   PopoverAnchor,

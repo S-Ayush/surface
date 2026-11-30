@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test';
 import { overlayManager } from '../../overlays/manager.js';
 import { IconButton } from '../IconButton/IconButton.js';
-import { ContextMenu, Menu, type MenuEntry } from './Menu.js';
+import { ContextMenu, Menu, PointMenu, type MenuEntry } from './Menu.js';
 import styles from './Menu.stories.module.css';
 
 const meta = { title: 'Overlays/Menu' } satisfies Meta;
@@ -210,5 +210,63 @@ export const SubmenuOpen: Story = {
     labels.focus();
     await userEvent.keyboard('{ArrowRight}');
     await screen.findByRole('menuitem', { name: 'Bug' });
+  },
+};
+
+/**
+ * The menu the context target registry opens (SPEC-022 §3.11): a controlled menu at a point, named
+ * by its header, whose items carry key hints. `Esc` closes it and the caller returns focus.
+ */
+function AtPointDemo({ keyboard }: { keyboard: boolean }) {
+  const [open, setOpen] = useState(true);
+  const [returned, setReturned] = useState(false);
+  return (
+    <div>
+      <button type="button" data-testid="item" onClick={() => setOpen(true)}>
+        Item
+      </button>
+      <span data-testid="returned">{returned ? 'focus returned' : ''}</span>
+      <PointMenu
+        open={open}
+        onOpenChange={setOpen}
+        anchor={{ x: 80, y: 80 }}
+        label="ENG-42"
+        focusFirst={keyboard}
+        onCloseFocus={() => {
+          setReturned(true);
+        }}
+        items={[
+          { type: 'label', label: 'ENG-42' },
+          { type: 'item', label: 'Assign to me', shortcut: 'I', onSelect: () => {} },
+          { type: 'item', label: 'Rename…', shortcut: 'Shift+R', onSelect: () => {} },
+          { type: 'separator' },
+          { type: 'item', label: 'Delete…', shortcut: 'Mod+Backspace', onSelect: () => {} },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Opened by the pointer: named by its header, every item with its hint (axe runs on it). */
+export const AtPoint: Story = {
+  render: () => <AtPointDemo keyboard={false} />,
+  play: async () => {
+    const menu = await screen.findByRole('menu', { name: 'ENG-42' });
+    await expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
+    await expect(overlayManager.topLayer()?.kind).toBe('menu');
+  },
+};
+
+/** Opened from the keyboard: the first item has focus; `Esc` closes it and reports the close. */
+export const AtPointFromKeyboard: Story = {
+  render: () => <AtPointDemo keyboard />,
+  play: async () => {
+    const menu = await screen.findByRole('menu', { name: 'ENG-42' });
+    await waitFor(() =>
+      expect(within(menu).getByRole('menuitem', { name: /Assign to me/ })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await expect(screen.getByTestId('returned')).toHaveTextContent('focus returned');
   },
 };

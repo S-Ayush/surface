@@ -243,6 +243,8 @@ Built on **Radix primitives** wherever a primitive exists (ADR-0004). Every comp
 
 > **As built (2026-11-06, PLAN-005 S3):** Menu and ContextMenu share one item list. Menus are non-modal (a modal menu fails axe `aria-hidden-focus`). In a submenu `←` closes it and `Esc` closes the whole menu. Overlays share one z-index level and stack in opening order (§2.5). Focus returns to the trigger, or to what was focused when the overlay opened (a dialog opened from a menu item returns to the menu's trigger). The dirty-close guard is a stacked "Discard changes?" dialog whose default is "Keep editing". A toast raised while an overlay is open waits until it closes, and a toast ignores `Esc` unless focused, so `Esc` always reaches the top-most overlay. The banner region shows one banner at a time, by priority (tone by default; an outdated client outranks all), then age; its live regions stay mounted. Toasts are reachable with `F8`.
 
+> **As built (2026-11-30, PLAN-022 S28, not run):** `PointMenu` is a controlled Menu opened at a point (the pointer, or under the focused item) from the same `MenuEntry` list. Its trigger is a hidden zero-size button, so the host (the context target registry, SPEC-022 §3.11) puts focus back itself on close. It takes no pointer release until the pointer has gone down inside it, so the release that ends the opening gesture never chooses an item. A right-click on the open menu is swallowed (no browser menu over it). `ContextMenu` (Radix, per area) is unchanged and still serves the M1 issue row until PLAN-022 S29.
+
 ### 5.3 Domain components
 | Component | Description |
 |---|---|
