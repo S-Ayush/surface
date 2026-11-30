@@ -1,6 +1,6 @@
 # ADR-0027: Shared manual order of issues
 
-Status: **Accepted** (design chosen by the user, SPEC-020 D5, 2026-11-25; random gaps D14, 2026-11-26, corrected and accepted as an estimate by D19, 2026-11-30; one block-move exception D20, 2026-11-30; recorded at the M2 acceptance gate) · Date: 2026-11-30 · Extends the sort key of [SPEC-011 §4.5](../../06-specs/SPEC-011-issues-core.md); no ADR is superseded.
+Status: **Accepted** (design chosen by the user, SPEC-020 D5, 2026-11-25; random gaps D14, 2026-11-26, corrected and accepted as an estimate by D19, 2026-11-30; two block-move exceptions, D20 and D21, 2026-11-30; recorded at the M2 acceptance gate) · Date: 2026-11-30 · Extends the sort key of [SPEC-011 §4.5](../../06-specs/SPEC-011-issues-core.md); no ADR is superseded.
 
 ## Context
 Every issue has one global fractional key, `sortOrder`, read as `(sortOrder, id)` (SPEC-011 §4.5, domain-model §4.6). M1 only wrote it at create time. M2's board and list (SPEC-020) let a person drag or key-move an issue, and that order is **shared**: everyone who sees the issue sees the move, as in Linear.
@@ -34,8 +34,8 @@ So a re-space lets someone outside a private team **estimate how many of its iss
 **The user accepted this on 2026-11-30 ("Accept the estimate", D19)** and kept uniform random gaps. This ADR claims no other purpose for them. It is recorded in [permissions.md §5](../../03-domain/permissions.md#5-leak-checklist-must-be-covered-by-tests) beside SPEC-001 D2's team-key exception. Log-uniform gaps over eight decades still told 0 hidden rows from 5 about 87% of the time in the same simulation, so they were not chosen.
 
 ## Known limits
-- **Accepted by the user (D20, 2026-11-30):** when more than 250 issues are moved into an empty column sorted manually (or to an end with no `down` and no `up`) and the server skips the very first issue `S1`, the issues stay in order within two groups, but the groups can be the wrong way round. Nothing is lost, the message names the skipped issue, and no server rule is added. This covers that case only.
-- **Not accepted by the user.** In a block move of more than 250 issues (SPEC-020 §3.6 item 6), if an anchor (`down` in case (a), `up` in case (b), `S1` in case (c)) stops resolving before every chunk has run (purged, or the user lost access to it), each chunk's first issue keeps its old key and the block's order across chunks follows the old global order, not the selection's view order. Nothing is lost or duplicated. SPEC-020 states these cases and says plainly that they are **stated there, not accepted**; no decision covers them.
+- **Accepted by the user (D20, 2026-11-30):** when more than 250 issues are moved into an empty column sorted manually (or to an end with no `down` and no `up`) and the server skips the very first issue `S1`, the issues stay in order within two groups, but the groups can be the wrong way round. Nothing is lost, the message names the skipped issue, and no server rule is added. D20 covers that case only.
+- **Accepted by the user (D21, 2026-11-30):** in a manually sorted block move of more than 250 issues (SPEC-020 §3.6 item 6), an anchor (`down`, `up`, or the first issue `S1` in an empty column) can stop resolving before every chunk has run, because it was purged or the user lost access to it. The first issue of each chunk left without a usable position then keeps its old key, so part of the block can stay near its old place and the parts can be out of order. Nothing is lost or duplicated.
 - The insertion point in re-space mode can lie after hidden rows between the visible neighbours. The order seen by anyone who sees both neighbours and the issue is still correct.
 - A re-space is rare but costs a double run and holds the order lock exclusive until commit.
 - An undo of a block move restores each moved issue by its recorded neighbours. If an earlier inverse chunk is rejected, the rest still lands, in order, next to their anchors (SPEC-020 §4.3 item 11).
@@ -46,5 +46,5 @@ So a re-space lets someone outside a private team **estimate how many of its iss
 + Keys stay short without a background job, and concurrent moves, creates and re-spaces serialize safely.
 − The estimate above. It is a real, accepted leak, not a proof of nothing.
 − A re-space writes many `U` rows, and every client holding one of them receives it. A move and a re-space never interleave.
-− The executor, `repo` and the registry each gain a concept (`RespaceNeeded`, `updateEach`, `orAbsent`). [SPEC-003](../../06-specs/SPEC-003-operation-registry-executor.md), SPEC-011 §4.8 and `.claude/rules/database.md` list the new retry cause.
+− The executor, `repo` and the registry each gain a concept (`RespaceNeeded`, `updateEach`, `orAbsent`). [SPEC-003](../../06-specs/SPEC-003-operation-registry-executor.md), and SPEC-011 §4.8 are updated with this ADR; `.claude/rules/database.md` gets the new retry cause once the user approves that edit (SPEC-020 §12).
 − The user granted exceptions to the testing hold for the real-server tests (D15, 2026-11-26): `order-respace.int.test.ts` (AC-15).
