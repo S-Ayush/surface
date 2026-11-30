@@ -6,7 +6,7 @@
 import { PointMenu, toast } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { COMMAND_ERROR, runSafely } from './CommandMenu.js';
+import { COMMAND_ERROR, runSafely } from './command-run.js';
 import {
   countCommands,
   contextMenuCommands,
@@ -26,7 +26,7 @@ import {
 } from './context-targets.js';
 import type { Command, CommandContext, CommandSource, CommandTarget } from './model.js';
 import { isOffered } from './ranking.js';
-import { useReactive } from './reactive.js';
+import { track, useReactive } from './reactive.js';
 import { execute, type Row } from './state.js';
 
 export type ContextMenuHostProps = {
@@ -81,24 +81,33 @@ function focusIsFree(): boolean {
  * Puts focus back after the menu closes (§3.11 rule 1; E32). To the item the menu was for, if
  * the same item is still there (a virtual list may reuse the element for another issue: the id is
  * checked, not the element); else to its list, else to `<main>`. Never leaves it on `<body>`.
+ * Returns true only when focus is on the same item again: a command that acts on the focused item
+ * (`issue:rename`) may run only then.
  */
-export function returnFocus(open: OpenMenu, targets: ContextTargetRegistry): void {
-  if (!focusIsFree()) return;
+export function returnFocus(open: OpenMenu, targets: ContextTargetRegistry): boolean {
   const { origin } = open;
-  if (origin !== null && origin.isConnected) {
-    const located = targets.locate(origin);
-    if (located !== null && located.entry.type === open.request.type) {
-      if (targets.idOf(located) === open.request.id) {
-        origin.focus({ preventScroll: true });
-        if (document.activeElement === origin) return;
-      }
-    }
+  const sameItem =
+    origin !== null &&
+    origin.isConnected &&
+    (() => {
+      const located = targets.locate(origin);
+      return (
+        located !== null &&
+        located.entry.type === open.request.type &&
+        targets.idOf(located) === open.request.id
+      );
+    })();
+  if (!focusIsFree()) return sameItem && document.activeElement === origin;
+  if (sameItem) {
+    origin.focus({ preventScroll: true });
+    if (document.activeElement === origin) return true;
   }
   for (const candidate of [open.fallback, document.getElementById('main')]) {
     if (candidate === null || !candidate.isConnected) continue;
     candidate.focus({ preventScroll: true });
-    if (document.activeElement === candidate) return;
+    if (document.activeElement === candidate) return false;
   }
+  return false;
 }
 
 export function ContextMenuHost({
@@ -123,10 +132,15 @@ export function ContextMenuHost({
       if (entry === undefined) return null;
       const target = describeTarget(entry, request.id, env);
       if (target === null) return null;
-      const ctx = context(target);
-      const commands = contextMenuCommands(sources, ctx, entry.order);
-      if (countCommands(commands) === 0) return null;
-      return { target, header: target.label, commands, ctx };
+      // A source or `context()` that throws means no menu, never a broken page.
+      try {
+        const ctx = context(target);
+        const commands = contextMenuCommands(sources, ctx, entry.order);
+        if (countCommands(commands) === 0) return null;
+        return { target, header: target.label, commands, ctx };
+      } catch {
+        return null;
+      }
     },
     [targets, env, sources, context],
   );
@@ -135,19 +149,27 @@ export function ContextMenuHost({
   const live = useReactive(compute, sameLive);
 
   const closeMenu = useCallback(
-    (current: OpenMenu) => {
+    (current: OpenMenu): boolean => {
       setOpen((now) => (now === current ? null : now));
-      returnFocus(current, targets);
+      return returnFocus(current, targets);
     },
     [targets],
   );
 
-  // E32: the target left the replica (or no command is left): the menu goes in the same commit.
+  // E32: the target left the replica (or no command is left): drop the menu and move focus. A
+  // subscription, not an effect that sets state: it also fires at once if the target is already
+  // gone when it subscribes (it assumes "present", and `track` reports the difference).
   useEffect(() => {
-    // The replica (an external store) changed under the open menu: drop it and move focus.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (open !== null && live === null) closeMenu(open);
-  }, [open, live, closeMenu]);
+    if (open === null) return undefined;
+    return track(
+      () => read(open.request) !== null,
+      true,
+      Object.is,
+      () => {
+        closeMenu(open);
+      },
+    );
+  }, [open, read, closeMenu]);
 
   useEffect(() => {
     const onContextMenu = (event: MouseEvent) => {
@@ -159,34 +181,54 @@ export function ContextMenuHost({
         event.preventDefault();
         return;
       }
+      let claimedFocus: { origin: HTMLElement; fallback: HTMLElement | null } | null = null;
       const request = handleContextMenu(event, {
         registry: targets,
         env,
-        hasCommands: (target, entry) =>
-          countCommands(
-            contextMenuCommands(
-              latest.current.sources,
-              latest.current.context(target),
-              entry.order,
-            ),
-          ) > 0,
+        hasCommands: (target, entry) => {
+          try {
+            return (
+              countCommands(
+                contextMenuCommands(
+                  latest.current.sources,
+                  latest.current.context(target),
+                  entry.order,
+                ),
+              ) > 0
+            );
+          } catch {
+            return false;
+          }
+        },
+        // App commands (`issue:rename`) act on the focused item, not on the menu's target: the
+        // menu opens only when focus really moved to the item (right-click moves the roving
+        // focus, §3.11 rule 1). If it did not, the browser's menu opens and focus stays put.
+        claim: (candidate, entry) => {
+          const focus = focusTargetOf(entry, candidate.element);
+          if (focus === null) return false;
+          const previous =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          focus.focus({ preventScroll: true });
+          if (document.activeElement !== focus) {
+            if (previous !== null && previous !== document.activeElement) {
+              previous.focus({ preventScroll: true });
+            }
+            return false;
+          }
+          const container =
+            candidate.element instanceof HTMLElement
+              ? (entry.focusFallback?.(candidate.element) ??
+                candidate.element.parentElement?.closest<HTMLElement>(LIST_ROLES) ??
+                null)
+              : null;
+          claimedFocus = { origin: focus, fallback: container };
+          return true;
+        },
       });
-      if (request === null) return;
+      if (request === null || claimedFocus === null) return;
       taken.add(event);
-      const entry = targets.get(request.type);
-      if (entry === undefined) return;
-      // Right-click moves the roving focus to the item; the menu gives it back on close.
-      const previous =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const focus = focusTargetOf(entry, request.element);
-      focus?.focus({ preventScroll: true });
-      const container =
-        request.element instanceof HTMLElement
-          ? (entry.focusFallback?.(request.element) ??
-            request.element.parentElement?.closest<HTMLElement>(LIST_ROLES) ??
-            null)
-          : null;
-      const next: OpenMenu = {
+      const claimed: { origin: HTMLElement; fallback: HTMLElement | null } = claimedFocus;
+      setOpen({
         key: ++counter.current,
         request: {
           type: request.type,
@@ -195,10 +237,9 @@ export function ContextMenuHost({
           keyboard: request.keyboard,
           element: request.element,
         },
-        origin: focus ?? previous,
-        fallback: container,
-      };
-      setOpen(next);
+        origin: claimed.origin,
+        fallback: claimed.fallback,
+      });
     };
     document.addEventListener('contextmenu', onContextMenu);
     return () => {
@@ -212,8 +253,10 @@ export function ContextMenuHost({
       // Read again now: the target may have gone, or the command stopped being offered, since the
       // menu was drawn. The id of the target is what is used, never a row or an element.
       const fresh = read(open.request);
-      closeMenu(open);
-      if (fresh === null) return;
+      // Focus goes back first. A command may act on the focused item, so it runs only if the same
+      // item is still there and has focus again; otherwise nothing runs and nothing is said.
+      const onItem = closeMenu(open);
+      if (fresh === null || !onItem) return;
       const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
         (candidate) => candidate.id === command.id,
       );

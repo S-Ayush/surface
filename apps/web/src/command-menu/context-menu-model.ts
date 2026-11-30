@@ -56,9 +56,11 @@ export function contextMenuCommands(
   const seen = new Set<string>();
   const listed: Command[] = [];
   for (const command of collect(sources, ctx)) {
-    if (seen.has(command.id)) continue;
+    // As `rankCommands` does: the first copy that is offered counts, a hidden copy does not
+    // shadow a later one.
+    if (seen.has(command.id) || !isOffered(command, ctx)) continue;
     seen.add(command.id);
-    if (inContextMenu(command, ctx) && isOffered(command, ctx)) listed.push(command);
+    if (inContextMenu(command, ctx)) listed.push(command);
   }
   const sorted = sortCommands(listed, order);
   return {

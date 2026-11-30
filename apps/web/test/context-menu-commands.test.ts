@@ -5,7 +5,9 @@
 // is a Command with an id from a source; the Navigation source and every `global` command are
 // left out explicitly (`matchesContext` would let a `global` command match any target). Written,
 // not run (tests are paused, 2026-11-30).
+import { createRegistry, defineOperation } from '@surface/operations';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   contextMenuCommands,
   countCommands,
@@ -222,5 +224,72 @@ describe('an item type the registry does not know (E37)', () => {
     expect(describeTarget(entry, 'gone', { store: null })).toBeNull();
     unregister();
     expect(registry.get('widget')).toBeUndefined();
+  });
+});
+
+// SPEC-022 §3.11 puts "Create issue in ENG" in the team menu, and `issue.create` is declared for
+// `['team', 'global']`: an explicit `team` is in the menu, `global` alone is not (matchesContext
+// would let it match any target), and a command with no context is not.
+describe('operations declared for team, for global, and for neither', () => {
+  const base = {
+    kind: 'mutation',
+    destructive: false,
+    description: 'A context menu test fixture.',
+    keywords: ['fixture'],
+    input: z.object({}),
+    output: z.object({}),
+    permission: (p: { any: () => boolean }) => p.any(),
+    examples: [{}],
+  } as const;
+  const op = (name: string, contexts: ('team' | 'global')[]) =>
+    defineOperation({
+      ...base,
+      name,
+      domain: 'debug',
+      summary: name,
+      ui: { title: name, icon: 'plus', contexts, shortcut: null },
+    });
+  const registry = createRegistry([
+    op('debug.teamAndGlobal', ['team', 'global']),
+    op('debug.globalOnly', ['global']),
+    op('debug.teamOnly', ['team']),
+  ]);
+  const commands = new CommandRegistry(() => undefined);
+  const sources = [
+    operationSource(registry, commands, {
+      'debug.teamAndGlobal': { run: vi.fn(), refs: teamRefs },
+      'debug.globalOnly': { run: vi.fn() },
+      'debug.teamOnly': { run: vi.fn(), refs: teamRefs },
+    }),
+    sourceOf(fakeCommand('fixture:no-context', { appliesTo: undefined })),
+  ];
+
+  it('lists team and team-and-global, never global alone or a command with no context', () => {
+    const listed = contextMenuCommands(sources, teamCtx());
+    expect(ids([...listed.regular, ...listed.destructive]).sort()).toEqual([
+      'op:debug.teamAndGlobal',
+      'op:debug.teamOnly',
+    ]);
+  });
+
+  it('lists none of them on a target of another kind', () => {
+    const issueCtx = context({
+      actor: member,
+      target: { kind: 'issue', ids: ['i1'], label: 'ENG-1' },
+    });
+    expect(countCommands(contextMenuCommands(sources, issueCtx))).toBe(0);
+  });
+});
+
+describe('duplicate command ids', () => {
+  it('counts the first copy that is offered, as the command menu does', () => {
+    const ctx = teamCtx();
+    const hidden = fakeCommand('dup', { title: 'Hidden copy', when: () => false });
+    const shown = fakeCommand('dup', { title: 'Shown copy' });
+    const listed = contextMenuCommands(
+      [sourceOf(hidden), sourceOf(shown, fakeCommand('dup'))],
+      ctx,
+    );
+    expect(listed.regular.map((c) => c.title)).toEqual(['Shown copy']);
   });
 });

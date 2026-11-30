@@ -169,6 +169,32 @@ describe('the browser keeps its menu (AC-32, E34, E35, E37)', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
+  it('opens the row menu from an aria-hidden icon inside the row', () => {
+    const { registry, row } = setup();
+    const icon = document.createElement('svg');
+    icon.setAttribute('aria-hidden', 'true');
+    row.append(icon);
+    const event = fire(icon);
+    expect(decide(event, registry)).toMatchObject({ id: 'w1' });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('does not call preventDefault for an item behind a modal (an aria-hidden or inert ancestor)', () => {
+    const { registry, row } = setup();
+    const page = document.createElement('div');
+    page.setAttribute('inert', '');
+    document.body.append(page);
+    page.append(row);
+    const event = fire(row);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
+    page.removeAttribute('inert');
+    page.setAttribute('aria-hidden', 'true');
+    const second = fire(row);
+    expect(decide(second, registry)).toBeNull();
+    expect(second.defaultPrevented).toBe(false);
+  });
+
   it('does not call preventDefault behind a modal (aria-hidden or inert)', () => {
     const { registry, row } = setup();
     document.body.setAttribute('aria-hidden', 'true');
@@ -186,6 +212,17 @@ describe('the browser keeps its menu (AC-32, E34, E35, E37)', () => {
     });
     row.dispatchEvent(event);
     expect(decide(event, registry)).toBeNull();
+  });
+
+  it('does not call preventDefault when describe throws', () => {
+    const { registry, row } = setup({
+      describe: () => {
+        throw new Error('boom');
+      },
+    });
+    const event = fire(row);
+    expect(decide(event, registry)).toBeNull();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('refuses a context the entry did not declare, and `global`', () => {
@@ -453,9 +490,8 @@ describe('the mounted menu', () => {
     await inAct(() => {
       choice?.click();
     });
-    const ctx = run.mock.calls[0]?.[0] as CommandContext | undefined;
-    // Either it did not run, or it ran for the id the menu was opened with: never for w2.
-    if (ctx !== undefined) expect(ctx.target).toMatchObject({ ids: ['w1'] });
+    // The element now shows another item, so focus is not on w1 any more: nothing runs.
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('a choice made as the target disappears fails safely and runs nothing', async () => {
@@ -469,6 +505,141 @@ describe('the mounted menu', () => {
       await Promise.resolve();
     });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not open a Surface menu for an item that cannot take focus, and leaves focus alone', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open'))],
+      children: (
+        <>
+          <button type="button" data-testid="other">
+            other
+          </button>
+          <div {...widgetProps('w1')}>not focusable</div>
+        </>
+      ),
+    });
+    const other = document.querySelector<HTMLElement>('[data-testid="other"]');
+    other?.focus();
+    const event = fire(item('w1'));
+    await inAct(() => undefined);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('does not open when focus moves away as soon as the item takes it', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open'))],
+      children: (
+        <>
+          <button type="button" data-testid="other">
+            other
+          </button>
+          <div
+            {...widgetProps('w1')}
+            tabIndex={0}
+            onFocus={() => {
+              document.querySelector<HTMLElement>('[data-testid="other"]')?.focus();
+            }}
+          />
+        </>
+      ),
+    });
+    const other = document.querySelector<HTMLElement>('[data-testid="other"]');
+    other?.focus();
+    const event = fire(item('w1'));
+    await inAct(() => undefined);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('runs nothing when focus is not on the same item after the menu closes', async () => {
+    const { run } = await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    const choice = document.querySelector<HTMLElement>('[role="menuitem"]');
+    await inAct(() => {
+      // The item can no longer take focus when the menu gives it back.
+      item('w1').removeAttribute('tabindex');
+      choice?.click();
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not open a second menu for one event when two hosts are mounted', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      hosts: 2,
+      sources: [sourceOf(fakeCommand('fake:open'))],
+      children: <div {...widgetProps('w1')} tabIndex={0} />,
+    });
+    fire(item('w1'));
+    await inAct(() => undefined);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+  });
+
+  it('works under Strict Mode: one listener, one menu, and it closes', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      strict: true,
+      sources: [sourceOf(fakeCommand('fake:open'))],
+      children: <div {...widgetProps('w1')} tabIndex={0} />,
+    });
+    fire(item('w1'));
+    await inAct(() => undefined);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    await inAct(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('opened by the keyboard, focuses the first item; opened by the pointer, it does not', async () => {
+    await open();
+    fire(item('w1'), null);
+    await inAct(() => undefined);
+    const first = document.querySelector('[role="menuitem"]');
+    expect(document.activeElement).toBe(first);
+    await inAct(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    fire(item('w1'));
+    await inAct(() => undefined);
+    expect(document.activeElement).not.toBe(document.querySelector('[role="menuitem"]'));
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  });
+
+  it('shows no menu when the command source or context builder throws', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open'))],
+      build: () => {
+        throw new Error('boom');
+      },
+      children: <div {...widgetProps('w1')} tabIndex={0} />,
+    });
+    const event = fire(item('w1'));
+    await inAct(() => undefined);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
   it('a right-click on the open menu does not open the browser menu over it', async () => {

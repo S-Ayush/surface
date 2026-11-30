@@ -325,13 +325,22 @@ export function PointMenu({
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     pressedInside.current = false;
-    // Opened from the keyboard: the first item has focus, as a menu opened with Enter does.
-    if (open && focusFirst) {
-      content.current
-        ?.querySelector<HTMLElement>('[role^="menuitem"]')
-        ?.focus({ preventScroll: true });
-    }
-  }, [open, focusFirst]);
+  }, [open]);
+  // The content mounts after this component (Radix's Portal adds it in a second render), and
+  // Radix's own focus scope focuses the content element when it mounts. Its Menu content calls
+  // `onOpenAutoFocus` first (react-menu 2.2.1: `composeEventHandlers(onOpenAutoFocus, ...)`), and
+  // skips its own focus if the event is prevented. DropdownMenu's types leave the prop out but
+  // pass it through, so it is given as an untyped spread; the story AtPointFromKeyboard checks it
+  // after a Radix upgrade. A pointer open leaves Radix's default alone.
+  const openFocus: Record<string, unknown> = {
+    onOpenAutoFocus: (event: Event) => {
+      if (!focusFirst) return;
+      const first = content.current?.querySelector<HTMLElement>('[role^="menuitem"]');
+      if (first === null || first === undefined) return;
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    },
+  };
   return (
     <RadixDropdownMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <RadixDropdownMenu.Trigger asChild>
@@ -349,6 +358,7 @@ export function PointMenu({
           className={styles.content}
           ref={content}
           data-point-menu=""
+          {...openFocus}
           align="start"
           side="bottom"
           sideOffset={OVERLAY_SIDE_OFFSET}

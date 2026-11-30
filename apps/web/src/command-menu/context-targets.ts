@@ -249,6 +249,12 @@ export type ContextMenuDeps = {
   readonly env: ContextTargetEnv;
   /** Whether the menu for `target` would have at least one command. */
   readonly hasCommands: (target: ItemTarget, entry: ContextTargetType) => boolean;
+  /**
+   * Last check before `preventDefault`: the host moves focus to the item and says whether it
+   * really took it. An app command (`issue:rename`) acts on the focused item, so a menu for an
+   * item that cannot take focus could run it on another item. False leaves the browser's menu.
+   */
+  readonly claim?: (request: OpenRequest, entry: ContextTargetType) => boolean;
 };
 
 /**
@@ -264,11 +270,12 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
   const origin = eventElement(event.target);
   // Removed while the event was being handled: nothing to anchor to, so the browser decides.
   if (origin === null || !origin.isConnected) return null;
-  if (origin.closest(HIDDEN_FROM_USER) !== null) return null;
   if (isEditable(origin)) return null;
   const located = deps.registry.locate(origin);
   if (located === null) return null;
   const { entry, element } = located;
+  // Behind a modal, from the item up: an `aria-hidden` icon inside the row must not count.
+  if (element.closest(HIDDEN_FROM_USER) !== null) return null;
   if (entry.keepLinkMenu === true && linkInside(origin, element)) return null;
   const id = deps.registry.idOf(located);
   if (id === null) return null;
@@ -281,9 +288,8 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
     any = false;
   }
   if (!any) return null;
-  event.preventDefault();
   const keyboard = isKeyboardContextMenu(event, origin);
-  return {
+  const request: OpenRequest = {
     type: entry.type,
     id,
     target,
@@ -291,6 +297,16 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
     anchor: keyboard ? anchorAtItem(element) : { x: event.clientX, y: event.clientY },
     element,
   };
+  // The host may refuse (focus could not move to the item): the browser's menu then opens.
+  let claimed: boolean;
+  try {
+    claimed = deps.claim === undefined || deps.claim(request, entry);
+  } catch {
+    claimed = false;
+  }
+  if (!claimed) return null;
+  event.preventDefault();
+  return request;
 }
 
 /** The focusable element for a right-click on `element`: the entry's choice, else itself. */

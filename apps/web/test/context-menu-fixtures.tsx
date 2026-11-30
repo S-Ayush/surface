@@ -2,7 +2,7 @@
 // tests, fake commands and sources, and a mounted host. The real registry has no item type yet
 // (S29 to S33 add them), so the mechanism is tested with these.
 import { observable, runInAction } from 'mobx';
-import { act, type ReactNode } from 'react';
+import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { vi } from 'vitest';
 import { ContextMenuHost } from '../src/command-menu/ContextMenuHost.js';
@@ -95,6 +95,10 @@ export type HostOptions = {
   /** Builds the command context; defaults to a signed-in member with the given target. */
   build?: (target: CommandTarget) => CommandContext;
   children?: ReactNode;
+  /** Render under React's Strict Mode (effects run twice). */
+  strict?: boolean;
+  /** Mount this many hosts (the app has one; two must still open one menu per event). */
+  hosts?: number;
 };
 
 /** Mounts the host beside `children` (the items). Unmount in `afterEach`. */
@@ -102,20 +106,27 @@ export async function mountHost(options: HostOptions): Promise<MountedHost> {
   const container = document.createElement('div');
   document.body.append(container);
   const root: Root = createRoot(container);
-  const render = (children: ReactNode) => (
-    <>
-      <main id="main" tabIndex={-1}>
-        {children}
-      </main>
-      <ContextMenuHost
-        sources={options.sources}
-        context={options.build ?? ((target) => context({ target }))}
-        store={null}
-        onOpenPage={options.onOpenPage ?? (() => undefined)}
-        targets={options.registry}
-      />
-    </>
-  );
+  const hosts = Array.from({ length: options.hosts ?? 1 }, (_, index) => (
+    <ContextMenuHost
+      key={index}
+      sources={options.sources}
+      context={options.build ?? ((target) => context({ target }))}
+      store={null}
+      onOpenPage={options.onOpenPage ?? (() => undefined)}
+      targets={options.registry}
+    />
+  ));
+  const render = (children: ReactNode) => {
+    const tree = (
+      <>
+        <main id="main" tabIndex={-1}>
+          {children}
+        </main>
+        {hosts}
+      </>
+    );
+    return options.strict === true ? <StrictMode>{tree}</StrictMode> : tree;
+  };
   await act(async () => {
     root.render(render(options.children));
     await Promise.resolve();

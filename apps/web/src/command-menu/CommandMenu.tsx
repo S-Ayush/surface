@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Dialog, Kbd, VisuallyHidden, ariaKeyShortcuts, toast, usePlatform } from '@surface/ui';
+import { Dialog, Kbd, VisuallyHidden, ariaKeyShortcuts, usePlatform } from '@surface/ui';
 import type { Frecency } from './frecency.js';
 import {
   GLOBAL_TARGET,
@@ -21,6 +21,7 @@ import {
   type CommandTarget,
 } from './model.js';
 import { collect, rankCommands, rankPageItems } from './ranking.js';
+import { COMMAND_ERROR, runSafely } from './command-run.js';
 import { withIssueFastPath } from './sources/navigation.js';
 import { useReactive } from './reactive.js';
 import {
@@ -49,8 +50,6 @@ export const PERF = {
   open: 'command-menu:open',
   filter: 'command-menu:filter',
 } as const;
-
-export const COMMAND_ERROR = "That command didn't finish. Try again.";
 
 export type CommandMenuProps = {
   open: boolean;
@@ -111,18 +110,6 @@ export function visibleRange(view: {
     Math.ceil((view.scrollTop + view.viewport) / height) + OVERSCAN,
   );
   return { first, last: Math.max(first, last) };
-}
-
-/** Runs a command after the menu has closed: a failure is a toast (§3.4). */
-export function runSafely(effect: Effect): void {
-  try {
-    const result = effect();
-    if (result instanceof Promise) {
-      result.catch(() => toast({ tone: 'danger', message: COMMAND_ERROR }));
-    }
-  } catch {
-    toast({ tone: 'danger', message: COMMAND_ERROR });
-  }
 }
 
 /** Same rows and revoked depth: nothing the view shows changed (rows are rebuilt each run). */

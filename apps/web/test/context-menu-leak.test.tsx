@@ -192,8 +192,7 @@ describe('a target that leaves the replica (AC-34, E32)', () => {
     await inAct(() => {
       choice?.click();
     });
-    for (const call of run.mock.calls) {
-      expect((call[0] as { target: { ids: string[] } }).target.ids).toEqual(['w1']);
-    }
+    // Focus is not on w1 any more (the element shows w2), so nothing runs.
+    expect(run).not.toHaveBeenCalled();
   });
 });
