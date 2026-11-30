@@ -27,7 +27,7 @@ const MEMBER: Actor = {
   publicTeams: [],
   memberOf: [TEAM],
 };
-const keyActor = (teamIds: string[]): Actor => ({
+const keyActor = (teamIds: string[] | null): Actor => ({
   ...MEMBER,
   kind: 'api',
   apiKey: { id: 'k1', permissions: ['read'], teamIds, allowDestructive: false },
@@ -111,47 +111,87 @@ function nested(levels: number, leaf: Filter): Filter {
   return node;
 }
 
+/**
+ * Checked against Drizzle 0.45.4 and `compileNode`: ` where ` and ` and ` are lower case (the
+ * builder), ` OR ` is upper case (`filter-sql.ts`), `inArray(col, [])` is the SQL `false` and
+ * `arrayOverlaps` binds the groups as a Postgres array literal string like `{"workspace","user:…"}`
+ * (the text[] column's encoder), not as a JS array.
+ */
+function whereOf(statement: Statement): string {
+  const index = statement.text.indexOf(' where ');
+  expect(index, statement.text).toBeGreaterThan(-1);
+  return statement.text.slice(index);
+}
+
+/** The position of `needle` in `text`; a needle that isn't there fails the test, never passes it. */
+function positionOf(text: string, needle: string): number {
+  const index = text.indexOf(needle);
+  expect(index, `${needle} in ${text}`).toBeGreaterThan(-1);
+  return index;
+}
+
+const isGroupsLiteral = (param: unknown): param is string =>
+  typeof param === 'string' && param.startsWith('{"');
+
 describe('issue.list scope', () => {
   it('ANDs scope after filter, after the actor’s sync groups, in one where', async () => {
     const { select } = await listAs(MEMBER, { filter: priority(1), scope: priority(3) });
-    const groups = select.params.findIndex((p) => Array.isArray(p) && p.includes(`team:${TEAM}`));
+    const groups = select.params.findIndex((p) => isGroupsLiteral(p) && p.includes(`team:${TEAM}`));
     const filter = select.params.indexOf(1);
     const scope = select.params.indexOf(3);
     expect(groups).toBeGreaterThanOrEqual(0);
+    expect(filter).toBeGreaterThan(-1);
+    expect(scope).toBeGreaterThan(-1);
     // Parameters appear in the order of the SQL: visibility, then filter, then scope.
     expect(groups).toBeLessThan(filter);
     expect(filter).toBeLessThan(scope);
-    expect(select.text).toContain('"issues"."sync_groups" && $');
-    expect(select.text.indexOf('"issues"."sync_groups" && $')).toBeLessThan(
-      select.text.indexOf('"issues"."priority"'),
+    const where = whereOf(select);
+    expect(positionOf(where, '"issues"."sync_groups" && $')).toBeLessThan(
+      positionOf(where, '"issues"."priority" = $'),
     );
   });
 
   it('keeps visibility when scope names a private team in an or, and never lifts it', async () => {
     const scope: Filter = { or: [priority(1), team(PRIVATE_TEAM)] };
     const { select } = await listAs(MEMBER, { scope });
-    expect(select.text).toContain('"issues"."sync_groups" && $');
-    expect(select.text.indexOf('"issues"."sync_groups" && $')).toBeLessThan(
-      select.text.indexOf(' or '),
+    const where = whereOf(select);
+    // The where is `((visibility) and … and (a OR b))`: visibility first, the OR inside its own parens.
+    expect(positionOf(where, '"issues"."sync_groups" && $')).toBeLessThan(
+      positionOf(where, ' OR '),
     );
+    expect(positionOf(where, ' OR ')).toBeGreaterThan(positionOf(where, ' and '));
     expect(select.params).toContain(PRIVATE_TEAM);
-    // The same visibility parameters as a list without scope.
+    // The same visibility parameter as a list without scope.
     const plain = await listAs(MEMBER);
-    const groupsOf = (s: Statement) => s.params.find((p) => Array.isArray(p));
+    const groupsOf = (s: Statement) => s.params.find(isGroupsLiteral);
+    expect(groupsOf(select)).toBeDefined();
     expect(groupsOf(select)).toEqual(groupsOf(plain.select));
   });
 
   it('keeps an API key’s teams beside scope', async () => {
     const actor = narrowToKeyTeams(keyActor([TEAM]));
     const { select } = await listAs(actor, { scope: team(PRIVATE_TEAM) });
-    expect(select.text).toMatch(/"issues"\."team_id" in \(\$\d+\)/);
+    const where = whereOf(select);
+    expect(where).toMatch(/"issues"\."team_id" in \(\$\d+\)/);
+    expect(positionOf(where, '"issues"."team_id" in (')).toBeLessThan(
+      positionOf(where, '"issues"."team_id" = $'),
+    );
     expect(select.params).toContain(TEAM);
+    expect(select.params).toContain(PRIVATE_TEAM);
   });
 
-  it('keeps a key with no team limited to none, whatever scope says', async () => {
+  it('keeps a key with no team limited to none: the visibility condition is false, ANDed first', async () => {
     const actor = narrowToKeyTeams(keyActor([]));
     const { select } = await listAs(actor, { scope: { or: [priority(1), team(TEAM)] } });
-    expect(select.text).toMatch(/"issues"\."team_id" in \(/);
+    const where = whereOf(select);
+    // `visibleTo` = and(arrayOverlaps(...), inArray(col, [])) = `("issues"."sync_groups" && $1 and
+    // false)`, the first term of the outer and(...), so the rest can't make the row visible.
+    expect(where).toMatch(/^ where \(\("issues"\."sync_groups" && \$\d+ and false\) and /);
+    expect(where).not.toMatch(/"issues"\."team_id" in \(/);
+    // And a key with every team has no team condition at all.
+    const all = await listAs(narrowToKeyTeams(keyActor(null)), {});
+    expect(whereOf(all.select)).not.toContain('false');
+    expect(whereOf(all.select)).not.toMatch(/"issues"\."team_id" in \(/);
   });
 
   it('reads a filter at exactly 8 levels or 200 nodes together with a scope (E49)', async () => {

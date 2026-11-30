@@ -15,10 +15,21 @@
 //   client evaluator (`filterIssues` over the visible summaries) matches, with `{ full: true }`.
 // A SEC member gets SEC's rows everywhere, so the answers come from visibility, not broken reads.
 //
+// Actors: a Member and an Admin outside SEC (no key), a key limited to ENG, a key limited to no team
+// (`teamIds: []`, which must see nothing), and SEC's own member (the control). A deactivated
+// creator's issue checks that a summary shows what `issue.get` already shows.
+//
 // NOT RUN (2026-11-30, the M2 test pause). The mutation check of PLAN-021 S3 "Done when" is also
-// not done: in `baseWhere` (`apps/server/src/executor/list.ts`) replace `and(visible, present,
-// live, scoped, filtered, narrowed)` with `and(present, live, scoped, filtered, narrowed ??
-// visible)`; every `describe` below except the control must then fail.
+// not done. The change to try: in `baseWhere` (`apps/server/src/executor/list.ts`) replace
+// `and(visible, present, live, scoped, filtered, narrowed)` with
+// `and(present, live, scoped, filtered, narrowed ?? visible)`. Only a request that SENDS `scope`
+// changes (without one, `visible` still applies), so only these tests should fail, for each of
+// the four actors: "only narrows…", "pages with the same cursors…", "treats negation like the
+// control…", "counts the same through issue.count and issue.list"; plus "an API key limited to no
+// team … lists, counts and groups nothing", and the property. These should still pass (the
+// deactivated creator's test too: ENG is visible to those actors anyway): the SEC id and name tests, the bad filter/scope order, the
+// 8 level and 200 node tests, `issue.groupBy` (no `scope`) and the SEC member's control. Nobody
+// has run this, so it is a prediction, not a result.
 import { randomUUID } from 'node:crypto';
 import { filterIssues, type Actor, type Filter } from '@surface/domain';
 import { propertyParameters } from '@surface/config/properties';
@@ -39,11 +50,16 @@ let executor: Executor;
 const ana = randomUUID(); // a Member of ENG only
 const zoe = randomUUID(); // an Admin, member of ENG only (the key's owner)
 const sam = randomUUID(); // the only member of private SEC
+const leo = randomUUID(); // a member of ENG who made an issue and was then deactivated
 const ops = randomUUID(); // a second public team, OPS
 let anaActor: Actor;
 let samActor: Actor;
+/** Zoe, a signed-in Admin who isn't in SEC, with no API key. */
+let zoeActor: Actor;
 /** Zoe through an API key limited to ENG. */
 let engKeyActor: Actor;
+/** Zoe through an API key limited to no team at all (`teamIds: []`). */
+let noTeamKeyActor: Actor;
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 
@@ -112,6 +128,7 @@ const anyIssue: Filter = { field: 'priority', op: 'gte', value: 0 };
 const secIssues = [uuidv7(), uuidv7(), uuidv7()];
 const engIssues = [uuidv7(), uuidv7(), uuidv7()];
 const opsIssues = [uuidv7(), uuidv7()];
+const leoIssue = uuidv7();
 const ids = (page: Page) => page.nodes.map((n) => n.id);
 
 beforeAll(async () => {
@@ -121,6 +138,7 @@ beforeAll(async () => {
       [ana, 'ana'],
       [zoe, 'zoe'],
       [sam, 'sam'],
+      [leo, 'leo'],
     ] as const) {
       await repo.insert('User', {
         id,
@@ -135,6 +153,7 @@ beforeAll(async () => {
       [h.teams.eng, ana],
       [h.teams.eng, zoe],
       [h.teams.sec, sam],
+      [h.teams.eng, leo],
     ] as const) {
       await repo.insert('TeamMembership', { id: randomUUID(), teamId, userId, syncGroups: [] });
     }
@@ -160,6 +179,19 @@ beforeAll(async () => {
     memberships: [{ teamId: h.teams.sec, private: true }],
     publicTeams,
   });
+  zoeActor = actorFor({
+    id: zoe,
+    role: 'admin',
+    memberships: [{ teamId: h.teams.eng, private: false }],
+    publicTeams,
+  });
+  noTeamKeyActor = actorFor(
+    { id: zoe, role: 'admin', memberships: [{ teamId: h.teams.eng, private: false }], publicTeams },
+    {
+      kind: 'api',
+      apiKey: { id: 'key-0', permissions: null, teamIds: [], allowDestructive: false },
+    },
+  );
   engKeyActor = actorFor(
     { id: zoe, role: 'admin', memberships: [{ teamId: h.teams.eng, private: false }], publicTeams },
     {
@@ -174,6 +206,14 @@ beforeAll(async () => {
   for (const [i, id] of engIssues.entries())
     await create(id, 'ENG', `Engine ${i}`, i + 1, anaActor);
   for (const [i, id] of opsIssues.entries()) await create(id, 'OPS', `Ops ${i}`, i + 2, anaActor);
+  // An ENG issue by someone who has since been deactivated (their row and name stay).
+  const leoActor = actorFor({
+    id: leo,
+    memberships: [{ teamId: h.teams.eng, private: false }],
+    publicTeams,
+  });
+  await create(leoIssue, 'ENG', 'Left behind', 1, leoActor);
+  await transaction((repo) => repo.update('User', leo, { active: false }));
 });
 afterAll(async () => {
   await h.close();
@@ -181,9 +221,12 @@ afterAll(async () => {
 
 const SEC_NAME = 'Security';
 
+const engAll = () => [...engIssues, leoIssue];
 for (const [who, actor, visible] of [
-  ['a Member outside SEC', () => anaActor, () => [...engIssues, ...opsIssues]],
-  ['an API key limited to ENG', () => engKeyActor, () => engIssues],
+  ['a Member outside SEC', () => anaActor, () => [...engAll(), ...opsIssues]],
+  ['an Admin outside SEC, no API key', () => zoeActor, () => [...engAll(), ...opsIssues]],
+  ['an API key limited to ENG', () => engKeyActor, () => engAll()],
+  ['an API key limited to no team', () => noTeamKeyActor, () => []],
 ] as const) {
   describe(`scope for ${who}`, () => {
     it('only narrows: an or with SEC’s id lists, counts and pages like the same or with an unknown id', async () => {
@@ -222,7 +265,8 @@ for (const [who, actor, visible] of [
       const real = await run({ or: [anyIssue, team(h.teams.sec)] });
       const none = await run({ or: [anyIssue, team(randomUUID())] });
       expect(real).toEqual(none);
-      expect(real).toHaveLength(visible().length);
+      // A list with nothing to show is still one (empty) page.
+      expect(real).toHaveLength(Math.max(1, visible().length));
     });
 
     it('treats negation like the control: neq and nin of SEC change nothing, eq of SEC matches nothing', async () => {
@@ -341,7 +385,7 @@ describe('issue.groupBy {by: "team"}', () => {
     expect(seen.map((g) => g.key).sort()).toEqual([h.teams.eng, ops].sort());
     expect(seen.find((g) => g.key === h.teams.eng)).toMatchObject({
       name: 'Engineering',
-      count: 3,
+      count: 4,
     });
     expect(seen.find((g) => g.key === ops)).toMatchObject({ name: 'Operations', count: 2 });
     const text = JSON.stringify(seen);
@@ -352,11 +396,11 @@ describe('issue.groupBy {by: "team"}', () => {
 
   it('lists only ENG for a key limited to ENG, never OPS or SEC', async () => {
     const seen = await groups(engKeyActor);
-    expect(seen).toEqual([{ key: h.teams.eng, name: 'Engineering', count: 3 }]);
+    expect(seen).toEqual([{ key: h.teams.eng, name: 'Engineering', count: 4 }]);
   });
 
   it('adds up to what the other groupings and the count see', async () => {
-    for (const actor of [anaActor, engKeyActor]) {
+    for (const actor of [anaActor, zoeActor, engKeyActor, noTeamKeyActor]) {
       const total = await count({}, actor);
       const byTeam = (await groups(actor)).reduce((n, g) => n + g.count, 0);
       expect(byTeam).toBe(total);
@@ -377,6 +421,60 @@ describe('issue.groupBy {by: "team"}', () => {
   it('is the control: SEC’s own member sees SEC with its name and count', async () => {
     const seen = await groups(samActor);
     expect(seen.find((g) => g.key === h.teams.sec)).toMatchObject({ name: SEC_NAME, count: 3 });
+  });
+});
+
+describe('an API key limited to no team (teamIds: [])', () => {
+  // Ids, not names: a name outside the key's teams is `NOT_FOUND`, which is not what is tested here.
+  const scopesOf = (): Filter[] => [
+    team(h.teams.eng),
+    team([h.teams.eng, ops], 'in'),
+    { or: [anyIssue, team(h.teams.eng)] },
+    team(h.teams.eng, 'neq'),
+    anyIssue,
+  ];
+
+  it('lists, counts and groups nothing, even when scope or filter names ENG', async () => {
+    const scopes = scopesOf();
+    for (const scope of [...scopes, undefined]) {
+      const input = scope === undefined ? {} : { scope };
+      const page = await list({ ...input, limit: 100 }, noTeamKeyActor);
+      expect(page.nodes).toEqual([]);
+      expect(page.totalCount).toBe(0);
+      expect(await count(input, noTeamKeyActor)).toBe(0);
+      const grouped = (await ok('issue.groupBy', { by: 'team', ...input }, noTeamKeyActor)) as {
+        groups: unknown[];
+      };
+      // `groupBy` takes no `scope` (it is dropped), and still sees nothing.
+      expect(grouped.groups).toEqual([]);
+    }
+    for (const filter of scopes) {
+      expect((await list({ filter, limit: 100 }, noTeamKeyActor)).nodes).toEqual([]);
+      expect(await count({ filter }, noTeamKeyActor)).toBe(0);
+    }
+  });
+});
+
+describe('a deactivated creator', () => {
+  it('shows in a summary exactly what issue.get already shows of them, and nothing more', async () => {
+    const got = (await ok('issue.get', { issue: leoIssue }, anaActor)) as Record<string, unknown>;
+    expect(got['creator']).toEqual({ id: leo, name: 'leo' });
+    for (const actor of [anaActor, zoeActor, engKeyActor]) {
+      const page = await list({ scope: team(h.teams.eng), limit: 100 }, actor);
+      const node = page.nodes.find((n) => n.id === leoIssue);
+      expect(node, 'the deactivated creator’s issue is listed').toBeDefined();
+      expect(node?.creator).toEqual(got['creator']);
+      // Every field of the summary reads the same as in `issue.get`: nothing the get hides.
+      for (const [key, value] of Object.entries(node ?? {})) expect(got[key], key).toEqual(value);
+      // No email, role or active flag of the creator travels in the summary.
+      expect(JSON.stringify(node)).not.toMatch(/leo@example|"active"|"role"/);
+    }
+    // A filter on the deactivated creator still works, as on the replica.
+    const byCreator = await list(
+      { filter: { field: 'creator', op: 'eq', value: leo }, limit: 100 },
+      anaActor,
+    );
+    expect(ids(byCreator)).toEqual([leoIssue]);
   });
 });
 
@@ -419,7 +517,7 @@ describe('scope and filter against the client evaluator (property)', () => {
   })).node;
 
   it('returns the rows and count the client matches over the visible rows, and never SEC’s', async () => {
-    const actors = [anaActor, engKeyActor];
+    const actors = [anaActor, zoeActor, engKeyActor, noTeamKeyActor];
     const seen = new Map<Actor, Page>();
     for (const a of actors) seen.set(a, await list({ limit: 100 }, a));
     await fc.assert(
