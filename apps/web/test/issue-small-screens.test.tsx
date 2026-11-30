@@ -105,6 +105,8 @@ describe('the issue page layout (AC-20)', () => {
     creator: { id: ID, name: 'Ada' },
     startedAt: null,
     canceledAt: null,
+    sortOrder: 'a0',
+    teamId: '0192f0c1-7e5a-7b3c-9d4e-0000000000e1',
     reactions: [],
     attachments: [],
     description: { markdown: '', json: { type: 'doc', content: [{ type: 'paragraph' }] } },

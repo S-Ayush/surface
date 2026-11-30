@@ -36,6 +36,11 @@ export function summary(
     deletedAt: null,
     deletedBy: null,
     url: `http://localhost/issue/${teamKey}-${String(n)}`,
+    sortOrder: 'a0',
+    teamId: '0192f0c1-7e5a-7b3c-9d4e-0000000000e1',
+    creator: { id: '0192f0c1-7e5a-7b3c-9d4e-0000000000ad', name: 'Ada' },
+    startedAt: null,
+    canceledAt: null,
     ...extra,
   };
 }

@@ -54,6 +54,8 @@ function output(extra: Partial<IssueOutput> = {}): IssueOutput {
     creator: { id: ISSUE_A, name: 'Iris' },
     startedAt: null,
     canceledAt: null,
+    sortOrder: 'a0',
+    teamId: '0192f0c1-7e5a-7b3c-9d4e-0000000000e1',
     reactions: [],
     attachments: [],
     description: { markdown: 'Steps to reproduce', json: doc('Steps to reproduce') },

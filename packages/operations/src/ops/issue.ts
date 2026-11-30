@@ -18,6 +18,7 @@ import {
   DESCRIPTION_MESSAGES,
   descriptionInputBytes,
   DOC_MAX_BYTES,
+  FilterSchema,
   IssueRef,
   issueEstimateProblem,
   issueLabelProblem,
@@ -127,13 +128,19 @@ export const IssueSummarySchema = z.object({
   deletedAt: Timestamp.nullable(),
   deletedBy: Named.nullable(),
   url: z.string(),
-});
-
-/** One issue with every M1 field (§6.1). */
-export const IssueOutputSchema = IssueSummarySchema.extend({
+  // SPEC-021 §6 (PLAN-021 S3), additive: what a view's server rows need to filter, group and order
+  // like replica rows. `IssueOutput` already had `creator`, `startedAt` and `canceledAt`.
+  sortOrder: z.string(),
+  teamId: z.uuid(),
   creator: Named,
   startedAt: Timestamp.nullable(),
   canceledAt: Timestamp.nullable(),
+});
+
+export type IssueSummary = z.output<typeof IssueSummarySchema>;
+
+/** One issue with every M1 field (§6.1). */
+export const IssueOutputSchema = IssueSummarySchema.extend({
   /** As Markdown and as editor JSON (Q12); the empty description is `EMPTY_DOC`. */
   description: DescriptionOutput,
   /** The description's version: `issue.updateDescription`'s `baseVersion`. */
@@ -144,7 +151,7 @@ export const IssueOutputSchema = IssueSummarySchema.extend({
   attachments: z.array(AttachmentSummarySchema),
 });
 
-export const ISSUE_GROUPINGS = ['status', 'assignee', 'priority', 'label'] as const;
+export const ISSUE_GROUPINGS = ['status', 'assignee', 'priority', 'label', 'team'] as const;
 
 /** At most this many groups (§6.1); the largest come first. */
 export const ISSUE_GROUP_LIMIT = 500;
@@ -637,6 +644,17 @@ export const issueGet = defineOperation({
   examples: [{ issue: 'ENG-1' }],
 });
 
+/**
+ * `scope` (SPEC-021 §5.4 item 7): a second filter, validated on its own with the same limits, that
+ * the server ANDs after `filter`. It only adds conditions; visibility and a key's teams stay.
+ */
+const scopeInput = {
+  scope: FilterSchema.meta({
+    description:
+      'An extra filter ANDed with filter, with the same limits. It can only narrow the result.',
+  }).optional(),
+};
+
 const issueListFilters =
   'Filters: team, number, title, status, status.category, priority, assignee (me works), creator, labels, estimate, dueDate, createdAt, updatedAt, startedAt, completedAt, canceledAt, archivedAt.';
 
@@ -647,7 +665,12 @@ export const issueList = defineOperation({
   summary: 'List issues',
   description: `Lists visible issues in manual order unless orderBy says otherwise. Deleted issues never appear; archived ones only with includeArchived. With team, only its issues, and status and label names resolve in it. ${issueListFilters}`,
   keywords: ['list issues', 'find issues', 'my issues', 'open bugs', 'search issues'],
-  input: z.object({ ...listInput, team: TeamRef.optional(), withTotal: z.boolean().optional() }),
+  input: z.object({
+    ...listInput,
+    ...scopeInput,
+    team: TeamRef.optional(),
+    withTotal: z.boolean().optional(),
+  }),
   output: connectionOf(IssueSummarySchema),
   permission: (p) => p.any(),
   destructive: false,
@@ -659,6 +682,10 @@ export const issueList = defineOperation({
       orderBy: { field: 'priority', direction: 'asc' },
     },
     { team: 'ENG', orderBy: { field: 'estimate', direction: 'desc' } },
+    {
+      filter: { field: 'priority', op: 'lte', value: 2 },
+      scope: { field: 'team', op: 'eq', value: 'ENG' },
+    },
   ],
 });
 
@@ -669,13 +696,14 @@ export const issueCount = defineOperation({
   summary: 'Count issues',
   description: `Counts the issues issue.list would return for the same filter, without listing them. Deleted issues are never counted; archived ones only with includeArchived. ${issueListFilters}`,
   keywords: ['count issues', 'how many issues', 'number of open bugs'],
-  input: z.object({ ...countInput, team: TeamRef.optional() }),
+  input: z.object({ ...countInput, ...scopeInput, team: TeamRef.optional() }),
   output: CountOutput,
   permission: (p) => p.any(),
   destructive: false,
   examples: [
     { team: 'ENG' },
     { filter: { field: 'status.category', op: 'in', value: ['unstarted', 'started'] } },
+    { scope: { field: 'team', op: 'eq', value: 'ENG' } },
   ],
 });
 
@@ -683,14 +711,14 @@ export const issueGroupBy = defineOperation({
   name: 'issue.groupBy',
   kind: 'query',
   domain: 'issue',
-  summary: 'Count issues per status, assignee, priority or label',
+  summary: 'Count issues per status, assignee, priority, label or team',
   description:
-    'Counts the issues issue.list would return, grouped by status, assignee, priority or label, largest group first, at most 500 groups. key is the id (the number for priority), or null for No assignee and No label. By label, an issue counts in each of its labels.',
+    'Counts the issues issue.list would return, grouped by status, assignee, priority, label or team, largest group first, at most 500 groups. key is the id (the number for priority), or null for No assignee and No label. By label, an issue counts in each of its labels. By team, name is the team name and only teams you can see are listed.',
   keywords: ['group issues', 'issues per status', 'workload by assignee', 'breakdown by label'],
   input: z.object({
     ...countInput,
     team: TeamRef.optional(),
-    by: z.enum(ISSUE_GROUPINGS, 'Group by status, assignee, priority or label'),
+    by: z.enum(ISSUE_GROUPINGS, 'Group by status, assignee, priority, label or team'),
   }),
   output: z.object({
     groups: z.array(z.object({ key: z.string().nullable(), name: z.string(), count: z.int() })),
@@ -699,6 +727,7 @@ export const issueGroupBy = defineOperation({
   destructive: false,
   examples: [
     { team: 'ENG', by: 'status' },
+    { by: 'team' },
     { by: 'assignee', filter: { field: 'status.category', op: 'eq', value: 'started' } },
   ],
 });

@@ -84,6 +84,14 @@ export const issueListModel = defineListModel({
       key: sql`${issues.priority}::text`,
       label: sql`CASE ${issues.priority} ${PRIORITY_WHENS} END`,
     },
+    // SPEC-021 §5.4 item 3, §5.3 item 14: the rows are already limited to the actor's groups and
+    // a key's teams, so only visible teams are listed; the name subquery applies the groups too,
+    // so a name is never read from a team row the actor can't see.
+    team: {
+      key: sql`${issues.teamId}::text`,
+      label: sql`(SELECT t.name FROM teams t
+        WHERE t.id = ${issues.teamId} AND t.sync_groups && ${groupsParam(groups)})`,
+    },
     // An issue counts in each of its labels, and once under "No label" when it has none.
     label: {
       lateral: sql`unnest(CASE WHEN cardinality(${issues.labelIds}) = 0

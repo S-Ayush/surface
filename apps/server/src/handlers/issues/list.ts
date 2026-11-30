@@ -11,19 +11,25 @@ import { issueListModel } from './list-model.js';
 
 interface Scoped {
   readonly filter?: Filter | undefined;
+  /** SPEC-021 §5.4 item 7: ANDed after `filter` and visibility by `executor/list.ts`, never instead. */
+  readonly scopeFilter?: Filter | undefined;
   readonly scopeTeam?: RefEntity | undefined;
 }
 
-/** The input's filter narrowed to `team`, and the team names resolve within. */
+/**
+ * The input's filter narrowed to `team`, and the team names resolve within. `scope` (only
+ * `issue.list` and `issue.count` take it) passes through untouched: it is its own filter.
+ */
 export function scoped(
   ctx: HandlerContext,
-  input: { team?: string | undefined; filter?: Filter | undefined },
+  input: { team?: string | undefined; filter?: Filter | undefined; scope?: Filter | undefined },
 ): Scoped {
-  if (input.team === undefined) return { filter: input.filter };
+  if (input.team === undefined) return { filter: input.filter, scopeFilter: input.scope };
   const team = resolved(ctx.refs['team'], 'team');
   const inTeam: Filter = { field: 'team', op: 'eq', value: team.id };
   return {
     filter: input.filter === undefined ? inTeam : { and: [inTeam, input.filter] },
+    scopeFilter: input.scope,
     scopeTeam: team,
   };
 }

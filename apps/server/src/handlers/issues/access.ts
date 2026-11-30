@@ -219,6 +219,9 @@ export async function issueOutputsWithoutReactions(
       creator,
       startedAt: iso(row.startedAt),
       canceledAt: iso(row.canceledAt),
+      // SPEC-021 §6: a view's server rows keep the manual order and name their team.
+      sortOrder: row.sortOrder,
+      teamId: row.teamId,
     };
   });
 }

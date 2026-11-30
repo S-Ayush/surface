@@ -105,6 +105,12 @@ export function defineListModel<T extends PgTable, F extends FilterFields>(
 
 export interface ListArgs {
   readonly filter?: Filter | undefined;
+  /**
+   * The operation's `scope` input (named apart from `scope` of `label.list` and the model's
+   * `scope`): a second filter, ANDed after `filter` and the visibility conditions (SPEC-021 §5.4 item 7).
+   * It adds conditions only: nothing here replaces or widens `visibleTo`.
+   */
+  readonly scopeFilter?: Filter | undefined;
   /** The team status and label names in the filter resolve within. */
   readonly scopeTeam?: RefEntity | undefined;
   readonly orderBy?: OrderBy | undefined;
@@ -117,6 +123,8 @@ export interface ListArgs {
 
 export interface CountArgs {
   readonly filter?: Filter | undefined;
+  /** As `ListArgs.scopeFilter`. */
+  readonly scopeFilter?: Filter | undefined;
   readonly includeArchived?: boolean | undefined;
   /** The team status and label names in the filter resolve within (`team` of the input). */
   readonly scopeTeam?: RefEntity | undefined;
@@ -300,21 +308,38 @@ async function baseWhere<T extends PgTable, F extends FilterFields>(
   const filtered =
     args.filter === undefined
       ? undefined
-      : compile(await resolveFilterRefs(ctx, model, args.filter, args.scopeTeam), model, ctx);
-  return and(visible, present, live, scoped, filtered);
+      : compile(
+          await resolveFilterRefs(ctx, model, args.filter, args.scopeTeam, 'filter'),
+          model,
+          ctx,
+          'filter',
+        );
+  // After `filter` is resolved and compiled, so an error in it comes first, whatever `scope` holds.
+  // `scope` joins the same `and(...)` as `visible`: it can only narrow (SPEC-021 §5.3 item 14).
+  const narrowed =
+    args.scopeFilter === undefined
+      ? undefined
+      : compile(
+          await resolveFilterRefs(ctx, model, args.scopeFilter, args.scopeTeam, 'scope'),
+          model,
+          ctx,
+          'scope',
+        );
+  return and(visible, present, live, scoped, filtered, narrowed);
 }
 
 function compile<F extends FilterFields>(
   filter: Filter,
   model: ListModel<PgTable, F>,
   ctx: ListContext,
+  root: 'filter' | 'scope',
 ): SQL {
   try {
     return compileFilter(filter, model.filter, ctx.filterContext, {
       groups: visibleGroups(ctx.actor),
     });
   } catch (error) {
-    if (error instanceof FilterError) throw invalid(['filter', ...error.path], error.message);
+    if (error instanceof FilterError) throw invalid([root, ...error.path], error.message);
     throw error;
   }
 }
@@ -330,6 +355,7 @@ async function resolveFilterRefs<F extends FilterFields>(
   model: ListModel<PgTable, F>,
   filter: Filter,
   scopeTeam: RefEntity | undefined,
+  root: 'filter' | 'scope',
 ): Promise<Filter> {
   const refs: Readonly<Record<string, FilterRefType | undefined>> = model.filterRefs ?? {};
   if (Object.keys(refs).length === 0) return filter;
@@ -364,7 +390,7 @@ async function resolveFilterRefs<F extends FilterFields>(
     // Re-validated by compileFilter; ids are plain strings, so the shape is unchanged.
     return FilterSchema.parse({ ...node, value });
   };
-  return walk(filter, ['filter']);
+  return walk(filter, [root]);
 }
 
 async function mapSequential<A, B>(

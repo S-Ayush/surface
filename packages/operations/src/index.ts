@@ -3,6 +3,7 @@ export * from './catalog.js';
 export * from './define.js';
 export * from './domains.js';
 export * from './fields.js';
+export * from './issue-filter-row.js';
 export * from './list.js';
 export * from './optimistic.js';
 export * from './permission.js';
