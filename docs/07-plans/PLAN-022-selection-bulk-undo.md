@@ -54,6 +54,7 @@ Fixes today's code, so it does not wait for the bulk work. The cycle is **inferr
 - **Done when:** the counter appears on `/metrics` with the three causes and counts as above.
 - **Covers:** AC-14 (the counter half), SPEC-022 §6.2 item 5.
 - **Docs:** SPEC-004 §metrics "not built yet" note removed; SPEC-003 §6 "Reruns" note.
+- **As built (2026-11-30, branch `p022-s2-executor-retries`; not marked Done: no test has run, see below).** `retryMetrics(registry)` / `noRetryMetrics` in `executor/metrics.ts`; `TransactionOptions.onRetryCause` in `transaction.ts`, called after `isRetryable` and before the budget check (so the final attempt counts), with its errors swallowed; `createExecutor` passes it. `transactionRunner` passes none. `retryMetrics` reuses an existing `surface_executor_retries_total` on the registry and sets all three causes to 0 at registration. `respace` is only the cause and `retryCounter.count('respace')` inside `createExecutor`; **PLAN-020 S5 calls it from its rerun and has to expose `retryCounter` where the rerun lives (it is a local of `createExecutor`).** Tests are all in `server/test/executor-retries.test.ts` (including the `/metrics` registration check; `testApp` has no executor, so `metrics.test.ts` was not extended). **Not run:** `executor-retries.test.ts` (tests are paused, 2026-11-30). Run: typecheck, ESLint and Prettier on the changed server files only.
 
 ### S3: New command contexts in `UI_CONTEXTS` · S
 An early, small slice: PLAN-021's commands need these contexts.

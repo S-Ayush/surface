@@ -60,10 +60,14 @@ import { loggableError } from './log-error.js';
 import { audit, type AuditLine } from '../auth/audit.js';
 import {
   noMetrics,
+  noRetryMetrics,
   noSyncMetrics,
   operationMetrics,
+  retryMetrics,
   syncMetrics,
   type OperationMetrics,
+  type RetryCause,
+  type RetryMetrics,
   type SyncMetrics,
 } from './metrics.js';
 import { unlimited, type RateLimiter } from './rate-limit.js';
@@ -267,7 +271,13 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   const email = deps.email ?? NO_EMAIL;
   const previews = deps.previews ?? NO_PREVIEWS;
   const blobs = deps.blobs ?? NO_BLOBS;
-  const transactionOptions = { retries: deps.retries ?? 3, backoff: deps.backoff ?? jitterBackoff };
+  // SPEC-022 §6.2 item 5. PLAN-020 S5's respace rerun calls `retryCounter.count('respace')`.
+  const retryCounter: RetryMetrics = deps.metrics ? retryMetrics(deps.metrics) : noRetryMetrics;
+  const transactionOptions = {
+    retries: deps.retries ?? 3,
+    backoff: deps.backoff ?? jitterBackoff,
+    onRetryCause: (cause: RetryCause) => retryCounter.count(cause),
+  };
   let defaultModels: readonly string[] | undefined;
   const syncedModels = (): readonly string[] =>
     deps.syncedModels ??

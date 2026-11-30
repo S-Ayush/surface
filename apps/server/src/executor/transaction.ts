@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
 import type { Pool } from '../db/pool.js';
 import { SurfaceError } from './errors.js';
+import type { RetryCause } from './metrics.js';
 
 export interface TransactionOptions {
   readonly readOnly: boolean;
@@ -20,6 +21,11 @@ export interface TransactionOptions {
   readonly retries: number;
   /** Milliseconds to wait before retry `attempt` (1-based). */
   readonly backoff: (attempt: number) => number;
+  /**
+   * Called on every detected failure of a cause, the final attempt that ends as `CONFLICT`
+   * included (SPEC-022 §6.2 item 5). Its errors are swallowed: counting never changes the outcome.
+   */
+  readonly onRetryCause?: (cause: RetryCause) => void;
 }
 
 /** 40001 serialization_failure, 40P01 deadlock_detected. */
@@ -64,6 +70,7 @@ export async function inTransaction<T>(
           throw error;
         }
         if (!isRetryable(error)) throw error;
+        countRetry(options.onRetryCause, error);
         if (attempt >= options.retries) {
           throw new SurfaceError(
             'CONFLICT',
@@ -75,6 +82,15 @@ export async function inTransaction<T>(
     }
   } finally {
     client.release(broken);
+  }
+}
+
+function countRetry(onRetryCause: TransactionOptions['onRetryCause'], error: unknown): void {
+  if (onRetryCause === undefined) return;
+  try {
+    onRetryCause(postgresCode(error) === '40P01' ? 'deadlock' : 'serialization');
+  } catch {
+    // A broken counter must not fail or repeat the operation.
   }
 }
 
