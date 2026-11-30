@@ -120,6 +120,11 @@ export class ByteLedger {
     this.#teams = { ...meta.teamBytes };
   }
 
+  /** Whether this write keeps sizes (the replica has the marker and an issue shape). */
+  get active(): boolean {
+    return this.#active;
+  }
+
   /** `after` replaces `before` (`undefined`: no record). */
   replace(model: string, before: StoredRecord | undefined, after: StoredRecord | undefined): void {
     if (!this.#active) return;

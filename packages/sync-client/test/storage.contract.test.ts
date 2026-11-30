@@ -936,3 +936,63 @@ describe.each(BACKENDS)('$name storage, replica size contract', (backend) => {
     await unchanged();
   });
 });
+
+describe.each(BACKENDS)('$name storage, a failed write changes nothing else either', (backend) => {
+  const SHAPE: IssueShape = { issue: 'Task', children: [], content: [] };
+  const CONTENT = [{ model: 'Note', field: 'taskId', parent: 'Task' }];
+  const task = (rowId: string): { id: string; [field: string]: unknown } => ({
+    id: rowId,
+    teamId: 't',
+    groups: ['team:t'],
+  });
+
+  async function open() {
+    const storage = await backend.open(uniqueName(), ['Task', 'Note'], CONTENT, SHAPE);
+    const generation = await storage.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    await storage.writeBootstrapRows(generation, [
+      { model: 'Task', row: task('a'), archived: false },
+    ]);
+    await storage.finishBootstrap(generation);
+    return { storage, generation };
+  }
+
+  it('leaves the hydrated set alone when a delta fails while measuring', async () => {
+    const { storage, generation } = await open();
+    const cyclic = task('x');
+    cyclic['self'] = cyclic;
+    await expect(
+      storage.applyChanges(
+        generation,
+        [
+          { kind: 'upsert', model: 'Task', version: 11, row: task('b') },
+          { kind: 'upsert', model: 'Task', version: 11, row: cyclic },
+        ],
+        11,
+        undefined,
+        ['a'],
+      ),
+    ).rejects.toThrow();
+    expect(await storage.readHydrated()).toEqual([]);
+    expect((await storage.readRows('Task', undefined, 10)).rows.map((r) => r.row.id)).toEqual([
+      'a',
+    ]);
+  });
+
+  it('applies the marks of a delta to the content rows of the same delta', async () => {
+    const { storage, generation } = await open();
+    await storage.applyChanges(
+      generation,
+      [{ kind: 'upsert', model: 'Note', version: 11, row: { id: 'n', taskId: 'a' } }],
+      11,
+      undefined,
+      ['a'],
+    );
+    expect(await storage.readHydrated()).toEqual(['a']);
+    const read = await storage.readContent(generation, 'a');
+    expect(read.records.map((record) => record.row.id)).toEqual(['n']);
+  });
+});

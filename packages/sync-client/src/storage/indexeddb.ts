@@ -234,27 +234,38 @@ export class IndexedDbStorage implements SyncStorage {
     );
     return this.#guard(tx, async () => {
       const meta = await fence(tx, generation);
-      // Queue every put before awaiting, so the transaction stays busy; await them all so a
-      // failed put (e.g. quota) rejects here rather than as an unhandled rejection.
-      // The sizes need the row each put replaces, read in this transaction (several tabs write).
+      // Queue every put before awaiting, so the transaction stays busy. Every request that
+      // started gets an error handler at once: if measuring or writing a later row throws (a
+      // row that can't be measured, a `put` that throws at once such as a `DataCloneError`), the
+      // abort cancels the earlier puts and their rejections must not go unhandled. The first
+      // error is the one that is reported, and `#guard` aborts the transaction.
       const ledger = new ByteLedger(meta, this.#bytes);
-      const before = await Promise.all(
-        rows.map(async ({ model, row }) => {
-          const stored: unknown = await tx.objectStore(rowStore(model)).get(row.id);
-          return isStoredRecord(stored) ? stored : undefined;
-        }),
-      );
+      const started: Promise<unknown>[] = [];
+      const start = (request: Promise<unknown>): void => {
+        request.catch(() => undefined);
+        started.push(request);
+      };
+      // The sizes need the row each put replaces, read in this transaction (several tabs
+      // write). Without sizes there is nothing to measure, so the reads are skipped.
+      const before = ledger.active
+        ? await Promise.all(
+            rows.map(async ({ model, row }) => {
+              const stored: unknown = await tx.objectStore(rowStore(model)).get(row.id);
+              return isStoredRecord(stored) ? stored : undefined;
+            }),
+          )
+        : [];
       const latest = new Map<string, StoredRecord>();
-      const puts = rows.map(({ model, row, archived }, index) => {
+      rows.forEach(({ model, row, archived }, index) => {
         const record: StoredRecord = { id: row.id, version: meta.lastSyncId, archived, row };
         // A row twice in one chunk replaces its first copy, not the stored one.
         const key = `${model}\u0000${row.id}`;
         ledger.replace(model, latest.get(key) ?? before[index], record);
         latest.set(key, record);
-        return tx.objectStore(rowStore(model)).put(record);
+        start(tx.objectStore(rowStore(model)).put(record));
       });
-      puts.push(tx.objectStore(META_STORE).put(ledger.into(meta), META_KEY));
-      await Promise.all([...puts, tx.done]);
+      start(tx.objectStore(META_STORE).put(ledger.into(meta), META_KEY));
+      await Promise.all([...started, tx.done]);
     });
   }
 
@@ -510,25 +521,20 @@ export class IndexedDbStorage implements SyncStorage {
   async buildBytes(): Promise<boolean> {
     // Without an issue shape team sizes can't be kept: never claim they are ready.
     if (!this.#bytes.sized) return false;
+    // Most starts find the marker: look in a read-only transaction first, and open the large
+    // read-write one (every row store) only when the sizes are missing.
+    const first = sizeState(await this.#open().get(META_STORE, META_KEY));
+    if (first !== 'missing') return first === 'built';
     const tx = this.#write(
       [...this.#models].filter((m) => !this.#bytes.content.has(m)).map(rowStore),
     );
     return this.#guard(tx, async () => {
+      // Check again: another tab may have built them since.
       const value: unknown = await tx.objectStore(META_STORE).get(META_KEY);
-      // No replica yet: its bootstrap starts the sizes at zero.
-      if (value === undefined) {
+      const state = sizeState(value);
+      if (state !== 'missing' || !isStoredMeta(value)) {
         await tx.done;
-        return true;
-      }
-      // A `meta` that can't be read can't be marked: report the sizes as not built.
-      if (!isStoredMeta(value)) {
-        await tx.done;
-        return false;
-      }
-      // Another tab built them already.
-      if (value.bytesBuilt === true) {
-        await tx.done;
-        return true;
+        return state === 'built';
       }
       // One scan in one transaction, counting each row as the cursor reads it and awaiting
       // nothing but IndexedDB, so the transaction stays open. If it fails or the tab dies before
@@ -839,4 +845,15 @@ function isStoredRecord(value: unknown): value is StoredRecord {
     typeof value.archived === 'boolean' &&
     (value.row === null || (isObject(value.row) && typeof value.row.id === 'string'))
   );
+}
+
+/**
+ * Whether a stored `meta` has the sizes: `built` (also when there is no replica yet, whose
+ * bootstrap starts them at zero), `missing` (a replica to count) or `unreadable` (a `meta` that
+ * can't be read, which can't be marked).
+ */
+function sizeState(value: unknown): 'built' | 'missing' | 'unreadable' {
+  if (value === undefined) return 'built';
+  if (!isStoredMeta(value)) return 'unreadable';
+  return value.bytesBuilt === true ? 'built' : 'missing';
 }

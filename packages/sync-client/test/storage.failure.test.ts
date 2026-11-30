@@ -176,12 +176,16 @@ describe('replica sizes when an IndexedDB write fails', () => {
   const full = () => {
     throw new DOMException('The disk is full.', 'QuotaExceededError');
   };
+  const cannotClone = () => {
+    throw new DOMException('The row cannot be stored.', 'DataCloneError');
+  };
   const abort = (store: IDBObjectStore) => {
     store.transaction.abort();
   };
 
   it.each([
     ['a full disk', full],
+    ['a put that throws at once (DataCloneError)', cannotClone],
     ['an aborted transaction', abort],
   ])('keeps rows and sizes whole through %s in a bootstrap chunk', async (_label, how) => {
     const { storage, generation } = await seeded();

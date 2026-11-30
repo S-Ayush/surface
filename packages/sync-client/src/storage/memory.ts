@@ -154,14 +154,14 @@ export class MemoryStorage implements SyncStorage {
       // All or nothing, like the IndexedDB transaction: check every model first.
       for (const change of changes) this.#table(change.model);
       const ledger = new ByteLedger(meta, this.#bytes);
-      for (const parent of hydrate ?? []) {
-        if (!this.#hydrated.has(parent)) this.#hydrated.set(parent, 0);
-      }
       const staged = this.#staged();
+      // The marks of this call are prepared here and applied after the rows commit, so a call
+      // that fails while measuring changes nothing; later rows still see them.
+      const marked = new Set((hydrate ?? []).filter((parent) => !this.#hydrated.has(parent)));
       for (const change of changes) {
         // SPEC-011 §5.3 step 4: content of a parent no tab hydrated would be partial.
         const parent = upsertParent(change, this.#contentByModel);
-        if (parent !== undefined && !this.#hydrated.has(parent)) continue;
+        if (parent !== undefined && !this.#hydrated.has(parent) && !marked.has(parent)) continue;
         const id = changedId(change);
         const existing = staged.get(change.model, id);
         const record = recordFor(change, existing);
@@ -177,6 +177,7 @@ export class MemoryStorage implements SyncStorage {
         ...(teamThrough === undefined ? {} : { teamThrough }),
       });
       staged.commit();
+      for (const parent of marked) this.#hydrated.set(parent, 0);
       this.#dropContent(goneParents(changes, this.#content), lastSyncId);
       this.#meta = next;
     });
@@ -285,9 +286,7 @@ export class MemoryStorage implements SyncStorage {
     return settle(() => {
       const meta = this.#check(generation);
       const read = (model: string) => [...this.#table(model).values()];
-      for (const issue of teamIssues(removal.shape.issue, removal.teams, read)) {
-        this.#hydrated.delete(issue);
-      }
+      const unmarked = teamIssues(removal.shape.issue, removal.teams, read);
       const deletes = planTeamRemoval(removal, read);
       const ledger = new ByteLedger(meta, this.#bytes);
       const staged = this.#staged();
@@ -300,6 +299,7 @@ export class MemoryStorage implements SyncStorage {
         teamThrough: dropTeamThrough(meta.teamThrough, removal.teams),
       });
       staged.commit();
+      for (const issue of unmarked) this.#hydrated.delete(issue);
       this.#meta = next;
     });
   }

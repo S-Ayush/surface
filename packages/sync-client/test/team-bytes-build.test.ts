@@ -353,4 +353,42 @@ describe('what the build counts and when it refuses', () => {
     expect(bytes?.storedBytes).toBeGreaterThanOrEqual(0);
     for (const size of Object.values(bytes?.teamBytes ?? {})) expect(size).toBeGreaterThan(0);
   });
+
+  it('opens a read-write transaction only when the sizes are missing, and checks again inside it', async () => {
+    const name = uniqueName();
+    const { storage } = await bootstrapped(name);
+    await storage.close();
+    await withoutMarker(name);
+    const old = await open(name);
+    const original: unknown = Object.getOwnPropertyDescriptor(
+      IDBDatabase.prototype,
+      'transaction',
+    )?.value;
+    if (typeof original !== 'function') throw new Error('IDBDatabase.transaction is missing');
+    const modes: (IDBTransactionMode | undefined)[] = [];
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      stores: string | Iterable<string>,
+      mode?: IDBTransactionMode,
+      options?: IDBTransactionOptions,
+    ) {
+      modes.push(mode);
+      return Reflect.apply(original, this, [stores, mode, options]) as IDBTransaction;
+    });
+    // Missing: a read-write transaction counts them.
+    expect(await old.buildBytes()).toBe(true);
+    expect(modes.filter((mode) => mode === 'readwrite')).toHaveLength(1);
+    // Built: nothing but a read.
+    modes.length = 0;
+    expect(await old.buildBytes()).toBe(true);
+    expect(modes.filter((mode) => mode === 'readwrite')).toHaveLength(0);
+    // Two tabs that both found the marker missing: the second finds it inside its transaction.
+    vi.restoreAllMocks();
+    await old.close();
+    await withoutMarker(name);
+    const [a, b] = await Promise.all([open(name), open(name)]);
+    const expected = await Promise.all([a.buildBytes(), b.buildBytes()]);
+    expect(expected).toEqual([true, true]);
+    expect(await a.readBytes()).toEqual(await b.readBytes());
+  });
 });

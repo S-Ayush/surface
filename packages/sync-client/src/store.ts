@@ -68,6 +68,7 @@ import { InvalidInputError, MutationQueue } from './queue.js';
 import { createClientRefResolver, poolRefSource } from './refs.js';
 import type { StorageConnector } from './storage/open.js';
 import { deleteReplicaDatabase, openStorage, replicaName } from './storage/open.js';
+import type { ReplicaBytes } from './storage/types.js';
 import { QueueFencedError } from './storage/types.js';
 import type { ConnectionState, OnlineSource, SocketFactory, Timers, Verdict } from './socket.js';
 import { SyncSocket, globalTimers, socketUrl, webSocketFactory, windowOnline } from './socket.js';
@@ -567,14 +568,25 @@ export class SyncStore {
    * sizes are not built or storage can't be read. The size is UTF-8 JSON, as `issue-size.test.ts`.
    */
   async teamBytes(teamId: string): Promise<number | undefined> {
-    const bytes = await this.#persistence.get()?.write((storage) => storage.readBytes());
+    const bytes = await this.#readBytes();
     return bytes === undefined ? undefined : (bytes.teamBytes[teamId] ?? 0);
   }
 
   /** The replica's stored size: every team, the user's own rows and the other eager models. */
   async storedBytes(): Promise<number | undefined> {
-    const bytes = await this.#persistence.get()?.write((storage) => storage.readBytes());
-    return bytes?.storedBytes;
+    return (await this.#readBytes())?.storedBytes;
+  }
+
+  /**
+   * The sizes, read behind the writes already queued (`#enqueue` runs storage writes in order), so
+   * a caller never gets sizes older than a write it saw applied to the pool. A failed read is
+   * `undefined` ("unknown") and doesn't mark storage lost. Don't call it from inside a queued task:
+   * it would wait for itself.
+   */
+  #readBytes(): Promise<ReplicaBytes | undefined> {
+    const persistence = this.#persistence.get();
+    if (persistence === undefined) return Promise.resolve(undefined);
+    return this.#enqueue(() => persistence.read((storage) => storage.readBytes()));
   }
 
   /**

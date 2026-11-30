@@ -60,6 +60,19 @@ export class Persistence {
     }
   }
 
+  /**
+   * Run a read whose failure is only "unknown": it returns `undefined` when storage is lost or the
+   * read fails, and never marks storage lost (a size read that fails says nothing about writes).
+   */
+  async read<T>(operation: (storage: SyncStorage) => Promise<T>): Promise<T | undefined> {
+    if (this.#lost.get() !== undefined) return undefined;
+    try {
+      return await operation(this.storage);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Like `write`, for writes under a replica generation, which another tab may fence. */
   async writeReplica<T>(
     generation: string,
