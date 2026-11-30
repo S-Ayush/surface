@@ -264,7 +264,7 @@ Each entry comes from exactly one operation's `ui` field (SPEC-005 §4). Its imp
 
 Each `opens` command is registered only while the actor may run the operation in that context, so `commands.isAvailable` hides it otherwise (`operations.ts:79`). Each team-context entry gives `refs` (`{ team }`), as `checkOperationCommands` requires.
 
-Navigation entries (not operations): "Go to workflow settings", "Go to label settings" (team); "Go to workspace labels" (global). No new `ui` context is needed.
+Navigation entries (not operations): "Go to workflow settings", "Go to label settings" (team); "Go to workspace labels" (global). No new `ui` context is needed. *Changed 2026-11-30 (SPEC-022 §3.11, M2 gate; not built yet):* the row menus get two new command contexts. **Right-click on a status row** (`status`) or **a label row** (`label`) opens the same items as the row's ⋯ menu, which are also the `Mod+K` commands of that context: **Edit status…**, **Make default**, **Delete status…**; **Edit label name…**, **Move to workspace…**, **View labeled issues**, **Add to favorites** or **Remove favorite** (SPEC-021 §3.7), **Archive…** or **Unarchive**, **Delete label…** (destructive items last). Today these are row-menu items without `Mod+K` commands, and `label.moveToWorkspace` has no `ui` entry (§6), so the slice that builds the menus adds the `ui` entries (or web-app commands) with the contexts `status` and `label`. `Mod+K` and the menu list the same commands; the Navigation source is not in a menu.
 
 ## 8. Edge cases
 

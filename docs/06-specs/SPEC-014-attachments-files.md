@@ -57,7 +57,7 @@ A click on an image attachment opens it in a viewer overlay. A click on any othe
 
 ### 3.5 Remove
 
-The row menu has **Rename** (`attachment.update`) and **Remove** (`attachment.delete`). Remove runs at once, with an **Undo** toast for 8 seconds (design-system §4: a reversible delete needs no dialog). The Undo button, and nothing else, re-creates the attachment (the global `Mod+Z` restores only the last deleted issue, SPEC-012 §3.11, until M2's general undo): for a file, `attachment.createFile` on the same file, which is detached but kept for 24 hours (§4.2); for a link, `attachment.createLink` with the same URL and title. After 24 hours the clean-up job deletes a detached file (§4.5).
+The row menu has **Rename** (`attachment.update`) and **Remove** (`attachment.delete`). Remove runs at once, with an **Undo** toast for 8 seconds (design-system §4: a reversible delete needs no dialog). The Undo button, and nothing else, re-creates the attachment (the global `Mod+Z` restores only the last deleted issue, SPEC-012 §3.11, until M2's general undo; *changed 2026-11-30, SPEC-022 §4.3, M2 gate, not built yet, [ADR-0030](../04-architecture/adr/0030-undo-redo-inverse-operations.md):* `attachment.delete` is one of the undoable operations, so the removal is an entry of the undo stack, `Mod+Z` undoes it, and this toast's **Undo** undoes **that entry** even when newer entries sit above it (SPEC-022 D26). The **re-create takes a new client id supplied when the undo runs**, because the removed attachment's id is gone, and the entry records that id; **redo deletes that id**, not the original one): for a file, `attachment.createFile` on the same file, which is detached but kept for 24 hours (§4.2); for a link, `attachment.createLink` with the same URL and title. After 24 hours the clean-up job deletes a detached file (§4.5).
 
 ### 3.6 Offline
 
@@ -325,7 +325,7 @@ Three migrations (one in the spec before PLAN-014 S1; the plan splits it, §3 of
 
 Defined in SPEC-012 (issue page) and SPEC-013 (editor). This spec only requires:
 
-- an **Attachments** section under the description on the issue page: rows with a thumbnail or type icon, title, size or host, creator, time; a row menu with Open, Download, Copy link, Rename and Remove;
+- an **Attachments** section under the description on the issue page: rows with a thumbnail or type icon, title, size or host, creator, time; a row menu with Open, Download, Copy link, Rename and Remove (*changed 2026-11-30, SPEC-022 §3.11, M2 gate, not built yet:* right-click on a row, or the context-menu key, opens the same items as the menu and as `Mod+K` for the `attachment` context; Rename and Remove only for the creator, a team member or an Admin, and not on a read-only page; the attachment commands already declare the `attachment` context, so none is missing);
 - an image viewer overlay (Esc closes, ←/→ moves between the issue's image attachments, focus trapped and restored);
 - upload progress rows with Cancel, and an inline error with Retry on failure;
 - a drop zone shown while files are dragged over the issue page;
