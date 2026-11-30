@@ -9,6 +9,7 @@ export * from './optimistic.js';
 export * from './permission.js';
 export * from './registry.js';
 export * from './schema.js';
+export * from './skipped.js';
 export * from './suggest.js';
 export * from './ui.js';
 export * from './ops/index.js';

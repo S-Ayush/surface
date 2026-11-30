@@ -6,7 +6,7 @@
 import type { AttemptStore } from '../auth/attempts.js';
 import type { AuditEvent, AuditFields } from '../auth/audit.js';
 import type { Actor, ResolvedRefs } from '@surface/domain';
-import type { AnyOperation, ParsedInputOf } from '@surface/operations';
+import type { AnyOperation, OperationSkips, ParsedInputOf } from '@surface/operations';
 import type { FilterFields } from '@surface/domain';
 import { and, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -33,6 +33,7 @@ import {
   type Page,
 } from './list.js';
 import type { Repo } from '../sync/repo.js';
+import type { SkipChannel } from './skips.js';
 
 /** A domain event as a handler emits it (events.md envelope, minus what the executor fills in). */
 export interface DomainEvent {
@@ -131,18 +132,32 @@ export interface HandlerContext {
    * nothing. An executor built without one (tests) fails a handler that uses it.
    */
   readonly attempts: AttemptStore;
+  /**
+   * Reports an input element of an operation that declares `skips` as left out
+   * (`ctx.skips.add(index, error, path?)`, SPEC-022 §6.2 item 4). A new, empty channel for every
+   * transaction attempt. The executor checks the list and builds `skipped`; a handler never does.
+   */
+  readonly skips: SkipChannel;
 }
+
+/**
+ * What a handler returns: the output's input side. For an operation that declares `skips` it
+ * leaves out `skipped`, which only the executor fills (a type error here, `INTERNAL` at run time).
+ */
+export type HandlerReturn<Op extends AnyOperation> = Op extends { readonly skips: OperationSkips }
+  ? Omit<z.input<Op['output']>, 'skipped'>
+  : z.input<Op['output']>;
 
 export interface Handler<Op extends AnyOperation = AnyOperation> {
   readonly op: Op;
   /** Returns data shaped like `op.output`; the executor validates it before commit. */
-  run(ctx: HandlerContext, input: ParsedInputOf<Op>): Promise<z.input<Op['output']>>;
+  run(ctx: HandlerContext, input: ParsedInputOf<Op>): Promise<HandlerReturn<Op>>;
 }
 
 /** Declares the server handler of an operation: `export default handler(teamUpdate, async (ctx, input) => …)`. */
 export function handler<Op extends AnyOperation>(
   op: Op,
-  run: (ctx: HandlerContext, input: ParsedInputOf<Op>) => Promise<z.input<Op['output']>>,
+  run: (ctx: HandlerContext, input: ParsedInputOf<Op>) => Promise<HandlerReturn<Op>>,
 ): Handler<Op> {
   return { op, run };
 }

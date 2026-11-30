@@ -57,6 +57,15 @@ import {
 } from './idempotency.js';
 import { keyScopeProblem, narrowToKeyTeams, refOutsideKeyTeams } from './key-scope.js';
 import { loggableError } from './log-error.js';
+import { attachSkipped, restoreSkipped } from './skipped.js';
+import {
+  checkSkips,
+  createSkipChannel,
+  storableText,
+  wellFormedText,
+  withIssueRefs,
+  type SkipEntry,
+} from './skips.js';
 import { audit, type AuditLine } from '../auth/audit.js';
 import {
   noMetrics,
@@ -244,6 +253,8 @@ interface Applied {
   readonly lockedAt?: number;
   readonly endedSessions?: readonly string[];
   readonly audits?: readonly AuditLine[];
+  /** The checked skip list of an operation with `skips`; the sync result stores it (no refs). */
+  readonly skipped?: SkipEntry[];
 }
 
 /** What waits for the commit, carried from `apply` to `afterCommit`. */
@@ -357,6 +368,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Per attempt: a retried transaction starts again from nothing.
     const ended: string[] = [];
     const audits: AuditLine[] = [];
+    // New for every attempt (SPEC-022 §6.2 item 4): a rolled-back attempt's skips never carry over.
+    const skips = createSkipChannel();
 
     // 7. References (visibility applied in SQL; key narrowing re-checked as a backstop)
     const refs = await resolveRefs(def, input, viewer, client);
@@ -402,8 +415,16 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       links: handlerLinks(client, deps.publicUrl, now),
       publicUrl: deps.publicUrl,
       attempts: deps.attempts ?? NO_ATTEMPT_STORE,
+      skips,
     };
-    const raw = await handler.run(ctx, input);
+    const returned = await handler.run(ctx, input);
+    // SPEC-022 §6.2 item 4: the one checked list, used by the API answer and the sync result.
+    const skipped =
+      def.skips === undefined ? undefined : checkSkips(def.name, def.skips, input, skips.list());
+    const raw =
+      def.skips === undefined || skipped === undefined
+        ? returned
+        : attachSkipped(def.name, returned, withIssueRefs(def.name, def.skips, input, skipped));
 
     // 10. Automations and invariants, then the output contract
     for (const check of checks) {
@@ -453,6 +474,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       ...(flushed.lockedAt === undefined ? {} : { lockedAt: flushed.lockedAt }),
       ...(ended.length > 0 ? { endedSessions: ended } : {}),
       ...(audits.length > 0 ? { audits } : {}),
+      ...(skipped === undefined ? {} : { skipped }),
     };
   }
 
@@ -529,9 +551,11 @@ export function createExecutor(deps: ExecutorDeps): Executor {
 
     // 13. Result
     const { result, lastSyncId, replayed } = outcome;
+    const shaped = fields === undefined ? result : shapeOutput(def, result, fields);
     return {
       ok: true,
-      result: fields === undefined ? result : shapeOutput(def, result, fields),
+      // SPEC-022 §6.2 item 4: `skipped` comes back after `fields`, new call and replay alike.
+      result: def.skips === undefined ? shaped : restoreSkipped(shaped, result),
       ...(lastSyncId !== undefined ? { lastSyncId } : {}),
       ...(def.deprecated ? { deprecation: { replacedBy: def.deprecated.replacedBy } } : {}),
       ...(replayed ? { replayed } : {}),
@@ -618,7 +642,13 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             groups: deps.connectionGroups?.(userId, clientId) ?? memberGroups(actor),
             models: syncedModels(),
           }));
-        const ok: MutationResult = { seq, status: 'ok', lastSyncId };
+        const ok: MutationResult = {
+          seq,
+          status: 'ok',
+          lastSyncId,
+          // An absent field means "result evicted" to the client (E52): always set for `skips`.
+          ...(applied.skipped === undefined ? {} : { skipped: applied.skipped }),
+        };
         await recordResult(client, clientId, ok);
         return { outcome: { kind: 'result', result: ok }, ...postCommit(applied) };
       },
@@ -803,10 +833,13 @@ const CHANGED_MEANWHILE =
 function rejectedResult(seq: number, error: OperationError): MutationResult {
   const issues: MutationIssue[] = [];
   for (const issue of error.issues ?? []) {
+    // Names echoed in a message can hold U+0000, which `jsonb` rejects: made storable, not cut.
     const parsed = mutationIssueSchema.safeParse({
-      path: [...issue.path],
-      message: issue.message,
-      ...(issue.hint !== undefined ? { hint: issue.hint } : {}),
+      path: issue.path.map((segment) =>
+        typeof segment === 'string' ? wellFormedText(segment) : segment,
+      ),
+      message: wellFormedText(issue.message),
+      ...(issue.hint !== undefined ? { hint: wellFormedText(issue.hint) } : {}),
     });
     if (parsed.success) issues.push(parsed.data);
   }
@@ -815,7 +848,7 @@ function rejectedResult(seq: number, error: OperationError): MutationResult {
     status: 'error',
     error: {
       code: error.code,
-      message: error.message,
+      message: storableText(error.message),
       ...(issues.length > 0 ? { issues } : {}),
     },
   };

@@ -7,6 +7,7 @@ import type {
   PermissionPredicates,
   ResolvedRefs,
 } from '@surface/domain';
+import { toJsonSchema } from './schema.js';
 import { isUiContext, UI_CONTEXTS, type OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
@@ -15,6 +16,15 @@ export type OperationKind = 'query' | 'mutation';
 export interface InverseCall {
   readonly op: string;
   readonly input: unknown;
+}
+
+/**
+ * Declared by an operation that can skip elements of an input array (SPEC-003 §3.1, SPEC-022
+ * §6.2 item 4). Its handler reports a skip with `ctx.skips.add(index, error, path?)`; the output
+ * schema lists `skipped` (`skippedSchema`), which the executor fills and a handler never returns.
+ */
+export interface OperationSkips {
+  readonly inputKey: 'updates' | 'issues';
 }
 
 export interface Deprecation {
@@ -108,6 +118,8 @@ export interface OperationDef<
   /** The Create permission that also allows this one mutation (`issue.create`, `comment.create`). */
   readonly createKeyPermission?: KeyCreatePermission;
   readonly deprecated?: Deprecation;
+  /** Mutations only: which input array can have elements skipped (SPEC-022 §6.2 item 4). */
+  readonly skips?: OperationSkips;
 }
 
 /** The content parent a mutation writes under (SPEC-003 §3.1, SPEC-011 §5.3), e.g. an Issue. */
@@ -246,11 +258,18 @@ export function definitionChecks(def: AnyOperation): DefinitionCheck[] {
       'keyPermission must be "admin" or left out: queries default to read, mutations to write',
     );
   }
+  const skips: unknown = def.skips;
+  if (skips !== undefined) skipsProblems(def, skips, kind, add);
   if (def.createKeyPermission !== undefined && kind !== 'mutation') {
     add(7, 'createKeyPermission is for mutations: it names the Create permission that allows one');
   }
   return problems;
 }
+
+/** The definition's own `skips`, kept in its type so a handler can't return `skipped` (S5). */
+type SkipsMark<Skips extends OperationSkips | undefined> = Skips extends OperationSkips
+  ? { readonly skips: Skips }
+  : unknown;
 
 /**
  * Declares an operation (SPEC-003 §3). Throws `OperationDefinitionError` when the definition
@@ -262,10 +281,33 @@ export function defineOperation<
   Kind extends OperationKind,
   In extends z.ZodType,
   Out extends z.ZodType,
->(def: OperationDef<Name, Kind, In, Out> & KindRules<Kind>): OperationDef<Name, Kind, In, Out> {
+  const Skips extends OperationSkips | undefined = undefined,
+>(
+  def: OperationDef<Name, Kind, In, Out> & KindRules<Kind> & { readonly skips?: Skips },
+): OperationDef<Name, Kind, In, Out> & SkipsMark<Skips> {
   const problems = definitionProblems(def);
   if (problems.length > 0) {
     throw new OperationDefinitionError(String(def.name), problems);
   }
-  return Object.freeze({ ...def });
+  // `Skips` is read from this same `def`, so the mark in the type is the value's own.
+  return Object.freeze({ ...def }) as OperationDef<Name, Kind, In, Out> & SkipsMark<Skips>;
+}
+
+/** The checks for `skips` (SPEC-003 §3.1): a mutation, a known input key, `skipped` in the output. */
+function skipsProblems(
+  def: AnyOperation,
+  skips: unknown,
+  kind: unknown,
+  add: (rule: 1 | 7, message: string) => void,
+): void {
+  const inputKey: unknown =
+    typeof skips === 'object' && skips !== null ? Reflect.get(skips, 'inputKey') : undefined;
+  if (inputKey !== 'updates' && inputKey !== 'issues') {
+    add(7, 'skips.inputKey must be "updates" or "issues"');
+  }
+  if (kind !== 'mutation') add(7, 'skips is for mutations: only they skip input elements');
+  const skipped = toJsonSchema(def.output, 'output').properties?.skipped;
+  if (typeof skipped !== 'object' || skipped.type !== 'array') {
+    add(7, 'an operation with skips must list skipped (skippedSchema) in its output schema');
+  }
 }

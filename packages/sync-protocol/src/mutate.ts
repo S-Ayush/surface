@@ -75,14 +75,50 @@ export type MutateRequest = z.infer<typeof mutateRequestSchema>;
 // ---------------------------------------------------------------------------
 // Response (HTTP 200)
 
+/** sync-protocol.md §9 (v0.9): the bounds of an `ok` result's `skipped`. */
+export const MAX_SKIPPED_PER_RESULT = 250;
+export const MAX_SKIPPED_MESSAGE_BYTES = 240;
+export const MAX_SKIPPED_PATH_SEGMENTS = 6;
+export const MAX_SKIPPED_PATH_SEGMENT_BYTES = 32;
+
+const utf8 = new TextEncoder();
+const utf8Bytes = (text: string): number => utf8.encode(text).length;
+
+/**
+ * One input element an operation left out (v0.9, §4.4): `index` into the operation's input
+ * array. No issue id or reference is echoed, so a result never names a row the client can't see.
+ */
+export const skippedResultSchema = z.object({
+  index: z.int().nonnegative(),
+  code: errorCodeSchema,
+  message: z.string().refine((text) => utf8Bytes(text) <= MAX_SKIPPED_MESSAGE_BYTES, {
+    message: `A skipped message is at most ${MAX_SKIPPED_MESSAGE_BYTES} bytes`,
+  }),
+  path: z
+    .array(
+      z.union([
+        z.string().refine((name) => utf8Bytes(name) <= MAX_SKIPPED_PATH_SEGMENT_BYTES, {
+          message: `A skipped path segment is at most ${MAX_SKIPPED_PATH_SEGMENT_BYTES} bytes`,
+        }),
+        z.int().nonnegative(),
+      ]),
+    )
+    .max(MAX_SKIPPED_PATH_SEGMENTS)
+    .optional(),
+});
+export type SkippedResult = z.infer<typeof skippedResultSchema>;
+
 /**
  * The mutation committed. The client treats it as confirmed once its own
- * `lastSyncId` reaches `lastSyncId`, or an `ack` for its seq arrives.
+ * `lastSyncId` reaches `lastSyncId`, or an `ack` for its seq arrives. `skipped` (v0.9) is
+ * present for an operation that declares `skips` (`[]` when nothing was skipped); an older
+ * client ignores it, and a result stored without it still parses.
  */
 export const mutationOkSchema = z.object({
   seq: seqSchema,
   status: z.literal('ok'),
   lastSyncId: syncIdSchema,
+  skipped: z.array(skippedResultSchema).max(MAX_SKIPPED_PER_RESULT).optional(),
 });
 
 /**
