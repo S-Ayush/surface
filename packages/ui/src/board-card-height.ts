@@ -59,7 +59,11 @@ export const CARD_LABEL_MAX_WIDTH = 120;
 export const CHIP_GAP = 4;
 
 export function labelChipWidth(name: string): number {
-  return Math.min(CARD_LABEL_MAX_WIDTH, LABEL_BASE + LABEL_PER_CHAR * Array.from(name).length);
+  // min(120, 38 + 7n) + 4 is min(124, 42 + 7n): the gap added to both the cap and the fixed part.
+  return Math.min(
+    CARD_LABEL_MAX_WIDTH + CHIP_GAP,
+    LABEL_BASE + CHIP_GAP + LABEL_PER_CHAR * Array.from(name).length,
+  );
 }
 
 /** Greedy word wrap over code points; a word longer than a line breaks at the limit. Empty is one line. */
@@ -99,7 +103,7 @@ export function chipWidthsForHeight(chips: readonly ChipSpec[]): number[] {
   const widths: number[] = [];
   const labels: number[] = [];
   for (const chip of chips) {
-    if (chip.kind === 'label') labels.push(labelChipWidth(chip.name) + CHIP_GAP);
+    if (chip.kind === 'label') labels.push(labelChipWidth(chip.name));
     else widths.push(CHIP_WIDTH[chip.kind]);
   }
   labels.sort((a, b) => b - a);

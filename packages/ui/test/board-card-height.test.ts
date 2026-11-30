@@ -7,12 +7,29 @@ import {
   CHIP_WIDTH,
   chipRowCount,
   chipWidthsForHeight,
+  labelChipWidth,
   wrapLines,
   type ChipSpec,
 } from '../src/board-card-height.js';
 
 const chips = (...kinds: ChipSpec['kind'][]): ChipSpec[] =>
   kinds.map((kind) => (kind === 'label' ? { kind, name: 'Bug' } : { kind }));
+
+describe('labelChipWidth: min(124, 42 + 7 * name length), SPEC-020 §4.5 item 2', () => {
+  it('has the expected widths, written out', () => {
+    expect(labelChipWidth('')).toBe(42);
+    expect(labelChipWidth('Bug')).toBe(63);
+    // 11 characters is the last length under the cap (42 + 77), 12 the first at it (42 + 84 > 124).
+    expect(labelChipWidth('a'.repeat(11))).toBe(119);
+    expect(labelChipWidth('a'.repeat(12))).toBe(124);
+    expect(labelChipWidth('a'.repeat(13))).toBe(124);
+    expect(labelChipWidth('a'.repeat(500))).toBe(124);
+  });
+
+  it('counts code points, so an emoji is one character', () => {
+    expect(labelChipWidth('😀😀')).toBe(56);
+  });
+});
 
 describe('wrapLines', () => {
   it('counts an empty or blank title as one line', () => {
