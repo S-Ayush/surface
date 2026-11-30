@@ -1,0 +1,123 @@
+/* SPEC-020 §3.5, §4.5: --bg-panel, --radius-md, a hairline edge and no rules. The height is set by
+   the component from `cardHeight`; every box below uses the same board tokens that function counts. */
+.root {
+  --edge: 0 0 0 var(--hairline) var(--border-hairline);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: var(--board-card-padding);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  box-shadow: var(--edge);
+  color: var(--text-primary);
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--dur-highlight-out) var(--ease-out);
+}
+
+.root:focus-visible {
+  outline: none;
+}
+
+.root:hover {
+  background: var(--bg-hover);
+  transition-duration: var(--dur-highlight-in);
+}
+
+.root[data-selected] {
+  background: var(--bg-selected);
+  box-shadow:
+    var(--edge),
+    inset 0 0 0 var(--border-width) var(--accent);
+}
+
+.root[data-focus-visible] {
+  background: var(--bg-active);
+  box-shadow:
+    var(--edge),
+    inset var(--focus-bar-width) 0 0 var(--accent),
+    inset 0 0 0 var(--border-width) var(--focus-ring);
+  transition-duration: var(--dur-highlight-in);
+}
+
+.root[data-selected][data-focus-visible] {
+  background: var(--bg-selected);
+}
+
+.identifier {
+  height: var(--board-card-id-height);
+  margin-bottom: var(--space-4);
+  color: var(--text-tertiary);
+  font-feature-settings: var(--font-features-numeric);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-regular);
+  line-height: var(--board-card-id-height);
+  letter-spacing: var(--tracking-id);
+  white-space: nowrap;
+}
+
+.identifierHidden {
+  visibility: hidden;
+}
+
+/* The avatar's width is always reserved (SPEC-020 §4.5), so an assignee change never moves a height. */
+.titleBlock {
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
+}
+
+.title {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--title-lines);
+  line-clamp: var(--title-lines);
+  height: calc(var(--title-lines) * var(--board-card-line-height));
+  font-size: var(--text-base-size);
+  font-weight: var(--weight-ui);
+  line-height: var(--board-card-line-height);
+  overflow-wrap: anywhere;
+}
+
+.avatarSlot {
+  display: flex;
+  flex: none;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 var(--space-4);
+  margin-top: var(--space-8);
+  height: calc(var(--chip-rows) * var(--board-card-chip-height));
+  overflow: hidden;
+}
+
+.chips .chip {
+  height: var(--board-card-chip-height);
+  max-width: var(--board-card-label-max-width);
+  padding-block: 0;
+  line-height: var(--board-card-chip-height);
+}
+
+.overflow {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-6);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--board-card-chip-height);
+}
+
+.overdue {
+  color: var(--danger);
+}

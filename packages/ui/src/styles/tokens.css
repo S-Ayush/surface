@@ -64,6 +64,13 @@
   --settings-column: 640px;
   --settings-row-min-height: 60px;
   --board-card-min-height: 72px;
+  --board-column-width: 320px;
+  --lane-header-height: 36px;
+  --board-card-padding: 12px;
+  --board-card-id-height: 16px;
+  --board-card-line-height: 20px;
+  --board-card-chip-height: 20px;
+  --board-card-label-max-width: 120px;
   --icon-sm: 14px;
   --icon-md: 16px;
   --icon-lg: 20px;

@@ -1,0 +1,135 @@
+// SPEC-020 §3.5, §3.8, §4.5 (AC-16 card half, AC-24, E26): the server-rendered card. The rendered
+// pixel height is checked in the browser by the story `Heights` (`pnpm test:storybook`).
+import { readdirSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { cardHeight } from '../src/board-card-height.js';
+import {
+  BoardCard,
+  boardCardChips,
+  type BoardCardProps,
+} from '../src/components/BoardCard/BoardCard.js';
+
+const render = (props: Partial<BoardCardProps> = {}) =>
+  renderToStaticMarkup(<BoardCard identifier="ENG-1" title="A title" {...props} />);
+const heightOf = (html: string) => /height:(\d+)px/.exec(html)?.[1];
+
+const status = { name: 'Todo', category: 'unstarted', color: 'gray' } as const;
+const labels = [
+  { id: 'a', name: 'Bug', color: 'red' },
+  { id: 'b', name: 'Web', color: 'blue' },
+  { id: 'c', name: 'API', color: 'teal' },
+  { id: 'd', name: 'Docs', color: 'amber' },
+  { id: 'e', name: 'Perf', color: 'green' },
+] as const;
+
+describe('BoardCard height', () => {
+  it('is set to exactly cardHeight, for the card with and without chips', () => {
+    const bare = render();
+    expect(heightOf(bare)).toBe(String(cardHeight({ title: 'A title', chips: [] })));
+    const full = {
+      status,
+      priority: 2,
+      labels,
+      estimate: { label: '3' },
+      dueDate: { label: 'Dec 3' },
+    } as const;
+    const title = 'word '.repeat(12);
+    expect(heightOf(render({ ...full, title }))).toBe(
+      String(cardHeight({ title, chips: boardCardChips(full) })),
+    );
+  });
+
+  it('clamps a title over two lines and keeps the two-line height (E26)', () => {
+    const long = 'word '.repeat(500);
+    const html = render({ title: long });
+    expect(heightOf(html)).toBe(String(cardHeight({ title: 'word '.repeat(12), chips: [] })));
+    expect(html).toContain('--title-lines:2');
+  });
+
+  it('keeps the same height whether or not there is an assignee', () => {
+    expect(heightOf(render({ assignee: { name: 'Ada Lovelace' } }))).toBe(
+      heightOf(render({ assignee: null })),
+    );
+  });
+});
+
+describe('BoardCard fields follow the display properties (AC-16)', () => {
+  it('shows only the identifier and title when no property is chosen', () => {
+    const html = render();
+    expect(html).toContain('ENG-1');
+    expect(html).toContain('A title');
+    expect(html).not.toContain('Status:');
+    expect(boardCardChips({})).toEqual([]);
+  });
+
+  it('shows a chip only for a property with a value', () => {
+    expect(boardCardChips({ status, priority: 0, estimate: null, dueDate: null })).toEqual([
+      { kind: 'status' },
+    ]);
+    const html = render({
+      status,
+      priority: 3,
+      estimate: { label: '5' },
+      dueDate: { label: 'Dec 3' },
+    });
+    for (const text of ['Status: Todo', 'Priority: Medium', 'Estimate: 5', 'Due date: Dec 3']) {
+      expect(html).toContain(text);
+    }
+    expect(render({ status, priority: 0 })).not.toContain('Priority:');
+  });
+
+  it('shows three labels and a "+n" chip for the rest', () => {
+    const html = render({ labels });
+    for (const name of ['Bug', 'Web', 'API']) expect(html).toContain(name);
+    expect(html).not.toContain('Docs');
+    expect(html).toContain('+2');
+  });
+
+  it('reserves the identifier line when the identifier is hidden', () => {
+    const shown = render();
+    const hidden = render({ showIdentifier: false });
+    expect(heightOf(hidden)).toBe(heightOf(shown));
+    expect(hidden).toContain('ENG-1');
+  });
+
+  it('shows the assignee at the right end and has no interactive children', () => {
+    const html = render({
+      status,
+      labels,
+      dueDate: { label: 'Dec 3' },
+      assignee: { name: 'Ada Lovelace' },
+    });
+    expect(html).toContain('AL');
+    expect(html).not.toMatch(/<(button|a|input)[\s>]/);
+  });
+});
+
+describe('BoardCard states and role', () => {
+  it('marks focus, selection and pending, and takes its option role from the column', () => {
+    const html = render({
+      focused: true,
+      selected: true,
+      pending: true,
+      role: 'option',
+      'aria-posinset': 2,
+      'aria-setsize': 9,
+    });
+    expect(html).toContain('data-focus-visible="true"');
+    expect(html).toContain('data-selected="true"');
+    expect(html).toContain('data-pending="true"');
+    expect(html).toContain('role="option"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('aria-posinset="2"');
+  });
+
+  it('draws no focus treatment before the first key press', () => {
+    expect(render({ focused: true, showFocus: false })).not.toContain('data-focus-visible');
+  });
+
+  it('has a story file (light and dark axe, and the rendered-height check)', () => {
+    expect(readdirSync(new URL('../src/components/BoardCard/', import.meta.url))).toContain(
+      'BoardCard.stories.tsx',
+    );
+  });
+});

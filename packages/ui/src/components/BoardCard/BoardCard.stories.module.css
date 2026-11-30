@@ -1,0 +1,11 @@
+/* A stand-in board column: --bg-group, the column's 8 px padding and the card gap. */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  box-sizing: border-box;
+  width: var(--board-column-width);
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--bg-group);
+}

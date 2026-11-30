@@ -1,6 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { OUTPUTS, duplicateNames, render } from '../scripts/build-tokens.js';
+import {
+  CARD_CHIP_ROW_HEIGHT,
+  CARD_ID_HEIGHT,
+  CARD_INNER_WIDTH,
+  CARD_LINE_HEIGHT,
+  CARD_MIN_HEIGHT,
+  CARD_PADDING,
+} from '../src/board-card-height.js';
 import { token } from '../src/tokens.gen.js';
 import { componentTokens, reducedMotionTokens } from '../tokens/component.js';
 import { semanticColors } from '../tokens/semantic.js';
@@ -69,6 +77,26 @@ describe('PLAN-016 S1 tokens', () => {
     expect(componentTokens['row-height']).toBe('44px');
     expect(componentTokens['row-height-compact']).toBe('36px');
     expect(componentTokens['group-header-height']).toBe('36px');
+  });
+});
+
+describe('PLAN-020 S15 board tokens', () => {
+  it('set the board column to 320, the lane header to 36 and the card box that cardHeight counts', () => {
+    expect(componentTokens['board-column-width']).toBe('320px');
+    expect(componentTokens['lane-header-height']).toBe('36px');
+    expect(componentTokens['board-card-min-height']).toBe('72px');
+    expect(token.boardColumnWidth).toBe('var(--board-column-width)');
+    expect(token.laneHeaderHeight).toBe('var(--lane-header-height)');
+  });
+
+  it('keep the card constants of cardHeight equal to the tokens', () => {
+    const px = (name: string) => Number.parseInt(componentTokens[name] ?? '', 10);
+    expect(px('board-card-padding')).toBe(CARD_PADDING);
+    expect(px('board-card-id-height')).toBe(CARD_ID_HEIGHT);
+    expect(px('board-card-line-height')).toBe(CARD_LINE_HEIGHT);
+    expect(px('board-card-chip-height')).toBe(CARD_CHIP_ROW_HEIGHT);
+    expect(px('board-card-min-height')).toBe(CARD_MIN_HEIGHT);
+    expect(px('board-column-width') - 2 * 8 - 2 * px('board-card-padding')).toBe(CARD_INNER_WIDTH);
   });
 });
 

@@ -180,3 +180,16 @@ export { FilterChip } from './components/FilterChip/FilterChip.js';
 export type { FilterChipProps } from './components/FilterChip/FilterChip.js';
 export { FilterBar } from './components/FilterBar/FilterBar.js';
 export type { FilterBarProps } from './components/FilterBar/FilterBar.js';
+
+// Board card and its computed height (PLAN-020 S15, SPEC-020 §4.5)
+export { BoardCard, boardCardChips } from './components/BoardCard/BoardCard.js';
+export type { BoardCardProps } from './components/BoardCard/BoardCard.js';
+export {
+  CARD_INNER_WIDTH,
+  CARD_MAX_HEIGHT,
+  CARD_MIN_HEIGHT,
+  CARD_TITLE_CHARS_PER_LINE,
+  cardHeight,
+  wrapLines,
+} from './board-card-height.js';
+export type { CardHeightInput, ChipSpec } from './board-card-height.js';
