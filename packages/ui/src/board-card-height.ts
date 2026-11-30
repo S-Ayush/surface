@@ -74,7 +74,6 @@ export function wrapLines(text: string, charsPerLine: number): number {
         continue;
       }
       lines += 1;
-      used = 0;
     }
     // A long word fills whole lines, and its tail starts the last one.
     while (length > limit) {

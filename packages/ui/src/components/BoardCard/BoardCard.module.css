@@ -1,6 +1,9 @@
 /* SPEC-020 §3.5, §4.5: --bg-panel, --radius-md, a hairline edge and no rules. The height is set by
    the component from `cardHeight`; every box below uses the same board tokens that function counts. */
 .root {
+  /* Set inline from `cardHeight`'s inputs; these are the fallbacks. */
+  --title-lines: 1;
+  --chip-rows: 0;
   --edge: 0 0 0 var(--hairline) var(--border-hairline);
   box-sizing: border-box;
   display: flex;

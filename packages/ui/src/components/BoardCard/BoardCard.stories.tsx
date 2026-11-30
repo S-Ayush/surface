@@ -87,14 +87,15 @@ export const Heights: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const wrappers = canvas.getByTestId('column').children;
-    expect(wrappers.length).toBe(SAMPLES.length);
+    await expect(wrappers.length).toBe(SAMPLES.length);
     for (const wrapper of Array.from(wrappers)) {
       const card = wrapper.firstElementChild;
       if (!(card instanceof HTMLElement)) throw new Error('no card');
       const expected = Number((wrapper as HTMLElement).dataset['expected']);
-      expect(card.getBoundingClientRect().height, (wrapper as HTMLElement).dataset['name']).toBe(
-        expected,
-      );
+      await expect(
+        card.getBoundingClientRect().height,
+        (wrapper as HTMLElement).dataset['name'],
+      ).toBe(expected);
     }
   },
 };
