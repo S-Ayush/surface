@@ -46,5 +46,5 @@ So a re-space lets someone outside a private team **estimate how many of its iss
 + Keys stay short without a background job, and concurrent moves, creates and re-spaces serialize safely.
 − The estimate above. It is a real, accepted leak, not a proof of nothing.
 − A re-space writes many `U` rows, and every client holding one of them receives it. A move and a re-space never interleave.
-− The executor, `repo` and the registry each gain a concept (`RespaceNeeded`, `updateEach`, `orAbsent`). [SPEC-003](../../06-specs/SPEC-003-operation-registry-executor.md) and SPEC-011 §4.8 are updated with this ADR; `.claude/rules/database.md` gets the new retry cause once the user approves that edit (SPEC-020 §12).
+− The executor, `repo` and the registry each gain a concept (`RespaceNeeded`, `updateEach`, `orAbsent`). [SPEC-003](../../06-specs/SPEC-003-operation-registry-executor.md) and SPEC-011 §4.8 are updated with this ADR; `.claude/rules/database.md` gets the new retry cause too (the user approved that edit on 2026-11-30).
 − The user granted exceptions to the testing hold for the real-server tests (D15, 2026-11-26): `order-respace.int.test.ts` (AC-15).
