@@ -947,3 +947,137 @@ describe('A and V frames of issues', () => {
     }
   });
 });
+
+// PLAN-020 S8 (SPEC-020 §6, AC-22; permissions.md §5, the paging case of AC-14; not held, plans
+// README §6): `issue.list` with `orderBy: estimate` over a database where private SEC's issues have
+// estimates between the visible ones. As a Member outside SEC and as an API key limited to ENG, the
+// pages, `totalCount` and every cursor are those of the visible rows alone, so a hidden estimate
+// neither moves a row nor shows in a cursor. The visible order is recomputed here in JavaScript
+// (estimate descending, nulls last, id ascending). Has not run: tests are paused.
+describe('issue.list ordered by estimate with SEC issues between visible ones', () => {
+  const secIds: string[] = [];
+
+  beforeAll(async () => {
+    // Visible estimates 8, 5, 3, 3, 0 and none; SEC's 9, 6, 4, 3, 0 and none lie between them.
+    const plan: [string, 'ENG' | 'SEC', number | null][] = [
+      ['v8', 'ENG', 8],
+      ['s9', 'SEC', 9],
+      ['v5', 'ENG', 5],
+      ['s6', 'SEC', 6],
+      ['s4', 'SEC', 4],
+      ['v3a', 'ENG', 3],
+      ['s3', 'SEC', 3],
+      ['v3b', 'ENG', 3],
+      ['v0', 'ENG', 0],
+      ['s0', 'SEC', 0],
+      ['vnone', 'ENG', null],
+      ['snone', 'SEC', null],
+    ];
+    for (const [title, team, estimate] of plan) {
+      const id = uuidv7();
+      await ok(
+        'issue.create',
+        { id, team, title: `Estimate order ${title}` },
+        team === 'SEC' ? samActor : anaActor,
+      );
+      // The repo writes the estimate: no scale is on for these teams, and only the order matters.
+      await transaction((repo) =>
+        repo.updateWhere('Issue', [id], { estimate }, { touchUpdatedAt: false }),
+      );
+      if (team === 'SEC') secIds.push(id);
+    }
+  });
+
+  interface Page {
+    nodes: { id: string }[];
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    totalCount?: number;
+  }
+
+  async function walk(actor: Actor, limit: number, first?: string) {
+    const pages: Page[] = [];
+    let cursor = first;
+    for (;;) {
+      const page = (await ok(
+        'issue.list',
+        {
+          orderBy: { field: 'estimate', direction: 'desc' },
+          limit,
+          includeArchived: true,
+          withTotal: true,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        actor,
+      )) as Page;
+      pages.push(page);
+      if (!page.pageInfo.hasNextPage || page.pageInfo.endCursor === null) return pages;
+      cursor = page.pageInfo.endCursor;
+    }
+  }
+
+  /** Every issue of these teams, ordered as the spec says, read straight from the table. */
+  async function expectedOrder(teamIds: string[]) {
+    const { rows } = await h.pool.query<{ id: string; estimate: number | null }>(
+      `SELECT id, estimate FROM issues WHERE deleted_at IS NULL AND team_id = ANY($1::uuid[])`,
+      [teamIds],
+    );
+    return rows.sort((a, b) => {
+      if (a.estimate === null || b.estimate === null) {
+        if (a.estimate !== b.estimate) return a.estimate === null ? 1 : -1;
+      } else if (a.estimate !== b.estimate) return b.estimate - a.estimate;
+      return a.id < b.id ? -1 : 1;
+    });
+  }
+
+  const cursorOf = (key: number | null, id: string) =>
+    Buffer.from(JSON.stringify({ f: 'estimate', d: 'desc', k: key, i: id })).toString('base64url');
+
+  for (const [who, actor, teams] of [
+    ['a Member outside SEC', () => anaActor, () => [h.teams.eng, ops]],
+    ['an API key limited to ENG', () => engKeyActor, () => [h.teams.eng]],
+  ] as const) {
+    it(`pages, counts and cursors for ${who} are those of the visible issues alone`, async () => {
+      const expected = await expectedOrder(teams());
+      for (const limit of [1, 2, 3, 100]) {
+        const pages = await walk(actor(), limit);
+        const ids = pages.flatMap((p) => p.nodes.map((n) => n.id));
+        // No skip and no repeat: exactly the visible rows, in the spec's order.
+        expect(ids, `limit ${limit}`).toEqual(expected.map((r) => r.id));
+        expect(ids.filter((id) => secIds.includes(id))).toEqual([]);
+        for (const page of pages) {
+          expect(page.totalCount).toBe(expected.length);
+          // A cursor names the last row of its page, never a row the actor can't see.
+          const cursor = page.pageInfo.endCursor;
+          if (cursor !== null) {
+            const { i } = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+              i: string;
+            };
+            expect(page.nodes.at(-1)?.id).toBe(i);
+            expect(secIds).not.toContain(i);
+          }
+        }
+      }
+    });
+
+    it(`treats a cursor forged from a SEC issue like any other key and id for ${who}`, async () => {
+      const expected = await expectedOrder(teams());
+      // SEC's issues in creation order: estimates 9, 6, 4, 3, 0 and none.
+      for (const [key, secId] of [
+        [4, secIds[2] ?? ''],
+        [3, secIds[3] ?? ''],
+        [0, secIds[4] ?? ''],
+        [null, secIds[5] ?? ''],
+      ] as const) {
+        const pages = await walk(actor(), 2, cursorOf(key, secId));
+        const ids = pages.flatMap((p) => p.nodes.map((n) => n.id));
+        // It only filters visible rows: those after (key, id) in the order, and none of SEC's.
+        const after = expected.filter((r) => {
+          if (key === null) return r.estimate === null && r.id > secId;
+          if (r.estimate === null) return true;
+          return r.estimate < key || (r.estimate === key && r.id > secId);
+        });
+        expect(ids).toEqual(after.map((r) => r.id));
+      }
+    });
+  }
+});

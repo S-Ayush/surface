@@ -250,6 +250,7 @@ For API and MCP callers only; views don't use it (SPEC-020 §6).
 - **Linear check:** LC-3 (Estimate direction), §0.6.
 - **Covers:** AC-22 (unit half; the integration half is held), the paging case of AC-14's pattern (permissions.md §5).
 - **Docs:** none.
+- **As built (2026-11-30, not ✅ Done).** `issueListModel.order` gains `estimate: 'number'`; `executor/list.ts`, `execute.ts` and `key-scope.ts` are unchanged, with no migration. `issue.list`'s `orderBy.field` is a free string (`OrderBySchema`), so there is no enum to extend: the operation gains only an example (`orderBy: estimate desc`). **Direction:** the model has one default direction and `OrderBySchema` fills `asc` before the handler, so "largest first by default" can't be given per field without changing the shared list helper. A caller gets the largest first with `direction: 'desc'`; nulls are last in both directions. Tests written: `apps/server/test/issue-list-estimate.test.ts`, `packages/operations/src/ops/issue.test.ts` (extended) and the leak cases at the end of `issue-leak.int.test.ts` (Postgres). **None have run** (tests paused, 2026-11-30); only typecheck (server, operations), ESLint and Prettier on the changed files ran. Left: run the three, the held `issue-list-estimate.int.test.ts`, and LC-3 (not done: coordinator).
 
 ### S9: `position` on `issue.update`, normal mode · L
 The operation, the handler's normal path and the first leak test. Keys over the limit are written over the limit with the `warn` line until S11 replaces that with the rerun, so this slice is safe to merge alone.

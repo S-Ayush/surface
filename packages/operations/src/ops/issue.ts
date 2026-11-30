@@ -658,6 +658,7 @@ export const issueList = defineOperation({
       filter: { field: 'assignee', op: 'eq', value: 'me' },
       orderBy: { field: 'priority', direction: 'asc' },
     },
+    { team: 'ENG', orderBy: { field: 'estimate', direction: 'desc' } },
   ],
 });
 

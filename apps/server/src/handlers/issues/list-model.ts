@@ -58,6 +58,7 @@ export const issueListModel = defineListModel({
     sortOrder: 'text',
     number: 'number',
     priority: 'number',
+    estimate: 'number', // SPEC-020 §6: for API and MCP callers; nulls last either way
     createdAt: 'instant',
     updatedAt: 'instant',
     completedAt: 'instant',

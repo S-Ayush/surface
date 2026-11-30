@@ -8,7 +8,7 @@ import { NEW_TEAM_SETTINGS, isFractionalKey, isUuid } from '@surface/domain';
 import { PRODUCTION_MODELS } from '@surface/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
-import { issueCreate, issueUpdate, issueUpdateDescription } from './issue.js';
+import { issueCreate, issueList, issueUpdate, issueUpdateDescription } from './issue.js';
 
 const ENG = '0192f0c1-7e5a-7b3c-9d4e-0000000000e1';
 const DES = '0192f0c1-7e5a-7b3c-9d4e-0000000000e2';
@@ -483,5 +483,29 @@ describe('rebuilds (AC-7)', () => {
       expect(first.length).toBeGreaterThan(1);
       expect(rebuild(sequence)).toEqual(first);
     }
+  });
+});
+
+// PLAN-020 S8, AC-22 (SPEC-020 §6): `issue.list` takes `orderBy: estimate` in either direction,
+// and its documented examples (checked by the registry lint) include it.
+describe('issue.list orderBy estimate (AC-22)', () => {
+  it('accepts estimate in either direction, and asc when none is given', () => {
+    expect(
+      issueList.input.parse({ orderBy: { field: 'estimate', direction: 'desc' } }).orderBy,
+    ).toEqual({
+      field: 'estimate',
+      direction: 'desc',
+    });
+    expect(issueList.input.parse({ orderBy: { field: 'estimate' } }).orderBy?.direction).toBe(
+      'asc',
+    );
+  });
+
+  it('documents the ordering in an example that parses', () => {
+    const example = issueList.examples.find(
+      (e) => 'orderBy' in e && e.orderBy?.field === 'estimate',
+    );
+    expect(example).toBeDefined();
+    expect(issueList.input.safeParse(example).success).toBe(true);
   });
 });
