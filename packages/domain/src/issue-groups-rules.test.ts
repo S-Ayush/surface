@@ -128,30 +128,77 @@ describe('groupIssues: My issues and team pages (teamView)', () => {
   });
 });
 
-describe('groupIssues: the label a group shows', () => {
-  const l = lookups({
-    labels: [
-      label('l-9', 'Bug'),
-      label('l-1', 'Bug', { teamId: null, archivedAt: '2026-01-01T00:00:00Z' }),
-      label('l-5', 'Bug', { teamId: 't2' }),
-    ],
-  });
-  const chip = (groups: readonly DisplayGroup<DisplayIssue>[]) => {
-    const ref = groups.find((g) => g.key === 'label:Bug')?.ref;
+describe('groupIssues: the label a group shows (display only)', () => {
+  const chip = (groups: readonly DisplayGroup<DisplayIssue>[], key = 'label:Bug') => {
+    const ref = groups.find((g) => g.key === key)?.ref;
     return ref?.type === 'label' ? ref.label?.id : undefined;
   };
+  const byLabel = state({ grouping: 'label' });
+  const showEmpty = state({ grouping: 'label', showEmptyGroups: { list: true, board: true } });
 
-  it('is the lowest id of every label the group merges, archived ones too, whatever the issues have', () => {
-    for (const labelIds of [['l-9'], ['l-5'], ['l-9', 'l-5']]) {
-      const groups = groupIssues([issue('1', { labelIds })], state({ grouping: 'label' }), l, NOW);
-      expect(chip(groups)).toBe('l-1');
+  it('is the lowest id of the live labels the view can use, whatever the issues have', () => {
+    const l = lookups({
+      labels: [
+        label('l-9', 'Bug'),
+        label('l-7', 'Bug', { teamId: null }),
+        label('l-1', 'Bug', { teamId: 't2' }), // a team outside the view: never shown
+        label('l-2', 'Bug', { teamId: null, archivedAt: '2026-01-01T00:00:00Z' }),
+      ],
+    });
+    for (const labelIds of [['l-9'], ['l-7'], ['l-9', 'l-7'], ['l-1']]) {
+      expect(chip(groupIssues([issue('1', { labelIds })], byLabel, l, NOW))).toBe('l-7');
     }
   });
 
+  it('never shows a label group, even one with the same name and the lowest id', () => {
+    const l = lookups({
+      labels: [label('a-group', 'Bug', { isGroup: true }), label('z-label', 'Bug')],
+    });
+    expect(chip(groupIssues([issue('1', { labelIds: ['z-label'] })], byLabel, l, NOW))).toBe(
+      'z-label',
+    );
+  });
+
+  it('uses an archived label only when nothing else has the name, and the issue still shows', () => {
+    const l = lookups({
+      labels: [
+        label('l-5', 'Bug', { archivedAt: '2026-01-01T00:00:00Z' }),
+        label('l-3', 'Bug', { teamId: null, archivedAt: '2026-01-01T00:00:00Z' }),
+      ],
+    });
+    const groups = groupIssues([issue('1', { labelIds: ['l-5'] })], byLabel, l, NOW);
+    expect(chip(groups)).toBe('l-3');
+    expect(groups.find((g) => g.key === 'label:Bug')?.issues.map((i) => i.id)).toEqual(['1']);
+  });
+
   it('does not change when Show empty groups is switched', () => {
-    const on = state({ grouping: 'label', showEmptyGroups: { list: true, board: true } });
-    expect(chip(groupIssues([issue('1', { labelIds: ['l-9'] })], on, l, NOW))).toBe('l-1');
-    expect(chip(groupIssues([], on, l, NOW))).toBe('l-1');
+    const l = lookups({ labels: [label('l-9', 'Bug'), label('l-4', 'Bug', { teamId: null })] });
+    expect(chip(groupIssues([issue('1', { labelIds: ['l-9'] })], showEmpty, l, NOW))).toBe('l-4');
+    expect(chip(groupIssues([], showEmpty, l, NOW))).toBe('l-4');
+    expect(chip(groupIssues([issue('1', { labelIds: ['l-9'] })], byLabel, l, NOW))).toBe('l-4');
+  });
+});
+
+describe('groupIssues: Team as a sub-grouping (E17)', () => {
+  it('reads Team as None on a team page, so there are no sub-groups', () => {
+    const groups = groupIssues(
+      [issue('1')],
+      state({ grouping: 'status', subGrouping: 'team' }),
+      lookups(),
+      NOW,
+    );
+    expect(groups[0]?.subGroups).toBeNull();
+  });
+
+  it('keeps Team as a sub-grouping where several teams can show', () => {
+    const l = lookups({ teamView: false, teams: [team('t1', 'ENG'), team('t2', 'DES')] });
+    const groups = groupIssues(
+      [issue('1'), issue('2', { teamId: 't2' })],
+      state({ grouping: 'status', subGrouping: 'team' }),
+      l,
+      NOW,
+    );
+    expect(groups[0]?.subGroups?.map((g) => g.key)).toEqual(['id:t1', 'id:t2']);
   });
 });
 

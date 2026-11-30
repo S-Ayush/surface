@@ -91,9 +91,9 @@ export type GroupRef =
   | { readonly type: 'assignee'; readonly user: LookupUser | null }
   | { readonly type: 'priority'; readonly priority: number }
   /**
-   * The label of lowest id among **all** labels of the lookups that the group merges (same name,
-   * archived ones too), so it never changes with the issues or with Show empty groups. Null for
-   * No label.
+   * For display only (never to handle a drop, SPEC-020 §3.6): the lowest id among the live labels
+   * of the group's name that the view can use, else an archived one (`chipLabel`). Null for No
+   * label.
    */
   | { readonly type: 'label'; readonly label: LookupLabel | null }
   | {
@@ -403,13 +403,30 @@ function labelsByName(labels: readonly LookupLabel[]): Map<string, LookupLabel[]
   return byName;
 }
 
-/** The label of lowest id among those that share `label`'s name: the one a group's chip shows. */
-function lowestOfName(byName: ReadonlyMap<string, readonly LookupLabel[]>, label: LookupLabel) {
-  let lowest = label;
+/**
+ * The label a merged group's chip shows (display only; a drop looks the label up by name, SPEC-020
+ * §3.6): the lowest id among the real labels (never label groups) of that name that the view can
+ * use, preferring ones that aren't archived and using an archived one only when there is nothing
+ * else. Plan choice: the spec doesn't say which label to show. It reads the lookups alone, so it
+ * doesn't change with the issues or with Show empty groups. `label` itself, the one an issue
+ * carries, is the last resort, so a group always has a chip.
+ */
+function chipLabel(
+  byName: ReadonlyMap<string, readonly LookupLabel[]>,
+  label: LookupLabel,
+  usable: (candidate: LookupLabel) => boolean,
+): LookupLabel {
+  let live: LookupLabel | undefined;
+  let archived: LookupLabel | undefined;
   for (const other of byName.get(label.name) ?? []) {
-    if (compareText(other.id, lowest.id) < 0) lowest = other;
+    if (other.isGroup || !usable(other)) continue;
+    if (other.archivedAt === null) {
+      if (live === undefined || compareText(other.id, live.id) < 0) live = other;
+    } else if (archived === undefined || compareText(other.id, archived.id) < 0) {
+      archived = other;
+    }
   }
-  return lowest;
+  return live ?? archived ?? label;
 }
 
 function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
@@ -421,7 +438,7 @@ function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
       key: labelNameKey(label.name),
       name: label.name,
       nameOrder: compareNames,
-      ref: { type: 'label', label: lowestOfName(byName, label) },
+      ref: { type: 'label', label: chipLabel(byName, label, (other) => inView(ctx, other.teamId)) },
       rank: 0,
       pos: '',
     }));
@@ -467,7 +484,7 @@ function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabe
         key,
         name: label.name,
         nameOrder: compareNames,
-        ref: { type: 'labelGroup', group, label: lowestOfName(byName, label) },
+        ref: { type: 'labelGroup', group, label: chipLabel(byName, label, () => true) },
         rank: 0,
         pos: '',
       };

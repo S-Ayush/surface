@@ -5,8 +5,8 @@
  * - Missing values (no assignee, due date or estimate) stay last in both directions.
  * - `reversed` flips the primary key only, and Manual ignores it.
  *
- * One rule is **open** (PLAN-020 S2 "As built"): where No priority goes when Priority is reversed.
- * It lives in `priorityOf`, so changing it is a small edit.
+ * No priority stays last in both directions (`priorityOf`): the user's choice for now (2026-11-30);
+ * Linear hasn't been checked.
  */
 import { compareIssuesInGroup, type OrderableIssue } from './issue-order.js';
 import type { StatusCategory } from './status-category.js';
@@ -48,12 +48,18 @@ export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b
  * "Ed" and "Frank". Plan choice, following SPEC-020 §3.3 "alphabetical" and §3.4 "A to Z,
  * case-insensitive". Created once: a sort calls it thousands of times.
  */
-const NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
+export const NAME_COLLATOR = new Intl.Collator('en', { sensitivity: 'base' });
 
 /**
- * Human text order, always definite: when the collator calls two names equal (they differ only by
- * case, accents or Unicode form), the exact text decides. Callers add the next rule of the spec
- * after it (manual order for issues, the group key for groups).
+ * The order of titles and assignee names in an issue ordering: the collator alone. Names it calls
+ * equal (case, accents, Unicode form) are ties, so the next rule of SPEC-020 §3.4 decides them
+ * (manual order, then id) and Reverse leaves them as they are.
+ */
+export const compareCollated = (a: string, b: string): number => NAME_COLLATOR.compare(a, b);
+
+/**
+ * The order of group names: the collator, then the exact text, so two groups never tie on their
+ * names. Callers add the group key as the last rule.
  */
 export const compareNames = (a: string, b: string): number =>
   NAME_COLLATOR.compare(a, b) || compareText(a, b);
@@ -105,11 +111,7 @@ function onKey<I, K>(
   };
 }
 
-/**
- * OPEN (coordinator, PLAN-020 S2): where No priority goes when Priority is reversed. Today it is a
- * missing value, so it stays last both ways. Returning 5 for it instead would put it first when
- * reversed, and nothing else changes.
- */
+/** No priority is a missing value: last in both directions (the user's choice for now, 2026-11-30). */
 const priorityOf = (issue: OrderableIssue): number | undefined =>
   issue.priority >= 1 && issue.priority <= 4 ? issue.priority : undefined;
 
@@ -138,7 +140,7 @@ export function compareIssues<I extends ComparableIssue>(
     switch (field) {
       case 'title':
         return (a, b) => {
-          const order = compareNames(a.title, b.title);
+          const order = compareCollated(a.title, b.title);
           return reversed ? -order : order;
         };
       case 'status':
@@ -152,7 +154,7 @@ export function compareIssues<I extends ComparableIssue>(
       case 'assignee':
         return onKey(
           (issue: I) => (issue.assigneeId === null ? undefined : nameById.get(issue.assigneeId)),
-          compareNames,
+          compareCollated,
           reversed,
         );
       case 'createdAt':

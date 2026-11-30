@@ -5,9 +5,8 @@ import { propertyParameters } from '@surface/config/properties';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { lookups, user } from '../test/support/display-fixtures.js';
-import { compareIssues } from './issue-compare.js';
 import type { DisplayIssue } from './issue-groups.js';
-import { compareText } from './issue-compare.js';
+import { NAME_COLLATOR, compareIssues, compareText } from './issue-compare.js';
 import { compareIssuesInGroup } from './issue-order.js';
 import { VIEW_ORDERING_FIELDS } from './view-state.js';
 
@@ -132,6 +131,32 @@ describe('compareIssues (properties)', () => {
         expect(mine.map((i) => i.id)).toEqual(m1.map((i) => i.id));
       }),
       propertyParameters({ seed: 20_205, numRuns: 300 }),
+    );
+  });
+
+  it('keeps manual order between issues whose titles or assignee names the collator calls equal', () => {
+    fc.assert(
+      fc.property(
+        issues,
+        fc.constantFrom('title', 'assignee'),
+        fc.boolean(),
+        (list, field, reversed) => {
+          const compare = compareIssues<DisplayIssue>({ field, reversed }, L);
+          const nameOf = (i: DisplayIssue): string | undefined =>
+            field === 'title' ? i.title : L.users.find((u) => u.id === i.assigneeId)?.displayName;
+          for (const a of list) {
+            for (const b of list) {
+              const x = nameOf(a);
+              const y = nameOf(b);
+              if (a === b || x === undefined || y === undefined) continue;
+              if (NAME_COLLATOR.compare(x, y) !== 0) continue;
+              const manual = compareText(a.sortOrder, b.sortOrder) || compareText(a.id, b.id);
+              expect(Math.sign(compare(a, b))).toBe(Math.sign(manual));
+            }
+          }
+        },
+      ),
+      propertyParameters({ seed: 20_206, numRuns: 300 }),
     );
   });
 });

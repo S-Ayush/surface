@@ -1,8 +1,8 @@
 // SPEC-020 AC-3 and E13: each ordering of §3.4, missing values last both ways, reverse flips the
-// primary key only, Manual ignores it, and the order is bytes, never a language.
+// primary key only, Manual ignores it, and text is English alphabetical, never the machine's language.
 import { describe, expect, it } from 'vitest';
 import { issue, lookups, status, user } from '../test/support/display-fixtures.js';
-import { compareIssues, compareNames } from './issue-compare.js';
+import { NAME_COLLATOR, compareIssues, compareNames } from './issue-compare.js';
 import type { DisplayIssue } from './issue-groups.js';
 
 const L = {
@@ -38,16 +38,34 @@ describe('compareIssues', () => {
     expect(sorted(list, 'manual')).toEqual(['y', 'x']);
   });
 
-  it('Title is A to Z, case-insensitive, with manual order on ties', () => {
+  it('Title is A to Z, case-insensitive; equal titles keep manual order, in both directions', () => {
     const list = [
       issue('1', { title: 'banana', sortOrder: 'a2' }),
-      issue('2', { title: 'Apple', sortOrder: 'a1' }),
-      issue('3', { title: 'APPLE', sortOrder: 'a0' }),
+      // "Apple" and "APPLE" tie. Their text order says APPLE first; manual order says Apple first.
+      issue('2', { title: 'Apple', sortOrder: 'a0' }),
+      issue('3', { title: 'APPLE', sortOrder: 'a1' }),
       issue('4', { title: 'cherry' }),
     ];
-    // "Apple" and "APPLE" fold equal, so they are told apart by their text, then by manual order.
-    expect(sorted(list, 'title')).toEqual(['3', '2', '1', '4']);
+    expect(sorted(list, 'title')).toEqual(['2', '3', '1', '4']);
+    // Reverse flips the title and leaves the tie alone.
     expect(sorted(list, 'title', true)).toEqual(['4', '1', '2', '3']);
+  });
+
+  it('Assignee ties keep manual order, in both directions', () => {
+    const twins = {
+      ...L,
+      users: [user('u-big', 'Sam'), user('u-small', 'sam'), user('u-z', 'Zoe')],
+    };
+    const list = [
+      issue('first', { assigneeId: 'u-small', sortOrder: 'a0' }),
+      issue('second', { assigneeId: 'u-big', sortOrder: 'a1' }),
+      issue('zoe', { assigneeId: 'u-z' }),
+    ];
+    for (const reversed of [false, true]) {
+      const order = [...list].sort(compareIssues({ field: 'assignee', reversed }, twins));
+      const ties = order.map((i) => i.id).filter((id) => id !== 'zoe');
+      expect(ties).toEqual(['first', 'second']);
+    }
   });
 
   it('Title is alphabetical in English: an accent sorts with its letter, not after z', () => {
@@ -60,18 +78,16 @@ describe('compareIssues', () => {
     expect(sorted(list, 'title')).toEqual(['ed', 'emile', 'frank', 'zed']);
   });
 
-  it('Title never calls two different texts equal: accents, case and Unicode form tie-break by text', () => {
+  it('Group names never tie: equal under the collator, the exact text decides', () => {
     const composed = '\u00e9'; // é
     const decomposed = 'e\u0301'; // e + combining acute
-    const list = [
-      issue('b', { title: decomposed }),
-      issue('a', { title: composed }),
-      issue('c', { title: 'E' }),
-    ];
-    const order = sorted(list, 'title');
-    expect(order).toEqual(sorted([...list].reverse(), 'title'));
-    expect(new Set(order).size).toBe(3);
+    expect(NAME_COLLATOR.compare(composed, decomposed)).toBe(0);
     expect(compareNames(composed, decomposed)).not.toBe(0);
+    expect(compareNames('Apple', 'APPLE')).toBe(-compareNames('APPLE', 'Apple'));
+  });
+
+  it('The name collator is English, so no machine language can change an order', () => {
+    expect(NAME_COLLATOR.resolvedOptions().locale).toBe('en');
   });
 
   it('Title uses English rules whatever the machine language: Swedish would put ä after z', () => {
