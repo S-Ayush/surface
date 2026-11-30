@@ -25,7 +25,7 @@ This Mac has 10 cores and 16 GB of memory. If tests start to time out, run fewer
 
 ## 2. How a slice runs
 
-As in [m1-coordination.md §2](m1-coordination.md#2-how-a-slice-runs), with Sonnet for both agents: its own worktree and branch from the current `main`, the slice and its tests, `pnpm check`, "✅ Done" and "As built", then an independent review, fixes and a fast-forward merge. The coordinator logs each merge in §5.
+As in [m1-coordination.md §2](m1-coordination.md#2-how-a-slice-runs), with Sonnet for both agents: its own worktree and branch from the current local `main` (a new agent worktree starts from `origin/main`, which is older because nothing is pushed, so the agent runs `git switch -c <branch> main` first), the slice and its tests, `pnpm check`, "✅ Done" and "As built", then an independent review, fixes and a fast-forward merge. The coordinator logs each merge in §5.
 
 Before each merge, the coordinator:
 1. checks `git status --short` and `git log` in the main checkout, because other sessions use it;
