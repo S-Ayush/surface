@@ -40,3 +40,7 @@ export * from './move-anchors.js';
 export * from './move-skips.js';
 export * from './move-undo.js';
 export * from './view-icons.js';
+export * from './view-scope.js';
+export * from './view-display.js';
+export * from './sidebar-teams.js';
+export * from './view-teams.js';
