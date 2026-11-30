@@ -47,3 +47,16 @@ mutation that wrote a row it didn't log (SPEC-002 AC-12). Adding a synced model 
 A child row of an issue (IssueContent, IssueHistory, Comment, Reaction, Attachment) declares `issueChild: true`, `groupsOf: groupsOfIssueChild` and `groupFields: ['issueId', 'teamId']` in its entry (the registry refuses one without the others at startup): the repo then stores the issue's team as its `teamId` on insert, never one from input or a patch, refuses a patch of `issueId`, and its groups are `team:<teamId>` only (SPEC-011 §5.1). The Issue entry's `groupsOnUpdate` keeps the locked row's groups on update unless the patch moves the issue to another team, so an issue edit reads no team row after the issue lock (SPEC-011 §4.8).
 
 A synced table holds **only the fields its model declares**, plus `sync_groups` and `archived_at`. The repo logs whole rows to `sync_log` and every write is a delta, so a secret or a counter on a synced table would be stored in the log and broadcast on every change. Put it in a server-only table keyed by the row's id (`user_credentials`, `team_issue_counters`). `workspace-models.test.ts` fails on any other column.
+
+## Row locks
+
+Writers take row locks in one global order (SPEC-011 §4.8): workspace, then team, then statuses,
+labels, issues, and a thread root last; PLAN-020's order lock comes before all of them once it
+lands. A team row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, unless the write changes a
+unique key. The reason is the implicit locks (`†` in SPEC-022 §5): an issue edit's `IssueHistory`
+insert takes `FOR KEY SHARE` on the team row through its `team_id` foreign key (and on the status
+and the assignee user), and `FOR UPDATE` conflicts with that, which deadlocked an edit holding
+issue X with a `label.delete` holding the team row (PLAN-022 S1,
+`tests/sync-sim/test/bulk-real-server.int.test.ts`). `FOR NO KEY UPDATE` still serialises team-row
+writers with each other and with `FOR SHARE` readers. **Named gap:** a team delete, or a change of
+a team's unique key, takes `FOR UPDATE` implicitly and must take no issue lock after the team row.
