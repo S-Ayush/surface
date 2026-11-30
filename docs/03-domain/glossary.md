@@ -4,6 +4,8 @@ Status: **Draft v0.1** · Date: 2026-11-06
 
 *Changed 2026-11-12 (M1 acceptance gate, SPEC-010, SPEC-012 and SPEC-015 §12): "Trash" becomes **Recently deleted**; archive is automatic for issues and read-only, labels are archived by hand; new terms **Draft** and **Restore**. Label group, Reaction, Sync group and Replica follow SPEC-010 D10, SPEC-013 D8 and ADR-0020.*
 
+*Changed 2026-11-30 (M2 acceptance gate, SPEC-020 to SPEC-023 §12): **View** and **Favorite** change; **Display settings** is renamed **Display options**; new terms **Swimlane**, **Personal display**, **Filter chip**, **Advanced filter**, **Label page**, **Team order**, **Pinned team**, **Server part**, **Selection**, **Anchor**, **Peek**, **Undo entry**, **Bulk action bar**, **Command context**, **Search page**, **Recent items**, **Profile**, **Members directory** and **Pre-filled create URL**. These are M2 terms: the features arrive with the M2 slices.*
+
 One definition per term. Docs, code, UI copy, and MCP operation names all use these terms exactly.
 
 | Term | Definition |
@@ -46,11 +48,30 @@ One definition per term. Docs, code, UI copy, and MCP operation names all use th
 | **Initiative** | A strategic goal that groups projects. It has an owner, a status, and a target date. |
 | **Document** | A rich-text page scoped to the workspace, a team, or a project. |
 | **Template** | A pre-filled issue (properties plus description) defined per team. |
-| **View** | A saved combination of filters and display settings over issues or projects. It is **built-in** (e.g. Active) or **custom**. |
+| **View** | Either **built-in** (All issues, Active, Backlog of a team) or **custom** (saved filters and display options, with a **scope**: workspace, team or personal, and an owner). |
 | **Filter** | A condition that restricts which records a view shows. |
-| **Display settings** | Layout, grouping, sub-grouping, ordering, visible properties, and toggles of a view. |
-| **Manual order** | A user-arranged, workspace-wide ordering of issues (and projects), stored as a fractional sort key. |
-| **Favorite** | A user's personal shortcut to an issue, view, project, cycle, document, or initiative, shown in the sidebar. |
+| **Display options** | Layout (list or board), grouping, sub-grouping, ordering, visible properties, and toggles of a view (SPEC-020). Renamed from "Display settings" (Linear's and SPEC-020's term, same meaning). |
+| **Manual order** | The one workspace-wide ordering of issues (and projects) that everyone shares (`sortOrder`, a fractional sort key), moved by drag or by the `Alt` keys (SPEC-020). |
+| **Swimlane** | A board's sub-group row that runs across every column. |
+| **Personal display** | A user's own display options for one view, saved at once and synced to their devices. "Set as default for everyone" changes the view's default instead (SPEC-021 §3.6). |
+| **Filter chip** | One condition of a filter, shown in the filter bar under a view's header. |
+| **Advanced filter** | A filter of conditions in nested groups joined by AND or OR, built in a popover (SPEC-021 §3.11). |
+| **Label page** | The page that lists the issues of one label (or label group): of one team for a team label, of every team for a workspace label. It is the target of a label favorite (SPEC-021 §3.13). |
+| **Team order** | The user's own order of their teams in the sidebar, set by drag and synced (the `teamOrder` preference). |
+| **Pinned team** | A public team that an open multi-team view keeps loaded in the replica while the view is open. It doesn't count toward the 5 on-demand teams, and it counts toward the replica budget ([ADR-0028](../04-architecture/adr/0028-views-pin-teams.md)). |
+| **Server part** | The issues of a view's teams that don't fit the replica budget. They are read from the server (`issue.list`) and shown in the same list as the replica's rows (ADR-0028). |
+| **Favorite** | A user's personal shortcut shown in the sidebar. In M2 it points to an issue, a view, a team view, a team, a label or a user. Projects and cycles arrive with M3, documents with M4, initiatives with M5. |
+| **Selection** | The issues a user has marked in a list or on a board, to change, delete or restore them together (SPEC-022). |
+| **Anchor** | The row a range selection (`Shift`) starts from. |
+| **Peek** | A small read-only card with an issue's main fields, opened with `Space` on a row or card (SPEC-022 §3.8). |
+| **Undo entry** | One user action on the undo stack, whatever number of operations it sent. The stack is per tab, in memory, at most 100 entries ([ADR-0030](../04-architecture/adr/0030-undo-redo-inverse-operations.md)). |
+| **Bulk action bar** | The toolbar at the bottom of a list or board while issues are selected. |
+| **Command context** | The kind of thing a command acts on (an issue, a selection of issues, a list, a view, a team, and so on). `Mod+K` and a right-click menu list the same commands for the same context. |
+| **Search page** | The page at `/search`, opened with `/`, that searches every issue the user can see with filters and display options (SPEC-023). |
+| **Recent items** | The issues and people a user opened and the commands they ran lately, synced across their devices as ids only. Recent searches stay on the device. |
+| **Profile** | A member's page at `/profiles/:username`, with their assigned and created issues. |
+| **Members directory** | The page at `/members` that lists every active user, for every member. Admin actions stay in Settings. |
+| **Pre-filled create URL** | A link that opens the new-issue composer with some fields already set (title, team, status and so on; SPEC-023 §3.9). |
 | **Subscription** | A user following an issue or project, which makes them receive notifications about it. |
 | **Notification** | An Inbox entry generated for one user by an event on something they subscribe to. |
 | **Inbox** | A user's list of notifications. |

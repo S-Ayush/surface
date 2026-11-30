@@ -1,6 +1,6 @@
 # ADR-0008: Search
 
-Status: **Accepted (draft)** · Date: 2026-11-06
+Status: **Superseded by [ADR-0031](0031-search-partial-replica.md)** · Date: 2026-11-06
 
 ## Decision
 | Scope | Engine |

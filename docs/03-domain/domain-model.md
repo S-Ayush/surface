@@ -4,6 +4,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 
 *Changed 2026-11-12 (M1 acceptance gate, SPEC-010 to SPEC-015 §12): labels are `labelIds` on Issue (no IssueLabel); the description moves to IssueContent; new fields on Team, Label, Issue, IssueHistory, Comment, Reaction, Attachment and File; the new `Draft` model; archive is automatic for issues and issues are read-only while archived or deleted; INV-07 and INV-08 reworded, INV-23 to INV-26 added; the operations catalogue follows the M1 specs.*
 
+*Changed 2026-11-30 (M2 acceptance gate, SPEC-020 to SPEC-023 §12): manual order of issues (`issue.update {position}`, §4.6; [ADR-0027](../04-architecture/adr/0027-shared-manual-order.md)); views, view defaults, view preferences and favorites rewritten as built in M2 (§4.15); the new user-scoped `Recent` model (§4.15); `teamOrder` in the user's preferences (§4.2); bulk issue operations (§7); server-only search columns (§1). These are **M2** behaviour: until the M2 slices land, the code still has the M1 shapes.*
+
 ---
 
 ## 1. Conventions (all entities)
@@ -16,7 +18,7 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 | **Soft delete** | `deletedAt?`. A deleted issue is shown as **Recently deleted** and can be restored for 30 days. Then it is **purged** (a hard delete): the Issue and its eager children each log a `D` delta, its content rows log none (SPEC-015 §4.5). |
 | **Manual order** | `sortOrder`: a fractional-index string (e.g. `"a0V"`). It allows inserting between two rows without renumbering. |
 | **Calendar dates** | `YYYY-MM-DD` with no timezone (due date, target date). Instants are `timestamptz`. |
-| **Rich text** | Stored as editor JSON (ProseMirror). The plain text used for search is derived by the server and kept in a server-only table (`issue_search_text`, `comment_search_text`), never synced (SPEC-011 §4.3, SPEC-013 §4.1). |
+| **Rich text** | Stored as editor JSON (ProseMirror). The plain text used for search is derived by the server and kept in a server-only table (`issue_search_text`, `comment_search_text`), never synced (SPEC-011 §4.3, SPEC-013 §4.1). **M2:** both tables also get a server-only generated `search_vector` (`tsvector`) column with a GIN index, for full-text search (SPEC-023 §4.2; [ADR-0031](../04-architecture/adr/0031-search-partial-replica.md)). |
 | **Enums** | Stored as strings in the DB. Priority is a small int (0–4). |
 | **Sync scope** | Every entity is **Synced** (in the replica, scoped by sync group), **User-scoped** (synced only to its owner), or **Server-only** (never sent to clients; read through admin queries). See [permissions.md](permissions.md). A synced model is **eager** (in bootstrap and kept live) or **content** (loaded per parent issue when needed, declared with a `parent`; SPEC-011 §5.2). |
 
@@ -41,8 +43,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 | | Project, ProjectTeam, ProjectMember, ProjectMilestone, ProjectUpdate | Synced (derived from the project's teams; see permissions §3) |
 | | Initiative, InitiativeProject | Synced (`workspace`) |
 | Knowledge | Document, Template | Synced (inherits the scope it belongs to) |
-| Personal | CustomView (shared) | Synced (workspace or team scope) |
-| | CustomView (personal), ViewPreference, Favorite, Subscription, Notification, Draft | User-scoped |
+| Personal | CustomView (workspace or team scope), ViewDefault | Synced, eager. A workspace view is in `workspace`; a team view and a team's ViewDefault are in the team's groups (`workspace` for a public team, `team:<id>` for a private one). M2: SPEC-021 §5.1. |
+| | CustomView (personal), ViewPreference, Favorite, **Recent**, Subscription, Notification, Draft | User-scoped (`user:<id>`). Recent: M2, SPEC-023 §4.5. |
 | Platform | Webhook, WebhookDelivery, AuditLogEntry | Server-only (Admin queries) |
 
 ---
@@ -90,6 +92,8 @@ erDiagram
   USER ||--o{ NOTIFICATION : receives
   USER ||--o{ SUBSCRIPTION : has
   USER ||--o{ FAVORITE : has
+  USER ||--o{ VIEW_PREFERENCE : has
+  USER ||--o{ RECENT : has
   USER ||--o{ API_KEY : owns
   USER ||--o{ DRAFT : owns
 ```
@@ -122,7 +126,7 @@ erDiagram
 | active | bool | Deactivated users can't log in, but remain referenced |
 | passwordHash 🔒 | string? | argon2id, in the server-only **UserCredentials** row (§4.16), not on User: User is synced, and every write to it is broadcast. No row if the user only uses magic links. |
 | lastSeenAt 🔒 | timestamptz | Not stored on User: the latest `Session.lastUsedAt` (§4.16). |
-| preferences | → UserPreferences | Theme, home view, font size. A separate row (`UserPreferences`, id = the user's id, `values` json) synced to `user:<id>` only, because the User row itself is `workspace` (PLAN-001 S1). |
+| preferences | → UserPreferences | Theme, home view, font size. A separate row (`UserPreferences`, id = the user's id, `values` json) synced to `user:<id>` only, because the User row itself is `workspace` (PLAN-001 S1). **M2:** `values` gains `teamOrder` (uuid[], the user's sidebar order of their teams, at most 500; SPEC-021 §4.7), written only by `user.updatePreferences`. |
 
 ### 4.3 Team / TeamMembership
 | Field | Type | Notes |
@@ -184,7 +188,7 @@ Limits: at most 500 labels per scope and 250 per group, archived labels included
 | projectMilestoneId | ProjectMilestone? | Must belong to `projectId` |
 | cycleId | Cycle? | Must belong to `teamId` and must not be completed |
 | parentId | Issue? | |
-| sortOrder | fractional key | Global manual order. Computed by the server: a new issue goes first, before the team's lowest key, with a random suffix. Reads order by (`sortOrder`, `id`) (SPEC-011 §4.5). |
+| sortOrder | fractional key | Global manual order. Computed by the server: a new issue goes first, before the team's lowest key, with a random suffix. Reads order by (`sortOrder`, `id`) (SPEC-011 §4.5). **M2:** a person moves an issue with `issue.update {position}` (also per patch of `issue.bulkUpdate`). Keys are at most 128 characters, except where a re-space can't fit them (the 1,000-row cap and an out-of-plan placement, which log a warning). A position-only change writes no history and doesn't move `updatedAt` (SPEC-020 §4.3; [ADR-0027](../04-architecture/adr/0027-shared-manual-order.md)). |
 | subIssueSortOrder | fractional key? | Order under the parent |
 | startedAt, completedAt, canceledAt, triagedAt | timestamptz? | Maintained automatically from category changes |
 | snoozedUntil | timestamptz? | Triage snooze only |
@@ -284,10 +288,11 @@ The other project entities:
 - **Template:** `teamId`, `name`, `kind` (`issue`; `document` in v2), `data` (json: property defaults and description doc).
 
 ### 4.15 Views & personal data
-- **CustomView:** `name`, `icon`, `model` (`issue` | `project`), `teamId?` (null means workspace scope), `ownerId`, `visibility` (`shared` | `personal`), `filters` (json, see [Filter model](#5-filter-model)), `display` (json), `sortOrder`.
-- **ViewPreference:** (`userId`, `viewKey`), unique. `display` json holds personal overrides. `viewKey` is a custom view ID or a built-in key such as `team:<id>:active`.
-- **ViewDefault:** (`viewKey`), with the shared default display for built-in views ("set as default for everyone").
-- **Favorite:** `userId`, `targetType`, `targetId`, `sortOrder`.
+- **CustomView** (M2, SPEC-021 §4.1): `model` (`issue` | `project`; `issue` only in M2), `name` (1–80), `description` (0–255), `icon` (a Lucide icon name, a single emoji checked with `isSingleEmoji`, or null), `color` (one of nine preset swatches or a custom `#rrggbb`; SPEC-021 D5), `scope` (`workspace` | `team` | `personal`), `teamId?` (set exactly when `scope = team`), `ownerId`, `creatorId` (server-set), `filters` (json, see [Filter model](#5-filter-model)), `display` (a `ViewState`, SPEC-020 §4.1). Views are listed by name (no `sortOrder`). A personal view's owner is always its creator and never changes; turning a shared view personal makes the actor its owner (`creatorId` is kept; SPEC-021 D22). A team view's owner must be able to see the team. `filters` and `display` of a shared view may name only rows the whole scope can see (the scope check, SPEC-021 §4.4). *Changed 2026-11-30: `visibility` (`shared` | `personal`) became `scope`; `sortOrder` dropped; `description`, `color`, `creatorId` added.*
+- **ViewDefault** (M2, SPEC-021 §4.2): (`teamId`, `tab`) unique, `tab` ∈ `all` | `active` | `backlog`; `display` (`ViewState`), `updatedById`. The shared default display of a team's built-in view ("Set as default for everyone"). *Changed 2026-11-30: keyed by `(teamId, tab)`, not `viewKey`.*
+- **ViewPreference** (M2, SPEC-021 §4.3): `userId`, `target` (`team` | `view` | `myIssues` | `label`), `teamId?`, `viewId?`, `labelId?`, `tab?`, `display` (`ViewState`). Unique per user and target; at most **500 per user**: saving a 501st deletes the least recently updated one (by `updatedAt`, then `id`) through the repo, its `D` only to the owner. Synced in `user:<id>` only. *Changed 2026-11-30: `target` and its ids instead of `viewKey`.*
+- **Favorite** (M2, SPEC-021 §4.5): `userId`, `target` (`issue` | `view` | `teamView` | `team` | `label` | `user`; M3 and later add projects, cycles, documents and initiatives), the target's id (`issueId`, `viewId`, `teamId`, `labelId`, `targetUserId`), `tab?` (for `teamView`), `sortOrder`. Unique per user and target; at most **100 per user** (SPEC-021 D16). Synced in `user:<id>` only. *Changed 2026-11-30: `target` and typed ids instead of `targetType` and `targetId`.*
+- **Recent** (M2, SPEC-023 §4.5; user-scoped, synced in `user:<id>` only): `userId`, `target` (`issue` | `user` | `command`), `issueId?`, `targetUserId?`, `commandId?`, `openedAt`. **Ids only**: no title, name or query text. Unique per user and target. At most **50** rows of `issue` and `user` together and **20** of `command` per user: recording past a cap deletes the oldest row of that kind through the repo, its `D` only to the owner. No foreign keys: purging an issue deletes its Recent rows (permissions §6). Written only by `recent.record` and `recent.remove`.
 - **Subscription:** (`userId`, `targetType` ∈ {issue, project}, `targetId`), unique. Also holds `reason` (`creator` | `assignee` | `mention` | `commenter` | `manual` | `lead` | `member`) and `active` (false = explicitly unsubscribed, so auto-subscribe does not re-add the user).
 - **Draft** (user-scoped, synced in `user:<id>` only): `userId` (the owner, set by the server), `kind` (`composer` | `comment`), `teamId?` (composer: one draft per user and team), `issueId?` (comment: one draft per user and issue), `data` (json), `createdAt`, `updatedAt`. At most 50 drafts of each kind per user: saving a 51st deletes that kind's oldest (SPEC-012 §4.3, D24, D27; changed 2026-11-13, PLAN-012 S5). No foreign keys to teams or issues, and `teamId`, `issueId` and the ids in `data` are stored without being resolved (`opaqueIds`, [ADR-0025](../04-architecture/adr/0025-opaque-draft-ids.md)).
 - **Notification:** `userId`, `type` (see [events.md](events.md)), `issueId?`, `projectId?`, `projectUpdateId?`, `commentId?`, `actorId?`, `data` (json), `groupKey` (e.g. `issue:<id>`), `readAt?`, `snoozedUntil?`, `deletedAt?`.
@@ -320,6 +325,7 @@ A filter is a JSON tree shared by views, the API (`*.list`), and MCP:
 ] }
 ```
 
+- **Nested groups (M2):** views store any tree `FilterSchema` accepts, nested `and`/`or` groups included (the Advanced filter, SPEC-021 §3.11), within `FILTER_LIMITS` (8 levels, 200 nodes).
 - **Operators:** `eq`, `neq`, `in`, `nin`, `lt`, `lte`, `gt`, `gte`, `exists`, `contains` (text).
 - **Relative values:** `me`, `current`/`next`/`previous` for cycles, and ISO-8601 durations for dates.
 - The client evaluates filters **locally** against the replica. The server evaluates the same tree for the API and MCP, so both share one implementation in the shared package.
@@ -373,7 +379,7 @@ The domain is changed **only** through operations. This first-pass list will be 
 | team | `team.list`, `team.get` | `team.create`, `team.update`, `team.setPrivacy`, `team.addMember`, `team.removeMember`, `team.join`, `team.leave`, `team.setDefaultStatus`, `team.setEstimates`, `team.updateAutomations` |
 | status | `status.list` | `status.create`, `status.update`, `status.reorder`, `status.delete` (refused while any issue uses the status) |
 | label | `label.list`, `label.usage` | `label.create`, `label.update`, `label.moveToWorkspace`, `label.archive`, `label.unarchive`, `label.delete` |
-| issue | `issue.get`, `issue.list`, `issue.search`, `issue.count`, `issue.groupBy`, `issue.listDeleted` | `issue.create`, `issue.bulkCreate`, `issue.update`, `issue.updateDescription`, `issue.bulkUpdate`, `issue.moveTeam`, `issue.setParent`, `issue.delete`, `issue.restore`, `issue.purge`, ⚙️ `issue.autoArchive`, ⚙️ `issue.autoClose`. No `issue.archive` or `issue.unarchive`: archive is automatic only. |
+| issue | `issue.get`, `issue.list`, `issue.search`, `issue.count`, `issue.groupBy`, `issue.listDeleted` | `issue.create`, `issue.bulkCreate`, `issue.update` (M2: takes `position` for the manual order, SPEC-020; no separate move operation), `issue.updateDescription`, `issue.bulkUpdate` (M2: a patch per issue, `updates: [{issue, …fields}]`, SPEC-022 §6.1), `issue.bulkDelete`, `issue.bulkRestore` (M2, SPEC-022: chunks of at most 250 issues, per-issue outcomes; [ADR-0029](../04-architecture/adr/0029-bulk-issue-operations.md)), `issue.moveTeam`, `issue.setParent`, `issue.delete`, `issue.restore`, `issue.purge`, ⚙️ `issue.autoArchive`, ⚙️ `issue.autoClose`. No `issue.archive` or `issue.unarchive`: archive is automatic only. |
 | relation | — | `relation.create`, `relation.delete`, `issue.markDuplicate` |
 | comment | `comment.list` | `comment.create`, `comment.update` (takes `baseVersion`), `comment.delete`, `comment.resolve`, `comment.reopen`, `reaction.set` |
 | attachment | — | `attachment.createLink`, `attachment.createFile`, `attachment.update`, `attachment.delete`, ⚙️ `attachment.setPreview` |
@@ -386,7 +392,7 @@ The domain is changed **only** through operations. This first-pass list will be 
 | initiative | `initiative.list`, `initiative.get` | `initiative.create`, `initiative.update`, `initiative.addProject`, `initiative.removeProject`, `initiative.delete` |
 | document | `document.list`, `document.get` | `document.create`, `document.update`, `document.delete`, `document.restore` |
 | template | `template.list` | `template.create`, `template.update`, `template.delete` |
-| view | `view.list`, `view.get` | `view.create`, `view.update`, `view.delete`, `view.setDefaultDisplay` |
-| personal | `notification.list`, `favorite.list` | `notification.markRead`, `notification.snooze`, `notification.delete`, `subscription.set`, `favorite.add`, `favorite.remove`, `favorite.reorder` |
+| view | `view.list`, `view.get` | `view.create`, `view.update`, `view.delete`, `view.setDefaultDisplay` (SPEC-021 §6) |
+| personal | `notification.list`, `favorite.list` | `notification.markRead`, `notification.snooze`, `notification.delete`, `subscription.set`, `favorite.add`, `favorite.remove`, `favorite.reorder`, `viewPreference.set`, `viewPreference.reset` (M2, SPEC-021), `recent.record`, `recent.remove` (M2, SPEC-023) |
 | platform | `apiKey.list`, `webhook.list`, `audit.list` | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete` |
 | io | — | `import.csv`, `export.csv`, `export.workspace` |

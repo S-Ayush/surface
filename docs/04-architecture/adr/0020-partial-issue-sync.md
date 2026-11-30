@@ -1,6 +1,6 @@
 # ADR-0020: Partial issue sync (your teams up front, other issues on demand)
 
-Status: **Accepted** (direction chosen by the user, 2026-11-12: "keep it like Linear"; accepted with SPEC-011 at the M1 acceptance gate, 2026-11-12) · Date: 2026-11-12 · Supersedes the "Full metadata replica" clause of [ADR-0002](0002-sync-strategy.md); the rest of ADR-0002 stands.
+Status: **Accepted** (direction chosen by the user, 2026-11-12: "keep it like Linear"; accepted with SPEC-011 at the M1 acceptance gate, 2026-11-12) · Date: 2026-11-12 · Supersedes the "Full metadata replica" clause of [ADR-0002](0002-sync-strategy.md); the rest of ADR-0002 stands · Partly superseded by [ADR-0028](0028-views-pin-teams.md): the on-demand team limit.
 
 ## Context
 ADR-0002 replicates **all metadata** to every client: every issue row the user can see is loaded at bootstrap and kept live, and only heavy content is loaded per parent. VISION §6 backs it: "no partial *metadata* sync … ahead of a real need".

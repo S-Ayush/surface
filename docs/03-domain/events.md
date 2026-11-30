@@ -8,6 +8,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Related: [domain-model](domain-mod
 
 *Changed 2026-11-24 (M1 docs catch-up, as built in PLAN-013 S4, PLAN-014 S4a and PLAN-015 S2): the payloads of `reaction.added`/`removed`, `attachment.created`/`deleted` and `issue.purged` are written out below.*
 
+*Changed 2026-11-30 (M2 acceptance gate, SPEC-020 and SPEC-022 §12): a position-only update and a re-space emit no `issue.updated`; a bulk edit emits one event per changed issue. M2 behaviour.*
+
 Every committed operation emits one or more **domain events**, inside the same DB transaction (an outbox table). One event stream feeds every consumer, so history, notifications, webhooks, and audit can never disagree.
 
 ```
@@ -35,7 +37,7 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | Event | Emitted when | H | S | N (who is notified) | W | A |
 |---|---|---|---|---|---|---|
 | `issue.created` | Issue created (any path) | ✓ | creator, assignee, mentioned | assignee (if not the actor). Triage-responsible members if the issue is in triage. | ✓ | — |
-| `issue.updated` | Any property change (`changes` lists the fields) | ✓ | new assignee, newly mentioned | see the rows below | ✓ | — |
+| `issue.updated` | Any property change (`changes` lists the fields). **M2:** a position-only update (the manual order, SPEC-020 §4.3) and a re-space emit **no event**, neither for the moved issue nor for any re-spaced row; an edit that combines `position` with a property change emits for the property change as usual. A bulk edit (`issue.bulkUpdate`, SPEC-022) emits **one event per changed issue**, and none for a skipped one; there is no bulk event. | ✓ | new assignee, newly mentioned | see the rows below | ✓ | — |
 | ↳ assignee changed | `changes.assigneeId` | ✓ | new assignee | new assignee | ✓ | — |
 | ↳ status → Completed / Canceled | category change | ✓ | — | subscribers | ✓ | — |
 | ↳ priority → Urgent | priority change | ✓ | — | assignee | ✓ | — |
