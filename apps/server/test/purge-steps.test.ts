@@ -142,6 +142,7 @@ describe('the content steps (PLAN-015 S2)', () => {
       unarchive: refuse,
       purge: refuse,
       updateWhere: refuse,
+      updateEach: refuse,
       deleteWhere(model, field, ids, options) {
         calls.push(`${model}.${field} in [${ids.join(',')}] log=${String(options?.log ?? true)}`);
         return Promise.resolve([]);

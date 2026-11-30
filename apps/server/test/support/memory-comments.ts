@@ -250,6 +250,7 @@ export function memoryComments(): MemoryComments {
       return Promise.resolve(deleted);
     },
     updateWhere: () => Promise.reject(new Error('comment rules never bulk-update')),
+    updateEach: () => Promise.reject(new Error('comment rules never bulk-update')),
     archive: () => Promise.reject(new Error('comments are never archived')),
     unarchive: () => Promise.reject(new Error('comments are never archived')),
     changes: (): readonly RowChange[] => [],

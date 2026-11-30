@@ -22,6 +22,7 @@ function recordingRepo() {
     unarchive: fail,
     purge: fail,
     updateWhere: fail,
+    updateEach: fail,
     deleteWhere: fail,
     changes: () => [],
   };

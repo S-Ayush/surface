@@ -356,6 +356,7 @@ export function memoryIssues(): MemoryIssues {
       writes.push({ action: 'update', ids: [id], fields: Object.keys(patch) });
       return Promise.resolve(next as never);
     },
+    updateEach: () => Promise.reject(new Error('updateEach is not used here')),
     updateWhere(model, ids, patch, options) {
       writes.push({
         action: 'updateWhere',

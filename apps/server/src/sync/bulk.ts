@@ -7,7 +7,7 @@
  * Everything here is pure: it builds statements and checks rules without running anything, so
  * chunking, lock order and the unlogged-delete rule are unit-tested without Postgres.
  */
-import { asc, getTableColumns, sql, type SQL } from 'drizzle-orm';
+import { asc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { SYNCED_MODELS, type ModelName, type ModelTable } from './models.js';
@@ -91,6 +91,75 @@ export function updateWhereStatements(
     ...(empty
       ? {}
       : { update: db.update(table).set(values).where(anyOf(table.id, chunk)).returning() }),
+  }));
+}
+
+/** The one field `updateEach` writes: the shared manual order (SPEC-020 §4.3 item 6, ADR-0027). */
+const UPDATE_EACH_FIELD = 'sortOrder';
+
+/** One row of `repo.updateEach`: its id and its own patch. */
+export interface EachPatch {
+  readonly id: string;
+  readonly patch: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Why `updateEach` refuses these rows, or `undefined` when it may run: any field but `sortOrder`
+ * (which also covers every group field, `updatedAt` and `archivedAt`), an empty patch, a model
+ * with no `sortOrder`, or one id twice (two patches for one row have no defined result).
+ */
+export function updateEachProblem(
+  model: ModelName,
+  rows: readonly EachPatch[],
+  table: ModelTable<ModelName> = SYNCED_MODELS[model].table,
+): string | undefined {
+  const refused = `updateEach on ${model}`;
+  if (!Object.hasOwn(getTableColumns(table), UPDATE_EACH_FIELD)) {
+    return `${refused} refused: ${model} has no ${UPDATE_EACH_FIELD}. updateEach only re-spaces the manual order (SPEC-020 §4.3).`;
+  }
+  const seen = new Set<string>();
+  for (const { id, patch } of rows) {
+    const key = id.toLowerCase();
+    if (seen.has(key))
+      return `${refused} refused: id ${id} appears twice. Give each row one patch.`;
+    seen.add(key);
+    const fields = patchedFields(patch);
+    if (fields.length === 0) {
+      return `${refused} refused: the patch of ${id} is empty. Give it a ${UPDATE_EACH_FIELD}.`;
+    }
+    const other = fields.filter((field) => field !== UPDATE_EACH_FIELD);
+    if (other.length > 0) {
+      return `${refused} can't change ${other.join(', ')}: it writes only ${UPDATE_EACH_FIELD}, keeps each row's stored groups and logs only U. Use repo.update for that.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The statements of `repo.updateEach(model, rows, { touchUpdatedAt })`: the rows are locked in
+ * ascending id (one `SELECT … ORDER BY id FOR UPDATE` per chunk, as `updateWhere` does), then
+ * `update(id)` writes one row's own patch. `updatedAt` is set to `now` only with `touchUpdatedAt`.
+ */
+export function updateEachStatements(
+  db: NodePgDatabase,
+  table: ModelTable<ModelName>,
+  rows: readonly EachPatch[],
+  options: { readonly touchUpdatedAt: boolean; readonly now: Date },
+) {
+  const patches = new Map(rows.map(({ id, patch }) => [id.toLowerCase(), patch] as const));
+  return chunked(ascendingIds(patches.keys())).map((chunk) => ({
+    ids: chunk,
+    lock: db
+      .select()
+      .from(table)
+      .where(anyOf(table.id, chunk))
+      .orderBy(asc(table.id))
+      .for('update'),
+    update: (id: string) => {
+      const patch = patches.get(id.toLowerCase()) ?? {};
+      const values = options.touchUpdatedAt ? { ...patch, updatedAt: options.now } : patch;
+      return db.update(table).set(values).where(eq(table.id, id)).returning();
+    },
   }));
 }
 

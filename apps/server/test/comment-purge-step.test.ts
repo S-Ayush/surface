@@ -28,6 +28,7 @@ function recordingRepo(log: string[]): Repo {
     unarchive: refuse,
     purge: refuse,
     updateWhere: refuse,
+    updateEach: refuse,
     deleteWhere(model, field, ids, options) {
       const first = options?.childrenFirst === undefined ? '' : ` first=${options.childrenFirst}`;
       log.push(

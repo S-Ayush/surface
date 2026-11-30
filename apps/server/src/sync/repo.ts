@@ -21,6 +21,8 @@ import {
   removedKey,
   unloggedDeleteProblem,
   unloggedParent,
+  updateEachProblem,
+  updateEachStatements,
   updateWhereProblem,
   updateWhereStatements,
   type ModelShape,
@@ -90,6 +92,18 @@ export interface Repo {
     model: M,
     ids: readonly string[],
     patch: ModelPatch<M>,
+    options: { readonly touchUpdatedAt: boolean },
+  ): Promise<string[]>;
+  /**
+   * One patch per row (SPEC-020 §4.3 item 6, ADR-0027), for re-spacing the manual order: locks the
+   * rows in ascending id, writes each row's own patch and logs one `U` per row with its stored
+   * groups. It refuses every field but `sortOrder`, an empty patch and a repeated id. `updatedAt`
+   * is set only with `touchUpdatedAt`. Ids with no row are skipped. Returns the ids it logged, in
+   * ascending order.
+   */
+  updateEach<M extends ModelName>(
+    model: M,
+    rows: readonly { readonly id: string; readonly patch: ModelPatch<M> }[],
     options: { readonly touchUpdatedAt: boolean },
   ): Promise<string[]>;
   /**
@@ -329,6 +343,30 @@ export function syncRepo(
         });
       }
       return rows.map((row) => row.id);
+    },
+
+    async updateEach(model, rows, { touchUpdatedAt }) {
+      const { table } = SYNCED_MODELS[model];
+      const problem = updateEachProblem(model, rows, table);
+      if (problem !== undefined) throw new Error(problem);
+      const logged: { readonly id: string; readonly syncGroups: string[] }[] = [];
+      for (const chunk of updateEachStatements(db, table, rows, { touchUpdatedAt, now })) {
+        // Only rows that exist: the lock's answer, in ascending id.
+        for (const { id } of await chunk.lock) {
+          const [updated] = await chunk.update(id);
+          if (updated) logged.push(updated);
+        }
+      }
+      for (const row of logged) {
+        push({
+          action: 'U',
+          model,
+          id: row.id,
+          row: loggedRow(model, row),
+          groups: row.syncGroups,
+        });
+      }
+      return logged.map((row) => row.id);
     },
 
     async deleteWhere(model, field, ids, options = {}) {

@@ -14,6 +14,8 @@ import {
   removedKey,
   SYNC_LOG_CHUNK,
   unloggedDeleteProblem,
+  updateEachProblem,
+  updateEachStatements,
   updateWhereProblem,
   updateWhereStatements,
   type ModelShape,
@@ -607,5 +609,141 @@ describe('an issue is logged before its content rows', () => {
     statements.length = 0;
     await expect(repo.flush({})).rejects.toThrow('is logged before its parent Issue');
     expect(statements).toEqual([]);
+  });
+});
+
+// PLAN-020 S6, SPEC-020 §4.3 item 6, AC-15 (the repo half), sync-protocol §7: `repo.updateEach`
+// writes one patch per row, only `sortOrder`, one `U` per row with its stored groups.
+describe('repo.updateEach', () => {
+  const db = drizzle.mock({ casing: 'snake_case' });
+  const issueRow = (n: number, groups: string[] = [`team:${TEAM}`]): Row => ({
+    id: id(n),
+    team_id: TEAM,
+    sort_order: `a${n}`,
+    title: `Issue ${n}`,
+    sync_groups: groups,
+    created_at: STORED_AT,
+    updated_at: STORED_AT,
+  });
+  const issuesTable = SYNCED_MODELS.Issue.table;
+
+  it('locks the rows in ascending id once, then writes one patch per row', () => {
+    const [chunk] = updateEachStatements(
+      db,
+      issuesTable,
+      [
+        { id: id(9), patch: { sortOrder: 'a9' } },
+        { id: id(2), patch: { sortOrder: 'a2' } },
+      ],
+      { touchUpdatedAt: false, now: NOW },
+    );
+    const lock = chunk?.lock.toSQL();
+    expect(lock?.sql).toMatch(
+      /where "issues"\."id" = ANY\(\$1::uuid\[\]\) order by "issues"\."id" asc for update$/,
+    );
+    expect(lock?.params).toEqual([[id(2), id(9)]]);
+    const update = chunk?.update(id(9)).toSQL();
+    expect(update?.sql).toMatch(
+      /^update "issues" set "sort_order" = \$1 where "issues"\."id" = \$2 returning /,
+    );
+    expect(update?.params).toEqual(['a9', id(9)]);
+  });
+
+  it('adds updatedAt to each patch only with touchUpdatedAt', () => {
+    const rows = [{ id: id(1), patch: { sortOrder: 'x' } }];
+    const touched = updateEachStatements(db, issuesTable, rows, { touchUpdatedAt: true, now: NOW });
+    expect(touched[0]?.update(id(1)).toSQL().sql).toMatch(
+      /set "sort_order" = \$1, "updated_at" = \$2 where/,
+    );
+  });
+
+  it('writes each row its own key and logs one U per row in ascending id with stored groups', async () => {
+    const { repo, statements, rowsOf } = fakeDb({
+      issues: [issueRow(3, ['team:a']), issueRow(1), issueRow(2, ['user:u'])],
+    });
+    const done = await repo.updateEach(
+      'Issue',
+      [
+        { id: id(3), patch: { sortOrder: 'k3' } },
+        { id: id(1), patch: { sortOrder: 'k1' } },
+        { id: id(2), patch: { sortOrder: 'k2' } },
+        { id: id(7), patch: { sortOrder: 'gone' } },
+      ],
+      { touchUpdatedAt: false },
+    );
+    expect(done).toEqual([id(1), id(2), id(3)]);
+    expect(kinds(statements)).toEqual([
+      'select "id",',
+      'update "issues"',
+      'update "issues"',
+      'update "issues"',
+    ]);
+    // The lock comes first, in ascending id, and the writes follow it in the same order.
+    expect(statements[0]?.text).toMatch(/order by "issues"\."id" asc for update$/);
+    expect(statements.slice(1).map((s) => s.params.at(-1))).toEqual([id(1), id(2), id(3)]);
+    const changes = repo.changes();
+    expect(logged(changes)).toEqual([`U ${id(1)}`, `U ${id(2)}`, `U ${id(3)}`]);
+    expect(changes.map((c) => c.groups)).toEqual([[`team:${TEAM}`], ['user:u'], ['team:a']]);
+    expect(changes.map((c) => c.row?.['sortOrder'])).toEqual(['k1', 'k2', 'k3']);
+    expect(rowsOf('issues').get(id(2))).toMatchObject({ sort_order: 'k2', updated_at: STORED_AT });
+  });
+
+  it('sets updatedAt to the transaction time with touchUpdatedAt: true', async () => {
+    const { repo, rowsOf } = fakeDb({ issues: [issueRow(1)] });
+    await repo.updateEach('Issue', [{ id: id(1), patch: { sortOrder: 'z' } }], {
+      touchUpdatedAt: true,
+    });
+    expect(rowsOf('issues').get(id(1))).toMatchObject({ updated_at: NOW.toISOString() });
+  });
+
+  it('refuses any field but sortOrder, before any statement', async () => {
+    const { repo, statements } = fakeDb({ issues: [issueRow(1)] });
+    for (const field of ['title', 'teamId', 'syncGroups', 'archivedAt', 'updatedAt', 'id']) {
+      await expect(
+        repo.updateEach('Issue', [{ id: id(1), patch: { sortOrder: 'a', [field]: 'x' } }], {
+          touchUpdatedAt: false,
+        }),
+      ).rejects.toThrow(`updateEach on Issue can't change ${field}`);
+    }
+    expect(statements).toEqual([]);
+  });
+
+  it('refuses an empty patch, a repeated id and a model with no sortOrder', async () => {
+    const { repo, statements } = fakeDb();
+    const options = { touchUpdatedAt: false };
+    await expect(repo.updateEach('Issue', [{ id: id(1), patch: {} }], options)).rejects.toThrow(
+      'is empty',
+    );
+    await expect(
+      repo.updateEach('Issue', [{ id: id(1), patch: { sortOrder: undefined } }], options),
+    ).rejects.toThrow('is empty');
+    await expect(
+      repo.updateEach(
+        'Issue',
+        [
+          { id: id(1), patch: { sortOrder: 'a' } },
+          { id: id(1).toUpperCase(), patch: { sortOrder: 'b' } },
+        ],
+        options,
+      ),
+    ).rejects.toThrow('appears twice');
+    await expect(
+      repo.updateEach('DebugItem', [{ id: id(1), patch: { title: 'x' } }], options),
+    ).rejects.toThrow('DebugItem has no sortOrder');
+    expect(updateEachProblem('Issue', [{ id: id(1), patch: { sortOrder: 'a' } }])).toBeUndefined();
+    expect(statements).toEqual([]);
+  });
+
+  it('locks at most 5,000 rows per statement, ascending across chunks', async () => {
+    const rows = Array.from({ length: 5_001 }, (_, i) => issueRow(5_001 - i));
+    const { repo, statements } = fakeDb({ issues: rows });
+    const patches = rows.map((row) => ({ id: String(row['id']), patch: { sortOrder: 'q' } }));
+    await repo.updateEach('Issue', patches, { touchUpdatedAt: false });
+    const locked = statements
+      .filter((s) => s.text.startsWith('select'))
+      .map((s) => s.params[0] as string[]);
+    expect(locked.map((chunk) => chunk.length)).toEqual([5_000, 1]);
+    expect(locked.flat()).toEqual(ascendingIds(patches.map((p) => p.id)));
+    expect(repo.changes()).toHaveLength(5_001);
   });
 });
