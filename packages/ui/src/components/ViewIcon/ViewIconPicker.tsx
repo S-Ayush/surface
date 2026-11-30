@@ -59,6 +59,8 @@ export function ViewIconPicker({
   const paint = viewColorPaint(color);
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
+    // Alt+Left (back), Cmd+Up and the like belong to the browser.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key;
     if (
       key !== 'ArrowLeft' &&

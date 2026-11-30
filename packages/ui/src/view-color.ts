@@ -91,7 +91,7 @@ function passes(hex: Hex, backgrounds: readonly Hex[]): boolean {
 }
 
 /** Whether `value` is a custom view colour, `#rrggbb` (the same check as the domain's). */
-export function isHexColor(value: string): boolean {
+export function isHexColor(value: string): value is Hex {
   return VIEW_HEX_COLOR.test(value);
 }
 
@@ -101,7 +101,7 @@ export function isHexColor(value: string): boolean {
  */
 export function viewColorFor(hex: string, theme: Theme): string {
   if (!isHexColor(hex)) return hex;
-  const input = hex.toLowerCase() as Hex;
+  const input: Hex = `#${hex.slice(1).toLowerCase()}`;
   const backgrounds = surfaces(theme);
   if (passes(input, backgrounds)) return input;
 
@@ -134,9 +134,9 @@ export function viewMarkColorFor(hex: string, theme: Theme): Hex {
   const swatch = viewColorFor(hex, theme);
   const ink = resolveColor(theme, 'text-primary');
   const paper = resolveColor(theme, 'bg-elevated');
+  // `swatch` is `#rrggbb` whenever `hex` is; anything else never reaches a swatch.
   if (!isHexColor(swatch)) return ink;
-  const rendered: Hex = `#${swatch.slice(1)}`;
-  return contrastRatio(ink, rendered) >= contrastRatio(paper, rendered) ? ink : paper;
+  return contrastRatio(ink, swatch) >= contrastRatio(paper, swatch) ? ink : paper;
 }
 
 /** OKLCH of a `#rrggbb`, for the picker's preview and the tests. */

@@ -49,6 +49,12 @@ function click(element: Element | null) {
   });
 }
 
+function input(selector: string): HTMLInputElement {
+  const found = document.querySelector<HTMLInputElement>(selector);
+  if (found === null) throw new Error(`Nothing matches ${selector}`);
+  return found;
+}
+
 function byLabel(label: string): HTMLElement | null {
   return document.querySelector(`[aria-label="${label}"]`);
 }
@@ -135,10 +141,10 @@ describe('ViewIconPicker', () => {
   it('shows the categories and filters them by search', async () => {
     await mount(picker().element);
     expect(document.querySelectorAll('[role="group"][aria-label]').length).toBeGreaterThan(3);
-    setValue(document.querySelector<HTMLInputElement>('[aria-label="Search icons"]')!, 'chart');
+    setValue(input('[aria-label="Search icons"]'), 'chart');
     expect(byLabel('Chart bar')).not.toBeNull();
     expect(byLabel('Rocket')).toBeNull();
-    setValue(document.querySelector<HTMLInputElement>('[aria-label="Search icons"]')!, 'zzzz');
+    setValue(input('[aria-label="Search icons"]'), 'zzzz');
     expect(document.querySelector('[role="status"]')?.textContent).toContain('No icons match');
   });
 
@@ -164,6 +170,27 @@ describe('ViewIconPicker', () => {
     expect(arrow('Bug', 'ArrowUp')).toBe('Search');
   });
 
+  it.each([
+    ['Alt', { altKey: true }, 'ArrowLeft'],
+    ['Ctrl', { ctrlKey: true }, 'ArrowRight'],
+    ['Cmd', { metaKey: true }, 'ArrowUp'],
+    ['Cmd', { metaKey: true }, 'ArrowDown'],
+    ['Alt', { altKey: true }, 'Home'],
+  ])(
+    'leaves %s+%s to the browser: focus stays and the event is not cancelled',
+    async (_, mods, key) => {
+      await mount(picker().element);
+      const button = byLabel('Rocket');
+      act(() => button?.focus());
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods });
+      act(() => {
+        button?.dispatchEvent(event);
+      });
+      expect(document.activeElement).toBe(button);
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
+
   it('stays on the first and last icon at the edges', async () => {
     await mount(picker().element);
     expect(arrow('Layers', 'ArrowUp')).toBe('Layers');
@@ -174,7 +201,7 @@ describe('ViewIconPicker', () => {
 
   it('moves between categories inside search results', async () => {
     await mount(picker().element);
-    setValue(document.querySelector<HTMLInputElement>('[aria-label="Search icons"]')!, 'pen');
+    setValue(input('[aria-label="Search icons"]'), 'pen');
     expect(arrow('Folder open', 'ArrowDown')).toBe('Book open');
     expect(arrow('Book open', 'ArrowDown')).toBe('Pen');
     expect(arrow('Pen', 'ArrowDown')).toBe('Pen');
@@ -195,7 +222,7 @@ describe('ViewIconPicker', () => {
     const { props, element } = picker({ color: null });
     await mount(element);
     click(byLabel('Custom color'));
-    const field = document.querySelector<HTMLInputElement>('input[placeholder="#3b82f6"]')!;
+    const field = input('input[placeholder="#3b82f6"]');
     setValue(field, '#3b8');
     expect(document.body.textContent).toContain('Enter a colour like #3b82f6.');
     expect(props.onColorChange).not.toHaveBeenCalled();
