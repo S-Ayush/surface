@@ -97,7 +97,8 @@ describe('MemberRow', () => {
       new URL('../src/components/MemberRow/MemberRow.module.css', import.meta.url),
       'utf8',
     );
-    expect(css).toContain('.root[data-clickable]:hover');
+    // The focus fill wins over the hover fill on a focused row.
+    expect(css).toContain('.root[data-clickable]:hover:not([data-focus-visible])');
     expect(css).not.toMatch(/^\.root:hover/m);
   });
 });

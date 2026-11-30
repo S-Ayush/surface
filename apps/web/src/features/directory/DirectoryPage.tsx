@@ -66,7 +66,13 @@ export type DirectoryPageProps = {
   onOpen?: (member: DirectoryMember) => void;
 };
 
-/** A dialog or menu is open: focus is theirs, and they give it back when they close. */
+/**
+ * A dialog or menu is open: focus is theirs, and they give it back when they close. This reads the
+ * roles in the DOM, not `overlayManager.topLayer()`: the layer unregisters when a close begins and
+ * focus goes back at that moment (packages/ui overlays/layer.tsx `restoreFocusNow`), while the
+ * content stays mounted for the exit. The DOM role is what outlives that hand-back, so the page
+ * doesn't take focus until the content is gone. It also covers a menu that isn't a layer.
+ */
 const overlayOpen = () =>
   document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 
@@ -165,6 +171,8 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
       }
     };
     const onKey = (event: KeyboardEvent) => {
+      // Tab is the user choosing where focus goes, unless it is inside an open dialog or menu.
+      if (event.key === 'Tab' && !overlayOpen()) a.done = true;
       const target = event.target;
       const inListOrBody =
         target === document.body ||
@@ -203,10 +211,10 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
       a.done = true;
       observer?.disconnect();
       document.removeEventListener('focusin', attempt);
-      const active = document.activeElement;
+      const holder = document.activeElement;
       const free =
-        active === null || active === document.body || active === a.mountFocus || a.overlayAtMount;
-      if (!free || isTypingTarget(active) || firstIndex.current < 0) return;
+        holder === null || holder === document.body || holder === a.mountFocus || a.overlayAtMount;
+      if (!free || isTypingTarget(holder) || firstIndex.current < 0) return;
       inList.current = true;
       focusRow(firstIndex.current);
     };
@@ -254,8 +262,8 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
   const noRows = memberIds.length === 0;
   useEffect(() => {
     if (!noRows || !inList.current) return;
-    const active = document.activeElement;
-    if (active === null || active === document.body) filterRef.current?.focus();
+    const holder = document.activeElement;
+    if (holder === null || holder === document.body) filterRef.current?.focus();
     inList.current = false;
   }, [noRows]);
 

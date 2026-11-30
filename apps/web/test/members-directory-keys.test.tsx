@@ -497,6 +497,74 @@ describe('taking focus when the members load', () => {
     expect(focusedName()).toBe('Ada');
   });
 
+  it('gives focus back before Radix removes the menu: nothing moves until it is gone', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(menu);
+    await inAct(() => {
+      item.focus();
+    });
+    await ready(app);
+    // Focus goes back to the opener while the closing menu is still mounted (its exit).
+    await inAct(() => {
+      opener.focus();
+    });
+    expect(document.activeElement).toBe(opener);
+    // Only its removal, which the MutationObserver sees, lets the page take focus.
+    await inAct(() => {
+      menu.remove();
+    });
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('leaves focus alone after Tab with no dialog or menu open', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    await press({ key: 'Tab', code: 'Tab' });
+    await ready(app);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('does not count Tab pressed inside an open menu', async () => {
+    const opener = link('opener');
+    opener.focus();
+    const app = lateApp();
+    await open(app);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(menu);
+    await inAct(() => {
+      item.focus();
+    });
+    await press({ key: 'Tab', code: 'Tab' });
+    await ready(app);
+    await inAct(() => {
+      menu.remove();
+      opener.focus();
+    });
+    expect(focusedName()).toBe('Ada');
+  });
+
+  it('does not count Tab pressed before the page opened', async () => {
+    const opener = link('opener');
+    opener.focus();
+    await press({ key: 'Tab', code: 'Tab' });
+    const app = lateApp();
+    await open(app);
+    await ready(app);
+    expect(focusedName()).toBe('Ada');
+  });
+
   it('takes focus once the command menu that opened the page has closed and returned it anywhere', async () => {
     const menu = document.createElement('div');
     menu.setAttribute('role', 'dialog');
