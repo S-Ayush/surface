@@ -734,6 +734,34 @@ describe('repo.updateEach', () => {
     expect(statements).toEqual([]);
   });
 
+  it('refuses an id that is not a uuid before any statement, even one past the first chunk', async () => {
+    const { repo, statements } = fakeDb();
+    const options = { touchUpdatedAt: false };
+    await expect(
+      repo.updateEach('Issue', [{ id: 'not-a-uuid', patch: { sortOrder: 'a' } }], options),
+    ).rejects.toThrow('not-a-uuid is not a uuid');
+    const many = Array.from({ length: 5_001 }, (_, i) => ({
+      id: id(i + 1),
+      patch: { sortOrder: 'a' },
+    }));
+    // Sorts last, so it would only reach Postgres in the second chunk.
+    many.push({ id: 'zzzz', patch: { sortOrder: 'a' } });
+    await expect(repo.updateEach('Issue', many, options)).rejects.toThrow('zzzz is not a uuid');
+    expect(statements).toEqual([]);
+  });
+
+  it('writes a row whose id is given in upper case, logging it lower-case', async () => {
+    const { repo, rowsOf } = fakeDb({ issues: [issueRow(10)] });
+    const done = await repo.updateEach(
+      'Issue',
+      [{ id: id(10).toUpperCase(), patch: { sortOrder: 'up' } }],
+      { touchUpdatedAt: false },
+    );
+    expect(done).toEqual([id(10)]);
+    expect(logged(repo.changes())).toEqual([`U ${id(10)}`]);
+    expect(rowsOf('issues').get(id(10))).toMatchObject({ sort_order: 'up' });
+  });
+
   it('locks at most 5,000 rows per statement, ascending across chunks', async () => {
     const rows = Array.from({ length: 5_001 }, (_, i) => issueRow(5_001 - i));
     const { repo, statements } = fakeDb({ issues: rows });
@@ -743,7 +771,19 @@ describe('repo.updateEach', () => {
       .filter((s) => s.text.startsWith('select'))
       .map((s) => s.params[0] as string[]);
     expect(locked.map((chunk) => chunk.length)).toEqual([5_000, 1]);
-    expect(locked.flat()).toEqual(ascendingIds(patches.map((p) => p.id)));
-    expect(repo.changes()).toHaveLength(5_001);
+    const ascending = ascendingIds(patches.map((p) => p.id));
+    expect(locked.flat()).toEqual(ascending);
+    // Lock 1, its 5,000 updates, then lock 2 and its one update.
+    expect(statements.map((s) => s.text.split(' ')[0])).toEqual([
+      'select',
+      ...Array<string>(5_000).fill('update'),
+      'select',
+      'update',
+    ]);
+    const updated = statements
+      .filter((s) => s.text.startsWith('update'))
+      .map((s) => s.params.at(-1));
+    expect(updated).toEqual(ascending);
+    expect(logged(repo.changes())).toEqual(ascending.map((rowId) => `U ${rowId}`));
   });
 });

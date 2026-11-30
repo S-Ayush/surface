@@ -10,6 +10,7 @@
 import { asc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+import { isUuid } from '@surface/domain';
 import { SYNCED_MODELS, type ModelName, type ModelTable } from './models.js';
 
 /**
@@ -119,6 +120,8 @@ export function updateEachProblem(
   }
   const seen = new Set<string>();
   for (const { id, patch } of rows) {
+    // Checked for every row up front, so a bad id in a later chunk fails before the first lock.
+    if (!isUuid(id)) return `${refused} refused: ${id} is not a uuid.`;
     const key = id.toLowerCase();
     if (seen.has(key))
       return `${refused} refused: id ${id} appears twice. Give each row one patch.`;
