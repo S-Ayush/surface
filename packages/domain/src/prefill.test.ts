@@ -1,6 +1,12 @@
 // SPEC-023 §3.9, AC-20 (parameters), E20, E21, E23 (the parser's half), E24.
 import { describe, expect, it } from 'vitest';
-import { parsePrefillParams, prefillNote } from './prefill.js';
+import {
+  PREFILL_MAX_LABELS_READ,
+  PREFILL_NOTE_MAX_LISTED,
+  parsePrefillParams,
+  prefillNote,
+  prefillUrl,
+} from './prefill.js';
 import { ME, WITH_PRIVATE, WORKSPACE } from './prefill-fixtures.js';
 
 const parse = (search: string, key?: string) => parsePrefillParams(search, WORKSPACE, key);
@@ -121,11 +127,118 @@ describe('parsePrefillParams', () => {
     expect(r.dropped).toEqual(['description']);
   });
 
-  it('strips control characters and keeps markup as plain text', () => {
+  it('replaces NUL and lone surrogates (which Postgres refuses) and keeps markup as plain text', () => {
     const r = parse(
       'title=%00<img src=x onerror=alert(1)>&description=%00[x](javascript:alert(1))',
     );
-    expect(r.title).toBe('<img src=x onerror=alert(1)>');
-    expect(r.description).toBe('[x](javascript:alert(1))');
+    expect(r.title).toBe('�<img src=x onerror=alert(1)>');
+    expect(r.description).toContain('�[x](javascript:alert(1))');
+    expect(r.description).not.toContain('\0');
+  });
+
+  it('keeps other control characters, so a link reads back the title it was made from', () => {
+    expect(parse('title=a%01b').title).toBe('a\u0001b');
+  });
+
+  it('keeps the first of a repeated parameter, even an empty one (plan choice)', () => {
+    expect(parse('title=&title=Second').title).toBe('');
+    expect(parse('status=&status=todo').statusId).toBeNull();
+    expect(parse('status=todo&status=').statusId).toBe('s-todo');
+    expect(parse('priority=high&priority=low').priority).toBe(2);
+  });
+});
+
+describe('labels in a link (plan-choice limits)', () => {
+  const many = (n: number, name: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => name(i)).join(',');
+
+  it('reads at most the first names, resolves quickly and keeps the note short', () => {
+    const started = Date.now();
+    const r = parse(`labels=${many(60_000, (i) => `x${String(i)}`)}`);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r.labelIds).toEqual([]);
+    expect(r.dropped).toHaveLength(PREFILL_MAX_LABELS_READ + 1);
+    expect(r.dropped.at(-1)).toBe(`${String(60_000 - PREFILL_MAX_LABELS_READ)} more labels`);
+    const note = prefillNote(r.dropped) ?? '';
+    expect(note.split(', ')).toHaveLength(PREFILL_NOTE_MAX_LISTED);
+    expect(note).toMatch(/ and \d+ more\.$/);
+    expect(note.length).toBeLessThan(400);
+  });
+
+  it('applies at most 20 labels and drops the rest by name', () => {
+    const labels = Array.from({ length: 30 }, (_, i) => ({
+      id: `l${String(i)}`,
+      teamId: null,
+      name: `Label ${String(i)}`,
+      archived: false,
+      isGroup: false,
+    }));
+    const store = { ...WORKSPACE, labels };
+    const r = parsePrefillParams(`labels=${many(30, (i) => `Label ${String(i)}`)}`, store);
+    expect(r.labelIds).toHaveLength(20);
+    expect(r.dropped).toEqual(
+      Array.from({ length: 10 }, (_, i) => `label "Label ${String(i + 20)}"`),
+    );
+  });
+
+  it('a hidden label reads exactly like an unknown one: same note, order and count, at the limits', () => {
+    for (const count of [1, 7, 8, 9, PREFILL_MAX_LABELS_READ, PREFILL_MAX_LABELS_READ + 1, 500]) {
+      // The non-member's replica holds none of SEC's labels; "Embargo" is SEC's, "Bug" is ENG's.
+      const hidden = many(count, (i) => (i % 3 === 0 ? 'Bug' : `Embargo${String(i)}`));
+      const unknown = many(count, (i) => (i % 3 === 0 ? 'Bug' : `Nothing${String(i)}`));
+      const a = parse(`labels=${hidden}`);
+      const b = parse(`labels=${unknown}`);
+      expect(a.labelIds).toEqual(b.labelIds);
+      expect(a.dropped.map((d) => d.replace('Embargo', 'Nothing'))).toEqual(b.dropped);
+      expect((prefillNote(a.dropped) ?? '').replaceAll('Embargo', 'Nothing')).toBe(
+        prefillNote(b.dropped),
+      );
+    }
+  });
+
+  it('keeps the rules for two labels with the same name: exact case wins, else only one loose match', () => {
+    const store = {
+      ...WORKSPACE,
+      labels: [
+        { id: 'a', teamId: 't-eng', name: 'Bug', archived: false, isGroup: false },
+        { id: 'b', teamId: 't-eng', name: 'bug', archived: false, isGroup: false },
+        { id: 'c', teamId: null, name: 'Bug', archived: false, isGroup: false },
+        { id: 'd', teamId: null, name: 'Only', archived: false, isGroup: false },
+        { id: 'e', teamId: null, name: 'only', archived: false, isGroup: false },
+      ],
+    };
+    const ids = (q: string) => parsePrefillParams(`labels=${q}`, store).labelIds;
+    expect(ids('Bug')).toEqual(['a']);
+    expect(ids('bug')).toEqual(['b']);
+    expect(ids('BUG')).toEqual([]);
+    expect(ids('Only')).toEqual(['d']);
+    expect(ids('ONLY')).toEqual([]);
+  });
+});
+
+describe('prefillUrl leaves out what would not apply', () => {
+  const issue = {
+    teamId: 't-eng',
+    title: 'x',
+    description: null,
+    statusId: null,
+    priority: 0,
+    assigneeId: 'u-gone',
+    estimate: null,
+    labelIds: ['l-old', 'l-grp'],
+  };
+
+  it('a deactivated assignee, an archived label and a label group', () => {
+    const link = prefillUrl(issue, WORKSPACE, 'https://x.test');
+    expect(link?.url).toBe('https://x.test/team/ENG/new?title=x');
+  });
+
+  it('an estimate that is off the team scale', () => {
+    const link = prefillUrl(
+      { ...issue, assigneeId: null, labelIds: [], estimate: 9 },
+      WORKSPACE,
+      'https://x.test',
+    );
+    expect(link?.url).toBe('https://x.test/team/ENG/new?title=x');
   });
 });

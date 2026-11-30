@@ -10,7 +10,7 @@ import {
   type PrefillResult,
   type PrefillStore,
 } from '@surface/domain';
-import { docFileIds, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { observable, runInAction } from 'mobx';
 import {
   composerDescription,
@@ -73,23 +73,19 @@ function plainDoc(text: string): DocNodeJSON {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
 }
 
-function withoutImages(node: DocNodeJSON): DocNodeJSON {
-  const content = node.content?.filter((child) => child.type !== 'image').map(withoutImages);
-  return content === undefined ? node : { ...node, content };
-}
-
 /**
- * The description of a link as a document (E23): converted as the API converts Markdown (an
- * external image becomes a link). Images are dropped altogether, because an image of an uploaded
- * file would point at a file the link's author chose. A text the editor can't hold stays as plain
- * text, and one it can't hold at all is left out. Null when it holds nothing.
+ * The description of a link as a document (E23, SPEC-013 §4.4): converted exactly as the API
+ * converts Markdown. `![x](/files/<uuid>)` is an image and `[x](/files/<uuid>)` a file chip, as in
+ * the API; any other image becomes a link, and a link that isn't http, https or mailto becomes
+ * plain text. Nothing here fetches anything: the composer shows a file only if the viewer may read
+ * it (`GET /files/:id` answers `404` for a file they can't see, like a missing one), and Create
+ * issue only keeps one the server lets them use (`INVALID_INPUT`, never `NOT_FOUND`, SPEC-013 E9).
+ * A text the schema refuses (too deep, too many files) stays as plain text. Null when it is empty.
  */
 export function prefillDescription(markdown: string | null): DocNodeJSON | null {
   if (markdown === null || markdown.trim() === '') return null;
-  const converted = validateDoc(withoutImages(markdownToDoc(markdown)));
-  if (converted.ok && docFileIds(converted.doc).length === 0) {
-    return composerDescription(converted.doc);
-  }
+  const converted = validateDoc(markdownToDoc(markdown));
+  if (converted.ok) return composerDescription(converted.doc);
   const plain = validateDoc(plainDoc(markdown));
   return plain.ok ? composerDescription(plain.doc) : null;
 }

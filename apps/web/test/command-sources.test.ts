@@ -331,4 +331,13 @@ describe('Copy pre-filled create issue URL', () => {
     });
     if (plan.ok) expect(plan.text.length).toBeLessThanOrEqual(8000);
   });
+
+  it('leaves out an assignee who is deactivated, so the link opens with no note', () => {
+    const gone: ComposerWorld = {
+      ...world,
+      users: [{ id: 'u1', name: 'Ada', displayName: 'ada', email: 'a@example.com', active: false }],
+    };
+    const plan = planCreateUrlCopy(gone, facts, null, 'https://surface.test');
+    expect(plan.ok && plan.text).not.toContain('assignee');
+  });
 });

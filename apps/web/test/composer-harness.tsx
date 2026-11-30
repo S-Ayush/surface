@@ -71,6 +71,7 @@ export const ENG_BACKLOG = id(101);
 export const ENG_TODO = id(102);
 export const ENG_TRIAGE = id(103);
 export const DES_TODO = id(201);
+export const SEC_TODO = id(202);
 export const LABEL_FRONTEND = id(301);
 export const LABEL_BUG = id(302);
 const AT = '2026-11-13T10:00:00.000Z';
@@ -83,7 +84,7 @@ const team = (teamId: string, key: string, name: string, scale: string, priv = f
   color: 'blue',
   timezone: 'UTC',
   private: priv,
-  defaultStatusId: key === 'ENG' ? ENG_BACKLOG : DES_TODO,
+  defaultStatusId: key === 'ENG' ? ENG_BACKLOG : key === 'SEC' ? SEC_TODO : DES_TODO,
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
@@ -142,6 +143,8 @@ export function draftRow(extra: Partial<DraftRowFixture>): DraftRowFixture {
 
 export interface ComposerAppOptions {
   readonly teams?: 'all' | 'none';
+  /** PLAN-023 S26: a private team SEC the user is in (and BOB is not). */
+  readonly privateTeam?: boolean;
   readonly homeTeamId?: string;
   readonly drafts?: readonly DraftRowFixture[];
   readonly issues?: readonly Record<string, unknown>[];
@@ -167,7 +170,13 @@ export class ComposerApp extends AppModel {
         () =>
           none
             ? []
-            : [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')],
+            : [
+                team(ENG, 'ENG', 'Engineering', 'linear'),
+                team(DES, 'DES', 'Design', 'off'),
+                ...(options.privateTeam === true
+                  ? [team(SEC, 'SEC', 'Security', 'off', true)]
+                  : []),
+              ],
       ],
       [
         TeamMembership,
@@ -177,6 +186,7 @@ export class ComposerApp extends AppModel {
             : [
                 { id: id(401), teamId: ENG, userId: ME },
                 { id: id(402), teamId: DES, userId: ME },
+                ...(options.privateTeam === true ? [{ id: id(404), teamId: SEC, userId: ME }] : []),
                 { id: id(403), teamId: ENG, userId: BOB },
               ],
       ],
@@ -201,6 +211,9 @@ export class ComposerApp extends AppModel {
           status(ENG_BACKLOG, ENG, 'Backlog', 'backlog', 'a0'),
           status(ENG_TODO, ENG, 'Todo', 'unstarted', 'a0'),
           status(DES_TODO, DES, 'Todo', 'unstarted', 'a0'),
+          ...(options.privateTeam === true
+            ? [status(SEC_TODO, SEC, 'Todo', 'unstarted', 'a0')]
+            : []),
         ],
       ],
       [

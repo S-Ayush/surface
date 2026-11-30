@@ -184,7 +184,11 @@ export function IssuesHost() {
   const openPrefill = useCallback(
     (request: PrefillRequest) => {
       const w = readWorld();
-      if (w === null) return;
+      if (w === null) {
+        // Never lost without a word: the link was taken, so say so (the address was replaced).
+        toast({ tone: 'danger', message: "The link couldn't be opened. Open it again." });
+        return;
+      }
       const session = prefillSession(w, prefillTeam(w, undefined)?.id, request);
       if (session === undefined) return noTeam();
       const next = sessionOf({ state: session.state, dropped: [] });
@@ -206,7 +210,9 @@ export function IssuesHost() {
   useEffect(
     () =>
       reaction(
-        () => (app.readyStore !== null ? prefillRequest.peek() : undefined),
+        // Only once the replica and the session are both there, so a link is never taken and then
+        // dropped for want of the user (it stays until they are, or the app shows its own error).
+        () => (app.readyStore !== null && app.session !== null ? prefillRequest.peek() : undefined),
         (request) => {
           if (request === undefined) return;
           prefillRequest.take();

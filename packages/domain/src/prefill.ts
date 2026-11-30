@@ -94,9 +94,20 @@ export interface PrefillResult extends PrefillValues {
 
 export const NOT_APPLIED_PREFIX = 'Not applied from the link: ';
 
+/**
+ * Limits of a link (plan choices of PLAN-023 S26; SPEC-023 sets none): at most this many label
+ * names are read, and the note lists at most this many things, then "and N more". They keep a link
+ * with tens of thousands of labels from freezing the tab or filling the screen.
+ */
+export const PREFILL_MAX_LABELS_READ = 40;
+export const PREFILL_NOTE_MAX_LISTED = 8;
+
 /** The note under the composer header, or undefined when everything applied. */
 export function prefillNote(dropped: readonly string[]): string | undefined {
-  return dropped.length === 0 ? undefined : `${NOT_APPLIED_PREFIX}${dropped.join(', ')}.`;
+  if (dropped.length === 0) return undefined;
+  const listed = dropped.slice(0, PREFILL_NOTE_MAX_LISTED).join(', ');
+  const more = dropped.length - PREFILL_NOTE_MAX_LISTED;
+  return `${NOT_APPLIED_PREFIX}${listed}${more > 0 ? ` and ${String(more)} more` : ''}.`;
 }
 
 const quote = (value: string) => {
@@ -108,15 +119,12 @@ const quote = (value: string) => {
   return `"${shown}"`;
 };
 
-/** Removes NUL and other control characters except tab and line breaks. */
-const stripControls = (text: string) =>
-  [...text]
-    .filter((c) => {
-      const code = c.charCodeAt(0);
-      return code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
-    })
-    .join('')
-    .replaceAll('\u007f', '');
+/**
+ * Replaces what Postgres refuses in text (NUL and a lone surrogate) with U+FFFD, like the editor's
+ * Markdown import. Other characters stay: an issue title may hold any of them, and the link must
+ * read back the issue it was made from.
+ */
+const wellFormed = (text: string) => text.replace(/\p{Cs}/gu, '�').replaceAll('\0', '�');
 
 /** A decoded query string. A repeated name keeps its first value; a broken `%` escape stays as typed. */
 class Params {
@@ -148,7 +156,7 @@ function decode(raw: string): string {
   }
 }
 
-const encode = (value: string) => encodeURIComponent(value).replaceAll('%20', '+');
+const encode = (value: string) => encodeURIComponent(wellFormed(value)).replaceAll('%20', '+');
 
 function paramsOf(search: string): Params {
   return new Params(search);
@@ -218,16 +226,46 @@ function resolveAssignee(store: PrefillStore, teamId: string, ref: string): stri
   );
 }
 
-function resolveLabel(store: PrefillStore, teamId: string, ref: string): string | undefined {
+function push<T>(map: Map<string, T[]>, key: string, item: T): void {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [item]);
+  else list.push(item);
+}
+
+/** Finds a row by name in constant time: the exact-case match, else the only case-insensitive one. */
+class NameIndex<T> {
+  private readonly exact = new Map<string, T[]>();
+  private readonly loose = new Map<string, T[]>();
+  constructor(items: readonly T[], nameOf: (item: T) => string) {
+    for (const item of items) {
+      const name = nameOf(item);
+      push(this.exact, name, item);
+      push(this.loose, name.toLowerCase(), item);
+    }
+  }
+  /** Same rule as `pickByName`: several exact matches, or several loose ones, are ambiguous. */
+  find(value: string): T | undefined {
+    const exact = this.exact.get(value);
+    if (exact !== undefined) return exact.length === 1 ? exact[0] : undefined;
+    const loose = this.loose.get(value.toLowerCase());
+    return loose?.length === 1 ? loose[0] : undefined;
+  }
+}
+
+/**
+ * A label resolver for a team: its own labels first, then workspace labels (§3.9 table), by id or
+ * by name. Built once per link, so a link with many labels doesn't scan the store for each one.
+ * Archived labels and groups never resolve, like a label that doesn't exist.
+ */
+function labelResolver(store: PrefillStore, teamId: string): (ref: string) => string | undefined {
   const usable = store.labels.filter((l) => !l.archived && !l.isGroup);
-  // The team's labels first, then workspace labels (§3.9 table).
   const own = usable.filter((l) => l.teamId === teamId);
   const shared = usable.filter((l) => l.teamId === null);
-  return (
-    [...own, ...shared].find((l) => l.id === ref)?.id ??
-    pickByName(ref, own, (l) => l.name)?.id ??
-    pickByName(ref, shared, (l) => l.name)?.id
-  );
+  const ids = new Set([...own, ...shared].map((l) => l.id));
+  const ownByName = new NameIndex(own, (l) => l.name);
+  const sharedByName = new NameIndex(shared, (l) => l.name);
+  return (ref) =>
+    (ids.has(ref) ? ref : undefined) ?? ownByName.find(ref)?.id ?? sharedByName.find(ref)?.id;
 }
 
 /**
@@ -249,13 +287,13 @@ export function parsePrefillParams(
   const title =
     rawTitle === undefined
       ? ''
-      : [...normalizeTitle(stripControls(rawTitle))].slice(0, ISSUE_TITLE_MAX_LENGTH).join('');
+      : [...normalizeTitle(wellFormed(rawTitle))].slice(0, ISSUE_TITLE_MAX_LENGTH).join('');
 
   let description: string | null = null;
   const rawDescription = first(params, 'description');
   if (rawDescription !== undefined) {
     if (rawDescription.length > PREFILL_DESCRIPTION_MAX_LENGTH) dropped.push('description');
-    else description = stripControls(rawDescription);
+    else description = wellFormed(rawDescription);
   }
 
   let statusId: string | null = null;
@@ -302,13 +340,20 @@ export function parsePrefillParams(
     .flatMap((v) => v.split(','))
     .map((v) => v.trim())
     .filter((v) => v !== '');
-  for (const ref of rawLabels) {
-    const id = teamId === undefined ? undefined : resolveLabel(store, teamId, ref);
-    if (id === undefined || (!labelIds.includes(id) && labelIds.length >= ISSUE_LABEL_LIMIT)) {
+  const resolveLabel = teamId === undefined ? undefined : labelResolver(store, teamId);
+  const chosen = new Set<string>();
+  for (const ref of rawLabels.slice(0, PREFILL_MAX_LABELS_READ)) {
+    const id = resolveLabel?.(ref);
+    if (id === undefined || (!chosen.has(id) && chosen.size >= ISSUE_LABEL_LIMIT)) {
       dropped.push(`label ${quote(ref)}`);
-    } else if (!labelIds.includes(id)) {
+    } else if (!chosen.has(id)) {
+      chosen.add(id);
       labelIds.push(id);
     }
+  }
+  // Names past the read limit aren't looked up; one entry stands for all of them.
+  if (rawLabels.length > PREFILL_MAX_LABELS_READ) {
+    dropped.push(`${String(rawLabels.length - PREFILL_MAX_LABELS_READ)} more labels`);
   }
 
   // Parameters that wait for later milestones are ignored and named (E24).
@@ -368,35 +413,35 @@ export function prefillUrl(
     }
     const status = store.statuses.find((s) => s.id === issue.statusId && s.teamId === team.id);
     if (status !== undefined) {
-      set(
-        'status',
-        resolveStatus(store, team.id, status.name) === status.id ? status.name : status.id,
-      );
+      if (resolveStatus(store, team.id, status.name) === status.id) set('status', status.name);
+      else if (resolveStatus(store, team.id, status.id) === status.id) set('status', status.id);
     }
     const priority = PRIORITY_VALUE_NAMES[issue.priority];
     if (priority !== undefined && issue.priority !== 0) set('priority', priority);
-    const user = store.users.find((u) => u.id === issue.assigneeId);
+    // Someone who is deactivated isn't offered by the parser, so the link leaves them out.
+    const user = store.users.find((u) => u.id === issue.assigneeId && u.active);
     if (user !== undefined) {
       const byName = [user.displayName, user.name].find(
-        (n) =>
-          n !== '' &&
-          resolveAssignee(
-            { ...store, users: store.users.map((u) => ({ ...u, active: true })) },
-            team.id,
-            n,
-          ) === user.id,
+        (n) => n !== '' && resolveAssignee(store, team.id, n) === user.id,
       );
-      set('assignee', byName ?? user.id);
+      if (byName !== undefined) set('assignee', byName);
+      else if (resolveAssignee(store, team.id, user.id) === user.id) set('assignee', user.id);
     }
-    if (issue.estimate !== null) set('estimate', String(issue.estimate));
+    // An estimate off the team's scale wouldn't apply on opening, so it is left out too.
+    if (issue.estimate !== null && isValidEstimate(team.estimate, issue.estimate)) {
+      set('estimate', String(issue.estimate));
+    }
+    const resolveLabel = labelResolver(store, team.id);
     const labels = issue.labelIds.flatMap((id) => {
       const label = store.labels.find((l) => l.id === id);
       if (label === undefined) return [];
-      return [
-        !label.name.includes(',') && resolveLabel(store, team.id, label.name) === id
-          ? label.name
-          : id,
-      ];
+      // A name is only written when the parser reads it back to this row: not with a comma, not
+      // with spaces it trims, not when another label of that name would win.
+      const plain =
+        label.name !== '' && !label.name.includes(',') && label.name === label.name.trim();
+      if (plain && resolveLabel(label.name) === id) return [label.name];
+      // An archived label or a group can't be applied, so the link doesn't name it.
+      return resolveLabel(id) === id ? [id] : [];
     });
     if (labels.length > 0) set('labels', labels.join(','));
     const text = query.join('&');

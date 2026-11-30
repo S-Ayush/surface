@@ -15,7 +15,9 @@ export function PrefillRoute({ teamKey }: { readonly teamKey: string | undefined
   const search = useLocation({ select: (location) => location.searchStr });
   // The team's list is the page underneath only once the replica says the team is visible; a key
   // the user can't see reads like an unknown one and falls back to home (E20).
-  const ready = useObserved(useCallback(() => app.readyStore !== null, [app]));
+  const ready = useObserved(
+    useCallback(() => app.readyStore !== null && app.session !== null, [app]),
+  );
   const underlying = useObserved(
     useCallback(() => {
       if (teamKey === undefined) return '/';

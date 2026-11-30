@@ -6,6 +6,7 @@
 // is created until Create issue, the saved draft is untouched), E20 (an unknown or invisible team),
 // E21 (an assignee that doesn't resolve), E22 (the address is replaced), E23 (images and markup),
 // E24 (parameters of later milestones), and `next` after sign-in (only paths of this app).
+import type { DocNodeJSON } from '@surface/domain';
 import { overlayManager } from '@surface/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { guard, loginFor, safeNext } from '../src/app/guards.js';
@@ -168,33 +169,155 @@ describe('values that do not apply are named under the header', () => {
   });
 });
 
+/** Every link, image and file chip in a document, wherever it sits. */
+function found(doc: DocNodeJSON | null) {
+  const out = { hrefs: [] as string[], images: [] as string[], files: [] as string[] };
+  const walk = (node: DocNodeJSON) => {
+    for (const mark of node.marks ?? []) {
+      if (mark.type === 'link') out.hrefs.push(String(mark.attrs?.['href']));
+    }
+    const src = String(node.attrs?.['src']);
+    if (node.type === 'image') out.images.push(src);
+    if (node.type === 'file') out.files.push(src);
+    node.content?.forEach(walk);
+  };
+  if (doc !== null) walk(doc);
+  return out;
+}
+
+const FILE = '0192f0c1-7e5a-7b3c-9d4e-000000000001';
+
 describe('text from the link is plain data (E23)', () => {
-  it('shows markup in the title as text, and an external image as a link', async () => {
+  it('shows markup in the title as text', async () => {
     await openLink(new ComposerApp(), '/new?title=%3Cimg+src%3Dx+onerror%3Dalert(1)%3E');
     expect(titleInput().value).toBe('<img src=x onerror=alert(1)>');
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it('turns an external image into a link and drops an uploaded-file image', () => {
-    const external = JSON.stringify(prefillDescription('![cat](https://example.com/cat.png)'));
-    expect(external).toContain('https://example.com/cat.png');
-    expect(external).not.toContain('"type":"image"');
-    const file = JSON.stringify(
-      prefillDescription('![x](file:0192f0c1-7e5a-7b3c-9d4e-000000000001)'),
-    );
-    expect(file).not.toContain('"type":"image"');
-    expect(file).not.toContain('0192f0c1-7e5a-7b3c-9d4e-000000000001');
+  it('converts as the API does: an image of /files/<uuid> is an image, and a link to it a file chip', () => {
+    const image = found(prefillDescription(`![x](/files/${FILE})`));
+    expect(image).toEqual({ hrefs: [], images: [`/files/${FILE}`], files: [] });
+    const chip = found(prefillDescription(`[x](/files/${FILE})`));
+    expect(chip).toEqual({ hrefs: [], images: [], files: [`/files/${FILE}`] });
   });
 
-  it('keeps a javascript: link out of the description document', () => {
-    expect(JSON.stringify(prefillDescription('[x](javascript:alert(1))'))).not.toContain(
-      '"href":"javascript:',
-    );
+  it('keeps the rest of the text when a file is in it (it does not fall back to plain text)', () => {
+    const doc = prefillDescription(`Before\n\n![x](/files/${FILE})\n\n**after**`);
+    expect(found(doc).images).toEqual([`/files/${FILE}`]);
+    expect(JSON.stringify(doc)).toContain('"type":"bold"');
+  });
+
+  it('a file path that is not exactly /files/<uuid> is not a file', () => {
+    for (const md of [
+      `![x](/files/${FILE}/../other)`,
+      `![x](/files/${FILE.toUpperCase()})`,
+      `![x](//evil.example/files/${FILE})`,
+      `![x](/files/${FILE}?x=1)`,
+      `![x](https://evil.example/files/${FILE})`,
+    ]) {
+      const result = found(prefillDescription(md));
+      expect(result.images).toEqual([]);
+      expect(result.files).toEqual([]);
+      // Any other image becomes a link, and only an absolute http(s) one stays a link.
+      for (const href of result.hrefs) expect(href).toMatch(/^https?:\/\//);
+    }
+  });
+
+  it('turns an external image into a link and never keeps its address as an image', () => {
+    const result = found(prefillDescription('![cat](https://example.com/cat.png)'));
+    expect(result.images).toEqual([]);
+    expect(result.hrefs).toEqual(['https://example.com/cat.png']);
+  });
+
+  it('keeps every unsafe link and image out of the document', () => {
+    const unsafe = [
+      'javascript:alert(1)',
+      'JaVaScRiPt:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'data:image/svg+xml;base64,PHN2Zz4=',
+      'vbscript:x',
+      'file:///etc/passwd',
+      'blob:https://example.com/x',
+      '//evil.example/x',
+      '/relative/path',
+    ];
+    for (const target of unsafe) {
+      for (const md of [
+        `[x](${target})`,
+        `![x](${target})`,
+        `<${target}>`,
+        `[a]: ${target}\n\n[a]`,
+        `text [x](${target}) and ![y](${target})`,
+      ]) {
+        const result = found(prefillDescription(md));
+        expect(result.images).toEqual([]);
+        expect(result.files).toEqual([]);
+        for (const href of result.hrefs) expect(href).toMatch(/^(https?:\/\/|mailto:)/i);
+      }
+    }
   });
 
   it('an empty or blank description is no description', () => {
     expect(prefillDescription(null)).toBeNull();
     expect(prefillDescription('   ')).toBeNull();
+  });
+});
+
+describe('a private team the user is in (E21, AC-17)', () => {
+  const sec = (query: string) =>
+    openLink(new ComposerApp({ privateTeam: true }), `/team/SEC/new?${query}`);
+
+  it('an assignee who exists but is not in the team reads like an unknown name', async () => {
+    // BOB is a workspace member but not in SEC; "nobody" does not exist.
+    await sec('title=x&assignee=bob');
+    expect(composer()?.querySelector('input[aria-label="Issue title"]')).not.toBeNull();
+    const hidden = note();
+    expect(hidden).toBe('Not applied from the link: assignee "bob".');
+    const assigneePill = [...(composer()?.querySelectorAll('button') ?? [])].find((b) =>
+      b.textContent?.startsWith('Assignee:'),
+    );
+    expect(assigneePill?.textContent).not.toContain('Bob');
+  });
+
+  it('gives the same full note for an unknown name, apart from the name itself', async () => {
+    await sec('title=x&assignee=nobody');
+    expect(note()).toBe('Not applied from the link: assignee "nobody".');
+  });
+
+  it('a member of the team is applied', async () => {
+    await sec('title=x&assignee=ada');
+    expect(note()).toBeUndefined();
+  });
+});
+
+describe('the team key and the address', () => {
+  it('/team/eng/new and /team/ENG/new open the same team and the same page underneath', async () => {
+    const lower = await openLink(new ComposerApp(), '/team/eng/new?title=x');
+    const pathLower = lower.path();
+    expect(titleInput().value).toBe('x');
+    mounted?.unmount();
+    mounted = undefined;
+    document.body.innerHTML = '';
+    const upper = await openLink(new ComposerApp(), '/team/ENG/new?title=x');
+    expect(upper.path()).toBe(pathLower);
+    expect(pathLower).toBe('/team/ENG/issues');
+  });
+
+  it('a key the replica does not hold falls back to the home page, with the note', async () => {
+    const m = await openLink(new ComposerApp(), '/team/ZZZ/new?title=x');
+    expect(m.path()).toBe('/');
+    expect(note()).toBe('Not applied from the link: team "ZZZ".');
+  });
+});
+
+describe('limits (plan choices)', () => {
+  it('a link with thousands of labels opens at once with a short note', async () => {
+    const labels = Array.from({ length: 20_000 }, (_, i) => `x${String(i)}`).join(',');
+    await openLink(new ComposerApp(), `/new?title=x&labels=${labels}`);
+    const text = note() ?? '';
+    expect(text.startsWith('Not applied from the link: label "x0", label "x1"')).toBe(true);
+    expect(text).toMatch(/ and \d+ more\.$/);
+    expect(text.length).toBeLessThan(400);
   });
 });
 
