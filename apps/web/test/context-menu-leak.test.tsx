@@ -103,21 +103,63 @@ describe('a target that leaves the replica (AC-34, E32)', () => {
 
   it('keeps nothing: a later right-click where the item was opens the browser menu', async () => {
     const { widgets } = await setup();
-    const stale = el('w1') as HTMLElement;
-    fire(stale);
+    fire(el('w1') as HTMLElement);
     await inAct(() => undefined);
     await inAct(() => {
       runInAction(() => {
         widgets.delete('w1');
       });
     });
-    // A node the page still holds (a stale reference) resolves to nothing in the replica.
-    document.body.append(stale);
-    const event = fire(stale);
+    // Nothing of w1 is left in the page, the menu or its label before the next right-click either.
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    // The page draws an element for the id again, with no text of its own (a reused row, a stale
+    // render). The old node is not put back: it still carries the name as its own text, and that
+    // would make the page, not the host, the source of the name. Whatever shows SECRET now is ours.
+    const reborn = document.createElement('li');
+    Object.entries(widgetProps('w1')).forEach(([k, v]) => {
+      reborn.setAttribute(k, v);
+    });
+    reborn.tabIndex = 0;
+    document.body.append(reborn);
+    const event = fire(reborn);
     await inAct(() => undefined);
     expect(event.defaultPrevented).toBe(false);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
+    expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  it('puts focus on a list that stays when the list itself goes in the same update', async () => {
+    const widgets = replica([['w1', SECRET]]);
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(widgets));
+    function Gate() {
+      const shown = useObserved(useCallback(() => widgets.has('w1'), []));
+      return shown ? (
+        <section role="list">
+          <div role="listitem" {...widgetProps('w1')} tabIndex={0}>
+            {widgets.get('w1')}
+          </div>
+        </section>
+      ) : null;
+    }
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open', { title: 'Open item' }))],
+      children: <Gate />,
+    });
+    fire(el('w1') as HTMLElement);
+    await inAct(() => undefined);
+    await inAct(() => {
+      runInAction(() => {
+        widgets.delete('w1');
+      });
+    });
+    expect(el('w1')).toBeNull();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.getElementById('main'));
+    expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
   it('runs nothing when a command is chosen as its target goes, and nothing for another item', async () => {

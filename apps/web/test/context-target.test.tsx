@@ -414,12 +414,20 @@ describe('the mounted menu', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it('right-click moves the roving focus to the item and Esc returns it there', async () => {
+  // SPEC-022 §3.11 rule 1: right-click moves the roving focus to the item (so the menu has
+  // somewhere to return it), then the menu takes focus as any menu does (Radix's FocusScope focuses
+  // the content on mount, react-menu 2.2.1), and Esc gives focus back to the item. Radix is not
+  // told to keep focus on the item: arrow keys and type-ahead need it inside the menu.
+  it('right-click moves the roving focus to the item, the menu then holds it, and Esc returns it there', async () => {
     await open();
     item('w2').focus();
     fire(item('w1'));
-    await inAct(() => undefined);
+    // Synchronously, before React renders the menu: the claim moved focus from w2 to w1.
     expect(document.activeElement).toBe(item('w1'));
+    await inAct(() => undefined);
+    const menu = document.querySelector<HTMLElement>('[role="menu"]');
+    expect(menu).not.toBeNull();
+    expect(menu?.contains(document.activeElement)).toBe(true);
     await inAct(() => {
       document.activeElement?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
@@ -427,6 +435,21 @@ describe('the mounted menu', () => {
     });
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(item('w1'));
+  });
+
+  it('opened from the keyboard, the first item holds focus and Esc returns it to the item', async () => {
+    await open();
+    item('w2').focus();
+    fire(item('w2'), null);
+    await inAct(() => undefined);
+    expect(document.activeElement).toBe(document.querySelector('[role="menuitem"]'));
+    await inAct(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(item('w2'));
   });
 
   it('opens from the keyboard event of the focused item (Menu key, Shift+F10) with one menu per key', async () => {
@@ -478,6 +501,8 @@ describe('the mounted menu', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.body.textContent).not.toContain('Open widget');
     expect(document.activeElement).not.toBe(document.body);
+    // The fixture keeps w1's element in the page (no list drew it), so it must not get focus back.
+    expect(document.activeElement).not.toBe(item('w1'));
     expect(document.activeElement).toBe(document.getElementById('main'));
   });
 

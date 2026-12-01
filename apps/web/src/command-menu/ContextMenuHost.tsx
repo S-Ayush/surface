@@ -5,7 +5,7 @@
 // comes from `contextMenuCommands`, and a choice runs through the same `execute` as `Mod+K`.
 import { PointMenu, toast } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
 import {
   countCommands,
@@ -74,10 +74,28 @@ const closedMenus = new WeakMap<OpenMenu, boolean>();
 const LIST_ROLES =
   '[role="treegrid"], [role="grid"], [role="listbox"], [role="list"], [role="tree"], nav';
 
-/** Whether focus is ours to move: nothing focused, or inside the menu we are closing. */
-function focusIsFree(menuId: string): boolean {
+/**
+ * Whether focus is ours to move: nothing focused, or inside the menu we are closing, or (only when
+ * the item is gone) on the item itself or inside it, since that element leaves the page with it.
+ */
+function focusIsFree(menuId: string, goneItem: HTMLElement | null): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || inMenu(active, menuId);
+  return (
+    active === null ||
+    active === document.body ||
+    inMenu(active, menuId) ||
+    (goneItem !== null && goneItem.contains(active))
+  );
+}
+
+/** The first of the list, else `<main>`, that is in the page and takes focus. */
+function focusFallback(open: OpenMenu): boolean {
+  for (const candidate of [open.fallback, document.getElementById('main')]) {
+    if (candidate === null || !candidate.isConnected) continue;
+    candidate.focus({ preventScroll: true });
+    if (document.activeElement === candidate) return true;
+  }
+  return false;
 }
 
 /**
@@ -94,14 +112,21 @@ function inMenu(element: Element, menuId: string): boolean {
  * checked, not the element); else to its list, else to `<main>`. Never leaves it on `<body>`.
  * Returns true only when focus is on the same item again: a command that acts on the focused item
  * (`issue:rename`) may run only then.
+ *
+ * `gone`: the replica no longer holds the item (E32). Its element may still be in the page for
+ * now, because the list that draws it re-renders in a later commit than this subscription; focus
+ * put on it would be lost to `<body>` when that commit removes it. So focus goes to the list or
+ * `<main>`, which stay.
  */
 export function returnFocus(
   open: OpenMenu,
   targets: ContextTargetRegistry,
   menuId: string,
+  gone = false,
 ): boolean {
   const { origin } = open;
   const sameItem =
+    !gone &&
     origin !== null &&
     origin.isConnected &&
     (() => {
@@ -112,16 +137,14 @@ export function returnFocus(
         targets.idOf(located) === open.request.id
       );
     })();
-  if (!focusIsFree(menuId)) return sameItem && document.activeElement === origin;
+  if (!focusIsFree(menuId, gone ? origin : null)) {
+    return sameItem && document.activeElement === origin;
+  }
   if (sameItem) {
     origin.focus({ preventScroll: true });
     if (document.activeElement === origin) return true;
   }
-  for (const candidate of [open.fallback, document.getElementById('main')]) {
-    if (candidate === null || !candidate.isConnected) continue;
-    candidate.focus({ preventScroll: true });
-    if (document.activeElement === candidate) return false;
-  }
+  focusFallback(open);
   return false;
 }
 
@@ -164,17 +187,40 @@ export function ContextMenuHost({
   // Recomputed when the replica changes: a removed target, a role change, a renamed item.
   const live = useReactive(compute, sameLive);
 
+  /** The last menu that closed because its item left the replica: the commit check below reads it. */
+  const [goneMenu, setGoneMenu] = useState<OpenMenu | null>(null);
+
+  const targetPresent = useCallback(
+    (request: Omit<OpenRequest, 'target'>): boolean => {
+      const entry = targets.get(request.type);
+      return entry !== undefined && describeTarget(entry, request.id, env) !== null;
+    },
+    [targets, env],
+  );
+
   const closeMenu = useCallback(
     (current: OpenMenu): boolean => {
       const done = closedMenus.get(current);
       if (done !== undefined) return done;
       setOpen((now) => (now === current ? null : now));
-      const onItem = returnFocus(current, targets, menuId);
+      // Whatever closed it (Esc, a choice, the replica), a gone item never gets focus back.
+      const gone = !targetPresent(current.request);
+      const onItem = returnFocus(current, targets, menuId, gone);
+      if (gone) setGoneMenu(current);
       closedMenus.set(current, onItem);
       return onItem;
     },
-    [targets, menuId],
+    [targets, menuId, targetPresent],
   );
+
+  // E32, second half: the list may drop its row, or the whole list, in the same commit that
+  // unmounts this menu, after focus already moved. If that left focus on `<body>`, move it to what
+  // is still there. Runs only after a gone-target close, and never takes focus from an element.
+  useLayoutEffect(() => {
+    if (goneMenu === null || open !== null) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) focusFallback(goneMenu);
+  }, [goneMenu, open]);
 
   // E32: the target left the replica (or no command is left): drop the menu and move focus. A
   // subscription, not an effect that sets state: it also fires at once if the target is already

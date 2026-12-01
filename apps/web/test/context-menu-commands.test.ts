@@ -240,7 +240,7 @@ describe('operations declared for team, for global, and for neither', () => {
     kind: 'mutation',
     destructive: false,
     description: 'A context menu test fixture.',
-    keywords: ['fixture'],
+    keywords: ['fixture one', 'fixture two'],
     input: z.object({}),
     output: z.object({}),
     permission: (p: { any: () => boolean }) => p.any(),
@@ -251,7 +251,8 @@ describe('operations declared for team, for global, and for neither', () => {
       ...base,
       name,
       domain: 'debug',
-      summary: name,
+      // definitionChecks: a summary starts with a capital letter, so the name cannot be it.
+      summary: `Fixture for ${name}`,
       ui: { title: name, icon: 'plus', contexts, shortcut: null },
     });
   const registry = createRegistry([
