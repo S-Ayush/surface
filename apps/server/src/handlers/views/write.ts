@@ -142,12 +142,17 @@ export async function teamStillVisible(
 }
 
 /**
- * Whether the actor sees `row` now, from facts read fresh and without a lock (an ordinary read:
- * the answer only picks which error to return, and no write may rest on it). The executor's actor
- * and `viewVisibleSql` use groups built before the call, so a view that moved into a private team
- * the caller has just left would otherwise answer `CONFLICT` instead of "not found". A team in
- * `locked` is already held; any other is read without a lock (never lock a team after the view
- * row, SPEC-011 §4.8). A personal view is its owner's alone, and never a limited key's.
+ * Whether the actor sees `row` now, from facts read fresh (the actor's groups and `viewVisibleSql`
+ * were built before the call). Two cases, and they differ:
+ * - A team in `locked` (the view's team as the executor resolved it, or the team it moves to) is
+ *   held `FOR SHARE`, so the membership read here is exact until the call ends. For a view still in
+ *   such a team (and for a workspace or personal view, which depend only on the locked row) this
+ *   check IS what allows the write.
+ * - Any other team is read without a lock (never lock a team after the view row, SPEC-011 §4.8).
+ *   Then the view has moved since the executor resolved it, `view.update` answers `CONFLICT` next
+ *   whatever this returns, and the read only decides which error: "not found" for a caller who can't
+ *   see the team now, `CONFLICT` for one who can. No write ever follows from an unlocked read.
+ * A personal view is its owner's alone, and never a limited key's.
  */
 export async function viewVisibleNow(
   ctx: Pick<HandlerContext, 'tx' | 'actor'>,

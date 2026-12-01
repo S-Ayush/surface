@@ -31,9 +31,14 @@ function compactTokens(op: AnyOperation): number {
 describe('compact schema token budget (AC-10)', () => {
   // The registry grows slice by slice; this test covers each new operation automatically.
   it.each(registry.list().map((op) => [op.name, op] as const))(
-    '%s has a compact input schema under its token budget (400; 600 for the four in LARGE_OPERATIONS)',
+    '%s has a compact input schema within its token budget (under 400; up to 600 for the four in LARGE_OPERATIONS)',
     (name, op) => {
-      expect(compactTokens(op)).toBeLessThan(budgetOf(name));
+      // "Up to 600" allows exactly 600 for the four; every other operation stays under 400.
+      if ((LARGE_OPERATIONS as readonly string[]).includes(name)) {
+        expect(compactTokens(op)).toBeLessThanOrEqual(LARGE_TOKEN_BUDGET);
+      } else {
+        expect(compactTokens(op)).toBeLessThan(TOKEN_BUDGET);
+      }
     },
   );
 

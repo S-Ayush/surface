@@ -47,7 +47,7 @@ describe('the built-in operations', () => {
   // This is `pnpm registry:lint` inside `pnpm test`, so CI fails on any problem (§11).
   it('pass every rule against the committed catalog snapshot', () => {
     const snapshot = parseSnapshot(committedSnapshot);
-    expect(lintOperations(ALL_OPERATIONS, { snapshot })).toEqual([]);
+    expect(lintOperations(ALL_OPERATIONS, { snapshot, wholeRegistry: true })).toEqual([]);
   });
 });
 
@@ -549,5 +549,48 @@ describe('rule 4: the checked ids of ADR-0034', () => {
     ).toEqual([
       `${GROUP} is both opaque and checked. A checked id is always looked up: remove it from opaqueIds`,
     ]);
+  });
+});
+
+describe('rule 4: the checked ids on a short list and on the whole registry', () => {
+  const uuid = '0192f0c1-7e5a-7b3c-9d4e-1f2a3b4c5d6e';
+  const real = ALL_OPERATIONS.filter((o) => o.name === 'view.create');
+  const rule4 = (operations: AnyOperation[], options: Parameters<typeof lintOperations>[1]) =>
+    lintOperations(operations, options)
+      .filter((p) => p.rule === 4)
+      .map((p) => p.message);
+
+  it('reports nothing for a short list that lacks the listed operations (the default)', () => {
+    expect(rule4([teamUpdate], {})).toEqual([]);
+    // Only the operations passed in keep their entries.
+    expect(rule4(real, {})).toEqual([]);
+  });
+
+  it('reports a listed operation that is missing when the list is the whole registry', () => {
+    expect(rule4([teamUpdate], { wholeRegistry: true })).toEqual([
+      'CHECKED_ID_OPERATIONS names view.create, but no operation is called that. Remove the entry, or add it with the operation',
+      'CHECKED_ID_OPERATIONS names view.update, but no operation is called that. Remove the entry, or add it with the operation',
+    ]);
+  });
+
+  it('uses a list a test passes as it is, on a short list too', () => {
+    expect(rule4([teamUpdate], { checked: { 'view.create': [] } })).toEqual([
+      'CHECKED_ID_OPERATIONS names view.create, but no operation is called that. Remove the entry, or add it with the operation',
+    ]);
+  });
+
+  it('still fails a raw uuid nobody listed, either way', () => {
+    const raw = {
+      ...teamUpdate,
+      name: 'team.touch',
+      input: z.object({ team: z.uuid() }),
+      examples: [{ team: uuid }],
+      internal: false,
+    } as AnyOperation;
+    for (const options of [{}, { wholeRegistry: true }]) {
+      expect(rule4([raw], options)).toContain(
+        'input team is a raw uuid. Use a reference type, like TeamRef or IssueRef (§4)',
+      );
+    }
   });
 });

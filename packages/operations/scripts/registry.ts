@@ -12,7 +12,7 @@ const SNAPSHOT_PATH = new URL('../catalog.snapshot.json', import.meta.url);
 const command = process.argv[2];
 if (command === 'lint') {
   const snapshot = parseSnapshot(JSON.parse(readFileSync(SNAPSHOT_PATH, 'utf8')));
-  const problems = lintOperations(ALL_OPERATIONS, { snapshot });
+  const problems = lintOperations(ALL_OPERATIONS, { snapshot, wholeRegistry: true });
   for (const p of problems) {
     process.stderr.write(`${p.operation}: rule ${p.rule} (${LINT_RULES[p.rule]}): ${p.message}\n`);
   }

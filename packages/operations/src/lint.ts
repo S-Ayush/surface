@@ -118,6 +118,13 @@ export interface LintOptions {
   readonly lenient?: readonly LenientRefEntry[];
   /** Rule 4's checked ids; tests pass fixtures. Defaults to `CHECKED_ID_OPERATIONS`. */
   readonly checked?: CheckedIds;
+  /**
+   * True when `operations` is the whole registry (`registry:lint`, the `ALL_OPERATIONS` test). Then
+   * every entry of `CHECKED_ID_OPERATIONS` must name an operation in the list. Otherwise (a test
+   * with a few operations) the default list is cut down to the operations passed in. A `checked`
+   * list a test passes is used as it is.
+   */
+  readonly wholeRegistry?: boolean;
 }
 
 /** Every problem with `operations`, in operation order, then rule order. */
@@ -127,6 +134,15 @@ export function lintOperations(
 ): LintProblem[] {
   const problems: LintProblem[] = [];
   const seen = new Set<string>();
+  const checked =
+    options.checked ??
+    (options.wholeRegistry === true
+      ? CHECKED_ID_OPERATIONS
+      : Object.fromEntries(
+          Object.entries(CHECKED_ID_OPERATIONS).filter(([name]) =>
+            operations.some((op) => op.name === name),
+          ),
+        ));
   for (const op of operations) {
     const add = (rule: LintRule, message: string) =>
       problems.push({ rule, operation: String(op.name), message });
@@ -137,13 +153,13 @@ export function lintOperations(
     requiredFields(op, add);
     examplesValidate(op, add);
     optimisticForUi(op, add);
-    referenceTypes(op, add, options.checked ?? CHECKED_ID_OPERATIONS);
+    referenceTypes(op, add, checked);
     destructive(op, add);
     listConventions(op, add);
     secretOutputSessionOnly(op, add);
   }
   problems.push(...lenientRefProblems(operations, options.lenient ?? LENIENT_REF_OPERATIONS));
-  problems.push(...checkedIdProblems(operations, options.checked ?? CHECKED_ID_OPERATIONS));
+  problems.push(...checkedIdProblems(operations, checked));
   if (options.snapshot) problems.push(...breakingChanges(operations, options.snapshot));
   return problems.sort(
     (a, b) =>

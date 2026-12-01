@@ -52,11 +52,12 @@ export default handler(viewUpdate, async (ctx, input) => {
     .from(customViews)
     .where(and(eq(customViews.id, ref.id), viewVisibleSql(ctx.actor)))
     .for('update');
-  // Visibility first, from a fresh read: a caller who has just left the team the view is in now
-  // (it may have moved since the reference was resolved) gets the answer for an unknown view, not
-  // `CONFLICT`. `team.removeMember` takes the team row `FOR NO KEY UPDATE`, which our `FOR SHARE`
-  // conflicts with, so for the teams we locked the membership can't change before this call ends;
-  // another team is read without a lock and only decides which error to return.
+  // Visibility first, from a fresh read (`viewVisibleNow` says which reads are locked). A view
+  // still in a team we locked is checked under that lock, and that check allows the write. A view
+  // that moved into another team is read without a lock, and the comparison below answers
+  // `CONFLICT` for it whatever the read says, so that read only picks the error: "not found" for a
+  // caller who has just left that team. `team.removeMember` takes the team row `FOR NO KEY UPDATE`,
+  // which our `FOR SHARE` conflicts with.
   if (row === undefined || !(await viewVisibleNow(ctx, row, locks))) {
     throw refNotFound('ViewRef', input.view, ['view']);
   }
