@@ -79,6 +79,8 @@ interface Case {
   readonly members?: readonly string[];
   /** Rows the scope lookups find for the actor (teams the actor sees, by id). */
   readonly visibleTeams?: readonly string[];
+  /** Label rows the lookups find for the actor (what the SQL's group and key conditions let through). */
+  readonly labels?: readonly { id: string; teamId: string | null; name: string }[];
 }
 
 const limitedKey = (teamIds: readonly string[]): Actor =>
@@ -110,6 +112,7 @@ async function run(c: Case) {
         .map((t) => pick(t as unknown as Record<string, unknown>));
     }
     if (table === 'custom_views') return [pick(stored)];
+    if (table === 'labels') return (c.labels ?? []).map((l) => pick(l));
     if (table === 'users') {
       // The users that were asked for, as the answer reads its owners.
       const asked = params.flat().filter((p): p is string => typeof p === 'string');
@@ -586,5 +589,187 @@ describe('a caller who left a private team before the lock (S7a review item 1)',
     });
     expect(error?.code).toBe('NOT_FOUND');
     expect(writes).toEqual([]);
+  });
+});
+
+// Item D of the S7a review (2026-12-01): `CONFLICT` must not answer before the access check. The
+// actor's groups were built before the call, so a view that moved into a team the caller has just
+// left would show "changed" instead of "not found". The handler reads the team the view is in now
+// without a lock, before it compares scope and team.
+//
+// Mutations these catch (NOT RUN): (1) put the scope and team comparison before `viewVisibleNow`
+// again (the "left the team" and "personal of someone else" cases answer CONFLICT); (2) skip the
+// key's team limit in `teamStillVisible` (the limited-key case); (3) lock the team the view moved
+// into (the "no lock" case); (4) treat a missing team as visible (the deleted-team case).
+describe('view.update answers like an unknown view before it can answer CONFLICT (review item D)', () => {
+  const moved = { view: { id: VIEW, scope: 'workspace', teamId: null, ownerId: ME } };
+  const intoSec = { scope: 'team', teamId: SEC, syncGroups: [`team:${SEC}`] };
+
+  it('answers NOT_FOUND, with the view the caller sent, when it moved into a private team the caller left', async () => {
+    const left = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: intoSec,
+      refs: moved,
+      members: [],
+      visibleTeams: [SEC],
+    });
+    expect(left.error?.code).toBe('NOT_FOUND');
+    expect(left.error?.message).toContain(VIEW);
+    expect(left.writes).toEqual([]);
+  });
+
+  it('still answers CONFLICT for a member of the team it moved into', async () => {
+    const { error } = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: intoSec,
+      refs: moved,
+      members: [ME],
+      visibleTeams: [SEC],
+    });
+    expect(error?.code).toBe('CONFLICT');
+  });
+
+  it('reads the team it moved into without a lock, and only the first read locks', async () => {
+    const { texts } = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: intoSec,
+      refs: moved,
+      members: [],
+      visibleTeams: [SEC],
+    });
+    expect(texts.filter((t) => /from "teams".* for share$/.test(t))).toHaveLength(0);
+    expect(texts.filter((t) => /from "teams"/.test(t) && !/ for /.test(t))).toHaveLength(1);
+  });
+
+  it('answers NOT_FOUND when the view moved to someone else’s personal view, CONFLICT for the owner', async () => {
+    const theirs = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: { scope: 'personal', teamId: null, ownerId: SAM, syncGroups: [`user:${SAM}`] },
+      refs: moved,
+    });
+    expect(theirs.error?.code).toBe('NOT_FOUND');
+    const mine = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: { scope: 'personal', teamId: null, ownerId: ME, syncGroups: [`user:${ME}`] },
+      refs: moved,
+    });
+    expect(mine.error?.code).toBe('CONFLICT');
+  });
+
+  it('answers NOT_FOUND when the team it moved into is gone, and CONFLICT when it moved to the workspace', async () => {
+    const gone = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: { scope: 'team', teamId: '00000000-0000-4000-8000-0000000000aa' },
+      refs: moved,
+    });
+    expect(gone.error?.code).toBe('NOT_FOUND');
+    const shared = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'x' },
+      stored: { scope: 'workspace', teamId: null },
+      refs: { view: { id: VIEW, scope: 'team', teamId: ENG, ownerId: ME } },
+    });
+    expect(shared.error?.code).toBe('CONFLICT');
+  });
+
+  it('answers NOT_FOUND for a limited key when it moved to a team outside the key’s teams, even a public one', async () => {
+    const { error } = await run({
+      name: 'view.update',
+      actor: limitedKey([ENG]),
+      input: { view: VIEW, name: 'x' },
+      stored: { scope: 'team', teamId: SEC },
+      refs: moved,
+      members: [ME],
+      visibleTeams: [SEC],
+    });
+    expect(error?.code).toBe('NOT_FOUND');
+  });
+});
+
+// ADR-0034 (the user's decision of 2026-12-01, "Add a checked exception (Recommended)"): both
+// operations check both label group fields, and a missing, deleted or hidden group gets one answer.
+// The SQL's group and key conditions are covered on Postgres in view-scope-leak.int.test.ts; here
+// the handler is fed what the lookup returns (nothing, for all three), so these show that each
+// field of each operation is looked up, with the id that is saved, and that the answer carries
+// nothing of the id. Mutations these catch (NOT RUN): (1) leave `subGrouping` out of
+// `viewScopeReferences`; (2) skip `checkScope` in `view.update` when only the display changes;
+// (3) look the group up by a different id than the one saved (the lower-casing case); (4) put the
+// id in the message or the path; (5) answer a limited key differently.
+describe('label group ids are always checked (ADR-0034)', () => {
+  const group = randomUUID();
+  const other = randomUUID();
+  const fields = ['grouping', 'subGrouping'] as const;
+  const operations = ['view.create', 'view.update'] as const;
+  const displayWith = (field: (typeof fields)[number], id: string) => ({
+    ...DEFAULT_VIEW_STATE,
+    // A grouping and sub-grouping must differ, so the other field keeps a plain value.
+    [field]: { labelGroup: id },
+    ...(field === 'grouping' ? { subGrouping: 'assignee' } : {}),
+  });
+  const call = (name: (typeof operations)[number], display: unknown, extra: Partial<Case> = {}) =>
+    run({
+      name,
+      input:
+        name === 'view.create'
+          ? { name: 'x', scope: 'workspace', filters: FILTER, display }
+          : { view: VIEW, display },
+      ...extra,
+    });
+  const shape = (error: SurfaceError | undefined, id: string) =>
+    JSON.stringify({ code: error?.code, message: error?.message, issues: error?.details })
+      .split(id)
+      .join('<id>');
+
+  for (const name of operations) {
+    for (const field of fields) {
+      it(`${name} looks up ${field}.labelGroup, and a missing group gets one fixed NOT_FOUND`, async () => {
+        const visible = await call(name, displayWith(field, group), {
+          labels: [{ id: group, teamId: null, name: 'Group' }],
+        });
+        expect(visible.error).toBeUndefined();
+        const a = await call(name, displayWith(field, group));
+        const b = await call(name, displayWith(field, other));
+        expect(a.error?.code).toBe('NOT_FOUND');
+        expect(JSON.stringify(a.error?.details)).toContain(`display.${field}.labelGroup`);
+        expect(shape(a.error, group)).toBe(shape(b.error, other));
+        expect(JSON.stringify([a.error?.message, a.error?.details])).not.toContain(group);
+        expect(a.writes).toEqual([]);
+      });
+
+      it(`${name} answers a limited key the same for ${field}.labelGroup`, async () => {
+        const full = await call(name, displayWith(field, group));
+        const limited = await call(name, displayWith(field, group), { actor: limitedKey([ENG]) });
+        expect(limited.error?.code).toBe('NOT_FOUND');
+        expect(shape(limited.error, group)).toBe(shape(full.error, group));
+      });
+    }
+  }
+
+  it('looks the group up by the id that is saved, lower-cased, and saves what was sent', async () => {
+    const upper = group.toUpperCase();
+    const { error, writes, texts } = await call('view.create', displayWith('grouping', upper), {
+      labels: [{ id: group, teamId: null, name: 'Group' }],
+    });
+    expect(error).toBeUndefined();
+    expect(texts.some((t) => /from "labels"/.test(t))).toBe(true);
+    expect(writes[0]?.params[0]).toMatchObject({ display: { grouping: { labelGroup: upper } } });
+  });
+
+  it('checks the stored group when view.update moves a view without sending a display', async () => {
+    const stored = { display: displayWith('subGrouping', group), scope: 'workspace', teamId: null };
+    const { error } = await run({
+      name: 'view.update',
+      input: { view: VIEW, scope: 'personal' },
+      stored,
+      refs: { view: { id: VIEW, scope: 'workspace', teamId: null, ownerId: ME } },
+    });
+    expect(error?.code).toBe('NOT_FOUND');
+    expect(JSON.stringify(error?.details)).toContain('display.subGrouping.labelGroup');
   });
 });

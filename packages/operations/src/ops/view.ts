@@ -138,6 +138,9 @@ const ViewColorField = z
 /**
  * Where a view lives, as the caller writes it (SPEC-021 §6): `'workspace'`, `'personal'`, or the
  * team of a team view. The output's `scope` is the plain kind and its `team` the team.
+ * Clarification of 2026-12-01 (SPEC-003 §4, not a user decision): permission checks and handlers
+ * decide which branch was used from the parsed input (`input.scope`), never from whether a
+ * reference was resolved.
  */
 const ViewScopeInput = z.union([z.enum(['workspace', 'personal']), z.object({ team: TeamRef })]);
 

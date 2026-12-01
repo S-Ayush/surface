@@ -27,10 +27,14 @@ const ana = randomUUID(); // member of ENG only
 const root = randomUUID(); // an Admin who is in no team
 let secStatus = '';
 let secLabel = '';
+let secGroup = '';
+let deletedGroup = '';
 
 beforeAll(async () => {
   h = await executorHarness();
   secLabel = randomUUID();
+  secGroup = randomUUID();
+  deletedGroup = randomUUID();
   const client = await h.pool.connect();
   try {
     await client.query('BEGIN');
@@ -52,7 +56,23 @@ beforeAll(async () => {
       color: 'red',
       isGroup: false,
     });
+    await repo.insert('Label', {
+      id: secGroup,
+      teamId: h.teams.sec,
+      name: 'Sec group',
+      color: 'red',
+      isGroup: true,
+    });
+    await repo.insert('Label', {
+      id: deletedGroup,
+      teamId: h.teams.eng,
+      name: 'Gone group',
+      color: 'red',
+      isGroup: true,
+    });
     await repo.flush({});
+    // Plain SQL: a deleted label is a missing row to the lookups (the sync log isn't under test).
+    await client.query('DELETE FROM labels WHERE id = $1', [deletedGroup]);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -349,5 +369,69 @@ describe('a caller who left SEC between resolving the team and taking the lock (
         sam,
       ]);
     }
+  });
+});
+
+// ADR-0034: a label group id of a display is always checked. A hidden group (SEC's), a deleted one
+// and one that never existed give one answer, for both fields of both operations and every kind of
+// caller, a limited key included. Catches: a lookup that skips `subGrouping`, `view.update` that
+// skips the display check, or a group filter missing in `loadScopeLookups` (the hidden case would
+// succeed or differ).
+describe('label group ids of a display (ADR-0034)', () => {
+  const displayWith = (field: 'grouping' | 'subGrouping', id: string) => ({
+    ...DEFAULT_VIEW_STATE,
+    [field]: { labelGroup: id },
+    ...(field === 'grouping' ? { subGrouping: 'assignee' } : {}),
+  });
+  const strip = (answer: Record<string, unknown>, id: string) =>
+    JSON.stringify(answer, (k, v: unknown) => (k === 'correlationId' ? undefined : v))
+      .split(id)
+      .join('<id>');
+  for (const [who, make] of Object.entries(callers)) {
+    for (const field of ['grouping', 'subGrouping'] as const) {
+      it(`answers hidden, deleted and made-up groups the same on create and update: ${who} ${field}`, async () => {
+        const limited = who === 'limitedKey';
+        const made = await run(
+          'view.create',
+          created('g', limited ? { team: 'ENG' } : 'personal'),
+          limited ? callers.member() : make(),
+        );
+        const viewId = (made['result'] as { id: string } | undefined)?.id;
+        const ids = [secGroup, deletedGroup, randomUUID()];
+        const sends = {
+          create: (id: string) =>
+            run(
+              'view.create',
+              {
+                ...created('g', who === 'limitedKey' ? { team: 'ENG' } : 'workspace'),
+                display: displayWith(field, id),
+              },
+              make(),
+            ),
+          update: (id: string) =>
+            run('view.update', { view: viewId, display: displayWith(field, id) }, make()),
+        };
+        for (const [op, send] of Object.entries(sends)) {
+          // (A limited key updates a team view a member made; it can't hold a personal one.)
+          if (op === 'update' && viewId === undefined) continue;
+          const answers = [];
+          for (const id of ids) answers.push(await send(id));
+          const shapes = answers.map((a, i) => strip(a, ids[i] ?? ''));
+          expect(answers[0]?.['ok'], `${op} ${who}`).toBe(false);
+          expect(shapes[1]).toBe(shapes[0]);
+          expect(shapes[2]).toBe(shapes[0]);
+          expect(shapes[0]).not.toContain('Sec group');
+        }
+      });
+    }
+  }
+
+  it('lets a member of SEC use SEC’s group, so the refusal is about visibility', async () => {
+    const answer = await run(
+      'view.create',
+      { ...created('sg', { team: 'SEC' }), display: displayWith('grouping', secGroup) },
+      samActor(),
+    );
+    expect(answer['ok']).toBe(true);
   });
 });

@@ -116,6 +116,8 @@ export interface LintOptions {
   readonly snapshot?: CatalogSnapshot;
   /** Rule 9's list; tests pass fixtures. Defaults to `LENIENT_REF_OPERATIONS`. */
   readonly lenient?: readonly LenientRefEntry[];
+  /** Rule 4's checked ids; tests pass fixtures. Defaults to `CHECKED_ID_OPERATIONS`. */
+  readonly checked?: CheckedIds;
 }
 
 /** Every problem with `operations`, in operation order, then rule order. */
@@ -135,12 +137,13 @@ export function lintOperations(
     requiredFields(op, add);
     examplesValidate(op, add);
     optimisticForUi(op, add);
-    referenceTypes(op, add);
+    referenceTypes(op, add, options.checked ?? CHECKED_ID_OPERATIONS);
     destructive(op, add);
     listConventions(op, add);
     secretOutputSessionOnly(op, add);
   }
   problems.push(...lenientRefProblems(operations, options.lenient ?? LENIENT_REF_OPERATIONS));
+  problems.push(...checkedIdProblems(operations, options.checked ?? CHECKED_ID_OPERATIONS));
   if (options.snapshot) problems.push(...breakingChanges(operations, options.snapshot));
   return problems.sort(
     (a, b) =>
@@ -204,7 +207,7 @@ export const OPAQUE_ID_OPERATIONS: readonly string[] = ['draft.save', 'draft.dis
  * client-generated id, E7), internal ops, which only tests call, and `systemOnly` ops, which
  * only jobs call (SPEC-003 §11).
  */
-function referenceTypes(op: AnyOperation, add: Add): void {
+function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
   if (!isPublicOperation(op)) return;
   const ownId = verbOf(op).startsWith('create') ? 'id' : undefined;
   // ADR-0025: only reviewed operations may skip resolution. Listing one more is a decision.
@@ -216,9 +219,10 @@ function referenceTypes(op: AnyOperation, add: Add): void {
     return;
   }
   const opaque = new Set(op.opaqueIds ?? []);
+  const listed = new Set(Object.hasOwn(checked, op.name) ? checked[op.name] : []);
   const paths = rawUuidPaths(toJsonSchema(op.input, 'input'));
   for (const path of paths) {
-    if (path === ownId || opaque.has(path)) continue;
+    if (path === ownId || opaque.has(path) || listed.has(path)) continue;
     add(4, `input ${path} is a raw uuid. Use a reference type, like TeamRef or IssueRef (§4)`);
   }
   // SPEC-012 D23: the exemption names real uuid paths only, so a stale entry can't hide a new one.
@@ -227,6 +231,91 @@ function referenceTypes(op: AnyOperation, add: Add): void {
       add(4, `opaqueIds names ${path}, which is not a uuid in the input. Remove it`);
     }
   }
+}
+
+/**
+ * ADR-0034 (the user's decision of 2026-12-01, "Add a checked exception"): the only operations
+ * that may take a raw label group id, and the exact paths. A different exception from
+ * `OPAQUE_ID_OPERATIONS`: an opaque id is never looked up, a checked id must **always** be checked
+ * for visibility by the handler, and a missing, deleted and hidden group give one answer. The ADR
+ * names four operations; each slice adds its own entry when it registers the operation
+ * (`view.create` and `view.update` now, S8 `view.setDefaultDisplay`, S5 `viewPreference.set`).
+ * Any other operation or path needs a new ADR.
+ */
+export const CHECKED_ID_ADR_OPERATIONS: readonly string[] = [
+  'view.create',
+  'view.update',
+  'view.setDefaultDisplay',
+  'viewPreference.set',
+];
+/** The two fields ADR-0034 allows, as the input path of a `display` field. */
+export const CHECKED_ID_ADR_PATHS: readonly string[] = [
+  'display.grouping.labelGroup',
+  'display.subGrouping.labelGroup',
+];
+
+export type CheckedIds = Readonly<Record<string, readonly string[]>>;
+
+/** The operations that hold a raw id today, with each exact path (kept in step with the handlers' checks). */
+export const CHECKED_ID_OPERATIONS: CheckedIds = {
+  'view.create': ['display.grouping.labelGroup', 'display.subGrouping.labelGroup'],
+  'view.update': ['display.grouping.labelGroup', 'display.subGrouping.labelGroup'],
+};
+
+/**
+ * Rule 4 for the checked ids (ADR-0034), both ways and pure so tests can feed fixtures: an entry
+ * names an operation of the ADR's four that exists, lists only the ADR's two paths, and each path
+ * is a raw uuid in that operation's input; a path can't also be an `opaqueIds` entry; and an
+ * operation not listed can't use the exception (its raw ids are found by `referenceTypes`).
+ */
+export function checkedIdProblems(
+  operations: readonly AnyOperation[],
+  entries: CheckedIds,
+): LintProblem[] {
+  const problems: LintProblem[] = [];
+  const add = (operation: string, message: string) =>
+    problems.push({ rule: 4, operation, message });
+  for (const [name, listed] of Object.entries(entries)) {
+    if (!CHECKED_ID_ADR_OPERATIONS.includes(name)) {
+      add(
+        name,
+        `CHECKED_ID_OPERATIONS lists ${name}, which ADR-0034 does not allow. Use reference types, or record a new ADR`,
+      );
+    }
+    const op = operations.find((o) => o.name === name);
+    if (op === undefined) {
+      add(
+        name,
+        `CHECKED_ID_OPERATIONS names ${name}, but no operation is called that. Remove the entry, or add it with the operation`,
+      );
+      continue;
+    }
+    const paths = rawUuidPaths(toJsonSchema(op.input, 'input'));
+    const seen = new Set<string>();
+    for (const path of listed) {
+      if (!CHECKED_ID_ADR_PATHS.includes(path)) {
+        add(
+          name,
+          `CHECKED_ID_OPERATIONS lists ${path}, which ADR-0034 does not allow. Use a reference type`,
+        );
+      }
+      if (seen.has(path)) add(name, `CHECKED_ID_OPERATIONS lists ${path} twice. Remove one`);
+      seen.add(path);
+      if (!paths.includes(path)) {
+        add(
+          name,
+          `CHECKED_ID_OPERATIONS names ${path}, which is not a uuid in the input. Remove it`,
+        );
+      }
+      if ((op.opaqueIds ?? []).includes(path)) {
+        add(
+          name,
+          `${path} is both opaque and checked. A checked id is always looked up: remove it from opaqueIds`,
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 // ---------------------------------------------------------------------------------------------

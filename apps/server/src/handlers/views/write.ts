@@ -140,3 +140,36 @@ export async function teamStillVisible(
   if (!team.private) return true;
   return actor.userId !== undefined && (await userSeesTeam(ctx, team, actor.userId));
 }
+
+/**
+ * Whether the actor sees `row` now, from facts read fresh and without a lock (an ordinary read:
+ * the answer only picks which error to return, and no write may rest on it). The executor's actor
+ * and `viewVisibleSql` use groups built before the call, so a view that moved into a private team
+ * the caller has just left would otherwise answer `CONFLICT` instead of "not found". A team in
+ * `locked` is already held; any other is read without a lock (never lock a team after the view
+ * row, SPEC-011 §4.8). A personal view is its owner's alone, and never a limited key's.
+ */
+export async function viewVisibleNow(
+  ctx: Pick<HandlerContext, 'tx' | 'actor'>,
+  row: { scope: string; teamId: string | null; ownerId: string },
+  locked: ReadonlyMap<string, LockedTeam>,
+): Promise<boolean> {
+  const { actor } = ctx;
+  if (actor.kind === 'system') return true;
+  if (row.scope === 'personal') {
+    return (
+      actor.userId !== undefined && actor.userId === row.ownerId && keyTeamLimit(actor) === null
+    );
+  }
+  if (row.teamId === null) return true;
+  const known = locked.get(row.teamId);
+  const [fresh] =
+    known !== undefined
+      ? [known]
+      : await ctx.tx
+          .select({ id: teams.id, key: teams.key, private: teams.private })
+          .from(teams)
+          .where(eq(teams.id, row.teamId))
+          .limit(1);
+  return teamStillVisible(ctx, fresh);
+}

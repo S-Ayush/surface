@@ -23,6 +23,7 @@ import {
   teamStillVisible,
   userSeesTeam,
   VIEW_CHANGED_MESSAGE,
+  viewVisibleNow,
 } from './write.js';
 
 const teamIdOf = (value: unknown): string | null => (typeof value === 'string' ? value : null);
@@ -51,16 +52,16 @@ export default handler(viewUpdate, async (ctx, input) => {
     .from(customViews)
     .where(and(eq(customViews.id, ref.id), viewVisibleSql(ctx.actor)))
     .for('update');
-  if (row === undefined) throw refNotFound('ViewRef', input.view, ['view']);
+  // Visibility first, from a fresh read: a caller who has just left the team the view is in now
+  // (it may have moved since the reference was resolved) gets the answer for an unknown view, not
+  // `CONFLICT`. `team.removeMember` takes the team row `FOR NO KEY UPDATE`, which our `FOR SHARE`
+  // conflicts with, so for the teams we locked the membership can't change before this call ends;
+  // another team is read without a lock and only decides which error to return.
+  if (row === undefined || !(await viewVisibleNow(ctx, row, locks))) {
+    throw refNotFound('ViewRef', input.view, ['view']);
+  }
   if (row.scope !== ref['scope'] || row.teamId !== teamIdOf(ref['teamId'])) {
     throw new SurfaceError('CONFLICT', VIEW_CHANGED_MESSAGE);
-  }
-  // After the lock, a fresh read: someone who left a private team (or whom a key's limit never
-  // allowed) gets the answer for a view or team that never existed, never its id, key or name.
-  // `team.removeMember` takes the team row `FOR NO KEY UPDATE`, which our `FOR SHARE` conflicts
-  // with, so the membership we read now can't change before this call commits.
-  if (row.teamId !== null && !(await teamStillVisible(ctx, locks.get(row.teamId)))) {
-    throw refNotFound('ViewRef', input.view, ['view']);
   }
   const lockedNew = newTeam === undefined ? undefined : locks.get(newTeam.id);
   if (newTeam !== undefined && !(await teamStillVisible(ctx, lockedNew))) {

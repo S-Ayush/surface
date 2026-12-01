@@ -6,6 +6,10 @@ import { ALL_OPERATIONS, connectionOf, defineOperation, listInput } from '../src
 import type { AnyOperation } from '../src/index.js';
 import {
   catalogSnapshot,
+  CHECKED_ID_ADR_OPERATIONS,
+  CHECKED_ID_ADR_PATHS,
+  CHECKED_ID_OPERATIONS,
+  checkedIdProblems,
   LENIENT_REF_OPERATIONS,
   lenientRefProblems,
   lintOperations,
@@ -454,5 +458,96 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 §4 and �
   it('takes rule 9 problems through lintOperations with the list given in options', () => {
     expect(lintOperations([position], { lenient: both })).toEqual([]);
     expect(lintOperations([position], { lenient: [] }).map((p) => p.rule)).toEqual([9, 9]);
+  });
+});
+
+// ADR-0034 (the user's decision of 2026-12-01, "Add a checked exception (Recommended)"): the label
+// group ids of a view display are raw uuids that a handler must always check. NOT RUN (testing
+// pause). Each case names the mistake it catches.
+describe('rule 4: the checked ids of ADR-0034', () => {
+  const GROUP = 'display.grouping.labelGroup';
+  const SUB = 'display.subGrouping.labelGroup';
+  const display = z.object({
+    grouping: z.union([z.enum(['none']), z.strictObject({ labelGroup: z.uuid() })]),
+    subGrouping: z.union([z.enum(['none']), z.strictObject({ labelGroup: z.uuid() })]),
+  });
+  const op = (name: string, input: z.ZodObject = z.object({ display })): AnyOperation => ({
+    ...teamUpdate,
+    name,
+    input,
+    examples: [{}],
+    internal: false,
+  });
+  const rule4 = (operations: AnyOperation[], checked: Record<string, readonly string[]>) =>
+    lintOperations(operations, { checked })
+      .filter((p) => p.rule === 4)
+      .map((p) => p.message);
+
+  it('has the fixed list: view.create and view.update, the two exact paths, inside the ADR’s four operations', () => {
+    expect(CHECKED_ID_OPERATIONS).toEqual({
+      'view.create': [GROUP, SUB],
+      'view.update': [GROUP, SUB],
+    });
+    expect(CHECKED_ID_ADR_OPERATIONS).toEqual([
+      'view.create',
+      'view.update',
+      'view.setDefaultDisplay',
+      'viewPreference.set',
+    ]);
+    expect(CHECKED_ID_ADR_PATHS).toEqual([GROUP, SUB]);
+    // Nothing is opaque and checked at once, and OPAQUE_ID_OPERATIONS is unchanged (ADR-0025).
+    expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard']);
+  });
+
+  it('passes the real view operations with the real list, and finds both paths as raw uuids', () => {
+    const real = ALL_OPERATIONS.filter((o) => o.name === 'view.create' || o.name === 'view.update');
+    expect(real).toHaveLength(2);
+    expect(rule4(real, CHECKED_ID_OPERATIONS)).toEqual([]);
+  });
+
+  it('flags a raw uuid that is not listed (a listed path removed, or a new one added to the input)', () => {
+    expect(rule4([op('view.create')], { 'view.create': [GROUP] })).toEqual([
+      `input ${SUB} is a raw uuid. Use a reference type, like TeamRef or IssueRef (§4)`,
+    ]);
+    expect(rule4([op('view.create')], {})).toHaveLength(2);
+  });
+
+  it('flags an operation outside the ADR’s four that uses the exception, even with real paths', () => {
+    const problems = rule4([op('team.touch')], { 'team.touch': [GROUP, SUB] });
+    expect(problems).toEqual([
+      'CHECKED_ID_OPERATIONS lists team.touch, which ADR-0034 does not allow. Use reference types, or record a new ADR',
+    ]);
+  });
+
+  it('flags a listed operation that does not exist', () => {
+    expect(
+      rule4([op('view.create')], { 'view.create': [GROUP, SUB], 'view.update': [GROUP] }),
+    ).toEqual([
+      'CHECKED_ID_OPERATIONS names view.update, but no operation is called that. Remove the entry, or add it with the operation',
+    ]);
+  });
+
+  it('flags a listed path that is not a raw uuid in that operation, and one the ADR does not allow', () => {
+    const input = z.object({ display: z.object({ grouping: z.enum(['none']) }) });
+    expect(rule4([op('view.create', input)], { 'view.create': [GROUP] })).toEqual([
+      `CHECKED_ID_OPERATIONS names ${GROUP}, which is not a uuid in the input. Remove it`,
+    ]);
+    const other = z.object({ display, note: z.uuid() });
+    const problems = rule4([op('view.create', other)], { 'view.create': [GROUP, SUB, 'note'] });
+    expect(problems).toContain(
+      'CHECKED_ID_OPERATIONS lists note, which ADR-0034 does not allow. Use a reference type',
+    );
+  });
+
+  it('flags a path listed twice and a path that is both opaque and checked', () => {
+    expect(rule4([op('view.create')], { 'view.create': [GROUP, GROUP, SUB] })).toEqual([
+      `CHECKED_ID_OPERATIONS lists ${GROUP} twice. Remove one`,
+    ]);
+    const both = { ...op('view.create'), opaqueIds: [GROUP] };
+    expect(
+      checkedIdProblems([both], { 'view.create': [GROUP, SUB] }).map((p) => p.message),
+    ).toEqual([
+      `${GROUP} is both opaque and checked. A checked id is always looked up: remove it from opaqueIds`,
+    ]);
   });
 });
