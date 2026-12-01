@@ -240,7 +240,7 @@ export interface TestServer {
   views(): Promise<ViewRow[]>;
   /**
    * Seeds one workspace view, one view of the setup's team (SIM) and one personal view per user,
-   * through the repo (the view write operations come in PLAN-021 S7a). Not held: nothing here
+   * through the repo (the sim's view steps write more, PLAN-021 S7a). Not held: nothing here
    * needs a browser.
    */
   seedViews(): Promise<void>;

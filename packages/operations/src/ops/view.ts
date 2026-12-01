@@ -1,6 +1,6 @@
 /**
- * View operations, read side (SPEC-021 §6; PLAN-021 S4): `view.get` and `view.list`. The writes
- * (`view.create`, `.update`, `.delete`, `.setDefaultDisplay`) come in S7a, S7b and S8, in this file.
+ * View operations (SPEC-021 §6): `view.get` and `view.list` (PLAN-021 S4), `view.create` and
+ * `view.update` (S7a). `.delete` and `.setDefaultDisplay` come in S7b and S8, in this file.
  *
  * A view is visible by its scope (SPEC-021 §3.4 item 1, §5.2): a workspace view to everyone, a
  * team view to those who see its team, a personal view to its owner alone. A view the caller
@@ -9,11 +9,23 @@
  * view, its owner's own included (SPEC-021 §5.2, E19). Both are queries: nothing here is
  * `optimistic`.
  */
-import { FilterSchema, TeamRef, ViewRef, ViewStateSchema } from '@surface/domain';
-import { VIEW_MODELS, VIEW_SCOPES } from '@surface/domain/model';
+import {
+  DEFAULT_VIEW_STATE,
+  FilterSchema,
+  isViewColor,
+  isViewIcon,
+  TeamRef,
+  UserRef,
+  ViewRef,
+  ViewStateSchema,
+  type PermissionPredicates,
+  type ResolvedRefs,
+} from '@surface/domain';
+import { customViewGroups, VIEW_MODELS, VIEW_SCOPES } from '@surface/domain/model';
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { connectionOf, listInput } from '../list.js';
+import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
 import { Timestamp } from './shared.js';
 
 /**
@@ -61,7 +73,7 @@ export const viewGet = defineOperation({
   domain: 'view',
   summary: 'Get a custom view',
   description:
-    'Returns one custom view: its name, scope, team, owner, filters, display options and link. Accepts a view id or an exact view name. A view the caller cannot see is reported as not found, the same as one that does not exist. Pass its filters to issue.list to get the view’s issues. For an API key limited to some teams, a view that mentions anything outside those teams (other than workspace labels) has both filters and display set to {hidden: true, reason}: use a key for all teams to read them.',
+    'Returns one custom view: name, scope, team, owner, filters, display options and link. Accepts a view id or an exact name. A view the caller cannot see is not found, like one that does not exist. Pass its filters to issue.list for its issues. A key limited to some teams gets filters and display as {hidden: true, reason} when they mention anything outside its teams (workspace labels excepted).',
   keywords: ['get view', 'saved view', 'custom view', 'view filters'],
   input: z.object({ view: ViewRef }),
   output: ViewSchema,
@@ -87,4 +99,275 @@ export const viewList = defineOperation({
   permission: (p) => p.any(),
   destructive: false,
   examples: [{}, { scope: 'workspace' }, { team: 'ENG' }],
+});
+
+// ---------------------------------------------------------------------------------------------
+// Writes (PLAN-021 S7a)
+
+/** SPEC-021 §3.4 item 6: `owner` on a personal view, or with `scope: 'personal'`. */
+export const VIEW_PERSONAL_OWNER_MESSAGE =
+  'A personal view always belongs to its creator. Make it a shared view first to hand it over.';
+/** SPEC-021 §3.4 item 6, E39: turning a shared view personal. */
+export const VIEW_MAKE_PERSONAL_MESSAGE = "Only the view's owner or an Admin can make it personal.";
+/** SPEC-021 §3.4 item 5. */
+export const viewOwnerMustSeeTeamMessage = (teamKey: string): string =>
+  `The owner must be able to see ${teamKey}. Pick a member of ${teamKey}.`;
+
+const NewViewId = z
+  .uuid({
+    version: 'v7',
+    error: 'Use a UUIDv7 for id, or leave it out and the server makes one',
+  })
+  .optional();
+
+const ViewName = z
+  .string()
+  .trim()
+  .min(1, { error: 'Name must be 1 to 80 characters.' })
+  .max(80, { error: 'Name must be 1 to 80 characters.' });
+const ViewDescription = z
+  .string()
+  .max(255, { error: 'Description can have up to 255 characters.' });
+const ViewIconField = z
+  .string()
+  .refine(isViewIcon, { error: 'Pick an icon from the list, or one emoji.' });
+const ViewColorField = z
+  .string()
+  .refine(isViewColor, { error: 'Pick a preset colour, or a hex colour like #3b82f6.' });
+
+/**
+ * Where a view lives, as the caller writes it (SPEC-021 §6): `'workspace'`, `'personal'`, or the
+ * team of a team view. The output's `scope` is the plain kind and its `team` the team.
+ */
+const ViewScopeInput = z.union([z.enum(['workspace', 'personal']), z.object({ team: TeamRef })]);
+
+/** Text of a store row's field. */
+function text(row: StoreRow | undefined, field: string): string | undefined {
+  const value = row?.[field];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** JSON with sorted keys, to tell whether a write changes a stored filter or display. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+/** The view row as the caller's store shows it, by id or exact name (`ViewRef`). */
+function findView(store: OptimisticStore, ref: string): StoreRow | undefined {
+  return store.get('CustomView', ref);
+}
+
+export const viewCreate = defineOperation({
+  name: 'view.create',
+  kind: 'mutation',
+  domain: 'view',
+  summary: 'Create a custom view',
+  description:
+    'Saves filters and display options as a named view. scope is workspace, personal or {team: ENG}; the caller owns it. filters is a tree of ids that may name only what the caller sees, and, in a shared view, only what everyone in its scope sees. A key limited to some teams can make team views of its teams only, and its answer hides filters and display: read them with view.get.',
+  keywords: ['create view', 'save view', 'new custom view', 'save filter as view'],
+  input: z.object({
+    /** Client-generated UUIDv7 (SPEC-003 §8, E7); generated by the server when absent. */
+    id: NewViewId,
+    name: ViewName,
+    description: ViewDescription.optional(),
+    icon: ViewIconField.nullable().optional(),
+    color: ViewColorField.nullable().optional(),
+    scope: ViewScopeInput,
+    filters: FilterSchema,
+    /** Defaults to the default display options. */
+    display: ViewStateSchema.optional(),
+  }),
+  output: ViewSchema,
+  permission: (p, _refs, input) =>
+    input.scope === 'workspace'
+      ? p.any() && p.allTeamsKey('change workspace views')
+      : input.scope === 'personal'
+        ? p.any() && p.allTeamsKey('use personal views')
+        : p.any(),
+  destructive: false,
+  examples: [
+    {
+      name: 'Urgent bugs',
+      scope: 'personal',
+      filters: { field: 'priority', op: 'eq', value: 1 },
+      display: DEFAULT_VIEW_STATE,
+    },
+  ],
+  optimistic: (store, input) => {
+    // Without an id the server decides; nothing to predict.
+    if (input.id === undefined) return;
+    const me = text(store.get('User', 'me'), 'id');
+    if (me === undefined) return;
+    let teamId: string | null = null;
+    let scope: 'workspace' | 'team' | 'personal';
+    let groups: string[];
+    if (typeof input.scope === 'string') {
+      scope = input.scope;
+      groups = customViewGroups({ scope, teamId: null, ownerId: me });
+    } else {
+      const team = store.get('Team', input.scope.team);
+      const id = text(team, 'id');
+      if (team === undefined || id === undefined) return;
+      scope = 'team';
+      teamId = id;
+      groups = customViewGroups(
+        { scope, teamId, ownerId: me },
+        { id, private: team['private'] === true },
+      );
+    }
+    const at = store.now.toISOString();
+    store.insert('CustomView', {
+      id: input.id,
+      model: 'issue',
+      name: input.name,
+      description: input.description ?? '',
+      icon: input.icon ?? null,
+      color: input.color ?? null,
+      scope,
+      teamId,
+      ownerId: me,
+      creatorId: me,
+      filters: input.filters,
+      display: input.display ?? DEFAULT_VIEW_STATE,
+      groups,
+      createdAt: at,
+      updatedAt: at,
+    });
+  },
+});
+
+/**
+ * Who may call `view.update` before the handler reads the locked row (SPEC-021 §5.2): a personal
+ * view only its owner; a workspace view any user, never a key limited to some teams; a team view
+ * anyone who sees it. The owner-or-Admin rule for making a view personal needs the locked row and
+ * is the handler's (E39).
+ */
+function mayUpdate(
+  p: PermissionPredicates,
+  refs: ResolvedRefs,
+  scope: z.infer<typeof ViewScopeInput> | undefined,
+): boolean {
+  const view = refs['view'];
+  if (view === undefined || !('id' in view)) return false;
+  let allowed: boolean;
+  if (view['scope'] === 'personal') allowed = p.owner(view, 'ownerId');
+  else if (view['scope'] === 'workspace') {
+    allowed = p.any() && p.allTeamsKey('change workspace views');
+  } else allowed = p.any();
+  if (!allowed) return false;
+  if (scope === 'workspace') return p.allTeamsKey('change workspace views');
+  if (scope === 'personal') return p.allTeamsKey('use personal views');
+  return true;
+}
+
+export const viewUpdate = defineOperation({
+  name: 'view.update',
+  kind: 'mutation',
+  domain: 'view',
+  summary: 'Edit a custom view',
+  description:
+    'Changes a view by id or exact name: name, description, icon, color, scope, filters, display or owner. Anyone who sees a shared view can edit it; a personal view only its owner; making a view personal needs its owner or an Admin. owner is for shared views. Changing nothing writes nothing. A key limited to some teams cannot replace or move settings it cannot see.',
+  keywords: ['edit view', 'rename view', 'update view filters', 'change view owner'],
+  input: z.object({
+    view: ViewRef,
+    name: ViewName.optional(),
+    description: ViewDescription.optional(),
+    icon: ViewIconField.nullable().optional(),
+    color: ViewColorField.nullable().optional(),
+    scope: ViewScopeInput.optional(),
+    filters: FilterSchema.optional(),
+    display: ViewStateSchema.optional(),
+    owner: UserRef.optional(),
+  }),
+  output: ViewSchema,
+  permission: (p, refs, input) => mayUpdate(p, refs, input.scope),
+  destructive: false,
+  examples: [{ view: 'Open bugs', name: 'Open bugs this week' }],
+  optimistic: (store, input) => {
+    const row = findView(store, input.view);
+    const id = text(row, 'id');
+    const me = text(store.get('User', 'me'), 'id');
+    if (row === undefined || id === undefined || me === undefined) return;
+    const was = text(row, 'scope');
+    const becomesPersonal = input.scope === 'personal';
+    // The client sees both facts, so it refuses like the server (SPEC-021 §3.4 item 6).
+    if (input.owner !== undefined && (was === 'personal' || becomesPersonal)) {
+      throw new OptimisticRefusal(VIEW_PERSONAL_OWNER_MESSAGE);
+    }
+    const patch: Record<string, unknown> = {};
+    const change = (field: string, value: unknown) => {
+      if (canonicalJson(row[field]) !== canonicalJson(value)) patch[field] = value;
+    };
+    if (input.name !== undefined) change('name', input.name);
+    if (input.description !== undefined) change('description', input.description);
+    if (input.icon !== undefined) change('icon', input.icon);
+    if (input.color !== undefined) change('color', input.color);
+    if (input.filters !== undefined) change('filters', input.filters);
+    if (input.display !== undefined) change('display', input.display);
+
+    let scope = was;
+    let teamId = text(row, 'teamId') ?? null;
+    let ownerId = text(row, 'ownerId');
+    let team: StoreRow | undefined = teamId === null ? undefined : store.get('Team', teamId);
+    if (input.scope !== undefined) {
+      if (typeof input.scope === 'string') {
+        scope = input.scope;
+        teamId = null;
+        team = undefined;
+        if (input.scope === 'personal' && was !== 'personal') {
+          // The view becomes the actor's; only its owner or an Admin may (E39).
+          const role = text(store.get('User', 'me'), 'role');
+          if (ownerId !== me && role !== undefined && role !== 'admin') {
+            throw new OptimisticRefusal(VIEW_MAKE_PERSONAL_MESSAGE);
+          }
+          ownerId = me;
+        }
+      } else {
+        team = store.get('Team', input.scope.team);
+        const next = text(team, 'id');
+        if (team === undefined || next === undefined) return;
+        scope = 'team';
+        teamId = next;
+      }
+    }
+    if (input.owner !== undefined) {
+      const owner = text(store.get('User', input.owner), 'id');
+      if (owner === undefined) return;
+      ownerId = owner;
+    }
+    if (scope === 'team' && team === undefined) return;
+    if (
+      scope === 'team' &&
+      team?.['private'] === true &&
+      teamId !== null &&
+      ownerId !== undefined
+    ) {
+      // A private team's view needs an owner who is a member (SPEC-021 §3.4 item 5); when the
+      // replica can't show it the server decides.
+      if (store.find('TeamMembership', { teamId, userId: ownerId }).length === 0) return;
+    }
+    change('scope', scope);
+    change('teamId', teamId);
+    change('ownerId', ownerId);
+    if (scope === 'workspace' || scope === 'team' || scope === 'personal') {
+      if (ownerId !== undefined) {
+        change(
+          'groups',
+          customViewGroups(
+            { scope, teamId, ownerId },
+            team === undefined || teamId === null
+              ? undefined
+              : { id: teamId, private: team['private'] === true },
+          ),
+        );
+      }
+    }
+    // Nothing differs: the server writes nothing, so no `updatedAt` either.
+    if (Object.keys(patch).length === 0) return;
+    store.patch('CustomView', id, { ...patch, updatedAt: store.now.toISOString() });
+  },
 });

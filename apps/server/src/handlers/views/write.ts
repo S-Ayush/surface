@@ -1,0 +1,123 @@
+/**
+ * What `view.create` and `view.update` share (SPEC-021 §3.4, §4.4; PLAN-021 S7a): the scope check
+ * of a view's settings, the team locks, and the fixed errors. Writes go through `ctx.repo` in the
+ * handlers; nothing here writes.
+ *
+ * Error order, which decides what a caller can learn: a reference that isn't visible is
+ * `NOT_FOUND` (the executor, step 7), then permission (`FORBIDDEN`, step 8), then here: the shape
+ * of the filter (`INVALID_INPUT`, never naming a value), item 1 (`NOT_FOUND`, the same answer for
+ * a hidden and a missing row), item 2 (`INVALID_INPUT`, naming only a team the actor sees).
+ */
+import {
+  FilterError,
+  ISSUE_FILTER_FIELDS,
+  resolveFilter,
+  viewScopeProblems,
+  viewScopeReferences,
+  type Filter,
+  type ViewScope,
+  type ViewState,
+} from '@surface/domain';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { teamMemberships, teams } from '../../db/schema/index.js';
+import type { HandlerContext } from '../../executor/context.js';
+import { SurfaceError } from '../../executor/errors.js';
+import { loadScopeLookups } from './scope-lookups.js';
+
+/** SPEC-021 §3.4 item 6. Wording: see the plan's "As built" for the SPEC-060 template note. */
+export const KEY_HIDDEN_SETTINGS_MESSAGE =
+  "This view's filters and display mention teams, statuses, labels or users this API key can't see, so it can't replace or move them. Change the name, description, icon or color, or use a key for all teams.";
+
+/** A stored filter that can't be read, when a scope change would have to check it. */
+export const STORED_SETTINGS_UNREADABLE_MESSAGE =
+  "This view's saved filters can't be read, so they can't be moved to another scope. Send new filters and display in the same call.";
+
+export const VIEW_CHANGED_MESSAGE = 'This view changed at the same time. Try again.';
+
+/** The one `INVALID_INPUT` for a filter that doesn't fit the issue model. Names no value. */
+function filterInvalid(error: FilterError): SurfaceError {
+  return new SurfaceError('INVALID_INPUT', error.message, {
+    issues: [{ path: ['filters', ...error.path.map(String)], message: error.message }],
+  });
+}
+
+/** Validates a filter against the issue fields (SPEC-021 §4.4 item 1's "shape" half). */
+export function checkFilterShape(ctx: Pick<HandlerContext, 'actor' | 'now'>, filter: Filter): void {
+  try {
+    resolveFilter(filter, ISSUE_FILTER_FIELDS, {
+      now: ctx.now().getTime(),
+      // Only to check that a day duration is well formed; nothing is stored from it.
+      timeZone: 'UTC',
+      me: ctx.actor.userId ?? null,
+    });
+  } catch (error) {
+    if (error instanceof FilterError) throw filterInvalid(error);
+    throw error;
+  }
+}
+
+/**
+ * Items 1 and 2 over `filters` and `display` for `scope`, with what the actor (a key's teams
+ * already cut out) sees. Throws the first problem's code, with every path in `issues`.
+ */
+export async function checkScope(
+  ctx: Pick<HandlerContext, 'tx' | 'actor'>,
+  filters: Filter | null,
+  display: ViewState | null,
+  scope: ViewScope,
+): Promise<void> {
+  const refs = viewScopeReferences(filters, display);
+  const lookups = await loadScopeLookups(ctx.tx, ctx.actor, refs);
+  const problems = viewScopeProblems(filters, display, scope, lookups);
+  const first = problems[0];
+  if (first === undefined) return;
+  throw new SurfaceError(first.code, first.message, {
+    issues: problems.map((p) => ({
+      path: p.path.split(/[.[\]]+/).filter(Boolean),
+      message: p.message,
+    })),
+  });
+}
+
+/** A team as the locks read it. */
+export interface LockedTeam {
+  readonly id: string;
+  readonly key: string;
+  readonly private: boolean;
+}
+
+/**
+ * Takes `FOR SHARE` on the teams a view write touches, in ascending id (SPEC-011 §4.8: a row that
+ * points at a team locks the team first, before the row). The repo reads the view's team
+ * `FOR SHARE` again to compute groups, which is why even an edit that doesn't move the view locks
+ * its team here, before the view row. Returns the rows as locked; one that is gone is missing.
+ */
+export async function lockTeamsShared(
+  ctx: Pick<HandlerContext, 'tx'>,
+  ids: readonly (string | null)[],
+): Promise<Map<string, LockedTeam>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await ctx.tx
+    .select({ id: teams.id, key: teams.key, private: teams.private })
+    .from(teams)
+    .where(inArray(teams.id, wanted))
+    .orderBy(asc(teams.id))
+    .for('share');
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+/** Whether `userId` sees the team: any user sees a public team, a private one only its members. */
+export async function userSeesTeam(
+  ctx: Pick<HandlerContext, 'tx'>,
+  team: LockedTeam,
+  userId: string,
+): Promise<boolean> {
+  if (!team.private) return true;
+  const [row] = await ctx.tx
+    .select({ userId: teamMemberships.userId })
+    .from(teamMemberships)
+    .where(and(eq(teamMemberships.teamId, team.id), eq(teamMemberships.userId, userId)))
+    .limit(1);
+  return row !== undefined;
+}

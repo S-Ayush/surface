@@ -1,9 +1,10 @@
 /**
- * PLAN-021 S4, the sync property suite for views, read side (not held, plans README §6), against
+ * PLAN-021 S4 and S7a, the sync property suite for views (not held, plans README §6), against
  * the real server: every tab shows exactly the views its user may see (workspace, team, and its
  * own personal views, never another user's, an Admin's included) through bootstrap, catch-up and
- * resync under every fault, and each stored view carries the groups its scope names. The view
- * writes join the steps in S7a; the fake hub is not extended to views.
+ * resync under every fault, and each stored view carries the groups its scope names. S7a adds
+ * `view.create` and `view.update` steps, moves between scopes included (the `D` of the old groups
+ * then the `U` of the new ones), from every tab; the fake hub is not extended to views.
  *
  * Mutation to check (NOBODY HAS RUN THIS TEST or shown it fails with the change): in
  * `customViewGroups` (packages/domain/src/model/view-models.ts) make `personal` return
@@ -42,6 +43,11 @@ const example: Case = {
     { t: 'create', tab: 0, item: 0, title: 'Alpha' },
     { t: 'offline', tab: 1, ms: 3_000 },
     { t: 'create', tab: 2, item: 1, title: 'Beta' },
+    { t: 'viewCreate', tab: 0, scope: 2, title: 'Gamma' },
+    { t: 'viewCreate', tab: 1, scope: 0, title: 'Delta' },
+    { t: 'viewUpdate', tab: 2, view: 0, title: 'Épsilon', scope: 1 },
+    { t: 'viewUpdate', tab: 0, view: 1, title: 'Alpha', scope: 2 },
+    { t: 'viewUpdate', tab: 1, view: 0, title: 'Beta', scope: 0 },
     { t: 'wait', ms: 6_000 },
   ],
 };

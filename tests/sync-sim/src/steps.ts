@@ -23,6 +23,8 @@ import {
   debugUnarchive,
   draftDiscard,
   draftSave,
+  viewCreate,
+  viewUpdate,
   issueCreate,
   issueDelete,
   issuePurge,
@@ -139,6 +141,26 @@ export type Step =
    */
   | { readonly t: 'draftSave'; readonly tab: number; readonly key: number; readonly title: string }
   | { readonly t: 'draftDiscard'; readonly tab: number; readonly key: number }
+  /**
+   * `view.create` (PLAN-021 S7a) of a personal, workspace or SIM team view from any tab, and
+   * `view.update` of a view an earlier step created (wrapped around them): a rename, or a move to
+   * another scope, which deletes it for the groups that lose it and writes it for the new ones
+   * (SPEC-021 §5.1). A move to personal by someone but the owner is refused, with the server's
+   * message; every tab and every group must still agree.
+   */
+  | {
+      readonly t: 'viewCreate';
+      readonly tab: number;
+      readonly scope: number;
+      readonly title: string;
+    }
+  | {
+      readonly t: 'viewUpdate';
+      readonly tab: number;
+      readonly view: number;
+      readonly title: string;
+      readonly scope: number | undefined;
+    }
   /**
    * `comment.create` on an issue the tab shows (PLAN-013 S3). With `parent`, a reply to a comment
    * an earlier step created (wrapped around them), on that comment's issue when the tab holds it:
@@ -453,6 +475,20 @@ export function draftCase(): fc.Arbitrary<Case> {
 export function viewCase(): fc.Arbitrary<Case> {
   const step = fc.oneof(
     { weight: 4, arbitrary: fc.record({ t: fc.constant('create'), tab, item, title }) },
+    {
+      weight: 4,
+      arbitrary: fc.record({ t: fc.constant('viewCreate'), tab, scope: index, title }),
+    },
+    {
+      weight: 5,
+      arbitrary: fc.record({
+        t: fc.constant('viewUpdate'),
+        tab,
+        view: index,
+        title,
+        scope: fc.option(index, { nil: undefined, freq: 2 }),
+      }),
+    },
     ...faultSteps.map((arbitrary) => ({ weight: 1, arbitrary })),
   );
   return caseOf(step);
@@ -546,6 +582,12 @@ function uuidV7From(random: Random): string {
   hex[16] = (8 + Math.floor(random() * 4)).toString(16);
   const s = hex.join('');
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+}
+
+/** Personal, workspace, or the SIM team: the three places a view can live (PLAN-021 S7a). */
+function viewScopeOf(index: number): 'personal' | 'workspace' | { readonly team: string } {
+  const at = index % 3;
+  return at === 0 ? 'personal' : at === 1 ? 'workspace' : { team: ISSUE_TEAM };
 }
 
 function labelRef(pick: LabelPick, fixtures: IssueFixtures): string {
@@ -714,6 +756,30 @@ export async function apply(world: World, step: Step, options: RunOptions = {}):
               },
             };
       world.dispatch(target, draftSave, { id: uuidV7From(world.random), ...key, data });
+      return;
+    }
+    case 'viewCreate': {
+      const target = pick(readyTabs(live), step.tab);
+      if (target === undefined) return;
+      const id = uuidV7From(world.random);
+      const input = {
+        id,
+        name: step.title,
+        scope: viewScopeOf(step.scope),
+        filters: { field: 'priority', op: 'eq', value: 1 },
+      };
+      if (world.dispatch(target, viewCreate, input)) world.viewIds.push(id);
+      return;
+    }
+    case 'viewUpdate': {
+      const target = pick(readyTabs(live), step.tab);
+      const view = pick(world.viewIds, step.view);
+      if (target === undefined || view === undefined) return;
+      world.dispatch(target, viewUpdate, {
+        view,
+        name: step.title,
+        ...(step.scope === undefined ? {} : { scope: viewScopeOf(step.scope) }),
+      });
       return;
     }
     case 'commentCreate': {

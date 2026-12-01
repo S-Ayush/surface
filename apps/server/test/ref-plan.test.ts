@@ -16,7 +16,7 @@ import {
 } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { refPlan, RefPlanError, scopeTeamOf } from '../src/executor/refs/resolve.js';
+import { refPlan, RefPlanError, scopeTeamOf, valueAt } from '../src/executor/refs/resolve.js';
 
 function op(input: z.ZodObject) {
   return defineOperation({
@@ -141,6 +141,19 @@ describe('refPlan', () => {
     expect(() => refPlan(op(z.object({ who: z.union([UserRef, z.number()]) })))).toThrow(
       RefPlanError,
     );
+  });
+
+  it('finds a reference inside an object branch of a union, as view.create writes its scope (SPEC-021 §6)', () => {
+    const scope = z.union([z.enum(['workspace', 'personal']), z.object({ team: TeamRef })]);
+    const plan = refPlan(op(z.object({ scope })));
+    expect(plan.map((l) => l.key)).toEqual(['scope.team']);
+    expect(plan[0]?.path).toEqual(['scope', 'team']);
+    // An optional union (view.update) too, beside a reference of its own.
+    const both = refPlan(op(z.object({ user: UserRef, scope: scope.optional() })));
+    expect(both.map((l) => l.key).sort()).toEqual(['scope.team', 'user']);
+    // A branch the input doesn't take holds no value at that path: nothing to resolve.
+    expect(valueAt({ scope: 'workspace' }, ['scope', 'team'])).toBeUndefined();
+    expect(valueAt({ scope: { team: 'ENG' } }, ['scope', 'team'])).toBe('ENG');
   });
 
   it("scopes a status and labels to an issue: the issue's team, not a team named elsewhere (PLAN-011 S4)", () => {

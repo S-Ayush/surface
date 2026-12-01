@@ -43,6 +43,7 @@ export const REF_MODELS = {
   IssueRef: 'Issue',
   CommentRef: 'Comment',
   AttachmentRef: 'Attachment',
+  ViewRef: 'CustomView',
 } as const satisfies Partial<Record<RefType, string>>;
 
 const NOT_FOUND: RefLookup = { status: 'notFound' };
@@ -117,11 +118,29 @@ export function createClientRefResolver(
         case 'CycleRef':
         case 'InitiativeRef':
         case 'DocumentRef':
-        case 'ViewRef':
           return NOT_FOUND;
+        // An id, or an exact name (the server's `lookupView`); the replica holds the views the
+        // user may see, so a view they can't see is not found, as there (PLAN-021 S7a).
+        case 'ViewRef':
+          return view(value);
       }
     },
   };
+
+  function view(value: string): RefLookup {
+    const ref = parseNamedRef(value);
+    if (ref?.by === 'id') return found(byId(REF_MODELS.ViewRef, ref.id));
+    if (ref?.by !== 'name') return NOT_FOUND;
+    // The name matches exactly, case included, as `v.name = $1` does on the server.
+    const matches = rows(REF_MODELS.ViewRef)
+      .filter((row) => row.name === ref.name)
+      .sort((a, b) => compare(a.id, b.id));
+    const [only] = matches;
+    if (only === undefined) return NOT_FOUND;
+    return matches.length === 1
+      ? { status: 'found', entity: only }
+      : { status: 'ambiguous', candidates: matches };
+  }
 
   function team(value: string): RefEntity | undefined {
     const ref = parseTeamRef(value);

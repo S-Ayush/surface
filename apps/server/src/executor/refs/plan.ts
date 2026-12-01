@@ -150,7 +150,22 @@ function collect(
       // Refs inside arrays of objects are left unconsumed, so assertAllConsumed reports them.
       continue;
     }
-    if (inner.type === 'object') collect(inner, here, out, consumed, opName);
+    if (inner.type === 'object') {
+      collect(inner, here, out, consumed, opName);
+      continue;
+    }
+    // A union whose branches are objects (`scope: 'workspace' | {team: TeamRef}`, SPEC-021 §6):
+    // each branch's references are read at their own path, and `valueAt` finds nothing at the
+    // path of a branch the input didn't take (a string, or another object), so that reference
+    // is simply absent. A reference that is itself a union member stays unsupported (below).
+    const branches = inner.anyOf ?? inner.oneOf;
+    if (Array.isArray(branches)) {
+      for (const branch of branches) {
+        if (isSchema(branch) && branch.type === 'object') {
+          collect(branch, here, out, consumed, opName);
+        }
+      }
+    }
   }
 }
 

@@ -57,6 +57,7 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   'status',
   'label',
   'draft',
+  'view',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */

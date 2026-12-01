@@ -83,8 +83,10 @@ import apiKeyListWorkspace from './api-keys/list-workspace.js';
 import apiKeyRevoke from './api-keys/revoke.js';
 import apiSettingsGet from './api-settings/get.js';
 import apiSettingsUpdate from './api-settings/update.js';
+import viewCreate from './views/create.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
+import viewUpdate from './views/update.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -170,4 +172,6 @@ export const HANDLERS: readonly Handler[] = [
   attachmentSetPreview,
   viewGet,
   viewList,
+  viewCreate,
+  viewUpdate,
 ];

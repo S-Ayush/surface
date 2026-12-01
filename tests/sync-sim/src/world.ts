@@ -120,6 +120,8 @@ export class World {
   readonly issueIds: string[] = [];
   /** Ids of every comment a step created (PLAN-013 S3), refused ones included. */
   readonly commentIds: string[] = [];
+  /** Ids of every view a step created (PLAN-021 S7a), refused ones included. */
+  readonly viewIds: string[] = [];
   /** Ids of every attachment a step created (PLAN-014 S4a), refused ones included. */
   readonly attachmentIds: string[] = [];
   readonly #problems: string[] = [];

@@ -161,6 +161,9 @@ describe('the permission of every public operation that is not session-only (SPE
     'team.updateAutomations': 'write',
     'user.updatePreferences': 'write',
     'user.updateProfile': 'write',
+    // SPEC-021 §6 (PLAN-021 S7a): Write; a limited key still can't touch workspace or personal views.
+    'view.create': 'write',
+    'view.update': 'write',
   };
 
   const actual = (op: AnyOperation): string => {

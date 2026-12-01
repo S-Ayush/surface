@@ -15,6 +15,10 @@
 //    only for ids in unreadable data, which the "reads the stored filter" case plants.
 // 5. In `viewOutputs` hide only `filters` (leave `display` as read): the "both together" cases
 //    fail.
+// Write side (view.create, view.update; S7a): 6. in views/create.ts drop `alwaysHide` (the answer
+// and the replay hold the real settings); 7. in views/update.ts skip the `hiddenSettingsOf` check
+// (the key replaces settings it can't read); 8. in `viewConditions` allow personal views for a
+// key (the personal cases fail). The lock order is checked on SQL in view-handlers.test.ts.
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_VIEW_STATE, type Actor } from '@surface/domain';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -26,6 +30,12 @@ import { executorHarness, testExecutor, type ExecutorHarness } from './executor.
 import { actorFor } from './helpers.js';
 
 let h: ExecutorHarness;
+let execWith: (
+  name: string,
+  input: unknown,
+  actor: Actor,
+  options: { clientMutationId?: string },
+) => Promise<Record<string, unknown>>;
 let run: (
   name: string,
   input: unknown,
@@ -221,6 +231,11 @@ beforeAll(async () => {
     tx.release();
   }
   const { executor } = testExecutor(h.pool);
+  execWith = async (name, input, actor, options) =>
+    JSON.parse(JSON.stringify(await executor.execute(name, input, actor, options))) as Record<
+      string,
+      unknown
+    >;
   run = async (name, input, actor, fields) => {
     const result = await executor.execute(name, input, actor, fields ? { fields } : {});
     return JSON.parse(JSON.stringify(result)) as Record<string, unknown>;
@@ -347,5 +362,132 @@ describe('a key limited to ENG reads a view and its name, and settings only when
       cursor = info.endCursor;
     }
     expect(all.sort()).toEqual(cases.map((c) => c.name).sort());
+  });
+});
+
+const errorOf = (answer: Record<string, unknown>): { code: string; message: string } => {
+  const error = answer['error'];
+  if (typeof error !== 'object' || error === null) throw new Error(JSON.stringify(answer));
+  return error as { code: string; message: string };
+};
+const scrub = (value: unknown): string =>
+  JSON.stringify(value, (k, v: unknown) => (k === 'correlationId' ? undefined : v));
+
+describe('a key limited to ENG writes views (view.create, view.update; S7a)', () => {
+  const eng = () => key([h.teams.eng]);
+
+  it('creates an ENG team view and is answered with the hidden marker, never the settings', async () => {
+    const id = randomUUID();
+    const answer = await run(
+      'view.create',
+      { id, name: 'Key made', scope: { team: 'ENG' }, filters: cond('team', [h.teams.eng]) },
+      eng(),
+    );
+    expect(answer['ok']).toBe(true);
+    expect(resultOf(answer)['filters']).toEqual(HIDDEN);
+    expect(resultOf(answer)['display']).toEqual(HIDDEN);
+    // The view holds the real settings: a session reads them.
+    const read = resultOf(await run('view.get', { view: id }, session()));
+    expect(read['filters']).toEqual(cond('team', [h.teams.eng]));
+  });
+
+  it('answers a replay of a write with the marker, so a stored answer never holds settings', async () => {
+    const id = randomUUID();
+    const input = { id, name: 'Replay', scope: { team: 'ENG' }, filters: cond('priority', '1') };
+    const first = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
+    const again = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
+    expect(scrub(again)).toEqual(scrub(first));
+    expect(resultOf(again)['filters']).toEqual(HIDDEN);
+  });
+
+  it('refuses a workspace view and a personal view', async () => {
+    for (const scope of ['workspace', 'personal']) {
+      const answer = await run(
+        'view.create',
+        { name: 'x', scope, filters: cond('priority', '1') },
+        eng(),
+      );
+      expect(errorOf(answer).code, scope).toBe('FORBIDDEN');
+    }
+    const none = await run(
+      'view.create',
+      { name: 'x', scope: 'workspace', filters: cond('priority', '1') },
+      key([]),
+    );
+    expect(errorOf(none).code).toBe('FORBIDDEN');
+  });
+
+  it('answers a team it cannot see like one that does not exist', async () => {
+    const filters = cond('priority', '1');
+    const hidden = await run('view.create', { name: 'x', scope: { team: 'SEC' }, filters }, eng());
+    const missing = await run(
+      'view.create',
+      { name: 'x', scope: { team: 'NOPE' }, filters },
+      eng(),
+    );
+    expect(errorOf(hidden).code).toBe('NOT_FOUND');
+    expect(errorOf(missing).code).toBe('NOT_FOUND');
+  });
+
+  it('answers a filter naming a team it cannot see like one naming nothing', async () => {
+    const make = (team: string) =>
+      run(
+        'view.create',
+        { name: 'x', scope: { team: 'ENG' }, filters: cond('team', [team]) },
+        eng(),
+      );
+    const hidden = await make(h.teams.sec);
+    const missing = await make(randomUUID());
+    expect(errorOf(hidden).code).toBe('NOT_FOUND');
+    expect(scrub(hidden)).toEqual(scrub(missing));
+  });
+
+  it('refuses to edit a workspace view, and cannot see a personal view at all', async () => {
+    const edit = await run('view.update', { view: ids['plain'], name: 'renamed' }, eng());
+    expect(errorOf(edit).code).toBe('FORBIDDEN');
+    const personalId = randomUUID();
+    const made = await run(
+      'view.create',
+      { id: personalId, name: 'Mine', scope: 'personal', filters: cond('priority', '1') },
+      session(),
+    );
+    expect(made['ok']).toBe(true);
+    for (const [name, input] of [
+      ['view.get', { view: personalId }],
+      ['view.update', { view: personalId, name: 'taken' }],
+    ] as const) {
+      expect(errorOf(await run(name, input, eng())).code, name).toBe('NOT_FOUND');
+    }
+    const listed = resultOf(await run('view.list', { limit: 100 }, eng()))['nodes'] as {
+      id: string;
+    }[];
+    expect(listed.map((n) => n.id)).not.toContain(personalId);
+  });
+
+  it('renames a team view whose settings it cannot see, but cannot replace or move them', async () => {
+    const id = randomUUID();
+    const made = await run(
+      'view.create',
+      { id, name: 'Eng view', scope: { team: 'ENG' }, filters: cond('priority', '1') },
+      session(),
+    );
+    expect(made['ok']).toBe(true);
+    // Settings the key cannot read, as when a label is later moved into a hidden team.
+    await h.pool.query(`UPDATE custom_views SET filters = $2::jsonb WHERE id = $1`, [
+      id,
+      JSON.stringify(cond('team', [h.teams.sec])),
+    ]);
+    const rename = await run('view.update', { view: id, name: 'Renamed' }, eng());
+    expect(rename['ok']).toBe(true);
+    expect(resultOf(rename)['filters']).toEqual(HIDDEN);
+    const replace = await run('view.update', { view: id, filters: cond('priority', '2') }, eng());
+    const other = await run('view.update', { view: id, display: DEFAULT_VIEW_STATE }, eng());
+    expect(errorOf(replace).code).toBe('FORBIDDEN');
+    expect(scrub(replace)).toEqual(scrub(other));
+    const stored = await h.pool.query<{ filters: unknown }>(
+      'SELECT filters FROM custom_views WHERE id = $1',
+      [id],
+    );
+    expect(stored.rows[0]?.filters).toEqual(cond('team', [h.teams.sec]));
   });
 });
