@@ -15,7 +15,7 @@
  *   bring it back. `meta.lastSyncId` only moves forward.
  */
 import type { ModelRow } from '@surface/domain/model';
-import type { SyncGroup } from '@surface/sync-protocol';
+import type { SkippedResult, SyncGroup } from '@surface/sync-protocol';
 
 export interface StoredMeta {
   readonly schemaHash: string;
@@ -243,6 +243,18 @@ export interface PendingRecord {
   readonly at: string;
   /** Set once the server committed it: confirmed when the replica reaches this id. */
   readonly lastSyncId?: number;
+  /**
+   * What the server left out (SPEC-022 §6.2 item 4), stored with `lastSyncId` for an operation
+   * that declares `skips`. Private: it can describe issues the user may later lose sight of, so
+   * it is never logged or shown, and goes with the record. Optional: older records have none.
+   */
+  readonly skipped?: readonly SkippedResult[];
+  /**
+   * The ack came before the result and the replica held the commit (PLAN-022 S6). The server
+   * applied it, so it is not "not sent yet"; it is sent again after a reload and the server
+   * replays its result. Optional: older records have none.
+   */
+  readonly acked?: boolean;
 }
 
 export interface QueueSnapshot {

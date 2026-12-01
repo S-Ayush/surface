@@ -721,16 +721,21 @@ export class SyncStore {
    * Changes not yet sent, in every tab's queue of this replica: signing out deletes the whole
    * database, so it discards them all (SPEC-012 §3.12 item 2). This tab's own queue is counted
    * from memory, because its newest changes may not be stored yet; the others come from storage.
+   * A change whose ack came (`acked`) is not counted: the server has it, only its result is
+   * awaited, so deleting the replica loses nothing (SPEC-022 §6.2 item 4).
    */
   async countPending(): Promise<number> {
-    const own = this.pending.length;
+    const own = this.pending.filter((view) => view.state !== 'acked').length;
     const queue = this.#mutations.get();
     const persistence = this.#persistence.get();
     if (queue === undefined || persistence === undefined) return own;
     const snapshot = await persistence.write((storage) => storage.readQueue());
     const others =
       snapshot?.pending.filter(
-        (record) => record.clientId !== queue.clientId && record.lastSyncId === undefined,
+        (record) =>
+          record.clientId !== queue.clientId &&
+          record.lastSyncId === undefined &&
+          record.acked !== true,
       ).length ?? 0;
     return own + others;
   }

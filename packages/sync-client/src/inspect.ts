@@ -32,9 +32,12 @@ export function connectionOf(store: SyncStore): ConnectionSnapshot {
   };
 }
 
-/** Changes not yet confirmed by the server ("Offline · N pending", SPEC-002 §7). */
+/**
+ * Changes not yet confirmed by the server ("Offline · N pending", SPEC-002 §7). An `acked` one is
+ * left out: the server applied it and the replica holds it (SPEC-022 §6.2 item 4).
+ */
 export function pendingCountOf(store: SyncStore): number {
-  return store.pending.length;
+  return store.pending.filter((view) => view.state !== 'acked').length;
 }
 
 /** The start-up, for the progress bar and its failure screen (SPEC-002 §7, E13). */

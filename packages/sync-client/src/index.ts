@@ -40,6 +40,7 @@ export type {
   DispatchOptions,
   MutationOutcome,
   PendingView,
+  QueueResult,
   Rejection,
   RejectionError,
 } from './queue.js';

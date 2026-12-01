@@ -327,6 +327,34 @@ describe.each(BACKENDS)('$name storage', (backend) => {
       await storage.close();
     });
 
+    it('round-trips skipped and acked (PLAN-022 S6), and still loads records without them', async () => {
+      const storage = await backend.open(uniqueName(), MODELS);
+      await storage.claimQueue(claim('tab-a', 0, { clientId: CLIENT }));
+      // The largest result the codec allows: 250 entries of a 240-byte message and a 6-part path.
+      const skipped = Array.from({ length: 250 }, (_, index) => ({
+        index,
+        code: 'NOT_FOUND',
+        message: `${'é'.repeat(118)}…`,
+        path: ['updates', index, 'status', 'a', 'b', 'c'],
+      }));
+      await storage.writeQueue({
+        clientId: CLIENT,
+        owner: 'tab-a',
+        nextSeq: 4,
+        put: [entry(1), { ...entry(2), lastSyncId: 41, skipped }, { ...entry(3), acked: true }],
+      });
+      const { pending } = await storage.readQueue();
+      expect(pending).toEqual([
+        entry(1),
+        { ...entry(2), lastSyncId: 41, skipped },
+        { ...entry(3), acked: true },
+      ]);
+      // The old record carries neither key, as before.
+      expect(Object.keys(pending[0] ?? {})).not.toContain('acked');
+      expect(Object.keys(pending[0] ?? {})).not.toContain('skipped');
+      await storage.close();
+    });
+
     it('fences the old owner once another tab claims its queue', async () => {
       const name = uniqueName();
       const a = await backend.open(name, MODELS);

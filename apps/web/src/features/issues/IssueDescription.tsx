@@ -77,7 +77,9 @@ export function storeDescriptionSource(
     return {
       saved: descriptionOf(store.content.rows(issueId)['IssueContent']),
       changes: store.pending
-        .filter(({ op, input }) => changesDescription(op, input, issueId))
+        .filter(
+          ({ op, input, state }) => state !== 'acked' && changesDescription(op, input, issueId),
+        )
         .map(({ clientId, seq }) => key(clientId, seq)),
       refusals: store.rejections
         .filter(({ op, input }) => changesDescription(op, input, issueId))

@@ -5,6 +5,12 @@
  * the replica reaches N or an `ack` for the seq arrives → removed. A rejected
  * mutation is removed at once and reported.
  *
+ * An operation that declares `skips` (SPEC-022 §6.2 item 4) is kept until its result arrives,
+ * whichever of the result and the ack comes first, because the result carries what was skipped:
+ * an ack alone drops its optimistic layer and stores `acked`; the result (a response, or a replay
+ * after a reload) settles it. Its `onResult` hears once, before the next send. An `acked` entry
+ * is never rejected: an ack proves the server applied it (E52).
+ *
  * - **Exactly once:** a mutation is persisted before it is first sent, with
  *   its `(clientId, seq)`. Resends (after a failure, a crash or a reload)
  *   reuse the pair and the server dedupes them. One batch is in flight at a
@@ -26,7 +32,12 @@
  *   `lastSeq + 1` and sent again.
  */
 import type { AnyOperation, InputOf, OperationRegistry } from '@surface/operations';
-import type { MutateRequest, MutationIssue, MutationResult } from '@surface/sync-protocol';
+import type {
+  MutateRequest,
+  MutationIssue,
+  MutationResult,
+  SkippedResult,
+} from '@surface/sync-protocol';
 import {
   CSRF_HEADER,
   CSRF_INVALID,
@@ -36,8 +47,10 @@ import {
   MAX_MUTATIONS_PER_BATCH,
   MUTATE_PATH,
   MutateErrorCode,
+  MAX_SKIPPED_PER_RESULT,
   mutationSchema,
   SESSION_PATH,
+  skippedResultSchema,
 } from '@surface/sync-protocol';
 import type { IObservableArray } from 'mobx';
 import { observable, runInAction } from 'mobx';
@@ -69,9 +82,31 @@ export interface RejectionError {
   readonly issues?: readonly MutationIssue[];
 }
 
-/** How a dispatched mutation ended. */
+/**
+ * How a dispatched mutation ended. For an operation that declares `skips` (SPEC-022 §6.2 item 4),
+ * `confirmed` carries what the server left out. `resultLost` (E52) says the server no longer had
+ * the result: the change was applied, `skipped` is `[]` only because it is unknown, and the caller
+ * reads the affected data again. Operations without `skips` settle `{ status: 'confirmed' }`.
+ */
 export type MutationOutcome =
-  | { readonly status: 'confirmed' }
+  | {
+      readonly status: 'confirmed';
+      readonly skipped?: readonly SkippedResult[];
+      readonly resultLost?: true;
+    }
+  | { readonly status: 'rejected'; readonly error: RejectionError };
+
+/**
+ * What `DispatchOptions.onResult` hears, once per mutation (SPEC-022 §4.3, §6.2 item 4): the
+ * server's answer, from a response or from a replay. `ok` carries `skipped` (`[]` for an
+ * operation without `skips`, and when `resultLost`).
+ */
+export type QueueResult =
+  | {
+      readonly status: 'ok';
+      readonly skipped: readonly SkippedResult[];
+      readonly resultLost?: true;
+    }
   | { readonly status: 'rejected'; readonly error: RejectionError };
 
 /** Per-dispatch choices (`dispatch(op, input, options)`). */
@@ -90,6 +125,13 @@ export interface DispatchOptions {
    * `dispatch` returns. For tests and tools that track mutations by key.
    */
   readonly onQueued?: (key: { readonly clientId: string; readonly seq: number }) => void;
+  /**
+   * Called once, synchronously, when the mutation's result arrives (a response, a replay, or for
+   * an operation without `skips` an ack that came first), before the queue's next send and
+   * before the overlay is rebuilt, so a caller can still change what is not sent yet. It may
+   * call `dispatch`; a throw is ignored. Not kept across a reload (SPEC-022 §6.2 item 4).
+   */
+  readonly onResult?: (result: QueueResult) => void;
 }
 
 /** A mutation the server rejected (SPEC-002 §3.5): for the toast, the inspector and forms. */
@@ -110,7 +152,11 @@ export interface PendingView {
   readonly seq: number;
   readonly op: string;
   readonly at: string;
-  readonly state: 'queued' | 'sent' | 'committed';
+  /**
+   * `acked`: the server applied it and the replica holds it, but its result (`skipped`) hasn't
+   * arrived (SPEC-022 §6.2 item 4). It is not "not sent yet", but the queue isn't idle.
+   */
+  readonly state: 'queued' | 'sent' | 'committed' | 'acked';
   /** The `clientId` it was queued under (with `seq`, its key, as `onQueued` gave it). */
   readonly clientId?: string;
   /**
@@ -186,6 +232,17 @@ interface Entry {
   sentAt: number | undefined;
   readonly settle: (outcome: MutationOutcome) => void;
   readonly reportRejection?: () => boolean;
+  readonly onResult?: (result: QueueResult) => void;
+  /** The operation declares `skips`: an ack alone doesn't finish it, its result must arrive. */
+  readonly keeps: boolean;
+  /**
+   * This session saw its ack with the replica holding the commit, so the overlay shows no layer
+   * for it. A record loaded from storage with `acked` starts `false`: the stored replica may
+   * lag, so its layer stays until the result and the replica agree (never both gone and absent).
+   */
+  dropped: boolean;
+  /** `onResult` has been told (or there is nobody to tell). */
+  resulted: boolean;
 }
 
 /** Whether the app hears of this entry's rejection; a caller's bug never silences it. */
@@ -196,6 +253,45 @@ function reportable(entry: Entry): boolean {
   } catch {
     return true;
   }
+}
+
+/** What `onResult` hears for an `ok` answer; `skipped` unknown (`undefined`) is a lost result. */
+function okResult(keeps: boolean, skipped: readonly SkippedResult[] | undefined): QueueResult {
+  if (keeps && skipped === undefined) return { status: 'ok', skipped: [], resultLost: true };
+  return { status: 'ok', skipped: skipped ?? [] };
+}
+
+/** How a promise settles for an `ok` answer: operations without `skips` carry nothing extra. */
+function resultOutcome(
+  keeps: boolean,
+  skipped: readonly SkippedResult[] | undefined,
+): MutationOutcome {
+  if (!keeps) return { status: 'confirmed' };
+  if (skipped === undefined) return { status: 'confirmed', skipped: [], resultLost: true };
+  return { status: 'confirmed', skipped };
+}
+
+/** The outcome of an entry the replica confirmed: its stored `skipped`, if it keeps one. */
+function confirmedOutcome(entry: Entry): MutationOutcome {
+  return resultOutcome(entry.keeps, entry.record.skipped);
+}
+
+const storedSkipped = skippedResultSchema.array().max(MAX_SKIPPED_PER_RESULT);
+
+/**
+ * A stored record's new fields, checked: a value that isn't what this code writes is dropped
+ * (the record itself is always kept, so a change is never lost to a bad optional field). A
+ * record without the fields comes back as it is.
+ */
+function wellFormedRecord(record: PendingRecord): PendingRecord {
+  const { acked, skipped, ...rest } = record;
+  if (acked === undefined && skipped === undefined) return record;
+  const checked = skipped === undefined ? undefined : storedSkipped.safeParse(skipped);
+  return {
+    ...rest,
+    ...(acked === true ? { acked } : {}),
+    ...(checked?.success ? { skipped: checked.data } : {}),
+  };
 }
 
 /** A refusal of the CSRF token, not of the batch (SPEC-001 §6.1). */
@@ -312,7 +408,11 @@ export class MutationQueue {
       sent: false,
       sentAt: undefined,
       settle,
+      keeps: op.skips !== undefined,
+      dropped: false,
+      resulted: false,
       ...(options.reportRejection ? { reportRejection: options.reportRejection } : {}),
+      ...(options.onResult ? { onResult: options.onResult } : {}),
     };
     // The prediction first: when the store already shows the server would refuse it (SPEC-010
     // §5), nothing has been queued yet, so refusing leaves no trace.
@@ -366,14 +466,27 @@ export class MutationQueue {
    */
   confirm(lastSyncId: number, acks: readonly { clientId: string; seq: number }[]): boolean {
     const acked = new Set(acks.filter((a) => a.clientId === this.clientId).map((a) => a.seq));
-    const done = [...this.#entries.values()].filter(
-      (entry) =>
-        acked.has(entry.record.seq) ||
-        (entry.record.lastSyncId !== undefined && entry.record.lastSyncId <= lastSyncId),
-    );
-    if (done.length === 0) return false;
+    const done: Entry[] = [];
+    let dropped = false;
+    for (const entry of this.#entries.values()) {
+      const { seq, lastSyncId: committedAt } = entry.record;
+      const finished = acked.has(seq) || (committedAt !== undefined && committedAt <= lastSyncId);
+      if (!finished) continue;
+      // An ack proves the server applied it. Without a result, an operation that declares
+      // `skips` still waits for it (its `skipped` is in the result): only the layer goes.
+      if (committedAt === undefined && entry.keeps) dropped = this.#drop(entry) || dropped;
+      else done.push(entry);
+    }
+    if (done.length === 0) {
+      if (dropped) this.#publish();
+      return dropped;
+    }
+    // No result will come for these (an ack came first): the caller hears of it now.
+    for (const entry of done) {
+      if (entry.record.lastSyncId === undefined) this.#report(entry, { status: 'ok', skipped: [] });
+    }
     this.#remove(done);
-    for (const entry of done) entry.settle({ status: 'confirmed' });
+    for (const entry of done) entry.settle(confirmedOutcome(entry));
     // Not one queued offline and confirmed by a resend from another tab or an
     // earlier page: its wait is not the server's (review of PLAN-002 S10).
     let latest: { op: string; seq: number; sentAt: number } | undefined;
@@ -384,6 +497,32 @@ export class MutationQueue {
     }
     if (latest !== undefined) this.#options.onConfirmed?.(latest);
     return true;
+  }
+
+  /**
+   * The ack of an entry that waits for its result: the replica holds the commit, so its layer
+   * goes, and `acked` is stored (a crash before the write leaves a record without it, which is
+   * resent and replayed like any other). Whether the layer changed.
+   */
+  #drop(entry: Entry): boolean {
+    if (!entry.record.acked) {
+      entry.record = { ...entry.record, acked: true };
+      void this.#write({ put: [entry.record] });
+    }
+    if (entry.dropped) return false;
+    entry.dropped = true;
+    return true;
+  }
+
+  /** Tell `onResult` once. A caller's bug never stops the queue (`reportable` does the same). */
+  #report(entry: Entry, result: QueueResult): void {
+    if (entry.resulted) return;
+    entry.resulted = true;
+    try {
+      entry.onResult?.(result);
+    } catch {
+      // The handler's own error: the queue carries on.
+    }
   }
 
   /**
@@ -403,18 +542,24 @@ export class MutationQueue {
     const op = this.#options.registry.get(record.op);
     const parsed = op?.input.safeParse(record.input);
     return {
-      record,
+      record: wellFormedRecord(record),
       op,
       parsed: parsed?.success ? { value: parsed.data } : undefined,
       persisted,
       sent: false,
       sentAt: undefined,
       settle,
+      // An operation the registry no longer has (or no longer lets skip) is handled like any
+      // other: an ack finishes it, and a stored `acked` still proves it was applied.
+      keeps: op?.skips !== undefined,
+      dropped: false,
+      // A stored record has no caller to tell.
+      resulted: true,
     };
   }
 
   #overlayOf(entry: Entry): OverlayMutation | undefined {
-    if (entry.op === undefined || entry.parsed === undefined) return undefined;
+    if (entry.op === undefined || entry.parsed === undefined || entry.dropped) return undefined;
     return {
       key: `${entry.record.clientId}:${entry.record.seq}`,
       op: entry.op,
@@ -428,7 +573,14 @@ export class MutationQueue {
       seq: record.seq,
       op: record.op,
       at: record.at,
-      state: record.lastSyncId !== undefined ? 'committed' : sent ? 'sent' : 'queued',
+      state:
+        record.lastSyncId !== undefined
+          ? 'committed'
+          : record.acked === true
+            ? 'acked'
+            : sent
+              ? 'sent'
+              : 'queued',
       clientId: record.clientId,
       input: record.input,
     }));
@@ -506,6 +658,8 @@ export class MutationQueue {
    * batch limits. The seqs must be consecutive (sync-protocol.md §5.1), so the
    * batch ends where one is missing (confirmed already) or has a result
    * (committed): the rest go in the next batch (found by PLAN-002 S9).
+   * An `acked` entry without a result is sent like any other: it needs its result, and the
+   * server replays it (no second apply). While a request is in flight nothing else is sent.
    */
   #nextBatch(): Entry[] {
     const batch: Entry[] = [];
@@ -686,26 +840,63 @@ export class MutationQueue {
     return 'next';
   }
 
-  /** Apply the results of a batch (one per mutation, in seq order). */
+  /**
+   * Apply the results of a batch (one per mutation, in seq order). The order is part of the
+   * contract (SPEC-022 §6.2 item 4): memory and storage first, then `onResult` (before any send
+   * and before the overlay is rebuilt), then the confirmation and the rebuild, and last the
+   * rejection report and the promises.
+   *
+   * An entry whose ack came first (`dropped`, or a stored `acked`) was applied by the server: an
+   * ack is sent only for a committed seq, and a rejected mutation writes no `sync_log` row. So an
+   * `error` answer for it (the server's `forgotten()`, E52) can only mean the result is gone. It
+   * never rejects the entry: it ends `confirmed` with `resultLost`.
+   */
   #apply(results: readonly MutationResult[]): void {
     const rejected: { entry: Entry; error: RejectionError }[] = [];
     const committed: PendingRecord[] = [];
+    const finished: { entry: Entry; outcome: MutationOutcome }[] = [];
+    const heard: { entry: Entry; result: QueueResult }[] = [];
     for (const result of results) {
       const entry = this.#entries.get(result.seq);
       // Already confirmed by an `ack` that beat the response.
       if (entry === undefined) continue;
       if (result.status === 'ok') {
-        entry.record = { ...entry.record, lastSyncId: result.lastSyncId };
+        const skipped = entry.keeps ? result.skipped : undefined;
+        heard.push({ entry, result: okResult(entry.keeps, skipped) });
+        if (entry.dropped) {
+          // The replica holds it already: nothing is left to wait for.
+          finished.push({ entry, outcome: resultOutcome(entry.keeps, skipped) });
+          continue;
+        }
+        // `skipped` is stored with the commit. A result without it (for an operation that
+        // declares `skips`) is a lost one: the settled outcome says so.
+        const keepSkipped =
+          entry.keeps && skipped !== undefined && entry.record.skipped === undefined;
+        entry.record = {
+          ...entry.record,
+          lastSyncId: result.lastSyncId,
+          ...(keepSkipped ? { skipped } : {}),
+        };
         committed.push(entry.record);
-      } else rejected.push({ entry, error: result.error });
+      } else if (entry.record.acked === true) {
+        heard.push({ entry, result: okResult(entry.keeps, undefined) });
+        finished.push({ entry, outcome: resultOutcome(entry.keeps, undefined) });
+      } else {
+        heard.push({ entry, result: { status: 'rejected', error: result.error } });
+        rejected.push({ entry, error: result.error });
+      }
     }
     if (committed.length > 0) void this.#write({ put: committed });
-    if (rejected.length > 0) this.#remove(rejected.map(({ entry }) => entry));
+    const removed = [...rejected.map(({ entry }) => entry), ...finished.map(({ entry }) => entry)];
+    if (removed.length > 0) this.#remove(removed);
+    // A handler reading `pending` sees the queue as it now is.
+    else if (heard.some(({ entry }) => entry.onResult !== undefined)) this.#publish();
+    for (const { entry, result } of heard) this.#report(entry, result);
     // The replica may already include a commit: a resend after a reload, answered
     // from the server's record, gets no ack and maybe no further delta.
     const at = this.#options.replicaAt();
     const confirmed = at !== undefined && this.confirm(at, []);
-    if (rejected.length > 0 || confirmed) this.#options.onRebuild();
+    if (removed.length > 0 || confirmed) this.#options.onRebuild();
     else this.#publish();
     // Reported once rolled back, so a toast handler sees what the user sees (review m2).
     for (const { entry, error } of rejected) {
@@ -713,6 +904,7 @@ export class MutationQueue {
       this.#options.onRejected({ op, seq, input, clientId, ...error }, reportable(entry));
       entry.settle({ status: 'rejected', error });
     }
+    for (const { entry, outcome } of finished) entry.settle(outcome);
   }
 
   /**
@@ -725,18 +917,25 @@ export class MutationQueue {
   async #renumber(from: number): Promise<boolean> {
     const lost = [...this.#entries.values()].filter((e) => e.record.seq >= from);
     const changes = lost.some(
-      (entry, index) => entry.record.seq !== from + index || entry.record.lastSyncId !== undefined,
+      (entry, index) =>
+        entry.record.seq !== from + index ||
+        entry.record.lastSyncId !== undefined ||
+        entry.record.acked === true,
     );
     if (!changes) return false;
     const oldSeqs = lost.map((entry) => entry.record.seq);
     const moved = lost.map((entry, index) => {
-      const { lastSyncId: _lost, ...record } = entry.record;
+      // The restore lost its result and its commit too: `acked` and `skipped` no longer hold.
+      const { lastSyncId: _lost, acked: _acked, skipped: _skipped, ...record } = entry.record;
       return { entry, record: { ...record, seq: from + index } };
     });
     for (const { entry } of moved) this.#entries.delete(entry.record.seq);
     for (const { entry, record } of moved) {
       entry.record = record;
       entry.sent = false;
+      // Its layer is back, and the new answer is a new result.
+      entry.dropped = false;
+      entry.resulted = entry.onResult === undefined;
       this.#entries.set(record.seq, entry);
     }
     const sorted = [...this.#entries.entries()].sort(([a], [b]) => a - b);

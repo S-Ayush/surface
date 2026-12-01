@@ -84,9 +84,13 @@ import { teamListPath, stepInfo, stepTarget, type Direction } from './source-lis
 import pageStyles from './issue-page.module.css';
 
 /** The issues an unconfirmed `issue.delete` in this tab's queue deletes, lowercased. */
-function pendingDeletes(pending: readonly { op: string; input?: unknown }[]): string[] {
+function pendingDeletes(
+  pending: readonly { op: string; input?: unknown; state?: string }[],
+): string[] {
   const ids: string[] = [];
-  for (const { op, input } of pending) {
+  for (const { op, input, state } of pending) {
+    // An acked change is in the replica already (SPEC-022 §6.2 item 4): nothing is unconfirmed.
+    if (state === 'acked') continue;
     if (op !== 'issue.delete' || typeof input !== 'object' || input === null) continue;
     const issue: unknown = Reflect.get(input, 'issue');
     if (typeof issue === 'string') ids.push(issue.toLowerCase());
@@ -136,7 +140,9 @@ function useIssueSource(issueRef: string) {
     useCallback(
       () =>
         app.store?.pending.some(
-          (p) => p.op === 'issue.delete' || p.op === 'issue.restore' || p.op === 'issue.purge',
+          (p) =>
+            p.state !== 'acked' &&
+            (p.op === 'issue.delete' || p.op === 'issue.restore' || p.op === 'issue.purge'),
         ) === true,
       [app],
     ),
