@@ -44,3 +44,4 @@ export * from './view-scope.js';
 export * from './view-display.js';
 export * from './sidebar-teams.js';
 export * from './view-teams.js';
+export * from './view-slug.js';

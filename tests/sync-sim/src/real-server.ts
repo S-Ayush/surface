@@ -49,6 +49,8 @@ import type {
   IssueHistoryState,
   ReactionState,
   StoredDraft,
+  StoredView,
+  ViewServer,
   IssueFixtures,
   IssueLifecycleState,
   IssueRecord,
@@ -163,7 +165,13 @@ interface RealSocket {
 }
 
 export class RealServer
-  implements CommentServer, WorkflowServer, LifecycleServer, DescriptionServer, AttachmentServer
+  implements
+    CommentServer,
+    WorkflowServer,
+    LifecycleServer,
+    DescriptionServer,
+    AttachmentServer,
+    ViewServer
 {
   readonly users: readonly string[];
   readonly models = REAL_MODELS;
@@ -429,6 +437,28 @@ export class RealServer
             teamId: row.teamId,
             issueId: row.issueId,
             data: row.data,
+            groups: [...row.syncGroups],
+          },
+        ]),
+      );
+    });
+  }
+
+  seedViews(): Promise<void> {
+    return this.#serially('seed the views', () => this.#entry.seedViews());
+  }
+
+  views(): Promise<Record<string, StoredView>> {
+    return this.#serially('read the views', async () => {
+      const rows = await this.#entry.views();
+      return Object.fromEntries(
+        rows.map((row): [string, StoredView] => [
+          row.id,
+          {
+            name: row.name,
+            scope: row.scope,
+            teamId: row.teamId,
+            ownerId: row.ownerId,
             groups: [...row.syncGroups],
           },
         ]),

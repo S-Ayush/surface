@@ -77,6 +77,8 @@ import attachmentDelete from './attachment/delete.js';
 import attachmentSetPreview from './attachment/set-preview.js';
 import attachmentUpdate from './attachment/update.js';
 import labelUsage from './labels/usage.js';
+import viewGet from './views/get.js';
+import viewList from './views/list.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -154,4 +156,6 @@ export const HANDLERS: readonly Handler[] = [
   attachmentUpdate,
   attachmentDelete,
   attachmentSetPreview,
+  viewGet,
+  viewList,
 ];

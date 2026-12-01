@@ -40,6 +40,8 @@ export const SYNCED_TABLES = [
   { identifier: 'comments', name: 'comments' },
   { identifier: 'reactions', name: 'reactions' },
   { identifier: 'attachments', name: 'attachments' },
+  { identifier: 'customViews', name: 'custom_views' },
+  { identifier: 'viewDefaults', name: 'view_defaults' },
   { identifier: 'syncLog', name: 'sync_log' },
   { identifier: 'syncState', name: 'sync_state' },
 ];

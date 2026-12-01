@@ -11,6 +11,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import {
   Attachment,
   Comment,
+  CustomView,
   DebugItem,
   Draft,
   Issue,
@@ -39,6 +40,7 @@ import type {
   ItemState,
   ReactionState,
   SimServer,
+  ViewState,
 } from './server.js';
 import { TabTimers } from './timers.js';
 
@@ -593,6 +595,17 @@ export class World {
         data: draft.data,
       },
     ]);
+    return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
+  }
+
+  /** The views a tab shows (PLAN-021 S4), by id, in the shape `ViewServer.views` gives. */
+  viewView(tab: Tab): Record<string, ViewState> {
+    const entries = tab.store.pool
+      .all(CustomView)
+      .map((view): [string, ViewState] => [
+        view.id,
+        { name: view.name, scope: view.scope, teamId: view.teamId, ownerId: view.ownerId },
+      ]);
     return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
   }
 

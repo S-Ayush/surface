@@ -10,6 +10,7 @@ import {
   isCommentServer,
   isDescriptionServer,
   isIssueServer,
+  isViewServer,
   isLifecycleServer,
   isWorkflowServer,
   type WorkflowState,
@@ -184,6 +185,42 @@ export const draftConvergence: Property = {
           .map(([id, { groups: _groups, ...shown }]) => [id, shown]),
       );
       expect(world.draftView(tab), tab.name).toEqual(mine);
+    }
+  },
+};
+
+/**
+ * Views, read side (PLAN-021 S4, SPEC-021 §5.1, permissions.md §5): property 1 for the debug items;
+ * every tab shows exactly the views its user may see and no other (a workspace view, a team view
+ * of a team the user sees, and the user's own personal views; another user's personal view never,
+ * an Admin's included); and each stored view's groups are the ones its scope names.
+ */
+export const viewConvergence: Property = {
+  options: convergence.options,
+  check: async (outcome) => {
+    convergence.check(outcome);
+    const { world } = outcome;
+    const server = world.server;
+    if (!isViewServer(server)) throw new Error('The view property needs the real server.');
+    const stored = await server.views();
+    for (const [id, view] of Object.entries(stored)) {
+      if (view.scope === 'personal') {
+        expect(view.groups, id).toEqual([`user:${String(view.ownerId)}`]);
+      } else {
+        expect(
+          view.groups.every((g) => g === 'workspace' || g.startsWith('team:')),
+          id,
+        ).toBe(true);
+        expect(view.groups.length, id).toBe(1);
+      }
+    }
+    for (const tab of world.live) {
+      const mine = Object.fromEntries(
+        Object.entries(stored)
+          .filter(([, view]) => view.scope !== 'personal' || view.ownerId === tab.user.id)
+          .map(([id, { groups: _groups, ...shown }]) => [id, shown]),
+      );
+      expect(world.viewView(tab), tab.name).toEqual(mine);
     }
   },
 };

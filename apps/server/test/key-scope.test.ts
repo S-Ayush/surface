@@ -190,6 +190,8 @@ describe('what a key may run (AC-24, property)', () => {
     'user.get',
     'user.list',
     'user.me',
+    'view.get',
+    'view.list',
     'workspace.get',
   ]);
   const ADMIN_ONLY = new Set(['invite.list', 'invite.revoke', 'issue.purge', 'workspace.update']);

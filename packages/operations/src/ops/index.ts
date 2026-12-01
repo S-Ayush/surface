@@ -74,6 +74,7 @@ import {
   attachmentSetPreview,
   attachmentUpdate,
 } from './attachment.js';
+import { viewGet, viewList } from './view.js';
 
 export * from './debug.js';
 export * from './preferences.js';
@@ -92,6 +93,7 @@ export * from './draft.js';
 export * from './comment.js';
 export * from './reaction.js';
 export * from './attachment.js';
+export * from './view.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -197,6 +199,10 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   attachmentUpdate,
   attachmentDelete,
   attachmentSetPreview,
+  // The views the seed holds (PLAN-021 S4): read one by its name, then list them. The writes join
+  // in S7a, S7b and S8, after these reads.
+  viewGet,
+  viewList,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

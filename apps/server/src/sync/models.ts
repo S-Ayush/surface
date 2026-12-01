@@ -7,6 +7,7 @@ import { teamGroup, userGroup, WORKSPACE_GROUP } from '@surface/domain';
 import {
   Attachment,
   Comment,
+  CustomView,
   DebugItem,
   Draft,
   Issue,
@@ -18,8 +19,10 @@ import {
   TeamMembership,
   User,
   UserPreferences,
+  ViewDefault,
   WorkflowStatus,
   Workspace,
+  customViewGroups,
   type ModelDef,
 } from '@surface/domain/model';
 import { eq, type SQL } from 'drizzle-orm';
@@ -28,6 +31,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   attachments,
   comments,
+  customViews,
   debugItems,
   issueContent,
   issueHistory,
@@ -39,6 +43,7 @@ import {
   teams,
   userPreferences,
   users,
+  viewDefaults,
   workflowStatuses,
   workspace,
 } from '../db/schema/index.js';
@@ -73,14 +78,45 @@ function groupsOfTeamRow(row: AnyRow, tx: NodePgDatabase): readonly string[] | P
  * groups, so nobody sees the row, and its foreign key fails the transaction anyway.
  */
 async function groupsOfTeam(teamId: string, tx: NodePgDatabase): Promise<string[]> {
+  const team = await readTeamForShare(teamId, tx);
+  return team ? teamGroups(team) : [];
+}
+
+/**
+ * A team's id and privacy, with the row locked `FOR SHARE`. Mutations run READ COMMITTED: without
+ * the lock, a child written while the team turns private could keep the old `workspace` groups.
+ * `FOR SHARE` waits for that update. **Lock order (PLAN-021 S4):** a writer that goes through
+ * this (every insert of a team-owned row, and an update that sets a team) must take the team row
+ * `FOR SHARE` itself, first, before it writes any row whose `team_id` points to it: that write
+ * takes `FOR KEY SHARE` on the team through the foreign key, and upgrading it to `FOR SHARE` here
+ * can deadlock against a `FOR NO KEY UPDATE` writer of the team (`apps/server/src/db/README.md`).
+ */
+async function readTeamForShare(
+  teamId: string,
+  tx: NodePgDatabase,
+): Promise<{ readonly id: string; readonly private: boolean } | undefined> {
   const [team] = await tx
     .select({ id: teams.id, private: teams.private })
     .from(teams)
     .where(eq(teams.id, teamId))
-    // Mutations run READ COMMITTED: without the lock, a child written while the team turns
-    // private could keep the old `workspace` groups. FOR SHARE waits for that update.
     .for('share');
-  return team ? teamGroups(team) : [];
+  return team;
+}
+
+/**
+ * A custom view's groups by its scope (SPEC-021 §5.1): the team is read (`FOR SHARE`) for team
+ * scope only, and `customViewGroups` gives nobody access to a row whose data doesn't fit.
+ */
+async function groupsOfCustomView(row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> {
+  const teamId = stringField(row, 'teamId');
+  const team =
+    row['scope'] === 'team' && teamId !== undefined
+      ? await readTeamForShare(teamId, tx)
+      : undefined;
+  return customViewGroups(
+    { scope: row['scope'], teamId: teamId ?? null, ownerId: stringField(row, 'ownerId') ?? null },
+    team,
+  );
 }
 
 /**
@@ -367,6 +403,27 @@ export const SYNCED_MODELS = {
     groupsOf: groupsOfIssueChild,
     groupFields: ['issueId', 'teamId'],
     teamColumn: attachments.teamId,
+  },
+  // PLAN-021 S4 (SPEC-021 §4.1, §5.1): the groups follow the scope, and a personal view is in its
+  // owner's `user:` group only. `teamColumn` is the team of a team view: a key limited to some
+  // teams sees no personal view (null team) and never another team's, and reads workspace views
+  // through the view handlers' own conditions (`handlers/views/access.ts`).
+  CustomView: {
+    table: customViews,
+    def: CustomView,
+    fixture: false,
+    groupsOf: groupsOfCustomView,
+    groupFields: ['scope', 'teamId', 'ownerId'],
+    teamColumn: customViews.teamId,
+  },
+  // PLAN-021 S4 (SPEC-021 §4.2): the team's groups, as a team-scoped view.
+  ViewDefault: {
+    table: viewDefaults,
+    def: ViewDefault,
+    fixture: false,
+    groupsOf: groupsOfTeamRow,
+    groupFields: ['teamId'],
+    teamColumn: viewDefaults.teamId,
   },
 } as const satisfies Record<
   string,

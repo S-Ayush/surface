@@ -108,6 +108,9 @@ describe('the permission of every public operation that is not session-only (SPE
     'user.get': 'read',
     'user.list': 'read',
     'user.me': 'read',
+    // SPEC-021 §5.2: views are read with Read; a limited key never reaches a personal view.
+    'view.get': 'read',
+    'view.list': 'read',
     'workspace.get': 'read',
     // Operations nobody but an Admin may run: Admin (which doesn't include Write)
     'invite.list': 'admin',

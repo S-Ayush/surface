@@ -445,6 +445,19 @@ export function draftCase(): fc.Arbitrary<Case> {
   return caseOf(step);
 }
 
+/**
+ * The read side of views (PLAN-021 S4): the views are seeded before the run (`ViewServer`), and
+ * debug items written under every fault keep the replicas bootstrapping, catching up and
+ * resyncing around them. The view writes join in S7a.
+ */
+export function viewCase(): fc.Arbitrary<Case> {
+  const step = fc.oneof(
+    { weight: 4, arbitrary: fc.record({ t: fc.constant('create'), tab, item, title }) },
+    ...faultSteps.map((arbitrary) => ({ weight: 1, arbitrary })),
+  );
+  return caseOf(step);
+}
+
 const commentText = fc.constantFrom('LGTM', 'Repro on **Safari**', '日本語', 'Done ✅');
 
 /** Two issues every comment case starts with, created by the first two tabs. */

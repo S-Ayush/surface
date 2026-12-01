@@ -1,0 +1,65 @@
+// PLAN-021 S4 (SPEC-021 §6): the schemas and examples of `view.get` and `view.list`, and that
+// they are plain queries any signed-in user may call (visibility is the handlers' job, in SQL).
+//
+// Mutation to check (nobody has run this test or shown it fails with it): give `viewGet` an
+// `optimistic` function or `destructive: true`. The query tests fail.
+import { DEFAULT_VIEW_STATE, userActor } from '@surface/domain';
+import { describe, expect, it } from 'vitest';
+import { evaluatePermission } from '../permission.js';
+import { viewGet, viewList, ViewSchema } from './view.js';
+
+const ID = '0192f0c1-7e5a-7b3c-9d4e-0000000000d1';
+const user = userActor({ userId: ID, role: 'member', memberships: [] });
+
+describe('view.get and view.list', () => {
+  it('are non-destructive queries with no optimistic write', () => {
+    for (const op of [viewGet, viewList]) {
+      expect(op.kind).toBe('query');
+      expect(op.destructive).toBe(false);
+      expect(op.domain).toBe('view');
+      expect('optimistic' in op && op.optimistic !== undefined).toBe(false);
+    }
+  });
+
+  it('accept their examples', () => {
+    for (const example of viewGet.examples ?? [])
+      expect(viewGet.input.safeParse(example).success).toBe(true);
+    for (const example of viewList.examples ?? [])
+      expect(viewList.input.safeParse(example).success).toBe(true);
+  });
+
+  it('refuse a scope that is not workspace, team or personal', () => {
+    expect(viewList.input.safeParse({ scope: 'shared' }).success).toBe(false);
+    expect(viewList.input.safeParse({ scope: 'personal' }).success).toBe(true);
+  });
+
+  it('let any signed-in user call them', () => {
+    expect(evaluatePermission(viewGet, user, {}, {}).allowed).toBe(true);
+    expect(evaluatePermission(viewList, user, {}, {}).allowed).toBe(true);
+  });
+});
+
+describe('ViewOutput', () => {
+  const output = {
+    id: ID,
+    model: 'issue',
+    name: 'Open bugs',
+    description: '',
+    icon: null,
+    color: null,
+    scope: 'personal',
+    team: null,
+    owner: { id: ID, name: 'Ana' },
+    filters: { and: [] },
+    display: DEFAULT_VIEW_STATE,
+    url: `https://surface.example.com/view/${ID}/open-bugs`,
+    createdAt: '2026-11-30T10:00:00.000Z',
+    updatedAt: '2026-11-30T10:00:00.000Z',
+  };
+
+  it('accepts a personal view with no team and refuses an unknown model or scope', () => {
+    expect(ViewSchema.safeParse(output).success).toBe(true);
+    expect(ViewSchema.safeParse({ ...output, model: 'project' }).success).toBe(false);
+    expect(ViewSchema.safeParse({ ...output, scope: 'shared' }).success).toBe(false);
+  });
+});

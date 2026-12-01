@@ -15,6 +15,7 @@ import { Issue, IssueContent, IssueHistory } from './issue-models.js';
 import { Draft } from './draft.js';
 import { Comment, Reaction } from './comment-models.js';
 import { Attachment } from './attachment-models.js';
+import { CustomView, ViewDefault } from './view-models.js';
 
 const audit = { createdAt: timestamp(), updatedAt: timestamp() };
 
@@ -179,4 +180,6 @@ export const PRODUCTION_MODELS = [
   Comment,
   Reaction,
   Attachment,
+  CustomView,
+  ViewDefault,
 ] as const;

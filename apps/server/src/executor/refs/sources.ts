@@ -69,11 +69,12 @@ export async function lookup(
       return lookupComment(stringValue(value), ctx);
     case 'AttachmentRef':
       return lookupAttachment(stringValue(value), ctx);
+    case 'ViewRef':
+      return lookupView(stringValue(value), ctx);
     case 'CycleRef':
     case 'ProjectRef':
     case 'InitiativeRef':
     case 'DocumentRef':
-    case 'ViewRef':
       // A definition bug: no operation may use these before their entities exist.
       throw new Error(`${type} is not available until ${REF_AVAILABLE_FROM[type]}`);
   }
@@ -148,11 +149,14 @@ export function refNotFound(
         return `Comment "${value}" not found. Use a comment id from comment.list.`;
       case 'AttachmentRef':
         return `Attachment "${value}" not found. Use an attachment id from issue.get.`;
+      case 'ViewRef':
+        // One template for every view the actor can't get: unknown, hidden, someone else's
+        // personal view, another team's view for a limited key (SPEC-021 §5.2, §5.3 item 1).
+        return `View "${value}" not found. Use a view name or a view id from view.list.`;
       case 'CycleRef':
       case 'ProjectRef':
       case 'InitiativeRef':
       case 'DocumentRef':
-      case 'ViewRef':
         return `${type.replace(/Ref$/, '')} "${value}" not found.`;
     }
   })();
@@ -537,6 +541,83 @@ async function lookupAttachment(value: string, ctx: LookupContext): Promise<Atta
   const [attachment] = rows;
   if (!attachment) throw refNotFound('AttachmentRef', value, ctx.path);
   return attachment;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Views (PLAN-021 S4, SPEC-021 §5.2)
+
+interface ViewRefRow extends RefEntity {
+  name: string;
+  scope: string;
+  teamId: string | null;
+  ownerId: string;
+  teamKey: string | null;
+  syncGroups: string[];
+}
+
+/**
+ * The views a reference may name, for `lookupView`. `$2` is the actor's visible groups (null for
+ * the system actor), `$3` the key's teams (null: no limit), `$4` the actor's user. A personal view
+ * needs the group of its owner **and** to be the actor's own, so a row with a wrong group still
+ * never resolves for another user. A key limited to some teams resolves workspace views and its
+ * teams' views, and never a personal view, its owner's own included (SPEC-021 §5.2): an empty
+ * list reaches no team, only null means every team (SPEC-060 §4.1). Exported for tests.
+ */
+export const VIEW_VISIBLE_SQL = `(
+    $2::text[] IS NULL
+    OR (v.sync_groups && $2::text[] AND (v.scope <> 'personal' OR v.owner_id = $4::uuid))
+  )
+  AND (
+    $3::uuid[] IS NULL
+    OR v.scope = 'workspace'
+    OR (v.scope = 'team' AND v.team_id = ANY($3::uuid[]))
+  )`;
+
+/**
+ * A view by id or **exact** name (SPEC-003 §4: `uuid · exact name`: matched as written, case and
+ * spacing included, unlike a label's), among the views the actor can see after key narrowing. Everything
+ * else (unknown, a private team's view for a non-member, someone else's personal view, another
+ * team's view for a limited key) is the same `NOT_FOUND` (permissions.md §5). Only visible views
+ * are counted, listed or named: two views of one name give the ambiguity message only when the
+ * actor sees both, and its candidates are visible views (SPEC-003 §4).
+ */
+async function lookupView(value: string, ctx: LookupContext): Promise<ViewRefRow> {
+  const ref = parseNamedRef(value);
+  const groups = groupsFilter(ctx.actor);
+  const keyTeams = keyTeamLimit(ctx.actor);
+  const userId = ctx.actor.userId ?? null;
+  const select = `SELECT v.id, v.name, v.scope, v.team_id AS "teamId", v.owner_id AS "ownerId",
+                         t.key AS "teamKey", v.sync_groups AS "syncGroups"
+                    FROM custom_views v LEFT JOIN teams t ON t.id = v.team_id`;
+  let rows: ViewRefRow[] = [];
+  if (ref?.by === 'id') {
+    ({ rows } = await ctx.db.query<ViewRefRow>(
+      `${select} WHERE v.id = $1 AND ${VIEW_VISIBLE_SQL}`,
+      [ref.id, groups, keyTeams, userId],
+    ));
+  } else if (ref?.by === 'name') {
+    ({ rows } = await ctx.db.query<ViewRefRow>(
+      `${select} WHERE v.name = $1 AND ${VIEW_VISIBLE_SQL}
+        ORDER BY v.name COLLATE "C", v.id`,
+      [ref.name, groups, keyTeams, userId],
+    ));
+  }
+  const [view] = rows;
+  if (view === undefined) throw refNotFound('ViewRef', value, ctx.path);
+  if (rows.length > 1) {
+    throw invalid(
+      ctx,
+      `${rows.length} views are named "${view.name}". Use the view id from view.list instead.`,
+      candidates(rows, (v) => `${v.name} (${viewScopeLabel(v)})`),
+    );
+  }
+  return view;
+}
+
+/** Where a view lives, for a candidate's label: `workspace`, a team key, or `personal`. */
+function viewScopeLabel(view: ViewRefRow): string {
+  if (view.scope === 'team') return view.teamKey ?? 'team';
+  return view.scope;
 }
 
 // ---------------------------------------------------------------------------------------------

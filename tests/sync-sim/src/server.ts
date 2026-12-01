@@ -189,6 +189,36 @@ export function isDescriptionServer(server: SimServer): server is DescriptionSer
   return isIssueServer(server) && 'issueContents' in server;
 }
 
+/**
+ * What a client should show for one custom view (PLAN-021 S4), and the groups only the server
+ * holds. Its owner's id and scope decide who may see it.
+ */
+export interface StoredView {
+  readonly name: unknown;
+  readonly scope: unknown;
+  readonly teamId: unknown;
+  readonly ownerId: unknown;
+  readonly groups: readonly string[];
+}
+
+/** The view fields a tab shows. */
+export type ViewState = Omit<StoredView, 'groups'>;
+
+/**
+ * A server with views seeded for the read side (PLAN-021 S4). The fake hub doesn't hold views;
+ * only the real one does, until the view writes (S7a) join the steps.
+ */
+export interface ViewServer extends IssueServer {
+  /** Seeds a workspace view, a team view and one personal view per user. */
+  seedViews(): Promise<void>;
+  /** The database's views, by id. */
+  views(): Promise<Record<string, StoredView>>;
+}
+
+export function isViewServer(server: SimServer): server is ViewServer {
+  return isIssueServer(server) && 'seedViews' in server;
+}
+
 /** A server the comment steps run against: the real one, with issues. */
 export interface CommentServer extends IssueServer {
   /** The database's comments, by id. */

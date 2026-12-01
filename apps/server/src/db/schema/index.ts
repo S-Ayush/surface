@@ -11,3 +11,4 @@ export * from './issues.js';
 export * from './drafts.js';
 export * from './comments.js';
 export * from './attachments.js';
+export * from './views.js';

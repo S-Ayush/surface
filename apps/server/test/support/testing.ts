@@ -19,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { systemActor } from '@surface/domain';
+import { DEFAULT_VIEW_STATE, systemActor } from '@surface/domain';
 import { registry } from '@surface/operations';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
@@ -107,6 +107,16 @@ export interface DraftRow {
   readonly teamId: string | null;
   readonly issueId: string | null;
   readonly data: unknown;
+  readonly syncGroups: readonly string[];
+}
+
+/** A `custom_views` row as stored (PLAN-021 S4): what the view property compares. */
+export interface ViewRow {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: string;
+  readonly teamId: string | null;
+  readonly ownerId: string;
   readonly syncGroups: readonly string[];
 }
 
@@ -226,6 +236,14 @@ export interface TestServer {
   issues(): Promise<IssueRow[]>;
   /** Every `drafts` row, by id (PLAN-012 S5). */
   drafts(): Promise<DraftRow[]>;
+  /** Every `custom_views` row, by id (PLAN-021 S4). */
+  views(): Promise<ViewRow[]>;
+  /**
+   * Seeds one workspace view, one view of the setup's team (SIM) and one personal view per user,
+   * through the repo (the view write operations come in PLAN-021 S7a). Not held: nothing here
+   * needs a browser.
+   */
+  seedViews(): Promise<void>;
   /** Every `comments` row, by id (PLAN-013 S3). */
   comments(): Promise<CommentRow[]>;
   /** How many `reactions` rows are stored (PLAN-013 S3: none until `reaction.set`, S4). */
@@ -641,6 +659,60 @@ export async function startTestServer(options: TestServerOptions): Promise<TestS
             resolvedById: c.resolved_by_id,
             syncGroups: c.sync_groups,
           };
+        });
+      },
+      views: async () => {
+        const { rows } = await db.query<{
+          id: string;
+          name: string;
+          scope: string;
+          team_id: string | null;
+          owner_id: string;
+          sync_groups: string[];
+        }>(`SELECT id, name, scope, team_id, owner_id, sync_groups FROM custom_views ORDER BY id`);
+        return rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          scope: row.scope,
+          teamId: row.team_id,
+          ownerId: row.owner_id,
+          syncGroups: row.sync_groups,
+        }));
+      },
+      seedViews: async () => {
+        const owner = users[0];
+        if (owner === undefined) throw new Error('The test server has no users.');
+        const { rows } = await db.query<{ id: string }>(`SELECT id FROM teams WHERE key = 'SIM'`);
+        const teamId = rows[0]?.id;
+        if (teamId === undefined) throw new Error('The setup team SIM is missing.');
+        await transactionRunner(db)(async (client) => {
+          const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
+          const put = (
+            name: string,
+            scope: 'workspace' | 'team' | 'personal',
+            ownerId: string,
+            team: string | null,
+          ) =>
+            repo.insert('CustomView', {
+              id: uuidv7(),
+              name,
+              model: 'issue' as const,
+              description: '',
+              icon: null,
+              color: null,
+              scope,
+              teamId: team,
+              ownerId,
+              creatorId: ownerId,
+              filters: { and: [] },
+              display: DEFAULT_VIEW_STATE,
+              syncGroups: [],
+            });
+          await put('Everyone', 'workspace', owner.id, null);
+          await put('SIM board', 'team', owner.id, teamId);
+          for (const [n, user] of users.entries())
+            await put(`Mine ${n}`, 'personal', user.id, null);
+          await repo.flush({});
         });
       },
       reactionCount: async () => {

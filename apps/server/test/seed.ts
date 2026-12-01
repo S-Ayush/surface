@@ -35,12 +35,15 @@
  * which `attachment.delete`'s example removes, and a link (`SEED_ATTACHMENTS.link`), which
  * `attachment.update`'s example renames. The `files` rows are server-only (plain SQL); no bytes.
  *
+ * PLAN-021 S4: three views of the actor's (`SEED_VIEWS`): a workspace view `Open bugs`, an ENG view
+ * `ENG roadmap` and a personal view `My queue`. `view.get`'s example reads the first by name.
+ *
  * PLAN-001 S6 (session E, agreed with A): the actor's password and a second session of theirs.
  * `session.revoke`'s example ends that session, and `user.changePassword`'s example changes the
  * password from `SEED_PASSWORD`.
  */
 import { randomUUID } from 'node:crypto';
-import { EMPTY_DOC, reactionId, type Actor } from '@surface/domain';
+import { DEFAULT_VIEW_STATE, EMPTY_DOC, reactionId, type Actor } from '@surface/domain';
 import { docToText, markdownToDoc } from '@surface/editor/schema';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
@@ -90,6 +93,13 @@ export const SEED_FILES = {
 export const SEED_ATTACHMENTS = {
   link: '01930000-0000-7000-8000-000000000803',
   file: '01930000-0000-7000-8000-000000000804',
+} as const;
+
+/** The views the view examples name (`packages/operations/src/ops/view.ts`), all the actor's. */
+export const SEED_VIEWS = {
+  workspace: '01930000-0000-7000-8000-000000000901',
+  team: '01930000-0000-7000-8000-000000000902',
+  personal: '01930000-0000-7000-8000-000000000903',
 } as const;
 /** argon2id of `SEED_PASSWORD`, computed once so seeding does no hashing. */
 const SEED_PASSWORD_HASH =
@@ -327,6 +337,25 @@ async function seed(db: TestDatabase): Promise<SeedFixture> {
       previewFileId: null,
       creatorId: users.me,
     });
+    // PLAN-021 S4: the views the view examples name. The workspace one is `view.get`'s example.
+    for (const view of [
+      { id: SEED_VIEWS.workspace, name: 'Open bugs', scope: 'workspace', teamId: null },
+      { id: SEED_VIEWS.team, name: 'ENG roadmap', scope: 'team', teamId: teams.eng },
+      { id: SEED_VIEWS.personal, name: 'My queue', scope: 'personal', teamId: null },
+    ] as const) {
+      await repo.insert('CustomView', {
+        ...view,
+        model: 'issue',
+        description: '',
+        icon: null,
+        color: null,
+        ownerId: users.me,
+        creatorId: users.me,
+        filters: { and: [] },
+        display: DEFAULT_VIEW_STATE,
+        syncGroups: [],
+      });
+    }
     await repo.flush({});
     // Server-only, so plain SQL. The id is the one `invite.revoke`'s example names.
     await client.query(
