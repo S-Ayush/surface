@@ -54,6 +54,13 @@ export type ElementResult =
         readonly path: readonly (string | number)[];
         readonly candidates?: readonly ErrorCandidate[];
       };
+      /**
+       * An element that failed after its issue resolved (a status, assignee or label): its issue
+       * and its `orAbsent` neighbours, so a bulk call can follow a block move through it as a
+       * skipped element (SPEC-020 §4.3 item 2). Absent for an element whose issue did not resolve:
+       * it can't be an anchor, since a neighbour naming it is absent too.
+       */
+      readonly known?: Readonly<Record<string, ResolvedRef | null>>;
     };
 
 /** Results by element group (`'updates'`, `'issues'`): the dot-joined path of the array. */
@@ -187,6 +194,8 @@ export async function resolveElementRefs(
       const row = issues.get(issueKey(value));
       refs[relKey(location)] = row === undefined || keyCheck(actor, 'IssueRef', row) ? null : row;
     }
+    // What an element that fails below still tells a block move: its issue and neighbours.
+    const known = { ...refs };
     let failed: ElementResult | undefined;
     const many = new Map<string, RefEntity[]>();
     // A list that was given, even empty, resolves to a list; only a list not given stays out.
@@ -213,7 +222,7 @@ export async function resolveElementRefs(
         else refs[item.rel] = row;
       } catch (error) {
         if (!isElementFailure(error)) throw error;
-        failed = failure(error);
+        failed = { ...failure(error), known };
         break;
       }
     }
@@ -239,7 +248,7 @@ const relPath = (location: RefLocation): Path => location.element?.rel ?? [];
 const scopeOf = (location: RefLocation, team: RefEntity): RefEntity | undefined =>
   location.type === 'StatusRef' || location.type === 'LabelRef' ? team : undefined;
 
-function failure(error: SurfaceError): ElementResult {
+function failure(error: SurfaceError): Extract<ElementResult, { readonly ok: false }> {
   const candidates = error.details.candidates;
   const path = error.details.issues?.[0]?.path ?? [];
   return {

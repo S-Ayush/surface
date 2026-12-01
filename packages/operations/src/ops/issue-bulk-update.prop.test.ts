@@ -1,6 +1,6 @@
 // PLAN-022 S9b, AC-7: for any replica state and list of patches, `issue.bulkUpdate`'s optimistic
 // leaves the store exactly as `issue.update`'s optimistic does when it is applied to each patch in
-// order. (`position` joins in S10.)
+// order, `position` included (S10).
 import { propertyParameters } from '@surface/config/properties';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -96,6 +96,12 @@ const field = fc.record(
     dueDate: fc.constantFrom(null, '2026-12-05'),
     addLabels: fc.array(labelRef, { maxLength: 3 }),
     removeLabels: fc.array(labelRef, { maxLength: 3 }),
+    // PLAN-022 S10: a neighbour that is missing is absent, as for the single form.
+    position: fc.oneof(
+      fc.record({ after: issueRef }),
+      fc.record({ before: issueRef }),
+      fc.record({ after: issueRef, before: issueRef }),
+    ),
   },
   { requiredKeys: [] },
 );
@@ -103,6 +109,7 @@ const field = fc.record(
 describe('issue.bulkUpdate optimistic equals issue.update applied in order (AC-7, property)', () => {
   it('leaves the same rows and the same patches, in the same order', () => {
     let predicted = 0;
+    let moved = 0;
     fc.assert(
       fc.property(
         fc.array(fc.array(fc.constantFrom('la', 'lb', 'lc', 'ld'), { maxLength: 3 }), {
@@ -131,6 +138,7 @@ describe('issue.bulkUpdate optimistic equals issue.update applied in order (AC-7
           expect(bulk.patches).toEqual(single.patches);
           expect([...bulk.rows.entries()]).toEqual([...single.rows.entries()]);
           if (bulk.patches.length > 0) predicted += 1;
+          if (bulk.patches.some(([, changes]) => 'sortOrder' in changes)) moved += 1;
         },
       ),
       propertyParameters({ seed: 20261205, numRuns: 300 }),
@@ -138,5 +146,7 @@ describe('issue.bulkUpdate optimistic equals issue.update applied in order (AC-7
     // Not vacuous: a good share of the runs predicted at least one change (the gate runs a share
     // of the 300 cases, `pnpm test:deep` all of them).
     expect(predicted).toBeGreaterThanOrEqual(10);
+    // ... and a share moved an issue in the manual order, so `position` is really compared.
+    expect(moved).toBeGreaterThanOrEqual(3);
   });
 });

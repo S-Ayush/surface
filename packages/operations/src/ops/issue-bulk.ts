@@ -14,6 +14,7 @@ import {
   IssueRef,
   ISSUE_LABEL_LIMIT,
   LabelRef,
+  orAbsent,
   scopedTo,
   StatusRef,
   UserRef,
@@ -37,6 +38,7 @@ const CHANGE_FIELDS = [
   'dueDate',
   'addLabels',
   'removeLabels',
+  'position',
 ] as const;
 
 const BulkPatch = z
@@ -56,6 +58,18 @@ const BulkPatch = z
     removeLabels: z
       .array(elementFail(scopedTo(LabelRef, 'issue')))
       .max(ISSUE_LABEL_LIMIT, LABEL_LIMIT_MESSAGE)
+      .optional(),
+    // PLAN-022 S10, SPEC-020 §4.3 item 2: as `issue.update`'s, per element. A neighbour that does
+    // not resolve or that the caller can't see is absent, never an error or a skip.
+    position: z
+      .object({
+        after: orAbsent(IssueRef).nullable().optional(),
+        before: orAbsent(IssueRef).nullable().optional(),
+      })
+      .refine(
+        (p) => (p.after ?? null) !== null || (p.before ?? null) !== null,
+        'Give an issue for after or before.',
+      )
       .optional(),
   })
   .refine((patch) => CHANGE_FIELDS.some((field) => patch[field] !== undefined), {

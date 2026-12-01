@@ -376,6 +376,9 @@ export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   { operation: 'issue.bulkUpdate', path: 'updates[].assignee', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].addLabels[]', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].removeLabels[]', form: 'elementFail' },
+  // PLAN-022 S10: the neighbours of a patch's `position` are absent when they do not resolve.
+  { operation: 'issue.bulkUpdate', path: 'updates[].position.after', form: 'orAbsent' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].position.before', form: 'orAbsent' },
   // PLAN-022 S11: an issue that does not resolve is skipped, never fails the call.
   { operation: 'issue.bulkDelete', path: 'issues[]', form: 'eachOrSkip' },
   { operation: 'issue.bulkRestore', path: 'issues[]', form: 'eachOrSkip' },
