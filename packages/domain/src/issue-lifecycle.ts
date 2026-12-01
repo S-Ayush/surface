@@ -387,6 +387,25 @@ export const ISSUE_LIFECYCLE_RULES: Readonly<Record<string, LifecycleRule>> = {
     deleted: 'toLiveBeforePurgeAfter',
     spec: 'SPEC-015',
   },
+  // Per issue, as the single forms: a skip, not a failure, for a refusal (PLAN-022 S11).
+  'issue.bulkDelete': {
+    kind: 'operation',
+    mode: 'lifecycle',
+    action: 'delete',
+    live: 'toDeleted',
+    archived: 'toDeleted',
+    deleted: 'noop',
+    spec: 'SPEC-022',
+  },
+  'issue.bulkRestore': {
+    kind: 'operation',
+    mode: 'lifecycle',
+    action: 'restore',
+    live: 'noop',
+    archived: 'toLive',
+    deleted: 'toLiveBeforePurgeAfter',
+    spec: 'SPEC-022',
+  },
   'issue.purge': {
     kind: 'operation',
     mode: 'lifecycle',

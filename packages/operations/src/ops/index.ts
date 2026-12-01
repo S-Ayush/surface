@@ -62,6 +62,8 @@ import {
   issueAutoArchive,
   issueAutoClose,
   issueAutomate,
+  issueBulkDelete,
+  issueBulkRestore,
   issueDelete,
   issueListDeleted,
   issuePurge,
@@ -263,6 +265,9 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   // Delete, then restore, the same issue (ENG-3): the seed ends as it started (SPEC-015 §6.1).
   issueDelete,
   issueRestore,
+  // The same ENG-3 through the bulk forms: delete, then restore (PLAN-022 S11).
+  issueBulkDelete,
+  issueBulkRestore,
   // The Recently deleted tab's read (PLAN-015 S4): it lists the seed's deleted ENG-4, purged next.
   issueListDeleted,
   // The seed's deleted ENG-4 (PLAN-015 S2), purged for good.

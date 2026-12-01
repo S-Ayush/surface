@@ -9,7 +9,13 @@ import { bindPredicates, systemActor, userActor } from '@surface/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lintOperations } from '../lint.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
-import { issueDelete, issuePurge, issueRestore } from './issue-lifecycle.js';
+import {
+  issueBulkDelete,
+  issueBulkRestore,
+  issueDelete,
+  issuePurge,
+  issueRestore,
+} from './issue-lifecycle.js';
 
 const ISSUE = '0192f0c1-7e5a-7b3c-9d4e-0000000000b1';
 const NOW = new Date('2026-11-13T10:00:00.000Z');
@@ -226,5 +232,96 @@ describe('ui.available (§7)', () => {
 describe('registry lint', () => {
   it('passes for the lifecycle operations', () => {
     expect(lintOperations([issueDelete, issueRestore, issuePurge])).toEqual([]);
+  });
+});
+
+// PLAN-022 S11: `issue.bulkDelete` and `issue.bulkRestore` (SPEC-022 §4.2, §6.1, AC-7, AC-8).
+describe('issue.bulkDelete and issue.bulkRestore (PLAN-022 S11)', () => {
+  const OTHER = '0192f0c1-7e5a-7b3c-9d4e-0000000000b2';
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `ENG-${i + 1}`);
+  const messages = (op: typeof issueBulkDelete | typeof issueBulkRestore, input: unknown) => {
+    const result = op.input.safeParse(input);
+    return result.success
+      ? []
+      : result.error.issues.map((i) => ({ path: i.path, message: i.message }));
+  };
+
+  it('declare the skip channel on issues, destructive only for delete, and accept their examples', () => {
+    expect(issueBulkDelete).toMatchObject({
+      skips: { inputKey: 'issues' },
+      destructive: true,
+      kind: 'mutation',
+    });
+    expect(issueBulkRestore).toMatchObject({
+      skips: { inputKey: 'issues' },
+      destructive: false,
+      kind: 'mutation',
+    });
+    for (const op of [issueBulkDelete, issueBulkRestore]) {
+      for (const example of op.examples) expect(op.input.safeParse(example).success).toBe(true);
+    }
+  });
+
+  it('ask for 1 to 250 issues with one message at both ends, and accept exactly 250', () => {
+    for (const op of [issueBulkDelete, issueBulkRestore]) {
+      expect(messages(op, { issues: [] })).toEqual([
+        { path: ['issues'], message: 'Name 1 to 250 issues.' },
+      ]);
+      expect(messages(op, { issues: names(251) })).toEqual([
+        { path: ['issues'], message: 'Name 1 to 250 issues.' },
+      ]);
+      expect(op.input.safeParse({ issues: names(250) }).success).toBe(true);
+    }
+  });
+
+  it('name an issue once, comparing trimmed and case-folded text', () => {
+    for (const op of [issueBulkDelete, issueBulkRestore]) {
+      for (const second of ['ENG-1', ' eng-1 ']) {
+        expect(messages(op, { issues: ['ENG-1', second] })).toEqual([
+          { path: ['issues', 1], message: 'Each issue can be named once.' },
+        ]);
+      }
+    }
+  });
+
+  it('have outputs with deleted (and purgeAfter) or restored, and skipped', () => {
+    expect(
+      issueBulkDelete.output.safeParse({
+        deleted: [{ id: ISSUE, identifier: 'ENG-42', purgeAfter: '2026-12-13T10:00:00.000Z' }],
+        skipped: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      issueBulkRestore.output.safeParse({
+        restored: [{ id: ISSUE, identifier: 'ENG-42' }],
+        skipped: [],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('bulkDelete removes each held live or archived issue like N single deletes, in order', () => {
+    const rows = [issueRow(), issueRow({ id: OTHER, archivedAt: '2026-10-01T00:00:00.000Z' })];
+    const bulk = fakeStore(rows);
+    issueBulkDelete.optimistic?.(bulk.store, { issues: [ISSUE, OTHER] });
+    const single = fakeStore(rows);
+    for (const issue of [ISSUE, OTHER]) issueDelete.optimistic?.(single.store, { issue });
+    expect(bulk.writes).toEqual([`remove Issue ${ISSUE}`, `remove Issue ${OTHER}`]);
+    expect(bulk.writes).toEqual(single.writes);
+  });
+
+  it('bulkDelete predicts nothing for a deleted issue or one the store lacks', () => {
+    const { store, writes } = fakeStore([issueRow({ deletedAt: '2026-11-12T10:00:00.000Z' })]);
+    issueBulkDelete.optimistic?.(store, { issues: [ISSUE, OTHER] });
+    expect(writes).toEqual([]);
+  });
+
+  it('bulkRestore predicts nothing, like issue.restore', () => {
+    const { store, writes } = fakeStore([issueRow({ deletedAt: '2026-11-12T10:00:00.000Z' })]);
+    issueBulkRestore.optimistic?.(store, { issues: [ISSUE] });
+    expect(writes).toEqual([]);
+  });
+
+  it('pass the registry lint', () => {
+    expect(lintOperations([issueBulkDelete, issueBulkRestore])).toEqual([]);
   });
 });

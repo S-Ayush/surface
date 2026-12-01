@@ -8,11 +8,19 @@
  * because the replica holds no archived or deleted issue (PLAN-011 S4c), so the row comes back
  * with the server's `V` or `U`.
  */
-import { canRestore, IssueRef, lifecycleOf, TeamRef, type LifecycleFields } from '@surface/domain';
+import {
+  canRestore,
+  eachOrSkip,
+  IssueRef,
+  lifecycleOf,
+  TeamRef,
+  type LifecycleFields,
+} from '@surface/domain';
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { connectionOf, listInput } from '../list.js';
-import type { StoreRow } from '../optimistic.js';
+import { skippedSchema } from '../skipped.js';
+import type { OptimisticStore, StoreRow } from '../optimistic.js';
 import type { UiTarget } from '../ui.js';
 import { IssueOutputSchema, IssueSummarySchema } from './issue.js';
 import { Timestamp } from './shared.js';
@@ -76,16 +84,88 @@ export const issueDelete = defineOperation({
     available: (target, store) =>
       heldIssues(target, store).every((issue) => !issue || lifecycleOf(issue) !== 'deleted'),
   },
+  optimistic: (store, input) => predictDelete(store, input.issue),
+});
+
+/** What `issue.delete` predicts for one issue; `issue.bulkDelete` runs it for each (SPEC-022 AC-7). */
+function predictDelete(store: OptimisticStore, ref: string): void {
+  const issue: StoreRow | undefined = store.get('Issue', ref);
+  const id = issue?.['id'];
+  if (!issue || typeof id !== 'string') return;
+  const state = lifecycleOf({ archivedAt: issue['archivedAt'], deletedAt: issue['deletedAt'] });
+  // A no-op on the server; and nothing to remove.
+  if (state === 'deleted') return;
+  // It leaves every list at once; its children are hidden with it. A rejection rolls it back.
+  store.remove('Issue', id);
+}
+
+/** At most this many issues in one bulk call (SPEC-022 §4.2); the skip channel is bounded the same. */
+export const BULK_LIFECYCLE_MAX = 250;
+
+const NAME_ONCE = 'Each issue can be named once.';
+const NAME_RANGE = `Name 1 to ${BULK_LIFECYCLE_MAX} issues.`;
+
+/**
+ * `issues[]` of the bulk lifecycle operations: each item is an `eachOrSkip` reference, so one that
+ * does not resolve skips only its own element (SPEC-022 §6.2 item 1). Textual duplicates (trimmed,
+ * case-folded) fail the call; `ENG-42` and its UUID are told apart by the handler once both resolve.
+ */
+const BulkIssues = z
+  .array(eachOrSkip(IssueRef))
+  .min(1, NAME_RANGE)
+  .max(BULK_LIFECYCLE_MAX, NAME_RANGE)
+  .superRefine((issues, ctx) => {
+    const seen = new Set<string>();
+    issues.forEach((ref, index) => {
+      const key = ref.trim().toLowerCase();
+      if (seen.has(key)) ctx.addIssue({ code: 'custom', message: NAME_ONCE, path: [index] });
+      seen.add(key);
+    });
+  });
+
+export const issueBulkDelete = defineOperation({
+  name: 'issue.bulkDelete',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Delete many issues at once',
+  description:
+    'Moves each named issue (1 to 250) to Recently deleted, as issue.delete does; each can be restored for 30 days (purgeAfter). Each issue can be named once. An issue that does not exist or that you cannot see is left out and listed in skipped; a deleted issue is deleted again with no change and its purgeAfter is the original one.',
+  keywords: ['bulk delete issues', 'delete selected issues', 'delete many issues', 'trash issues'],
+  input: z.object({ issues: BulkIssues }),
+  output: z.object({
+    deleted: z.array(z.object({ id: z.string(), identifier: z.string(), purgeAfter: Timestamp })),
+    skipped: skippedSchema,
+  }),
+  permission: (p) => p.any(),
+  destructive: true,
+  skips: { inputKey: 'issues' },
+  // Restore runs after it on the same seed (`issue.bulkRestore`) and brings ENG-3 back.
+  examples: [{ issues: ['ENG-3'] }],
+  // Each held issue leaves the lists, as for a single delete (SPEC-022 AC-7).
   optimistic: (store, input) => {
-    const issue: StoreRow | undefined = store.get('Issue', input.issue);
-    const id = issue?.['id'];
-    if (!issue || typeof id !== 'string') return;
-    const state = lifecycleOf({ archivedAt: issue['archivedAt'], deletedAt: issue['deletedAt'] });
-    // A no-op on the server; and nothing to remove.
-    if (state === 'deleted') return;
-    // It leaves every list at once; its children are hidden with it. A rejection rolls it back.
-    store.remove('Issue', id);
+    for (const ref of input.issues) predictDelete(store, ref);
   },
+});
+
+export const issueBulkRestore = defineOperation({
+  name: 'issue.bulkRestore',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Restore many issues at once',
+  description:
+    'Brings each named archived or recently deleted issue (1 to 250) back to the live lists, as issue.restore does. Each issue can be named once. An issue that does not exist, that you cannot see, or that was deleted more than 30 days ago is left out and listed in skipped; a live issue is restored with no change.',
+  keywords: ['bulk restore issues', 'restore selected issues', 'undelete many issues'],
+  input: z.object({ issues: BulkIssues }),
+  output: z.object({
+    restored: z.array(z.object({ id: z.string(), identifier: z.string() })),
+    skipped: skippedSchema,
+  }),
+  permission: (p) => p.any(),
+  destructive: false,
+  skips: { inputKey: 'issues' },
+  examples: [{ issues: ['ENG-3'] }],
+  // Nothing to predict, as for `issue.restore` (the replica holds no archived or deleted issue).
+  optimistic: () => undefined,
 });
 
 export const issueRestore = defineOperation({

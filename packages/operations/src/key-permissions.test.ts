@@ -137,6 +137,8 @@ describe('the permission of every public operation that is not session-only (SPE
     'draft.save': 'write',
     'issue.bulkCreate': 'write',
     'issue.bulkUpdate': 'write',
+    'issue.bulkDelete': 'write',
+    'issue.bulkRestore': 'write',
     'issue.create': 'write+create_issues',
     'issue.delete': 'write',
     'issue.moveTeam': 'write',
@@ -305,6 +307,9 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     // call whose elements are all skipped changes nothing. M6 should confirm this answer
     // (SPEC-060 §5.3); it is the M2 batch's reading, not a decision by the user.
     'issue.bulkUpdate': 'allowed',
+    // The same reading for the bulk lifecycle operations (PLAN-022 S11): `issues[]` is lenient.
+    'issue.bulkDelete': 'allowed',
+    'issue.bulkRestore': 'allowed',
   };
 
   it('lists every public, non-session-only mutation with no team reference, and nothing else', () => {
