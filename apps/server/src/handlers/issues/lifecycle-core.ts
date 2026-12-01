@@ -16,6 +16,7 @@ import {
   lifecycleRefusal,
   lifecycleStep,
   type Actor,
+  type LifecycleConflict,
   type IssueLockMode,
 } from '@surface/domain';
 import type { DomainEvent } from '../../executor/context.js';
@@ -78,48 +79,72 @@ function event(type: string, row: IssueRow): DomainEvent {
   };
 }
 
+/**
+ * What `issue.delete` and `issue.bulkDelete` decide for one locked issue (PLAN-022 S11): no
+ * write, so a bulk call can plan every element before it applies any.
+ */
+export type DeletePlan =
+  | { readonly kind: 'noop'; readonly row: IssueRow }
+  | { readonly kind: 'moves'; readonly issue: LockedIssue; readonly deletedAt: Date | null };
+
+export function planDelete(issue: LockedIssue, now: Date): DeletePlan {
+  const step = lifecycleStep('delete', issue, now, now);
+  if (step.kind === 'noop') return { kind: 'noop', row: stored(issue) };
+  if (step.kind !== 'moves') throw new Error(`issue.delete cannot ${step.kind}`);
+  return { kind: 'moves', issue, deletedAt: step.stamps.deletedAt };
+}
+
+/** The writes of a delete that moves: the `U`, the history entry and the event (SPEC-015 §5.1). */
+export async function applyDelete(
+  ctx: LifecycleContext,
+  plan: Extract<DeletePlan, { kind: 'moves' }>,
+): Promise<IssueRow> {
+  // One `U` with the full row; the client drops the issue on it (SPEC-015 §5.1). The system
+  // actor has no user, so it leaves `deletedById` null (§4.1).
+  const row = await ctx.repo.update('Issue', plan.issue.id, {
+    deletedAt: plan.deletedAt,
+    deletedById: ctx.actor.userId ?? null,
+  });
+  await ctx.history('deleted', row);
+  ctx.emit(event('issue.deleted', row));
+  return row;
+}
+
 /** `issue.delete`: Live or Archived → Deleted, keeping `archivedAt` until a restore (§4.2). */
 export async function deleteIssue(
   ctx: LifecycleContext,
   issueId: string,
 ): Promise<LifecycleResult> {
   const issue = await ctx.access.lockIssue(issueId, issueLockModeOf('issue.delete'));
-  const step = lifecycleStep('delete', issue, ctx.now, ctx.now);
-  if (step.kind === 'noop') return { row: stored(issue), changed: false };
-  if (step.kind !== 'moves') throw new Error(`issue.delete cannot ${step.kind}`);
-  // One `U` with the full row; the client drops the issue on it (SPEC-015 §5.1). The system
-  // actor has no user, so it leaves `deletedById` null (§4.1).
-  const row = await ctx.repo.update('Issue', issue.id, {
-    deletedAt: step.stamps.deletedAt,
-    deletedById: ctx.actor.userId ?? null,
-  });
-  await ctx.history('deleted', row);
-  ctx.emit(event('issue.deleted', row));
-  return { row, changed: true };
+  const plan = planDelete(issue, ctx.now);
+  if (plan.kind === 'noop') return { row: plan.row, changed: false };
+  return { row: await applyDelete(ctx, plan), changed: true };
+}
+
+/** What a restore decides for one locked issue; a conflict carries what its message needs. */
+export type RestorePlan =
+  | { readonly kind: 'noop'; readonly row: IssueRow }
+  | { readonly kind: 'conflict'; readonly issue: LockedIssue; readonly conflict: LifecycleConflict }
+  | { readonly kind: 'moves'; readonly issue: LockedIssue };
+
+export function planRestore(issue: LockedIssue, now: Date): RestorePlan {
+  const step = lifecycleStep('restore', issue, now, now);
+  if (step.kind === 'noop') return { kind: 'noop', row: stored(issue) };
+  if (step.kind === 'conflict') return { kind: 'conflict', issue, conflict: step.conflict };
+  if (step.kind !== 'moves') throw new Error(`issue.restore cannot ${step.kind}`);
+  return { kind: 'moves', issue };
 }
 
 /**
- * `issue.restore`: Archived or Deleted → Live, clearing both (D12), only before `purgeAfter` for
- * a deleted issue (E4). Sets `updatedAt` to now, so the auto-archive job leaves it alone for a
- * full period (E20). Logs `V` for `archivedAt` and `U` for `deletedAt` (both for an issue that is
- * both), then a `U` per row of each eager child the client dropped with the issue (AC-21).
+ * The writes of a restore that moves: `V` for `archivedAt` and `U` for `deletedAt`, a `U` per row
+ * of each eager child the client dropped with the issue (AC-21), the history entry and the event.
  */
-export async function restoreIssue(
+export async function applyRestore(
   ctx: LifecycleContext,
-  issueId: string,
-): Promise<LifecycleResult> {
+  plan: Extract<RestorePlan, { kind: 'moves' }>,
+): Promise<IssueRow> {
   const { access, repo } = ctx;
-  const issue = await access.lockIssue(issueId, issueLockModeOf('issue.restore'));
-  const step = lifecycleStep('restore', issue, ctx.now, ctx.now);
-  if (step.kind === 'noop') return { row: stored(issue), changed: false };
-  if (step.kind === 'conflict') {
-    throw new SurfaceError(
-      'CONFLICT',
-      lifecycleRefusal(await access.identifier(issue), step.conflict),
-    );
-  }
-  if (step.kind !== 'moves') throw new Error(`issue.restore cannot ${step.kind}`);
-
+  const { issue } = plan;
   let row = stored(issue);
   // `unarchive` logs `V` and sets `updatedAt`; `update` logs `U` and sets it too.
   if (issue.archivedAt !== null) row = await repo.unarchive('Issue', issue.id);
@@ -134,5 +159,27 @@ export async function restoreIssue(
   }
   await ctx.history('restored', row);
   ctx.emit(event('issue.restored', row));
-  return { row, changed: true };
+  return row;
+}
+
+/**
+ * `issue.restore`: Archived or Deleted → Live, clearing both (D12), only before `purgeAfter` for
+ * a deleted issue (E4). Sets `updatedAt` to now, so the auto-archive job leaves it alone for a
+ * full period (E20). Logs `V` for `archivedAt` and `U` for `deletedAt` (both for an issue that is
+ * both), then a `U` per row of each eager child the client dropped with the issue (AC-21).
+ */
+export async function restoreIssue(
+  ctx: LifecycleContext,
+  issueId: string,
+): Promise<LifecycleResult> {
+  const issue = await ctx.access.lockIssue(issueId, issueLockModeOf('issue.restore'));
+  const plan = planRestore(issue, ctx.now);
+  if (plan.kind === 'noop') return { row: plan.row, changed: false };
+  if (plan.kind === 'conflict') {
+    throw new SurfaceError(
+      'CONFLICT',
+      lifecycleRefusal(await ctx.access.identifier(issue), plan.conflict),
+    );
+  }
+  return { row: await applyRestore(ctx, plan), changed: true };
 }
