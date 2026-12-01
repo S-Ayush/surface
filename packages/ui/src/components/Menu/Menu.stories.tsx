@@ -219,22 +219,17 @@ export const SubmenuOpen: Story = {
  */
 function AtPointDemo({ keyboard }: { keyboard: boolean }) {
   const [open, setOpen] = useState(true);
-  const [returned, setReturned] = useState(false);
   return (
     <div>
       <button type="button" data-testid="item" onClick={() => setOpen(true)}>
         Item
       </button>
-      <span data-testid="returned">{returned ? 'focus returned' : ''}</span>
       <PointMenu
         open={open}
         onOpenChange={setOpen}
         anchor={{ x: 80, y: 80 }}
         label="ENG-42"
         focusFirst={keyboard}
-        onCloseFocus={() => {
-          setReturned(true);
-        }}
         items={[
           { type: 'label', label: 'ENG-42' },
           { type: 'item', label: 'Assign to me', shortcut: 'I', onSelect: () => {} },
@@ -257,7 +252,7 @@ export const AtPoint: Story = {
   },
 };
 
-/** Opened from the keyboard: the first item has focus; `Esc` closes it and reports the close. */
+/** Opened from the keyboard: the first item has focus; `Esc` closes it. */
 export const AtPointFromKeyboard: Story = {
   render: () => <AtPointDemo keyboard />,
   play: async () => {
@@ -267,6 +262,5 @@ export const AtPointFromKeyboard: Story = {
     );
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-    await expect(screen.getByTestId('returned')).toHaveTextContent('focus returned');
   },
 };

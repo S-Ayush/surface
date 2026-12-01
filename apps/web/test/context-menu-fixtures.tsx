@@ -116,6 +116,7 @@ export async function mountHost(options: HostOptions): Promise<MountedHost> {
       targets={options.registry}
     />
   ));
+  let gone = false;
   const render = (children: ReactNode) => {
     const tree = (
       <>
@@ -140,6 +141,8 @@ export async function mountHost(options: HostOptions): Promise<MountedHost> {
       });
     },
     unmount: async () => {
+      if (gone) return;
+      gone = true;
       await act(async () => {
         root.unmount();
         await Promise.resolve();

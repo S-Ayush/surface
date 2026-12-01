@@ -56,6 +56,7 @@ function decide(
     registry,
     env: { store: null },
     hasCommands: () => commands > 0,
+    claim: () => true,
   });
 }
 
@@ -325,6 +326,7 @@ describe('what is under the pointer', () => {
       registry,
       env: { store: null },
       hasCommands: (target) => target.ids[0] === 'w1',
+      claim: () => true,
     });
     expect(request).toBeNull();
     expect(event.defaultPrevented).toBe(false);
@@ -574,7 +576,20 @@ describe('the mounted menu', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('does not open a second menu for one event when two hosts are mounted', async () => {
+  /** After unmount, a right-click on an item must reach the browser untouched: no listener is left. */
+  const expectNoListener = () => {
+    const stray = document.createElement('div');
+    Object.entries(widgetProps('w1')).forEach(([k, v]) => {
+      stray.setAttribute(k, v);
+    });
+    stray.tabIndex = 0;
+    document.body.append(stray);
+    const event = fire(stray);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  };
+
+  it('does not open a second menu for one event when two hosts are mounted, and leaves no listener', async () => {
     const registry = new ContextTargetRegistry();
     registry.register(widgetType(WIDGETS()));
     mounted = await mountHost({
@@ -586,9 +601,11 @@ describe('the mounted menu', () => {
     fire(item('w1'));
     await inAct(() => undefined);
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    await mounted.unmount();
+    expectNoListener();
   });
 
-  it('works under Strict Mode: one listener, one menu, and it closes', async () => {
+  it('works under Strict Mode: one listener, one menu, it closes, and none is left after unmount', async () => {
     const registry = new ContextTargetRegistry();
     registry.register(widgetType(WIDGETS()));
     mounted = await mountHost({
@@ -606,6 +623,152 @@ describe('the mounted menu', () => {
       );
     });
     expect(document.querySelector('[role="menu"]')).toBeNull();
+    await mounted.unmount();
+    expectNoListener();
+  });
+
+  describe('a command that picks its item from a focus model (what the app commands do)', () => {
+    /** Rows keep a "focused id" the way the issue list does: set when a row takes focus. */
+    const withFocusModel = async () => {
+      let focused: string | null = null;
+      const ran: (string | null)[] = [];
+      const registry = new ContextTargetRegistry();
+      registry.register(widgetType(WIDGETS()));
+      mounted = await mountHost({
+        registry,
+        sources: [
+          sourceOf(
+            fakeCommand('fake:rename', {
+              title: 'Rename',
+              run: () => {
+                ran.push(focused);
+              },
+            }),
+          ),
+        ],
+        children: (
+          <>
+            {['w1', 'w2'].map((id) => (
+              <div
+                key={id}
+                {...widgetProps(id)}
+                tabIndex={0}
+                data-testid={id}
+                onFocus={(event) => {
+                  focused = event.currentTarget.getAttribute('data-context-id');
+                }}
+              >
+                {id}
+              </div>
+            ))}
+          </>
+        ),
+      });
+      return { ran };
+    };
+    const choose = async () => {
+      const choice = document.querySelector<HTMLElement>('[role="menuitem"]');
+      await inAct(() => {
+        choice?.click();
+      });
+    };
+
+    it('runs on the clicked item when nothing changed (the baseline)', async () => {
+      const { ran } = await withFocusModel();
+      item('w1').focus();
+      fire(item('w2'));
+      await inAct(() => undefined);
+      await choose();
+      expect(ran).toEqual(['w2']);
+    });
+
+    it('runs nowhere when focus moved to another item before the choice', async () => {
+      const { ran } = await withFocusModel();
+      item('w1').focus();
+      fire(item('w2'));
+      await inAct(() => undefined);
+      item('w1').focus();
+      await choose();
+      expect(ran).toEqual([]);
+    });
+
+    it('runs on no other item when the element was reused for another one', async () => {
+      const { ran } = await withFocusModel();
+      fire(item('w1'));
+      await inAct(() => undefined);
+      item('w1').setAttribute('data-context-id', 'w2');
+      await choose();
+      expect(ran.every((id) => id === 'w1')).toBe(true);
+      expect(ran).not.toContain('w2');
+    });
+  });
+
+  it('closing twice moves focus once: a choice closes the menu, and Radix closes it again', async () => {
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(WIDGETS()));
+    const input = document.createElement('input');
+    mounted = await mountHost({
+      registry,
+      sources: [
+        sourceOf(
+          fakeCommand('fake:focus-input', {
+            title: 'Focus input',
+            run: () => {
+              document.body.append(input);
+              input.focus();
+            },
+          }),
+        ),
+      ],
+      children: <div {...widgetProps('w1')} tabIndex={0} />,
+    });
+    const origin = item('w1');
+    const focusCalls = vi.spyOn(origin, 'focus');
+    fire(origin);
+    await inAct(() => undefined);
+    const before = focusCalls.mock.calls.length;
+    await inAct(() => {
+      document.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+    });
+    await inAct(() => undefined);
+    expect(focusCalls.mock.calls.length - before).toBeLessThanOrEqual(1);
+    expect(document.activeElement).toBe(input);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('treats content marked as the open menu’s own (a submenu in a portal) as part of it', async () => {
+    await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    const own = document.querySelector('[role="menu"]')?.getAttribute('data-point-menu');
+    expect(own).toBeTruthy();
+    const submenu = document.createElement('div');
+    submenu.setAttribute('data-point-menu', own ?? '');
+    submenu.tabIndex = -1;
+    const entry = document.createElement('div');
+    submenu.append(entry);
+    document.body.append(submenu);
+    const event = fire(entry);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+  });
+
+  it('does not treat another host’s menu as its own', async () => {
+    await open();
+    fire(item('w1'));
+    await inAct(() => undefined);
+    const foreign = document.createElement('div');
+    foreign.setAttribute('data-point-menu', 'someone-else');
+    const entry = document.createElement('div');
+    Object.entries(widgetProps('w2')).forEach(([k, v]) => {
+      entry.setAttribute(k, v);
+    });
+    entry.tabIndex = 0;
+    foreign.append(entry);
+    document.body.append(foreign);
+    // An item inside a foreign menu is still an item: the host opens its own menu for it.
+    const event = fire(entry);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('opened by the keyboard, focuses the first item; opened by the pointer, it does not', async () => {

@@ -254,7 +254,7 @@ export type ContextMenuDeps = {
    * really took it. An app command (`issue:rename`) acts on the focused item, so a menu for an
    * item that cannot take focus could run it on another item. False leaves the browser's menu.
    */
-  readonly claim?: (request: OpenRequest, entry: ContextTargetType) => boolean;
+  readonly claim: (request: OpenRequest, entry: ContextTargetType) => boolean;
 };
 
 /**
@@ -300,7 +300,7 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
   // The host may refuse (focus could not move to the item): the browser's menu then opens.
   let claimed: boolean;
   try {
-    claimed = deps.claim === undefined || deps.claim(request, entry);
+    claimed = deps.claim(request, entry);
   } catch {
     claimed = false;
   }

@@ -107,8 +107,14 @@ afterAll(async () => {
   await h.close();
 });
 
+/**
+ * Rows a refused command could leave: the sync log and the issue history (which records the
+ * actor and the key that acted; a refused command must write none, `key-1` included).
+ */
 async function logLength(): Promise<number> {
-  const { rows } = await h.pool.query<{ n: number }>('SELECT count(*)::int AS n FROM sync_log');
+  const { rows } = await h.pool.query<{ n: number }>(
+    'SELECT (SELECT count(*) FROM sync_log)::int + (SELECT count(*) FROM issue_history)::int AS n',
+  );
   return rows[0]?.n ?? 0;
 }
 
@@ -231,13 +237,28 @@ for (const [who, actor] of [
 
 describe('a member of private team SEC (the control)', () => {
   // The same commands work for someone who can see the items, so the answers above come from
-  // visibility, not from a broken operation.
-  it('can resolve the SEC comment and edit the SEC issue', async () => {
-    const resolve = await executor.execute('comment.resolve', { comment: secComment }, samActor);
+  // visibility, not from a broken operation. It makes its own issue and comment, so it does not
+  // depend on the order of the tests above or on what they did to the shared SEC items.
+  it('can resolve a SEC comment and edit a SEC issue', async () => {
+    const issue = uuidv7();
+    const comment = uuidv7();
+    const created = await executor.execute(
+      'issue.create',
+      { id: issue, team: 'SEC', title: 'Control issue' },
+      samActor,
+    );
+    expect(created.ok).toBe(true);
+    const commented = await executor.execute(
+      'comment.create',
+      { id: comment, issue, body: 'Control comment' },
+      samActor,
+    );
+    expect(commented.ok).toBe(true);
+    const resolve = await executor.execute('comment.resolve', { comment }, samActor);
     expect(resolve.ok).toBe(true);
     const edit = await executor.execute(
       'issue.update',
-      { issue: secIssue, title: 'Secret work, renamed' },
+      { issue, title: 'Control issue, renamed' },
       samActor,
     );
     expect(edit.ok).toBe(true);

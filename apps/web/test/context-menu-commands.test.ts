@@ -204,7 +204,12 @@ describe('an item type the registry does not know (E37)', () => {
     });
     project.dispatchEvent(event);
     expect(
-      handleContextMenu(event, { registry, env: { store: null }, hasCommands: () => true }),
+      handleContextMenu(event, {
+        registry,
+        env: { store: null },
+        hasCommands: () => true,
+        claim: () => true,
+      }),
     ).toBeNull();
     expect(event.defaultPrevented).toBe(false);
     project.remove();

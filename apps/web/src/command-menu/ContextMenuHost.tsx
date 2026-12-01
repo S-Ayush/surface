@@ -5,7 +5,7 @@
 // comes from `contextMenuCommands`, and a choice runs through the same `execute` as `Mod+K`.
 import { PointMenu, toast } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
 import {
   countCommands,
@@ -64,17 +64,28 @@ const sameLive = (a: Live | null, b: Live | null): boolean =>
 /** Events one host has taken, so a second mounted host (or a repeat) never opens a second menu. */
 const taken = new WeakSet<Event>();
 
+/**
+ * Menus already closed, with what closing them answered: a choice closes the menu and Radix then
+ * reports it closed again (and E32 can race both), and closing twice must not move focus twice,
+ * for example back off an input a command just focused.
+ */
+const closedMenus = new WeakMap<OpenMenu, boolean>();
+
 const LIST_ROLES =
   '[role="treegrid"], [role="grid"], [role="listbox"], [role="list"], [role="tree"], nav';
 
 /** Whether focus is ours to move: nothing focused, or inside the menu we are closing. */
-function focusIsFree(): boolean {
+function focusIsFree(menuId: string): boolean {
   const active = document.activeElement;
-  return (
-    active === null ||
-    active === document.body ||
-    active.closest(`[${MENU_CONTENT_ATTRIBUTE}]`) !== null
-  );
+  return active === null || active === document.body || inMenu(active, menuId);
+}
+
+/**
+ * Whether an element is in the menu this host opened: its content or any submenu's, which Radix
+ * draws in a portal outside it (PointMenu marks both with the same `data-point-menu`).
+ */
+function inMenu(element: Element, menuId: string): boolean {
+  return element.closest(`[${MENU_CONTENT_ATTRIBUTE}="${CSS.escape(menuId)}"]`) !== null;
 }
 
 /**
@@ -84,7 +95,11 @@ function focusIsFree(): boolean {
  * Returns true only when focus is on the same item again: a command that acts on the focused item
  * (`issue:rename`) may run only then.
  */
-export function returnFocus(open: OpenMenu, targets: ContextTargetRegistry): boolean {
+export function returnFocus(
+  open: OpenMenu,
+  targets: ContextTargetRegistry,
+  menuId: string,
+): boolean {
   const { origin } = open;
   const sameItem =
     origin !== null &&
@@ -97,7 +112,7 @@ export function returnFocus(open: OpenMenu, targets: ContextTargetRegistry): boo
         targets.idOf(located) === open.request.id
       );
     })();
-  if (!focusIsFree()) return sameItem && document.activeElement === origin;
+  if (!focusIsFree(menuId)) return sameItem && document.activeElement === origin;
   if (sameItem) {
     origin.focus({ preventScroll: true });
     if (document.activeElement === origin) return true;
@@ -119,6 +134,7 @@ export function ContextMenuHost({
 }: ContextMenuHostProps) {
   const [open, setOpen] = useState<OpenMenu | null>(null);
   const counter = useRef(0);
+  const menuId = useId();
   const env = useMemo(() => ({ store }), [store]);
   const latest = useRef({ sources, context });
   useEffect(() => {
@@ -150,10 +166,14 @@ export function ContextMenuHost({
 
   const closeMenu = useCallback(
     (current: OpenMenu): boolean => {
+      const done = closedMenus.get(current);
+      if (done !== undefined) return done;
       setOpen((now) => (now === current ? null : now));
-      return returnFocus(current, targets);
+      const onItem = returnFocus(current, targets, menuId);
+      closedMenus.set(current, onItem);
+      return onItem;
     },
-    [targets],
+    [targets, menuId],
   );
 
   // E32: the target left the replica (or no command is left): drop the menu and move focus. A
@@ -177,7 +197,7 @@ export function ContextMenuHost({
       const origin = eventElement(event.target);
       // A right-click on our own menu is not one on the page; the browser's menu over ours would be
       // worse than nothing.
-      if (origin?.closest(`[${MENU_CONTENT_ATTRIBUTE}]`) != null) {
+      if (origin !== null && inMenu(origin, menuId)) {
         event.preventDefault();
         return;
       }
@@ -245,7 +265,7 @@ export function ContextMenuHost({
     return () => {
       document.removeEventListener('contextmenu', onContextMenu);
     };
-  }, [targets, env]);
+  }, [targets, env, menuId]);
 
   const choose = useCallback(
     (command: Command) => {
@@ -279,6 +299,7 @@ export function ContextMenuHost({
     <PointMenu
       key={open.key}
       open
+      menuId={menuId}
       anchor={open.request.anchor}
       label={live.header}
       items={toMenuEntries(live.header, live.commands, choose)}

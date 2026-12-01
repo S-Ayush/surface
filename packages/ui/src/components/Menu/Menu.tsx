@@ -1,6 +1,13 @@
 import { Check, ChevronRight } from 'lucide-react';
 import { ContextMenu as RadixContextMenu, DropdownMenu as RadixDropdownMenu } from 'radix-ui';
-import { useEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { ariaKeyShortcuts } from '../../keys.js';
 import { LayerMarker, useAnchoredLayer } from '../../overlays/layer.js';
 import { usePlatform } from '../../platform.js';
@@ -96,6 +103,8 @@ type Parts = {
   }>;
   SubContent: ComponentType<{
     className?: string;
+    /** Marks a PointMenu's submenu, which is drawn in a portal outside the menu's own content. */
+    'data-point-menu'?: string;
     sideOffset?: number;
     collisionPadding?: number;
     children?: ReactNode;
@@ -106,7 +115,16 @@ type Parts = {
 const DROPDOWN_PARTS: Parts = RadixDropdownMenu;
 const CONTEXT_PARTS: Parts = RadixContextMenu;
 
-function Entries({ parts, items }: { parts: Parts; items: readonly MenuEntry[] }) {
+function Entries({
+  parts,
+  items,
+  marker,
+}: {
+  parts: Parts;
+  items: readonly MenuEntry[];
+  /** The PointMenu's id, copied onto every submenu's content (`data-point-menu`). */
+  marker?: string;
+}) {
   const platform = usePlatform();
   const hint = (shortcut: Shortcut | undefined) =>
     shortcut === undefined ? undefined : ariaKeyShortcuts(shortcut, platform);
@@ -198,11 +216,12 @@ function Entries({ parts, items }: { parts: Parts; items: readonly MenuEntry[] }
             <parts.Portal>
               <parts.SubContent
                 className={styles.content}
+                {...(marker === undefined ? {} : { 'data-point-menu': marker })}
                 sideOffset={OVERLAY_SIDE_OFFSET}
                 collisionPadding={OVERLAY_COLLISION_PADDING}
               >
                 <LayerMarker kind="menu" />
-                <Entries parts={parts} items={entry.items} />
+                <Entries parts={parts} items={entry.items} marker={marker} />
               </parts.SubContent>
             </parts.Portal>
           </parts.Sub>
@@ -299,10 +318,10 @@ export type PointMenuProps = {
   /** Focus the first item as it opens (a menu opened from the keyboard). */
   focusFirst?: boolean;
   /**
-   * Called when the menu closes, in place of Radix's focus return (its trigger here is a hidden
-   * anchor). The caller puts focus back on the item the menu was for.
+   * Names this menu in `data-point-menu` on its content and every submenu's content, so the host
+   * can tell its own menu from another host's. Defaults to a generated id.
    */
-  onCloseFocus?: () => void;
+  menuId?: string;
 };
 
 /**
@@ -319,8 +338,10 @@ export function PointMenu({
   label,
   items,
   focusFirst = false,
-  onCloseFocus,
+  menuId,
 }: PointMenuProps) {
+  const generated = useId();
+  const marker = menuId ?? generated;
   const pressedInside = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -329,9 +350,11 @@ export function PointMenu({
   // The content mounts after this component (Radix's Portal adds it in a second render), and
   // Radix's own focus scope focuses the content element when it mounts. Its Menu content calls
   // `onOpenAutoFocus` first (react-menu 2.2.1: `composeEventHandlers(onOpenAutoFocus, ...)`), and
-  // skips its own focus if the event is prevented. DropdownMenu's types leave the prop out but
-  // pass it through, so it is given as an untyped spread; the story AtPointFromKeyboard checks it
-  // after a Radix upgrade. A pointer open leaves Radix's default alone.
+  // skips its own focus if the event is prevented. DropdownMenu's public types drop the prop (it is a
+  // private prop of Radix's menu content) and the package that declares it is not a dependency of
+  // this one, so no type can name it: it is an untyped spread, and a renamed prop is caught by
+  // test/point-menu.test.tsx and the story AtPointFromKeyboard. A pointer open leaves Radix's
+  // default alone.
   const openFocus: Record<string, unknown> = {
     onOpenAutoFocus: (event: Event) => {
       if (!focusFirst) return;
@@ -357,16 +380,16 @@ export function PointMenu({
         <RadixDropdownMenu.Content
           className={styles.content}
           ref={content}
-          data-point-menu=""
+          data-point-menu={marker}
           {...openFocus}
           align="start"
           side="bottom"
           sideOffset={OVERLAY_SIDE_OFFSET}
           collisionPadding={OVERLAY_COLLISION_PADDING}
           loop
+          // The trigger is a hidden anchor: the host puts focus back itself (ContextMenuHost).
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            onCloseFocus?.();
           }}
           onPointerDownCapture={() => {
             pressedInside.current = true;
@@ -379,7 +402,7 @@ export function PointMenu({
           }}
         >
           <LayerMarker kind="menu" />
-          <Entries parts={DROPDOWN_PARTS} items={items} />
+          <Entries parts={DROPDOWN_PARTS} items={items} marker={marker} />
         </RadixDropdownMenu.Content>
       </RadixDropdownMenu.Portal>
     </RadixDropdownMenu.Root>
