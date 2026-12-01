@@ -152,9 +152,9 @@ This table is the one place that says how each operation treats an issue's lifec
 | `issue.delete` | → Deleted | → Deleted | no-op |
 | `issue.restore` | no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` |
 | `issue.purge`, and the `trash-purge` job, which runs it as the system actor for each issue it selects (§6.3, D20) | `CONFLICT` | `CONFLICT` | → Purged |
-| `issue.bulkUpdate` (SPEC-022; added 2026-11-30, M2 gate, not built yet) | as `issue.update`, per issue | `CONFLICT` for that issue (skipped) | `CONFLICT` for that issue (skipped) |
-| `issue.bulkDelete` (SPEC-022; added 2026-11-30) | as `issue.delete`, per issue: → Deleted | → Deleted | no-op |
-| `issue.bulkRestore` (SPEC-022; added 2026-11-30) | as `issue.restore`, per issue: no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` for that issue (skipped) |
+| `issue.bulkUpdate` (SPEC-022; added 2026-11-30, M2 gate; built in PLAN-022 S9b, 2026-12-01) | as `issue.update`, per issue | `CONFLICT` for that issue (skipped) | `CONFLICT` for that issue (skipped) |
+| `issue.bulkDelete` (SPEC-022; added 2026-11-30; built in PLAN-022 S11, 2026-12-01) | as `issue.delete`, per issue: → Deleted | → Deleted | no-op |
+| `issue.bulkRestore` (SPEC-022; added 2026-11-30; built in PLAN-022 S11, 2026-12-01) | as `issue.restore`, per issue: no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` for that issue (skipped) |
 | `label.delete` removing the label from `labelIds` (SPEC-010) | applies | applies, stays archived | applies, stays deleted |
 | `attachment.setPreview` (system, SPEC-014), `files-cleanup` | applies | applies, stays archived | applies, stays deleted |
 | `issue.autoArchive`, `issue.autoClose` (system, §6.3) | applies (live issues only) | skipped | skipped |
