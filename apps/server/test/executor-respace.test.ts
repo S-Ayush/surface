@@ -3,14 +3,37 @@
 // `execute` and `executeSynced` alike. No Postgres: `scriptedPool` (skip-fixtures.ts) rolls back its
 // own ledger and idempotency state on ROLLBACK, so a rerun is never mistaken for a replay. Not run
 // yet (tests are paused for M2).
+import { isJitter } from '@surface/domain';
 import { Registry } from 'prom-client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
 import { RespaceNeeded, SurfaceError } from '../src/executor/errors.js';
 import type { RateLimiter } from '../src/executor/rate-limit.js';
 import { inTransaction } from '../src/executor/transaction.js';
 import type { Pool } from '../src/db/pool.js';
+import type * as Metrics from '../src/executor/metrics.js';
 import { ME, ORIGIN, scriptedPool, skipExecutor } from './skip-fixtures.js';
+
+// A counter that can be made to throw, to show the call's outcome never depends on it.
+const broken = vi.hoisted(() => ({ counter: false }));
+vi.mock('../src/executor/metrics.js', async (importOriginal) => {
+  const real = await importOriginal<typeof Metrics>();
+  return {
+    ...real,
+    retryMetrics: (registry: Registry): Metrics.RetryMetrics => {
+      const counter = real.retryMetrics(registry);
+      return {
+        count: (cause) => {
+          if (broken.counter) throw new Error('metrics broke');
+          counter.count(cause);
+        },
+      };
+    },
+  };
+});
+afterEach(() => {
+  broken.counter = false;
+});
 
 const SENT = { issues: ['ENG-1', 'ENG-2', 'ENG-3'] };
 
@@ -248,6 +271,87 @@ describe.each(ENTRY_POINTS)('the RespaceNeeded rerun through %s', (entry) => {
   });
 });
 
+describe.each(ENTRY_POINTS)('more RespaceNeeded cases through %s', (entry) => {
+  it('ends as CONFLICT when the retries run out after the rerun, in re-space mode, counting every cause', async () => {
+    const registry = new Registry();
+    const asked: number[] = [];
+    const steps = script([new RespaceNeeded(), pgError('40001'), pgError('40001')]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(
+      scripted.pool,
+      { plain: steps.run },
+      {
+        retries: 1,
+        metrics: registry,
+        backoff: (attempt) => {
+          asked.push(attempt);
+          return 0;
+        },
+      },
+    );
+    expect(await call(entry, executor)).toEqual({ status: 'error', code: 'CONFLICT' });
+    // The rerun is not a retry: the one real retry is the only wait, and the mode never drops.
+    expect(steps.modes).toEqual([false, true, true]);
+    expect(asked).toEqual([1]);
+    expect(scripted.recorded).toEqual([]);
+    const text = await registry.metrics();
+    expect(text).toContain('surface_executor_retries_total{cause="respace"} 1');
+    expect(text).toContain('surface_executor_retries_total{cause="serialization"} 2');
+    expect(text).toContain('surface_executor_retries_total{cause="deadlock"} 0');
+  });
+
+  it('still reruns once, with the right result, when the retry counter throws', async () => {
+    broken.counter = true;
+    const steps = script([new RespaceNeeded()]);
+    const executor = skipExecutor(
+      scriptedPool().pool,
+      { plain: steps.run },
+      { metrics: new Registry() },
+    );
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false, true]);
+  });
+
+  it('does not rerun when ROLLBACK fails: the connection is destroyed, INTERNAL, nothing saved', async () => {
+    const inner = scriptedPool();
+    const released: unknown[] = [];
+    type Client = { query(q: unknown, v?: unknown): Promise<unknown> };
+    const source = inner.pool as unknown as { connect(): Promise<Client> };
+    const pool = {
+      connect: async () => {
+        const client = await source.connect();
+        return {
+          query: (q: unknown, v?: unknown) =>
+            q === 'ROLLBACK'
+              ? Promise.reject(new Error('secret rollback detail'))
+              : client.query(q, v),
+          release: (error?: unknown) => void released.push(error),
+        };
+      },
+    } as unknown as Pool;
+    const steps = script([new RespaceNeeded()]);
+    const executor = skipExecutor(pool, { plain: steps.run });
+    const error =
+      entry === 'execute'
+        ? await executor
+            .execute('issue.plainSkippedFixture', {}, ME)
+            .then((a) => (a.ok ? undefined : a.error))
+        : await executor
+            .executeSynced('issue.plainSkippedFixture', {}, ME, ORIGIN)
+            .then((o) => (o.kind === 'refused' ? o.error : undefined));
+    expect(error?.code).toBe('INTERNAL');
+    expect(JSON.stringify(error)).not.toMatch(/secret|rollback|re-space|RespaceNeeded/i);
+    expect(steps.modes).toEqual([false]);
+    // Destroyed, not returned to the pool: `release` got the error.
+    expect(released).toHaveLength(1);
+    expect(released[0]).toBeInstanceOf(Error);
+    expect(count(inner.log, 'BEGIN')).toBe(1);
+    expect(count(inner.log, 'COMMIT')).toBe(0);
+    expect(inner.recorded).toEqual([]);
+    expect(inner.idempotencyStored).toEqual([]);
+  });
+});
+
 describe('ctx.order (PLAN-020 S5)', () => {
   it('carries the injected key limit, jitter and random source; the limit defaults to 128', async () => {
     const seen: { max: number; jitter: string; random: number }[] = [];
@@ -272,7 +376,7 @@ describe('ctx.order (PLAN-020 S5)', () => {
     expect(seen[0]).toEqual({ max: 12, jitter: 'JJJ', random: 9 });
     expect(seen[1]?.max).toBe(128);
     // Production sources: a valid jitter and an integer inside the bound.
-    expect(seen[1]?.jitter).toMatch(/^[0-9A-Za-z]+$/);
+    expect(isJitter(seen[1]?.jitter ?? '')).toBe(true);
     expect(Number.isInteger(seen[1]?.random)).toBe(true);
     expect(seen[1]?.random).toBeGreaterThanOrEqual(0);
     expect(seen[1]?.random).toBeLessThan(10);

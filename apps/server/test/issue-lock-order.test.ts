@@ -6,7 +6,12 @@
 // comment with reactions, attachment, relation) or one whose input names an issue or a comment
 // joins it as soon as its handler is registered. A mutation of a domain this file doesn't
 // classify fails, so a new domain is decided here, once.
-import { ISSUE_LIFECYCLE_RULES, issueLockModeOf, type RefType } from '@surface/domain';
+import {
+  ISSUE_LIFECYCLE_RULES,
+  issueLockModeOf,
+  NEW_TEAM_SETTINGS,
+  type RefType,
+} from '@surface/domain';
 import type { OperationDomain } from '@surface/operations';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCKS } from '../src/db/locks.js';
@@ -16,7 +21,13 @@ import { issueAccess } from '../src/handlers/issues/access.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import type * as Lifecycle from '../src/issues/lifecycle.js';
 import { lockIssueForWrite } from '../src/issues/lifecycle.js';
-import { HANDLER_INPUTS, OWN_SQL_TEST, runHandler } from './support/issue-handler-sql.js';
+import {
+  answerFrom,
+  HANDLER_INPUTS,
+  OWN_SQL_TEST,
+  runHandler,
+} from './support/issue-handler-sql.js';
+import { ADA_ID, memoryIssues, NOW } from './support/memory-issues.js';
 import { recordingDb } from './support/scripted-db.js';
 
 // The real lock, recorded: the SQL below shows what it did, the spy that the handler called it.
@@ -144,13 +155,59 @@ describe.each(writers.filter((h) => !OWN_SQL_TEST.has(h.op.name)).map((h) => h.o
 );
 
 describe('the order lock of issue.create (PLAN-020 S5, SPEC-011 §4.8)', () => {
-  it('is a shared advisory lock, transaction-scoped, and its key is its own', async () => {
+  it('is a shared advisory lock on LOCKS.issueOrder, transaction-scoped, with a key of its own', async () => {
     const { db, statements } = recordingDb();
     await issueAccess({ tx: db } as unknown as HandlerContext).lockOrder();
     expect(statements).toHaveLength(1);
     // `_xact` is released at COMMIT or ROLLBACK, never earlier: held until the transaction ends.
     expect(statements[0]?.text).toMatch(/^SELECT pg_advisory_xact_lock_shared\(\$1::bigint\)$/);
+    // The value, not only the text: the sync lock (or any other key) here would serialise everything.
+    expect(statements[0]?.params).toEqual([LOCKS.issueOrder]);
+    expect(statements[0]?.params).not.toEqual([LOCKS.sync]);
     const keys = Object.values(LOCKS);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('is taken by the real handler before the first row lock, the team row’s included', async () => {
+    const m = memoryIssues();
+    const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    const team = Object.fromEntries(
+      Object.entries({ ...NEW_TEAM_SETTINGS, ...m.eng }).map(([k, v]) => [snake(k), v]),
+    );
+    const { db, statements } = recordingDb(
+      answerFrom({
+        teams: team,
+        workflow_statuses: { id: m.eng.defaultStatusId, team_id: m.eng.id, category: 'backlog' },
+      }),
+    );
+    const found = HANDLERS.find((h) => h.op.name === 'issue.create');
+    if (found === undefined) throw new Error('no handler for issue.create');
+    const ctx = {
+      actor: {
+        kind: 'user',
+        userId: ADA_ID,
+        groups: [],
+        publicTeams: [m.eng.id],
+        memberOf: [m.eng.id],
+      },
+      tx: db,
+      // Stops the handler after the locks; only the order of the statements is checked.
+      repo: { insert: () => Promise.reject(new Error('stop')) },
+      refs: { team: { id: m.eng.id, key: 'ENG', private: false } },
+      now: () => NOW,
+      emit: () => undefined,
+      order: { respace: false, maxKeyLength: 128, jitter: () => 'jjjj', random: () => 0 },
+    } as unknown as HandlerContext;
+    const input = found.op.input.parse({ team: 'ENG', title: 'Fix login' });
+    await found.run(ctx, input).catch(() => undefined);
+    const texts = statements.map((s) => s.text);
+    const lock = texts.findIndex((t) => t.startsWith('SELECT pg_advisory_xact_lock_shared'));
+    const firstRowLock = texts.findIndex((t) =>
+      /\bfor (update|no key update|share|key share)$/.test(t),
+    );
+    expect(lock, texts.join('\n')).toBe(0);
+    expect(firstRowLock, texts.join('\n')).toBeGreaterThan(lock);
+    // Not vacuous: the team row's `FOR SHARE` is what comes right after it.
+    expect(texts[firstRowLock]).toMatch(/from "teams".* for share$/);
   });
 });
