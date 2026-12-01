@@ -339,7 +339,7 @@ describe('a team named in the stored groups that the user can no longer see', ()
     await eventually(() => gone(workspaceId));
   });
 
-  it('stays while another tab holds the team, and is removed at the start after that tab goes', async () => {
+  it('stays whole while another tab holds the team, and is removed by the start after that tab lets go', async () => {
     const { hub, workspaceId, locks, membership, first } = await setUp();
     await first.close();
     lose(hub, 'private');
@@ -353,22 +353,38 @@ describe('a team named in the stored groups that the user can no longer see', ()
     void locks.forTab('x').request(name, { mode: 'shared' }, () => held);
     track(await startTab(hub, workspaceId, locks, 'b'));
     await idle(60);
-    expect(await gone(workspaceId)).toBe(false);
+    const held3 = await snapshot(workspaceId);
+    expect(held3.tasks).toContain(taskOf(3));
+    expect(held3.cursors).toContain(id(3));
+    expect(held3.list).toContain(id(3));
+    expect(held3.bytes?.teamBytes[id(3)]).toBeDefined();
     let_go();
     track(await startTab(hub, workspaceId, locks, 'c'));
     await eventually(() => gone(workspaceId));
   });
 
-  it('is still removed by a second start when the first one was closed before its removal ran', async () => {
+  it('is whole when the start that could not remove it closes, and only the next start removes it', async () => {
     const { hub, workspaceId, locks, membership, first } = await setUp();
     await first.close();
     lose(hub, 'private');
     await applyLoss(workspaceId, membership, hub);
-    // The tab closes at once: its removal may not have run. What stands is whole (one transaction).
+    // The interruption is certain: another tab holds the team's lock until tab B has closed, so
+    // B's removal can't run (`ifAvailable` finds the lock taken) and only tab C can do it.
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(3));
+    void locks.forTab('x').request(name, { mode: 'shared' }, () => held);
     const b = await startTab(hub, workspaceId, locks, 'b');
+    await idle(60);
     await b.close();
     const midway = await snapshot(workspaceId);
-    expect(midway.cursors.includes(id(3))).toBe(midway.bytes?.teamBytes[id(3)] !== undefined);
+    expect(midway.tasks).toContain(taskOf(3));
+    expect(midway.cursors).toContain(id(3));
+    expect(midway.list).toContain(id(3));
+    expect(midway.bytes?.teamBytes[id(3)]).toBeDefined();
+    letGo();
     track(await startTab(hub, workspaceId, locks, 'c'));
     await eventually(() => gone(workspaceId));
   });
