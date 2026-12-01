@@ -22,6 +22,10 @@ import {
 
 const drain = () => settleMicrotasks(200);
 
+// A resend after a lost response is made by the retry timer alone (`timers.runNext()`). Advancing the
+// clock by minutes would also fire the resend's own 30 s request timeout and abort it before the
+// test can answer it.
+
 /** Deliver every held response until nothing is held, then let the queue run. */
 async function deliverAll(h: Harness): Promise<void> {
   for (let round = 0; round < 20; round += 1) {
@@ -112,7 +116,7 @@ describe('a result that carries skipped', () => {
     await drain();
     expect(h.pendingOf()).toMatchObject([{ state: 'acked' }]);
 
-    h.live.timers.advance(120_000);
+    h.live.timers.runNext();
     await drain();
     expect(h.server.requests.map((request) => request.seqs)).toEqual([[1], [1]]);
     h.server.requests[1]?.deliver();
@@ -188,7 +192,7 @@ describe('a result the server no longer has (E52)', () => {
     h.server.requests[0]?.lose();
     h.server.evict(SKIP_CLIENT, 1);
     await drain();
-    h.live.timers.advance(120_000);
+    h.live.timers.runNext();
     await drain();
     h.server.requests[1]?.deliver();
     await drain();
@@ -226,7 +230,7 @@ describe('a result the server no longer has (E52)', () => {
     h.server.requests[0]?.lose();
     h.server.evict(SKIP_CLIENT, 1);
     await drain();
-    h.live.timers.advance(120_000);
+    h.live.timers.runNext();
     await drain();
     h.server.requests[1]?.deliver();
     await drain();
@@ -245,7 +249,7 @@ describe('a result the server no longer has (E52)', () => {
     }
     h.server.requests[0]?.lose();
     await drain();
-    session.timers.advance(120_000);
+    session.timers.runNext();
     await drain();
     h.server.requests[1]?.deliver();
     await drain();
@@ -545,7 +549,7 @@ describe('the ack arriving after a rejection (E52)', () => {
     h.server.requests[0]?.lose();
     h.server.evict(SKIP_CLIENT, 1);
     await drain();
-    h.live.timers.advance(120_000);
+    h.live.timers.runNext();
     await drain();
     h.server.requests[1]?.deliver();
     await drain();
@@ -602,7 +606,7 @@ describe('the ack arriving after a rejection (E52)', () => {
     h.server.requests[0]?.lose();
     h.server.evict(SKIP_CLIENT, 1);
     await drain();
-    h.live.timers.advance(120_000);
+    h.live.timers.runNext();
     await drain();
     expect(h.server.requests).toHaveLength(2);
   }
