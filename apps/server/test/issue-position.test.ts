@@ -258,16 +258,6 @@ describe('issue.update position: locks and warnings', () => {
     await move(m, moved, undefined, { priority: 1 });
     expect(m.calls).not.toContain('lockOrder');
   });
-
-  it('writes a key over the limit as it is and logs one warn line with no ids or titles', async () => {
-    const { m, a, moved } = await board();
-    m.maxKeyLength = 3;
-    await move(m, moved, { afterId: a.id });
-    expect(m.warnings).toEqual([
-      { fields: { keyLength: keyOf(m, moved).length }, message: 'issue order keys over the limit' },
-    ]);
-    expect(JSON.stringify(m.warnings)).not.toContain(moved.id);
-  });
 });
 
 describe('issue.update position: the input', () => {

@@ -62,7 +62,14 @@ export interface MemoryStatus extends StatusFacts {
 
 export interface IssueWrite {
   readonly action:
-    'insert' | 'update' | 'updateWhere' | 'archive' | 'unarchive' | 'purge' | 'deleteWhere';
+    | 'insert'
+    | 'update'
+    | 'updateWhere'
+    | 'updateEach'
+    | 'archive'
+    | 'unarchive'
+    | 'purge'
+    | 'deleteWhere';
   /** Set only for a model other than Issue (a restore's re-logged Attachment rows). */
   readonly model?: string;
   readonly ids: readonly string[];
@@ -71,6 +78,8 @@ export interface IssueWrite {
   readonly touchUpdatedAt?: boolean;
   /** An `updateWhere`'s patch as given, so a test can render its SQL values. */
   readonly patch?: Readonly<Record<string, unknown>>;
+  /** An `updateEach`'s patches, in the order given (re-space, PLAN-020 S11). */
+  readonly each?: readonly { readonly id: string; readonly sortOrder: string }[];
   /** A `deleteWhere`'s `log` option (false: the unlogged content delete of ADR-0022). */
   readonly log?: boolean;
 }
@@ -97,6 +106,15 @@ export interface MemoryIssues {
   jitters(...values: string[]): void;
   /** The key limit of `ctx.order` (default 128). */
   maxKeyLength: number;
+  /** `ctx.order.respace`: true in the re-space rerun (default false). */
+  respace: boolean;
+  /** `ctx.order.random` (default: a seeded generator, so a test is repeatable). */
+  random: (bound: number) => number;
+  /**
+   * Each `lockOrderRows` call's ids, in order: a re-space must lock its rows in ONE statement,
+   * ascending (SPEC-020 §4.3 item 6, AC-15).
+   */
+  readonly rowLockBatches: string[][];
   /** The `warn` lines the rules wrote, with their fields. */
   readonly warnings: { readonly fields: Record<string, unknown>; readonly message: string }[];
   readonly des: IssueTeam;
@@ -159,6 +177,16 @@ export function memoryIssues(): MemoryIssues {
   const warnings: MemoryIssues['warnings'] = [];
   let jitterQueue: string[] = [];
   let maxKeyLength = 128;
+  let respace = false;
+  // mulberry32: a small seeded generator, so re-space keys are the same on every run.
+  let seed = 0x5eed;
+  let random = (bound: number): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * bound);
+  };
+  const rowLockBatches: string[][] = [];
 
   function team(key: string): IssueTeam {
     const id = randomUUID();
@@ -194,9 +222,36 @@ export function memoryIssues(): MemoryIssues {
     issueIdentifier(teams.get(issue.teamId)?.key ?? 'ENG', issue.number ?? 0);
 
   const access: IssueAccess = {
-    lockOrder() {
-      calls.push('lockOrder');
+    lockOrder(exclusive = false) {
+      calls.push(exclusive ? 'lockOrderExclusive' : 'lockOrder');
       return Promise.resolve();
+    },
+    keysAround(key, width, excluding) {
+      calls.push('keysAround');
+      const rows = [...issues.values()]
+        .filter((i) => !excluding.includes(i.id))
+        .map((i) => ({ id: i.id, sortOrder: i.sortOrder }));
+      const byKey = (a: { id: string; sortOrder: string }, b: { id: string; sortOrder: string }) =>
+        a.sortOrder === b.sortOrder ? (a.id < b.id ? -1 : 1) : a.sortOrder < b.sortOrder ? -1 : 1;
+      const below = rows
+        .filter((r) => r.sortOrder < key)
+        .sort(byKey)
+        .reverse();
+      const above = rows.filter((r) => r.sortOrder >= key).sort(byKey);
+      return Promise.resolve({
+        below: below.slice(0, width + 1),
+        above: above.slice(0, width + 1),
+      });
+    },
+    lockOrderRows(ids) {
+      calls.push('lockOrderRows');
+      rowLockBatches.push([...ids]);
+      return Promise.resolve(
+        [...ids].sort().flatMap((id) => {
+          const row = issues.get(id);
+          return row === undefined ? [] : [{ id, sortOrder: row.sortOrder }];
+        }),
+      );
     },
     shareTeam(teamId) {
       calls.push('shareTeam');
@@ -264,14 +319,14 @@ export function memoryIssues(): MemoryIssues {
       const row = issues.get(issueId);
       return Promise.resolve(row === undefined || hidden.has(issueId) ? undefined : row.sortOrder);
     },
-    visibleKeyAbove(key, movedId) {
+    visibleKeyAbove(key, excluding) {
       calls.push('visibleKeyAbove');
-      const keys = liveVisibleKeys(movedId).filter((k) => k > key);
+      const keys = liveVisibleKeys(excluding).filter((k) => k > key);
       return Promise.resolve(keys.sort().at(0));
     },
-    visibleKeyBelow(key, movedId) {
+    visibleKeyBelow(key, excluding) {
       calls.push('visibleKeyBelow');
-      const keys = liveVisibleKeys(movedId).filter((k) => k < key);
+      const keys = liveVisibleKeys(excluding).filter((k) => k < key);
       return Promise.resolve(keys.sort().at(-1));
     },
     latestHistory(issueId) {
@@ -308,11 +363,14 @@ export function memoryIssues(): MemoryIssues {
     },
   };
 
-  function liveVisibleKeys(movedId: string): string[] {
+  function liveVisibleKeys(excluding: readonly string[]): string[] {
     return [...issues.values()]
       .filter(
         (i) =>
-          i.id !== movedId && i.archivedAt === null && i.deletedAt === null && !hidden.has(i.id),
+          !excluding.includes(i.id) &&
+          i.archivedAt === null &&
+          i.deletedAt === null &&
+          !hidden.has(i.id),
       )
       .map((i) => i.sortOrder);
   }
@@ -402,7 +460,26 @@ export function memoryIssues(): MemoryIssues {
       writes.push({ action: 'update', ids: [id], fields: Object.keys(patch) });
       return Promise.resolve(next as never);
     },
-    updateEach: () => Promise.reject(new Error('updateEach is not used here')),
+    updateEach(model, rows) {
+      // Re-space (SPEC-020 §4.3 item 6): only `sortOrder`, applied so later reads see it.
+      if (model !== 'Issue') return Promise.reject(new Error(`unexpected updateEach of ${model}`));
+      const each: { id: string; sortOrder: string }[] = [];
+      for (const { id, patch } of rows) {
+        const key = (patch as Record<string, unknown>)['sortOrder'];
+        const row = issues.get(id);
+        if (row === undefined || typeof key !== 'string') continue;
+        issues.set(id, { ...row, sortOrder: key });
+        each.push({ id, sortOrder: key });
+      }
+      calls.push('updateEach');
+      writes.push({
+        action: 'updateEach',
+        ids: each.map((e) => e.id),
+        fields: ['sortOrder'],
+        each,
+      });
+      return Promise.resolve(each.map((e) => e.id).sort());
+    },
     updateWhere(model, ids, patch, options) {
       // Moves write `sortOrder` this way (SPEC-020 §4.3 item 5); applied so later reads see it.
       if (model === 'Issue' && 'sortOrder' in patch && typeof patch['sortOrder'] === 'string') {
@@ -486,6 +563,19 @@ export function memoryIssues(): MemoryIssues {
     jitters(...values) {
       jitterQueue = [...values];
     },
+    rowLockBatches,
+    get respace() {
+      return respace;
+    },
+    set respace(value) {
+      respace = value;
+    },
+    get random() {
+      return random;
+    },
+    set random(value) {
+      random = value;
+    },
     get maxKeyLength() {
       return maxKeyLength;
     },
@@ -547,7 +637,9 @@ export function memoryIssues(): MemoryIssues {
         now: clock,
         actor,
         order: {
+          respace,
           jitter: () => jitterQueue.shift() ?? 'jjjj',
+          random,
           maxKeyLength,
         },
         warn: (fields: Record<string, unknown>, message: string) =>

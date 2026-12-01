@@ -12,6 +12,9 @@ import type { RateLimiter } from '../src/executor/rate-limit.js';
 import { inTransaction } from '../src/executor/transaction.js';
 import type { Pool } from '../src/db/pool.js';
 import type * as Metrics from '../src/executor/metrics.js';
+import { updateIssue } from '../src/handlers/issues/core.js';
+import { memoryIssues } from './support/memory-issues.js';
+import { clearLog, issueAt, ladder, orderOf } from './support/order-board.js';
 import { ME, ORIGIN, scriptedPool, skipExecutor } from './skip-fixtures.js';
 
 // A counter that can be made to throw, to show the call's outcome never depends on it.
@@ -447,5 +450,46 @@ describe('inTransaction and RespaceNeeded', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(RespaceNeeded);
     expect(error).not.toBeInstanceOf(SurfaceError);
+  });
+});
+
+// PLAN-020 S11: the real `issue.update` rules (`updateIssue`) as the handler, with the key limit at
+// 6, through both entry points: the first attempt throws `RespaceNeeded` before any write, the
+// rerun re-spaces and succeeds.
+describe.each(ENTRY_POINTS)('issue.update with position and a long key, through %s', (entry) => {
+  it('is rerun once in re-space mode and succeeds, with nothing written by the first attempt', async () => {
+    const m = memoryIssues();
+    m.maxKeyLength = 6;
+    const rows = await ladder(m, 30);
+    const moved = await issueAt(m, 'a0zzJ');
+    clearLog(m);
+    const a = rows[9];
+    if (a === undefined) throw new Error('fixture');
+    const before = orderOf(m).filter((id) => id !== moved.id);
+    const modes: boolean[] = [];
+    const writesAtStart: number[] = [];
+    const run = async (ctx: HandlerContext) => {
+      modes.push(ctx.order.respace);
+      writesAtStart.push(m.writes.length);
+      await updateIssue(
+        { ...m.ctx, order: ctx.order },
+        {
+          issueId: moved.id,
+          teamId: moved.teamId,
+          addLabelIds: [],
+          removeLabelIds: [],
+          position: { afterId: a.id },
+        },
+      );
+      return { skipped: 7, other: 'x' };
+    };
+    const executor = skipExecutor(scriptedPool().pool, { plain: run }, { orderKeyMaxLength: 6 });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(modes).toEqual([false, true]);
+    // The rerun began with nothing written: the first attempt wrote nothing.
+    expect(writesAtStart).toEqual([0, 0]);
+    const after = orderOf(m);
+    expect(after.filter((id) => id !== moved.id)).toEqual(before);
+    expect(after.indexOf(moved.id)).toBe(after.indexOf(a.id) + 1);
   });
 });

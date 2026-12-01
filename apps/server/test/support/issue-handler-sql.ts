@@ -227,6 +227,8 @@ export async function runHandler(
     now: () => NOW,
     emit: () => undefined,
     audit: () => undefined,
+    order: { respace: false, maxKeyLength: 128, jitter: () => 'jjjj', random: () => 0 },
+    log: { warn: () => undefined },
     publicUrl: 'https://surface.test',
   } as unknown as HandlerContext;
   const input = found.op.input.parse(inputOverride ?? HANDLER_INPUTS[name]);

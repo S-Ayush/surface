@@ -28,7 +28,6 @@ import {
   issueLabelProblem,
   issueLockModeOf,
   issueStatusProblem,
-  keyBetween,
   mergeLabels,
   normalizeTitle,
   sameDocJson,
@@ -42,7 +41,7 @@ import {
   type StatusCategory,
 } from '@surface/domain';
 import { docFileIds, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
-import type { DomainEvent } from '../../executor/context.js';
+import type { DomainEvent, OrderContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { refNotFound } from '../../executor/refs/sources.js';
 import {
@@ -52,6 +51,7 @@ import {
   type HistoryWriteContext,
 } from '../../issues/history.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
+import { lockPlan, placeInRespace, placeKeys, planRespace, type Placement } from './order.js';
 import type { ModelPatch, ModelRow } from '../../sync/models.js';
 import type { Repo } from '../../sync/repo.js';
 
@@ -82,8 +82,11 @@ export interface StoredContent {
 
 /** Reads and locks, in the order of §4.8. Every method runs in the operation's transaction. */
 export interface IssueAccess extends HistoryAccess {
-  /** The order lock, shared (SPEC-020 §4.3 item 3): first in the order, before every row lock. */
-  lockOrder(): Promise<void>;
+  /**
+   * The order lock (SPEC-020 §4.3 item 3): first in the order, before every row lock. Shared for a
+   * move or a create, **exclusive** for a re-space (item 6).
+   */
+  lockOrder(exclusive?: boolean): Promise<void>;
   /** The team row `FOR SHARE` (create); undefined when it is gone. */
   shareTeam(teamId: string): Promise<IssueTeam | undefined>;
   /** The team row without a lock (update, before the issue lock); undefined when it is gone. */
@@ -122,13 +125,37 @@ export interface IssueAccess extends HistoryAccess {
    */
   neighbourKey(issueId: string): Promise<string | undefined>;
   /**
-   * The smallest key above `key` (byte order) among the live issues the actor can see, the moved
-   * issue left out; undefined when none (SPEC-020 §4.3 item 3). The same visibility as
-   * `neighbourKey`, so a private issue never moves the answer.
+   * The smallest key above `key` (byte order) among the live issues the actor can see, the issues
+   * in `excluding` (the call's moved issues) left out; undefined when none (SPEC-020 §4.3 item 3).
+   * The same visibility as `neighbourKey`, so a private issue never moves the answer.
    */
-  visibleKeyAbove(key: string, movedId: string): Promise<string | undefined>;
+  visibleKeyAbove(key: string, excluding: readonly string[]): Promise<string | undefined>;
   /** The largest key below `key`, the same way. */
-  visibleKeyBelow(key: string, movedId: string): Promise<string | undefined>;
+  visibleKeyBelow(key: string, excluding: readonly string[]): Promise<string | undefined>;
+  /**
+   * The issues next to `key` in the whole order, **every** issue whatever its state and whoever
+   * can see it (a re-space rewrites hidden rows too, SPEC-020 §4.3 item 6): up to `width + 1` with
+   * a key below `key`, nearest first, and up to `width + 1` at or above it, nearest first;
+   * `excluding` left out. A plain read, no lock. Only the order planner uses it; its answer never
+   * leaves the server.
+   */
+  keysAround(
+    key: string,
+    width: number,
+    excluding: readonly string[],
+  ): Promise<{ readonly below: OrderRow[]; readonly above: OrderRow[] }>;
+  /**
+   * `SELECT … FOR UPDATE` of these issues in **one statement, ascending id**, with no visibility
+   * filter (a re-space locks hidden rows too); returns the rows that exist, with their keys, which
+   * is the plan's re-read under the locks.
+   */
+  lockOrderRows(ids: readonly string[]): Promise<OrderRow[]>;
+}
+
+/** An issue's place in the order: what a re-space reads and rewrites. */
+export interface OrderRow {
+  readonly id: string;
+  readonly sortOrder: string;
 }
 
 /** What the rules need from the operation besides reads and writes. */
@@ -139,8 +166,11 @@ export interface IssueWriteContext {
   readonly now: Date;
   /** The operation's actor: who history entries name (§4.4). */
   readonly actor: Actor;
-  /** `ctx.order` of the executor (SPEC-020 §4.3 item 6): the jitter source and the key limit. */
-  readonly order: { readonly jitter: () => string; readonly maxKeyLength: number };
+  /**
+   * `ctx.order` of the executor (SPEC-020 §4.3 item 6): the mode, the jitter and random sources
+   * and the key limit.
+   */
+  readonly order: OrderContext;
   /** One `warn` line, with no issue ids or titles. */
   readonly warn: (fields: Record<string, unknown>, message: string) => void;
 }
@@ -427,49 +457,21 @@ export interface UpdateIssueInput {
 }
 
 /**
- * `lo` and `hi` of SPEC-020 §4.3 item 3, or `[undefined, null]` when both neighbours are absent.
- * Only live issues the actor can see count when a bound is looked up.
+ * The order key of a move, or undefined when there is no position or both neighbours are absent
+ * (SPEC-020 §4.3 items 2-4). Normal mode throws `RespaceNeeded` for a key over the limit, before
+ * any write; the re-space rerun writes the runs (`order.ts`) and returns this issue's key.
  */
-async function bounds(
-  access: IssueAccess,
-  movedId: string,
-  afterKey: string | undefined,
-  beforeKey: string | undefined,
-): Promise<[string | null | undefined, string | null]> {
-  if (afterKey !== undefined) {
-    // `lo >= hi`: someone moved a neighbour meanwhile, so the issue goes directly after `after` (E4).
-    const hi =
-      beforeKey !== undefined && beforeKey > afterKey
-        ? beforeKey
-        : ((await access.visibleKeyAbove(afterKey, movedId)) ?? null);
-    return [afterKey, hi];
-  }
-  if (beforeKey !== undefined) {
-    return [(await access.visibleKeyBelow(beforeKey, movedId)) ?? null, beforeKey];
-  }
-  return [undefined, null];
-}
-
-/** The order key for a move, or undefined when both neighbours are absent (SPEC-020 §4.3 items 2-4). */
 async function placedKey(
   ctx: IssueWriteContext,
-  movedId: string,
-  position: NonNullable<UpdateIssueInput['position']>,
+  placement: Placement | undefined,
+  plan: Awaited<ReturnType<typeof planRespace>> | undefined,
 ): Promise<string | undefined> {
-  const { access } = ctx;
-  // A neighbour that is gone or invisible reads exactly like an unknown id: both are undefined.
-  const afterKey =
-    position.afterId === undefined ? undefined : await access.neighbourKey(position.afterId);
-  const beforeKey =
-    position.beforeId === undefined ? undefined : await access.neighbourKey(position.beforeId);
-  const [lo, hi] = await bounds(access, movedId, afterKey, beforeKey);
-  if (lo === undefined) return undefined;
-  const key = keyBetween(lo, hi, ctx.order.jitter());
-  // S11 replaces this with the executor's re-space rerun (`RespaceNeeded`).
-  if (key.length > ctx.order.maxKeyLength) {
-    ctx.warn({ keyLength: key.length }, 'issue order keys over the limit');
-  }
-  return key;
+  if (placement === undefined) return undefined;
+  const keys =
+    plan === undefined
+      ? await placeKeys(ctx, [placement])
+      : await placeInRespace(ctx, plan, [placement]);
+  return keys.get(placement.id);
 }
 
 /**
@@ -635,8 +637,10 @@ export async function updateIssue(
   input: UpdateIssueInput,
 ): Promise<{ readonly row: IssueRow; readonly changes: IssueChangeSet }> {
   const { access, repo } = ctx;
-  // SPEC-011 §4.8: the order lock, shared, comes before every row lock, and only a move takes it.
-  if (input.position !== undefined) await access.lockOrder();
+  // SPEC-011 §4.8: the order lock comes before every row lock, and only a move takes it: shared,
+  // or exclusive in the re-space rerun (SPEC-020 §4.3 item 6).
+  const respace = input.position !== undefined && ctx.order.respace;
+  if (input.position !== undefined) await access.lockOrder(respace);
   // Read before any lock: the team's key and estimate settings. A plain read takes no lock, so
   // nothing about the team is read under the issue lock (§4.8).
   const team = await access.readTeam(input.teamId);
@@ -655,6 +659,14 @@ export async function updateIssue(
   }
   requireLabels(keys.labels, input.addLabelIds, 'addLabels');
   await addLabelGroups(access, keys.labels);
+  // Re-space rerun: the runs are planned with plain reads and locked, with this issue, in ONE
+  // ascending-id statement, so this issue's own lock must not come before them (item 6).
+  const placement: Placement | undefined =
+    input.position === undefined
+      ? undefined
+      : { id: input.issueId, after: input.position.afterId, before: input.position.beforeId };
+  const plan = respace && placement !== undefined ? await planRespace(ctx, [placement]) : undefined;
+  if (plan !== undefined) await lockPlan(ctx, plan, [input.issueId]);
   // (2) The issue's own state is checked first (AC-23): an archived or deleted issue is CONFLICT
   // whatever else the edit gets wrong, so the input checks run after the issue lock.
   const issue = await access.lockIssue(input.issueId, issueLockModeOf('issue.update'));
@@ -662,8 +674,7 @@ export async function updateIssue(
   const check = await checkUpdate(access, team, issue, { status, labels: keys.labels }, input);
   // After the property checks (a refusal there writes nothing); undefined when both neighbours are
   // absent, which ignores `position` and applies the rest (SPEC-020 §4.3 item 2).
-  const sortOrder =
-    input.position === undefined ? undefined : await placedKey(ctx, issue.id, input.position);
+  const sortOrder = await placedKey(ctx, placement, plan);
   if (Object.keys(check.changes).length === 0) {
     // E12: nothing changes, so nothing is written, logged or emitted.
     if (sortOrder === undefined) return { row: issue, changes: check.changes };

@@ -13,7 +13,7 @@ import {
 } from '@surface/domain';
 import { docToMarkdown } from '@surface/editor/schema';
 import type { IssueOutputSchema } from '@surface/operations';
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { LOCKS } from '../../db/locks.js';
 import {
@@ -94,9 +94,14 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
     },
     // The jitter comes from the executor (`ctx.order`), so tests can inject it (SPEC-020 §4.3).
     position: (teamId) => newIssuePosition(tx, teamId, () => ctx.order.jitter()),
-    async lockOrder() {
-      // First in the lock order (SPEC-011 §4.8); shared, held until the transaction ends.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${LOCKS.issueOrder}::bigint)`);
+    async lockOrder(exclusive = false) {
+      // First in the lock order (SPEC-011 §4.8), held until the transaction ends: shared for a
+      // move or a create, exclusive for a re-space (SPEC-020 §4.3 item 6).
+      await tx.execute(
+        exclusive
+          ? sql`SELECT pg_advisory_xact_lock(${LOCKS.issueOrder}::bigint)`
+          : sql`SELECT pg_advisory_xact_lock_shared(${LOCKS.issueOrder}::bigint)`,
+      );
     },
     lockIssue: (issueId, mode) => lockIssueForWrite(tx, issueId, { actor: ctx.actor }, mode),
     async readContent(issueId) {
@@ -124,7 +129,7 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .where(and(eq(issues.id, issueId), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
       return row?.sortOrder;
     },
-    async visibleKeyAbove(key, movedId) {
+    async visibleKeyAbove(key, excluding) {
       const [row] = await tx
         .select({ sortOrder: issues.sortOrder })
         .from(issues)
@@ -133,7 +138,7 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
             visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
             isNull(issues.archivedAt),
             isNull(issues.deletedAt),
-            ne(issues.id, movedId),
+            notInArray(issues.id, [...excluding]),
             sql`${issues.sortOrder} COLLATE "C" > ${key}::text COLLATE "C"`,
           ),
         )
@@ -141,7 +146,7 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .limit(1);
       return row?.sortOrder;
     },
-    async visibleKeyBelow(key, movedId) {
+    async visibleKeyBelow(key, excluding) {
       const [row] = await tx
         .select({ sortOrder: issues.sortOrder })
         .from(issues)
@@ -150,13 +155,41 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
             visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
             isNull(issues.archivedAt),
             isNull(issues.deletedAt),
-            ne(issues.id, movedId),
+            notInArray(issues.id, [...excluding]),
             sql`${issues.sortOrder} COLLATE "C" < ${key}::text COLLATE "C"`,
           ),
         )
         .orderBy(sql`${issues.sortOrder} COLLATE "C" DESC`)
         .limit(1);
       return row?.sortOrder;
+    },
+    // The order planner (SPEC-020 §4.3 item 6): every row, whoever can see it and whatever its
+    // state, because a re-space rewrites hidden rows too. Nothing of it leaves the server.
+    async keysAround(key, width, excluding) {
+      const skip = excluding.length === 0 ? sql`true` : notInArray(issues.id, [...excluding]);
+      const column = sql`${issues.sortOrder} COLLATE "C"`;
+      const below = await tx
+        .select({ id: issues.id, sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(and(skip, sql`${column} < ${key}::text COLLATE "C"`))
+        .orderBy(sql`${column} DESC`, sql`${issues.id} DESC`)
+        .limit(width + 1);
+      const above = await tx
+        .select({ id: issues.id, sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(and(skip, sql`${column} >= ${key}::text COLLATE "C"`))
+        .orderBy(sql`${column}`, asc(issues.id))
+        .limit(width + 1);
+      return { below, above };
+    },
+    async lockOrderRows(ids) {
+      if (ids.length === 0) return [];
+      return tx
+        .select({ id: issues.id, sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(inArray(issues.id, [...ids]))
+        .orderBy(asc(issues.id))
+        .for('update');
     },
     ...historyAccess(tx),
   };
