@@ -11,7 +11,7 @@ import { decodeMutateRequest } from '@surface/sync-protocol';
 import { z } from 'zod';
 import { claimQueue } from '../../src/owner.js';
 import { Persistence } from '../../src/persistence.js';
-import type { DispatchOptions, MutationOutcome, PendingView } from '../../src/queue.js';
+import type { DispatchOptions, MutationOutcome, PendingView, Rejection } from '../../src/queue.js';
 import { MutationQueue } from '../../src/queue.js';
 import { MemoryStorage } from '../../src/storage/memory.js';
 import type { PendingRecord, QueueWrite } from '../../src/storage/types.js';
@@ -69,11 +69,14 @@ export function skipsOf(input: unknown): SkippedResult[] {
 }
 
 /** `debug.bulk` whose first element is -1 is refused, so is `debug.rename` to "refuse". */
+/** The first element's `n` that the fake server refuses with `error.issues` (a path to copy). */
+export const REFUSED_WITH_ISSUES = -2;
+
 function refuses(op: string, input: unknown): boolean {
   if (op === 'debug.rename') return z.object({ title: z.string() }).parse(input).title === 'refuse';
   if (op === 'debug.bulk') {
-    return (
-      z.object({ updates: z.array(z.object({ n: z.number() })) }).parse(input).updates[0]?.n === -1
+    return [-1, REFUSED_WITH_ISSUES].includes(
+      z.object({ updates: z.array(z.object({ n: z.number() })) }).parse(input).updates[0]?.n ?? 0,
     );
   }
   return false;
@@ -172,7 +175,13 @@ export class SkipServer {
         result = {
           seq: mutation.seq,
           status: 'error',
-          error: { code: 'CONFLICT', message: 'Refused.' },
+          error: {
+            code: 'CONFLICT',
+            message: 'Refused.',
+            ...(withIssues(mutation.op, mutation.input)
+              ? { issues: [{ path: ['updates', 0, 'n'], message: 'Too small.' }] }
+              : {}),
+          },
         };
       } else {
         const key = `${body.clientId}:${mutation.seq}`;
@@ -229,6 +238,14 @@ export class SkipServer {
       if (this.auto) held.deliver();
     });
   };
+}
+
+function withIssues(op: string, input: unknown): boolean {
+  return (
+    op === 'debug.bulk' &&
+    z.object({ updates: z.array(z.object({ n: z.number() })) }).parse(input).updates[0]?.n ===
+      REFUSED_WITH_ISSUES
+  );
 }
 
 function elementCount(input: unknown): number {
@@ -293,6 +310,8 @@ export interface Session {
   /** Rebuilds of the overlay, and the layers showing now. */
   rebuilds: number;
   rejections: string[];
+  /** The whole rejection reports `onRejected` was given. */
+  reports: Rejection[];
   /** Acks delivered to this session. */
   readonly acked: Set<number>;
 }
@@ -345,6 +364,7 @@ export class Harness {
       id,
       rebuilds: 0,
       rejections: [],
+      reports: [],
       acked: new Set(),
       queue: new MutationQueue(ownership, persistence, {
         fetch: this.server.fetch,
@@ -361,7 +381,10 @@ export class Harness {
           session.rebuilds += 1;
           options.onRebuild?.();
         },
-        onRejected: (rejection) => session.rejections.push(rejection.code),
+        onRejected: (rejection) => {
+          session.rejections.push(rejection.code);
+          session.reports.push(rejection);
+        },
         onOutdated: () => undefined,
         onUnauthenticated: () => undefined,
         onFenced: () => undefined,

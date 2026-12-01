@@ -13,6 +13,7 @@ import { debugRename, debugTouch } from './support/ops.js';
 import {
   Harness,
   OLDER_OPS,
+  REFUSED_WITH_ISSUES,
   SKIP_CLIENT,
   debugBulk,
   settleMicrotasks,
@@ -87,7 +88,7 @@ describe('a result that carries skipped', () => {
     expect(await h.stored()).toEqual([]);
   });
 
-  it('ack and response in the same turn: one result, one settle', async () => {
+  it('response and ack delivered in one turn (the ack is handled first): one result, one settle', async () => {
     const h = new Harness();
     await h.start();
     const call = h.dispatch(debugBulk, bulk(true, false));
@@ -467,6 +468,11 @@ describe('onResult gets its own copy', () => {
       list?.push({ index: 99, code: 'CHANGED', message: 'extra' });
     } else {
       (result.error as { message: string }).message = 'changed';
+      for (const issue of result.error.issues ?? []) {
+        (issue as { message: string }).message = 'changed';
+        issue.path.push('changed');
+      }
+      (result.error.issues as unknown[] | undefined)?.push({ path: [], message: 'extra' });
     }
   };
 
@@ -504,10 +510,32 @@ describe('onResult gets its own copy', () => {
     await drain();
     h.server.requests[0]?.deliver();
     await drain();
-    expect(call.outcomes).toEqual([
+    expect(call.outcomes).toStrictEqual([
       { status: 'rejected', error: { code: 'CONFLICT', message: 'Refused.' } },
     ]);
     expect(h.live.rejections).toEqual(['CONFLICT']);
+    expect(h.live.reports).toMatchObject([{ code: 'CONFLICT', message: 'Refused.', seq: 1 }]);
+    expect(h.live.reports[0]?.issues).toBeUndefined();
+  });
+
+  it('a rejection with issues: changing the issues or their paths changes neither the promise nor the report', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(
+      debugBulk,
+      { updates: [{ n: REFUSED_WITH_ISSUES }] },
+      { onResult: tamper },
+    );
+    await drain();
+    h.server.requests[0]?.deliver();
+    await drain();
+    const error = {
+      code: 'CONFLICT',
+      message: 'Refused.',
+      issues: [{ path: ['updates', 0, 'n'], message: 'Too small.' }],
+    };
+    expect(call.outcomes).toStrictEqual([{ status: 'rejected', error }]);
+    expect(h.live.reports).toMatchObject([{ ...error, seq: 1 }]);
   });
 });
 
@@ -552,7 +580,7 @@ describe('the ack arriving after a rejection (E52)', () => {
     expect(h.live.rejections).toEqual(['CONFLICT']);
   });
 
-  it('an operation without skips whose ack came first stays confirmed when the replay is forgotten', async () => {
+  it('a late response does not change an entry the ack already confirmed (nothing is sent again)', async () => {
     const h = new Harness();
     await h.start();
     const call = h.dispatch(debugTouch, { id: id(1) });
@@ -562,6 +590,48 @@ describe('the ack arriving after a rejection (E52)', () => {
     expect(call.outcomes).toStrictEqual([{ status: 'confirmed' }]);
     h.server.evict(SKIP_CLIENT, 1);
     h.server.requests[0]?.deliver();
+    await drain();
+    expect(h.server.requests).toHaveLength(1);
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed' }]);
+    expect(call.results).toStrictEqual([{ status: 'ok', skipped: [] }]);
+    expect(h.live.rejections).toEqual([]);
+  });
+
+  /** Lose the response, evict the result and let the replay wait, held, with `forgotten()`. */
+  async function heldForgotten(h: Harness): Promise<void> {
+    h.server.requests[0]?.lose();
+    h.server.evict(SKIP_CLIENT, 1);
+    await drain();
+    h.live.timers.advance(120_000);
+    await drain();
+    expect(h.server.requests).toHaveLength(2);
+  }
+
+  it('the ack handled before a forgotten response already sent: a skips entry is confirmed with resultLost', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugBulk, bulk(false, true));
+    await drain();
+    await heldForgotten(h);
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toEqual([]);
+    h.server.requests[1]?.deliver();
+    await drain();
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed', resultLost: true }]);
+    expect(h.live.rejections).toEqual([]);
+  });
+
+  it('the ack handled before a forgotten response already sent: an entry without skips is confirmed by the ack alone', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugTouch, { id: id(1) });
+    await drain();
+    await heldForgotten(h);
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed' }]);
+    h.server.requests[1]?.deliver();
     await drain();
     expect(call.outcomes).toHaveLength(1);
     expect(h.live.rejections).toEqual([]);

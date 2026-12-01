@@ -322,6 +322,9 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
         h.storage.gated = false;
         for (let round = 0; round < 40 && h.live.queue.pending.length > 0; round += 1) {
           for (const request of liveHeld()) deliver(request);
+          // The response is handled in a microtask and an ack at once: let the response go first,
+          // so the order the oracle recorded (`ackedBefore`) is the order the queue saw.
+          await settleMicrotasks(150);
           h.deliverAcks();
           h.live.timers.advance(120_000);
           await settleMicrotasks(150);
