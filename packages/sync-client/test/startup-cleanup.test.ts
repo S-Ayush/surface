@@ -1,0 +1,192 @@
+// PLAN-021 S11a, SPEC-021 AC-43 (the startup part), AC-45, E53: at a start the tab keeps the first
+// five teams of the saved on-demand list and removes the rest of what the replica stores, each
+// under the team's exclusive `ifAvailable` lock, and a team's entry goes with its rows. Two tabs on
+// one IndexedDB replica behind the worker RPC.
+import { utf8Length } from '@surface/domain';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import type { SyncStore } from '../src/store.js';
+import type { FakeHub } from './support/hub.js';
+import { eventually, idle } from './support/live.js';
+import { FakeLocks } from './support/locks.js';
+import { USER_ID, id } from './support/models.js';
+import {
+  onReplica,
+  openSquad,
+  snapshot,
+  startTab,
+  storedOthers,
+  taskOf,
+  world,
+} from './support/on-demand.js';
+import { closePorts, uniqueName } from './support/storage.js';
+
+const stores: SyncStore[] = [];
+const track = (store: SyncStore) => {
+  stores.push(store);
+  return store;
+};
+afterEach(async () => {
+  for (const store of stores.splice(0)) await store.close();
+});
+afterAll(closePorts);
+
+/** A replica whose tab (limit 8) opened squads 3 to 10, so its saved list is [10, 9 … 3]. */
+async function eightStored(hub: FakeHub, workspaceId: string, locks: FakeLocks) {
+  const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 8 }));
+  for (let s = 3; s <= 10; s += 1) await openSquad(a, s);
+  await eventually(async () => storedOthers((await snapshot(workspaceId)).cursors).length === 8);
+  return a;
+}
+
+describe('the cut at startup', () => {
+  it('keeps the first five stored teams and removes the rows and entries of the other three together', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = await eightStored(hub, workspaceId, locks);
+    expect((await snapshot(workspaceId)).list).toEqual([10, 9, 8, 7, 6, 5, 4, 3].map(id));
+    await a.close();
+
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return stored.list.length === 5 && storedOthers(stored.cursors).length === 5;
+    });
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([10, 9, 8, 7, 6].map(id));
+    expect(storedOthers(after.cursors)).toEqual([6, 7, 8, 9, 10]);
+    // Squads 3, 4 and 5 are gone with their entries; the user's own issue of squad 3, the member
+    // squads and the five kept teams stay.
+    for (const gone of [3, 4, 5]) expect(after.tasks).not.toContain(taskOf(gone));
+    for (const kept of [1, 2, 6, 7, 8, 9, 10]) expect(after.tasks).toContain(taskOf(kept));
+    expect(after.tasks).toContain(id(131));
+    // The saved sizes follow the rows: nothing of squads 3 to 5 is reported.
+    expect(Object.keys(after.bytes?.teamBytes ?? {}).sort()).toEqual(after.cursors);
+  });
+
+  it('keeps both the rows and the entries of a team another tab holds, and removes them at a later start', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    // Tab A keeps all eight teams (limit 8) and so holds the lock of each.
+    const a = await eightStored(hub, workspaceId, locks);
+    const b = track(await startTab(hub, workspaceId, locks, 'b'));
+    await idle(60);
+    const held = await snapshot(workspaceId);
+    expect(held.list).toEqual([10, 9, 8, 7, 6, 5, 4, 3].map(id));
+    expect(storedOthers(held.cursors)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    for (const s of [3, 4, 5]) expect(held.tasks).toContain(taskOf(s));
+    expect(b.followedTeams.has(id(3))).toBe(false);
+
+    // Tab A goes away; the next start finds the three free and removes them with their entries.
+    await a.close();
+    track(await startTab(hub, workspaceId, locks, 'c'));
+    await eventually(async () => (await snapshot(workspaceId)).list.length === 5);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([10, 9, 8, 7, 6].map(id));
+    expect(storedOthers(after.cursors)).toEqual([6, 7, 8, 9, 10]);
+    for (const s of [3, 4, 5]) expect(after.tasks).not.toContain(taskOf(s));
+  });
+
+  it('removes a list entry past five that holds no rows, and keeps the first five (a crash after the list write)', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    // A tab wrote the list and died before any rows: seven listed teams, none stored.
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    await onReplica(workspaceId, (storage) => storage.touchOnDemand([9, 8, 7, 6, 5, 4, 3].map(id)));
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => (await snapshot(workspaceId)).list.length === 5);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([9, 8, 7, 6, 5].map(id));
+    // The five kept teams load; the two removed entries never had rows.
+    await eventually(async () => storedOthers((await snapshot(workspaceId)).cursors).length === 5);
+    expect(storedOthers((await snapshot(workspaceId)).cursors)).toEqual([5, 6, 7, 8, 9]);
+  });
+});
+
+describe('a team that has only early rows and no cursor (E53)', () => {
+  it('is removed at startup although no size is reported for it, with the total right', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    const early = {
+      id: id(900),
+      teamId: id(7),
+      title: 'Early',
+      creatorId: USER_ID,
+      assigneeId: null,
+      groups: [`team:${id(7)}`],
+      archivedAt: null,
+      deletedAt: null,
+    };
+    const before = await snapshot(workspaceId);
+    // A row of squad 7 arrived before its load and its list entry: stored, with no cursor.
+    await onReplica(workspaceId, async (storage) => {
+      const meta = await storage.readMeta();
+      if (meta === undefined) throw new Error('The replica should exist.');
+      await storage.applyChanges(
+        meta.generation,
+        [{ kind: 'upsert', model: 'Task', version: meta.lastSyncId, row: early }],
+        meta.lastSyncId,
+      );
+    });
+    const withEarly = await snapshot(workspaceId);
+    expect(withEarly.tasks).toContain(id(900));
+    expect(withEarly.bytes?.teamBytes[id(7)]).toBeUndefined();
+    expect(withEarly.cursors).not.toContain(id(7));
+    expect(withEarly.list).toEqual([]);
+    expect(withEarly.bytes?.storedBytes).toBe(
+      (before.bytes?.storedBytes ?? 0) + utf8Length(JSON.stringify(early)),
+    );
+
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => !(await snapshot(workspaceId)).tasks.includes(id(900)));
+    const after = await snapshot(workspaceId);
+    expect(after.bytes?.teamBytes[id(7)]).toBeUndefined();
+    expect(after.bytes?.storedBytes).toBe(before.bytes?.storedBytes);
+    expect(after.list).toEqual([]);
+  });
+});
+
+describe('what a start never removes', () => {
+  it('keeps the member teams, the user’s own issue of a removed team and the home groups', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = await eightStored(hub, workspaceId, locks);
+    await a.close();
+    const b = track(await startTab(hub, workspaceId, locks, 'b', { onDemandLimit: 1 }));
+    await eventually(async () => (await snapshot(workspaceId)).list.length === 1);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([id(10)]);
+    for (const member of [1, 2]) {
+      expect(after.tasks).toContain(taskOf(member));
+      expect(after.cursors).toContain(id(member));
+    }
+    expect(after.tasks).toContain(id(131));
+    expect(b.followedTeams).toEqual(new Set([id(1), id(2), id(10)]));
+  });
+});
+
+describe('an entry for a team the user cannot see', () => {
+  it('leaves the list at startup with nothing of the team stored', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    // Squad 11 is private and not the user's; the other id names no team at all. Both are listed
+    // (a team that was public once, or a damaged list).
+    await onReplica(workspaceId, (storage) => storage.touchOnDemand([id(11), id(77)]));
+    const b = track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => (await snapshot(workspaceId)).list.length === 0);
+    const after = await snapshot(workspaceId);
+    expect(after.cursors).not.toContain(id(11));
+    expect(b.followedTeams.has(id(11))).toBe(false);
+    expect(hub.last.teams).toEqual([id(1)]);
+  });
+});

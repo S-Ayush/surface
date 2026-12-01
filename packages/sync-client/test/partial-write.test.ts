@@ -231,18 +231,15 @@ describe.each(BACKENDS)('$name storage, partial writes', (backend) => {
     expect(await ids(storage, 'TaskPart')).toEqual([]);
   });
 
-  it('keeps the on-demand teams most recent first, at most `limit`, across a new bootstrap', async () => {
+  it('keeps the on-demand teams most recent first, never cutting them, across a new bootstrap (PLAN-021 S11a)', async () => {
     const { storage } = await replica();
     expect(await storage.readOnDemand()).toEqual([]);
-    await storage.touchOnDemand(id(3), 2);
-    await storage.touchOnDemand(id(4), 2);
-    expect(await storage.touchOnDemand(id(3), 2)).toEqual({ teams: [id(3), id(4)], dropped: [] });
-    expect(await storage.touchOnDemand(id(5), 2)).toEqual({
-      teams: [id(5), id(3)],
-      dropped: [id(4)],
-    });
+    await storage.touchOnDemand([id(3)]);
+    await storage.touchOnDemand([id(4)]);
+    expect(await storage.touchOnDemand([id(3)])).toEqual([id(3), id(4)]);
+    expect(await storage.touchOnDemand([id(5)])).toEqual([id(5), id(3), id(4)]);
     await storage.beginBootstrap({ schemaHash: HASH, lastSyncId: 30, groups: ['workspace'] });
-    expect(await storage.readOnDemand()).toEqual([id(5), id(3)]);
+    expect(await storage.readOnDemand()).toEqual([id(5), id(3), id(4)]);
   });
 });
 

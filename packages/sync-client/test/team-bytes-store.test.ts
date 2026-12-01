@@ -59,7 +59,7 @@ function spied(
       readQueue: () => memory.readQueue(),
       claimQueue: (claim) => memory.claimQueue(claim),
       writeQueue: (write) => memory.writeQueue(write),
-      touchOnDemand: (team, limit) => memory.touchOnDemand(team, limit),
+      touchOnDemand: (teamIds) => memory.touchOnDemand(teamIds),
       writeContent: (generation, write) => memory.writeContent(generation, write),
       readContent: (generation, parent) => memory.readContent(generation, parent),
       readHydrated: () => memory.readHydrated(),

@@ -33,7 +33,7 @@ describe('IndexedDB replica', () => {
     await before.writeBootstrapRows(generation, [
       { model: 'DebugItem', row: debugRow(1), archived: false },
     ]);
-    await before.touchOnDemand('team-1', 5);
+    await before.touchOnDemand(['team-1']);
     await before.close();
     const raw = await openDB(name);
     await raw.put('pending', { key: 'client-1:1', op: 'debug.touch' });

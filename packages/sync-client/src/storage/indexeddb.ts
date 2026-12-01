@@ -21,7 +21,6 @@ import type {
   ContentRecord,
   ContentWrite,
   IssueShape,
-  OnDemandTeams,
   PartialWrite,
   PendingRecord,
   ClaimedQueue,
@@ -66,8 +65,11 @@ import {
   newGeneration,
   planClaim,
   recordFor,
+  cleanedOnDemand,
   startingTeamThrough,
   touchedOnDemand,
+  withOnDemand,
+  withoutOnDemand,
 } from './types.js';
 
 const META_STORE = 'meta';
@@ -468,7 +470,13 @@ export class IndexedDbStorage implements SyncStorage {
 
   async writePartialRows(generation: string, write: PartialWrite): Promise<void> {
     const models = partialWriteModels(write);
-    const tx = this.#write([...models.map((m) => this.#rowStore(m)), HYDRATED_STORE]);
+    // PLAN-021 S11a: the saved list joins the transaction, so the entry and the rows commit together.
+    const listed = (write.onDemand?.length ?? 0) > 0;
+    const tx = this.#write([
+      ...models.map((m) => this.#rowStore(m)),
+      HYDRATED_STORE,
+      ...(listed ? [SUBSCRIPTIONS_STORE] : []),
+    ]);
     return this.#guard(tx, async () => {
       const meta = await fence(tx, generation);
       const read = await readAll(tx, models);
@@ -486,13 +494,24 @@ export class IndexedDbStorage implements SyncStorage {
       const teamThrough = advanceTeamThrough(meta.teamThrough, write.teams, write.through) ?? {};
       const next = ledger.into({ ...meta, teamThrough } satisfies StoredMeta);
       await tx.objectStore(META_STORE).put(next, META_KEY);
+      if (listed) {
+        // Read in this transaction: never a list from an earlier read.
+        const current: unknown = await tx.objectStore(SUBSCRIPTIONS_STORE).get(ON_DEMAND_KEY);
+        const list = withOnDemand(cleanedOnDemand(current), write.onDemand ?? []);
+        await tx.objectStore(SUBSCRIPTIONS_STORE).put(list, ON_DEMAND_KEY);
+      }
       await tx.done;
     });
   }
 
   async removeTeamRows(generation: string, removal: TeamRemoval): Promise<void> {
     const models = shapeModels(removal.shape);
-    const tx = this.#write([...models.map((m) => this.#rowStore(m)), HYDRATED_STORE]);
+    const listed = removal.onDemand === true;
+    const tx = this.#write([
+      ...models.map((m) => this.#rowStore(m)),
+      HYDRATED_STORE,
+      ...(listed ? [SUBSCRIPTIONS_STORE] : []),
+    ]);
     return this.#guard(tx, async () => {
       const meta = await fence(tx, generation);
       const read = await readAll(tx, models);
@@ -510,6 +529,12 @@ export class IndexedDbStorage implements SyncStorage {
       const teamThrough = dropTeamThrough(meta.teamThrough, removal.teams);
       const next = ledger.into({ ...meta, teamThrough } satisfies StoredMeta);
       await tx.objectStore(META_STORE).put(next, META_KEY);
+      if (listed) {
+        // The entries go with the rows, read and written in this transaction (PLAN-021 S11a).
+        const current: unknown = await tx.objectStore(SUBSCRIPTIONS_STORE).get(ON_DEMAND_KEY);
+        const list = withoutOnDemand(cleanedOnDemand(current), removal.teams);
+        await tx.objectStore(SUBSCRIPTIONS_STORE).put(list, ON_DEMAND_KEY);
+      }
       await tx.done;
     });
   }
@@ -556,16 +581,19 @@ export class IndexedDbStorage implements SyncStorage {
 
   async readOnDemand(): Promise<readonly string[]> {
     const value: unknown = await this.#open().get(SUBSCRIPTIONS_STORE, ON_DEMAND_KEY);
-    return isTeamList(value) ? value : [];
+    return cleanedOnDemand(value);
   }
 
-  async touchOnDemand(teamId: string, limit: number): Promise<OnDemandTeams> {
+  async touchOnDemand(teamIds: readonly string[]): Promise<readonly string[]> {
     const tx = this.#open().transaction(SUBSCRIPTIONS_STORE, 'readwrite');
-    const value: unknown = await tx.store.get(ON_DEMAND_KEY);
-    const result = touchedOnDemand(isTeamList(value) ? value : [], teamId, limit);
-    await tx.store.put([...result.teams], ON_DEMAND_KEY);
-    await tx.done;
-    return result;
+    // One read-modify-write transaction: two tabs touching at once end with the union.
+    return this.#guard(tx, async () => {
+      const value: unknown = await tx.store.get(ON_DEMAND_KEY);
+      const list = touchedOnDemand(cleanedOnDemand(value), teamIds);
+      await tx.store.put(list, ON_DEMAND_KEY);
+      await tx.done;
+      return list;
+    });
   }
 
   async readQueue(): Promise<QueueSnapshot> {
@@ -640,7 +668,10 @@ export class IndexedDbStorage implements SyncStorage {
    * Run a write over `tx`; on any error abort it, so a failure that is not an IndexedDB request
    * error (a row that can't be measured, a fence) never commits rows without their sizes.
    */
-  async #guard<T>(tx: Tx, body: () => Promise<T>): Promise<T> {
+  async #guard<T>(
+    tx: { readonly done: Promise<unknown>; abort(): void },
+    body: () => Promise<T>,
+  ): Promise<T> {
     try {
       return await body();
     } catch (error) {
@@ -777,10 +808,6 @@ async function readAll(tx: Tx, models: readonly string[]): Promise<ReadRecords> 
     records.set(model, values.filter(isStoredRecord));
   }
   return (model) => records.get(model) ?? [];
-}
-
-function isTeamList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((team) => typeof team === 'string');
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

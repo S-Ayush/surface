@@ -223,7 +223,11 @@ it('leaves each tab, and the shared replica, equal to a fresh bootstrap with the
       let shared: string[] = [];
       /** A tab starting on the replica: it begins with the replica's list (once stored). */
       const begin = async (name: string): Promise<TabHandle> => {
-        await eventually(async () => (await storedOnDemand(workspaceId)).join() === shared.join());
+        // The saved list is never cut now (PLAN-021 S11a): its first `LIMIT` entries are the
+        // model's, and the ones after them wait for their removal.
+        await eventually(
+          async () => (await storedOnDemand(workspaceId)).slice(0, LIMIT).join() === shared.join(),
+        );
         const next = open(name);
         all.push(next.store);
         next.opened.push(...shared);

@@ -106,6 +106,14 @@ export class TeamSubscriptions {
   #onDemandRead = false;
   /** Whether the replica's sizes are built (`buildBytes`); false until a count has succeeded. */
   #bytesBuilt = false;
+  /**
+   * Teams cut from this tab's list whose removal found another tab holding them (PLAN-021 S11a):
+   * their rows and their saved entry both stay, and the next touch tries again (so does the next
+   * start). Not the saved list: that holds every on-demand team this replica stores.
+   */
+  readonly #removeLater = new Set<string>();
+  /** Teams in the bootstrap's `groups` (home groups): server-given, never removed here. */
+  #home: ReadonlySet<string> = new Set();
   /** Teams whose shared team lock this tab holds (or doesn't need: no locks). */
   readonly #held: ObservableSet<string> = observable.set();
   readonly #holds = new Map<string, () => Promise<void>>();
@@ -255,11 +263,18 @@ export class TeamSubscriptions {
     // PLAN-021 S10: a replica stored before sizes existed is counted once, before anything plans
     // on them (the startup removal and the view source plan wait for this).
     this.#bytesBuilt = await this.#buildBytes(persistence);
-    if (!this.#onDemandRead && persistence !== undefined) {
+    // The saved list, as read now (PLAN-021 S11a): in memory this tab keeps its first `limit`; the
+    // rest are not cut by a write here (only a team's removal shortens the list) and are
+    // removed with their rows at the end of this call.
+    let listed: readonly string[] = [];
+    if (persistence !== undefined) {
       const stored = await persistence.write((storage) => storage.readOnDemand());
-      this.#onDemandRead = true;
-      if (stored !== undefined) {
-        runInAction(() => this.#onDemand.replace(stored.slice(0, this.#host.limit)));
+      if (stored !== undefined) listed = stored;
+      if (!this.#onDemandRead) {
+        this.#onDemandRead = true;
+        if (stored !== undefined) {
+          runInAction(() => this.#onDemand.replace(stored.slice(0, this.#host.limit)));
+        }
       }
     }
     for (const teamId of this.#deferred.splice(0)) this.#touch(teamId);
@@ -284,6 +299,9 @@ export class TeamSubscriptions {
       () => this.#membership.get().publicTeams,
       (now, before) => this.#membershipChanged(now, before),
     );
+    // After this tab holds its own teams, and still inside `prepared === false` (an opened team
+    // waits in `#deferred`): the start's queued task awaits storage reads only, never a team lock.
+    await this.#removeUnwanted(persistence, listed);
     runInAction(() => this.#prepared.set(true));
   }
 
@@ -362,13 +380,39 @@ export class TeamSubscriptions {
     const { publicTeams } = this.#membership.get();
     if (publicTeams.has(teamId)) return false;
     const before = new Set(this.wanted);
-    const next = [teamId, ...this.#onDemand.filter((t) => t !== teamId)];
-    const dropped = next.slice(this.#host.limit);
-    runInAction(() => this.#onDemand.replace(next.slice(0, this.#host.limit)));
-    const limit = this.#host.limit;
-    void this.#host.persistence()?.write((storage) => storage.touchOnDemand(teamId, limit));
-    for (const team of dropped) if (!publicTeams.has(team)) this.#leave(team);
+    runInAction(() =>
+      this.#onDemand.replace([teamId, ...this.#onDemand.filter((t) => t !== teamId)]),
+    );
+    this.#removeLater.delete(teamId);
+    // The saved list moves the team to the front and cuts nothing (PLAN-021 S11a).
+    void this.#host.persistence()?.write((storage) => storage.touchOnDemand([teamId]));
+    this.#limitOnDemand();
     return !before.has(teamId);
+  }
+
+  /**
+   * The five-team limit (ADR-0020, E31): this tab keeps `limit` on-demand teams and unsubscribes
+   * the rest, whose rows and saved entry are then removed together (`#remove`). **This tab's list
+   * decides what it follows and in which order; the saved list decides what is stored**, and a
+   * team leaves it only with its rows. S11b extends this to count unpinned teams and the size.
+   */
+  #limitOnDemand(): void {
+    const { publicTeams } = this.#membership.get();
+    const list = [...this.#onDemand];
+    const excess = list.slice(this.#host.limit);
+    if (excess.length > 0)
+      runInAction(() => this.#onDemand.replace(list.slice(0, this.#host.limit)));
+    for (const team of excess) if (!publicTeams.has(team)) this.#leave(team);
+    // A removal another tab's hold stopped: the team keeps rows and entry, so try again.
+    for (const team of [...this.#removeLater]) {
+      if (this.wanted.has(team)) {
+        this.#removeLater.delete(team);
+        continue;
+      }
+      if (this.#accepted.has(team) || this.#leaving.has(team)) continue;
+      this.#removeLater.delete(team);
+      this.#remove([team]);
+    }
   }
 
   #membershipChanged(now: ReadonlySet<string>, before: ReadonlySet<string>): void {
@@ -651,7 +695,19 @@ export class TeamSubscriptions {
       const persistence = this.#host.persistence();
       const generation = this.#host.generation();
       if (persistence !== undefined && generation !== undefined) {
-        const write = { shape: rules.shape, teams: still, rows, version: C, through: applied };
+        // PLAN-021 S11a: the entry joins the rows in their transaction for every team that isn't a
+        // member team (decided now, from server data; a team that stops being one is cleaned at
+        // the next start).
+        const { publicTeams, privateTeams } = this.#membership.get();
+        const onDemand = still.filter((team) => !publicTeams.has(team) && !privateTeams.has(team));
+        const write = {
+          shape: rules.shape,
+          teams: still,
+          rows,
+          version: C,
+          through: applied,
+          onDemand,
+        };
         this.#host.enqueue(() =>
           persistence.writeReplica(generation, (storage) =>
             storage.writePartialRows(generation, write),
@@ -719,9 +775,18 @@ export class TeamSubscriptions {
     const persistence = this.#host.persistence();
     const generation = this.#host.generation();
     if (persistence === undefined || generation === undefined) return;
-    const keep = [...this.#keepGroups()];
-    const remove = (team: string) => {
-      const removal = { shape: this.#host.rules.shape, teams: [team], keep };
+    const lifetime = this.#lifetime;
+    // Runs in the store's queue, after the lock is held: look again at what this tab wants now.
+    // A team opened again (or joined, or a home team) since the removal was decided keeps its
+    // rows and its entry (PLAN-021 S11a); so does a team of a store that closed meanwhile.
+    const remove = (team: string): Promise<unknown> => {
+      if (lifetime !== this.#lifetime || this.#mustKeep(team)) return Promise.resolve();
+      const removal = {
+        shape: this.#host.rules.shape,
+        teams: [team],
+        keep: [...this.#keepGroups()],
+        onDemand: true,
+      };
       return persistence.writeReplica(generation, (storage) =>
         storage.removeTeamRows(generation, removal),
       );
@@ -739,15 +804,81 @@ export class TeamSubscriptions {
         tryHold(locks, teamLockName(this.#host.replica, team)),
       );
       void exclusive.then((release) => {
-        // Another tab follows the team (E36), or this tab wants it again: its rows stay.
-        if (release === undefined) return;
-        if (this.wanted.has(team)) {
+        // Another tab follows the team (E36): its rows and its entry stay, and a later touch or
+        // start tries again.
+        if (release === undefined) {
+          this.#removeLater.add(team);
+          return;
+        }
+        if (this.#mustKeep(team)) {
           release();
           return;
         }
         this.#host.enqueue(() => remove(team).finally(release));
       });
     }
+  }
+
+  /** Whether this tab keeps `team`'s rows: wanted (opened or a member), a private member, or a home group. */
+  #mustKeep(team: string): boolean {
+    return (
+      this.wanted.has(team) || this.#membership.get().privateTeams.has(team) || this.#home.has(team)
+    );
+  }
+
+  /**
+   * The end of `prepare()` (PLAN-021 S11a, E53): remove the teams this replica stores that this
+   * tab doesn't keep, each under its exclusive `ifAvailable` lock through `#remove`, so a team
+   * another tab holds keeps rows and entry. The teams come from three places, none of which
+   * needs a size: the saved list (entries past `limit`, and any whose team this user can't see
+   * as a public team: a private team's id must not stay), the saved cursors (`teamThrough`, the
+   * teams the replica reports as stored), and the pool, which the warm start has just filled
+   * with every stored row (so the scan costs no extra read): the Issue and eager child rows no
+   * kept group holds, which names a team with early rows and no cursor. Never a member team, a
+   * home group or a team this tab wants. Membership and the groups come from server data (the
+   * pool's rows and `meta.groups`); while the tab isn't ready nothing is removed.
+   */
+  async #removeUnwanted(
+    persistence: Persistence | undefined,
+    listed: readonly string[],
+  ): Promise<void> {
+    if (persistence === undefined || this.#host.appliedId() === undefined) return;
+    const lifetime = this.#lifetime;
+    const meta = await persistence.read((storage) => storage.readMeta());
+    // Without the cursors and groups nothing can be told apart: remove nothing until known.
+    if (meta === undefined || lifetime !== this.#lifetime) return;
+    const { pool, rules } = this.#host;
+    const home = new Set(
+      meta.groups.filter((g) => g.startsWith('team:')).map((g) => g.slice('team:'.length)),
+    );
+    this.#home = home;
+    const visible = (team: string) => pool.get(rules.team, team)?.['private'] === false;
+    // Entries this tab can no longer see as a public team leave its own list too.
+    const unseen = this.#onDemand.filter((team) => !visible(team));
+    if (unseen.length > 0) {
+      runInAction(() => this.#onDemand.replace(this.#onDemand.filter(visible)));
+    }
+    const doomed = new Set<string>(unseen);
+    listed.forEach((team, index) => {
+      if (index >= this.#host.limit || !visible(team)) doomed.add(team);
+    });
+    for (const team of Object.keys(meta.teamThrough ?? {})) doomed.add(team);
+    const keep = this.#keepGroups();
+    for (const model of [rules.issue, ...rules.shape.children.map((c) => c.model)]) {
+      for (const { row } of pool.baseRows(model)) {
+        const team = teamOf(row);
+        if (team !== undefined && !meetsGroups(row, keep)) doomed.add(team);
+      }
+    }
+    const { publicTeams, privateTeams } = this.#membership.get();
+    const teams = [...doomed].filter(
+      (team) =>
+        !publicTeams.has(team) &&
+        !privateTeams.has(team) &&
+        !home.has(team) &&
+        !this.wanted.has(team),
+    );
+    if (teams.length > 0) this.#remove(teams);
   }
 
   /**

@@ -12,7 +12,6 @@ import type {
   ContentRecord,
   ContentWrite,
   IssueShape,
-  OnDemandTeams,
   PartialWrite,
   PendingRecord,
   ClaimedQueue,
@@ -51,6 +50,8 @@ import {
   recordFor,
   startingTeamThrough,
   touchedOnDemand,
+  withOnDemand,
+  withoutOnDemand,
 } from './types.js';
 
 /** Like an async function: a throw becomes a rejected promise, as with IndexedDB. */
@@ -280,9 +281,13 @@ export class MemoryStorage implements SyncStorage {
         ...meta,
         teamThrough: advanceTeamThrough(meta.teamThrough, write.teams, write.through) ?? {},
       });
+      // PLAN-021 S11a: the entry joins the rows in one step. Computed before anything is
+      // committed, so a call that fails above changes neither.
+      const listed = withOnDemand(this.#onDemand, write.onDemand ?? []);
       staged.commit();
       for (const issue of sweptIssues(write, puts)) this.#hydrated.delete(issue);
       this.#meta = next;
+      this.#onDemand = listed;
     });
   }
 
@@ -302,9 +307,13 @@ export class MemoryStorage implements SyncStorage {
         ...meta,
         teamThrough: dropTeamThrough(meta.teamThrough, removal.teams),
       });
+      // PLAN-021 S11a: the entries go with the rows, in the same step.
+      const listed =
+        removal.onDemand === true ? withoutOnDemand(this.#onDemand, removal.teams) : this.#onDemand;
       staged.commit();
       for (const issue of unmarked) this.#hydrated.delete(issue);
       this.#meta = next;
+      this.#onDemand = listed;
     });
   }
 
@@ -330,11 +339,10 @@ export class MemoryStorage implements SyncStorage {
     return settle(() => this.#onDemand);
   }
 
-  touchOnDemand(teamId: string, limit: number): Promise<OnDemandTeams> {
+  touchOnDemand(teamIds: readonly string[]): Promise<readonly string[]> {
     return settle(() => {
-      const result = touchedOnDemand(this.#onDemand, teamId, limit);
-      this.#onDemand = result.teams;
-      return result;
+      this.#onDemand = touchedOnDemand(this.#onDemand, teamIds);
+      return this.#onDemand;
     });
   }
 

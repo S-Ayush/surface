@@ -1,0 +1,116 @@
+// PLAN-021 S11a, ADR-0020, SPEC-011 E31: with no pins the limit of five on-demand teams works as
+// it did before the saved list stopped cutting. The tab keeps five, unsubscribes the least recently
+// opened, and removes each one's rows and saved entry together; a team another tab holds keeps both
+// and is tried again at the next touch.
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import type { SyncStore } from '../src/store.js';
+import { eventually } from './support/live.js';
+import { FakeLocks } from './support/locks.js';
+import { id } from './support/models.js';
+import { openSquad, snapshot, startTab, storedOthers, taskOf, world } from './support/on-demand.js';
+import { closePorts, uniqueName } from './support/storage.js';
+
+const stores: SyncStore[] = [];
+const track = (store: SyncStore) => {
+  stores.push(store);
+  return store;
+};
+afterEach(async () => {
+  for (const store of stores.splice(0)) await store.close();
+});
+afterAll(closePorts);
+
+const sentOf = (hub: ReturnType<typeof world>, t: 'subscribe' | 'unsubscribe') =>
+  hub.connections.flatMap((c) => c.received.flatMap((m) => (m.t === t ? [m.teams] : [])));
+
+describe('the five-team limit with the saved list that never cuts', () => {
+  it('leaves exactly five stored non-member teams and five listed after eight are opened one after another', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a'));
+    for (let s = 3; s <= 10; s += 1) await openSquad(a, s);
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return stored.list.length === 5 && storedOthers(stored.cursors).length === 5;
+    });
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([10, 9, 8, 7, 6].map(id));
+    expect(storedOthers(after.cursors)).toEqual([6, 7, 8, 9, 10]);
+    // The three dropped teams were unsubscribed, oldest first, and their rows are gone with their
+    // entries (the user's own issue of squad 3 stays: it is held through `user:`).
+    expect(sentOf(hub, 'unsubscribe')).toEqual([[id(3)], [id(4)], [id(5)]]);
+    for (const dropped of [3, 4, 5]) expect(after.tasks).not.toContain(taskOf(dropped));
+    expect(after.tasks).toContain(id(131));
+    expect([...a.followedTeams].sort()).toEqual([id(1), id(2), ...[6, 7, 8, 9, 10].map(id)].sort());
+  });
+
+  it('moves a reopened team up and drops the least recently opened of the five', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a'));
+    for (const s of [3, 4, 5, 6, 7]) await openSquad(a, s);
+    // Reopening 3 makes 4 the least recently opened.
+    a.openTeam(id(3));
+    await openSquad(a, 8);
+    await eventually(async () => !(await snapshot(workspaceId)).list.includes(id(4)));
+    expect(sentOf(hub, 'unsubscribe')).toEqual([[id(4)]]);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([8, 3, 7, 6, 5].map(id));
+    expect(after.tasks).not.toContain(taskOf(4));
+    expect(after.tasks).toContain(taskOf(3));
+  });
+
+  it('keeps the rows and the entry of a dropped team that another tab holds, and removes both at the next touch once it lets go', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a'));
+    const b = track(await startTab(hub, workspaceId, locks, 'b'));
+    // Tab B follows squad 3 as well.
+    await openSquad(b, 3);
+    for (const s of [3, 4, 5, 6, 7]) await openSquad(a, s);
+    // Tab A drops squad 3, then 4: squad 4 goes, squad 3 stays (tab B holds it).
+    await openSquad(a, 8);
+    await openSquad(a, 9);
+    await eventually(async () => !(await snapshot(workspaceId)).list.includes(id(4)));
+    const held = await snapshot(workspaceId);
+    expect(held.list).toContain(id(3));
+    expect(held.tasks).toContain(taskOf(3));
+    expect(held.cursors).toContain(id(3));
+    expect(a.followedTeams.has(id(3))).toBe(false);
+    expect(b.followedTeams.has(id(3))).toBe(true);
+
+    // Tab B lets go. Tab A's next touch tries squad 3 again, and drops squad 5 as well.
+    await b.close();
+    await openSquad(a, 10);
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return !stored.list.includes(id(3)) && !stored.list.includes(id(5));
+    });
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([10, 9, 8, 7, 6].map(id));
+    expect(storedOthers(after.cursors)).toEqual([6, 7, 8, 9, 10]);
+    expect(after.tasks).not.toContain(taskOf(3));
+  });
+
+  it('does not remove a dropped team opened again before its removal runs', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 1 }));
+    await openSquad(a, 3);
+    // Squad 4 pushes squad 3 out and squad 3 is opened straight back, before any ack.
+    hub.holdAcks = true;
+    a.openTeam(id(4));
+    a.openTeam(id(3));
+    hub.releaseAcks();
+    await openSquad(a, 3);
+    await eventually(async () => !(await snapshot(workspaceId)).list.includes(id(4)));
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([id(3)]);
+    expect(after.tasks).toContain(taskOf(3));
+    expect(after.cursors).toContain(id(3));
+  });
+});

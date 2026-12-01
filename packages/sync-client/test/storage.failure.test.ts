@@ -258,3 +258,100 @@ describe('replica sizes when an IndexedDB write fails', () => {
     await unchanged(storage);
   });
 });
+
+// PLAN-021 S11a: the saved on-demand list is written in the transaction of the rows it goes with, so
+// a write that fails inside IndexedDB leaves the rows, the cursor and the list as they were.
+describe('the saved on-demand list when an IndexedDB write fails', () => {
+  const SHAPE = { issue: 'Task', children: [], content: [] };
+  const row = (n: string) => ({ id: n, teamId: 't', groups: ['team:t'] });
+
+  async function seeded() {
+    const storage = await IndexedDbStorage.open(uniqueName(), ['Task'], [], SHAPE);
+    const generation = await storage.beginBootstrap({
+      schemaHash: 'a'.repeat(64),
+      lastSyncId: 10,
+      groups: ['workspace'],
+    });
+    await storage.finishBootstrap(generation);
+    await storage.writePartialRows(generation, {
+      shape: SHAPE,
+      teams: ['t'],
+      version: 11,
+      through: 11,
+      rows: [{ model: 'Task', row: row('a'), archived: false }],
+      onDemand: ['t'],
+    });
+    return { storage, generation };
+  }
+
+  /** Make every `put` into the saved list throw, as a full disk does. */
+  function failListPut() {
+    const original: unknown = Object.getOwnPropertyDescriptor(
+      IDBObjectStore.prototype,
+      'put',
+    )?.value;
+    if (typeof original !== 'function') throw new Error('IDBObjectStore.put is missing');
+    return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === 'subscriptions') {
+        throw new DOMException('The disk is full.', 'QuotaExceededError');
+      }
+      return Reflect.apply(original, this, [value, key]) as IDBRequest<IDBValidKey>;
+    });
+  }
+
+  it('removes neither the rows nor the entry when the list cannot be saved with a removal', async () => {
+    const { storage, generation } = await seeded();
+    failListPut();
+    await expect(
+      storage.removeTeamRows(generation, {
+        shape: SHAPE,
+        teams: ['t'],
+        keep: [],
+        onDemand: true,
+      }),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    expect(await storage.readOnDemand()).toEqual(['t']);
+    expect((await storage.readRows('Task', undefined, 10)).rows.map((r) => r.row.id)).toEqual([
+      'a',
+    ]);
+    expect(Object.keys((await storage.readBytes())?.teamBytes ?? {})).toEqual(['t']);
+  });
+
+  it('saves neither the rows nor the cursor when the entry cannot be saved with them', async () => {
+    const { storage, generation } = await seeded();
+    await storage.removeTeamRows(generation, {
+      shape: SHAPE,
+      teams: ['t'],
+      keep: [],
+      onDemand: true,
+    });
+    failListPut();
+    await expect(
+      storage.writePartialRows(generation, {
+        shape: SHAPE,
+        teams: ['t'],
+        version: 12,
+        through: 12,
+        rows: [{ model: 'Task', row: row('b'), archived: false }],
+        onDemand: ['t'],
+      }),
+    ).rejects.toThrow();
+    vi.restoreAllMocks();
+    expect(await storage.readOnDemand()).toEqual([]);
+    expect((await storage.readRows('Task', undefined, 10)).rows).toEqual([]);
+    expect(Object.keys((await storage.readBytes())?.teamBytes ?? {})).toEqual([]);
+  });
+
+  it('leaves the list as it was when a touch cannot be saved', async () => {
+    const { storage } = await seeded();
+    failListPut();
+    await expect(storage.touchOnDemand(['u'])).rejects.toThrow();
+    vi.restoreAllMocks();
+    expect(await storage.readOnDemand()).toEqual(['t']);
+  });
+});

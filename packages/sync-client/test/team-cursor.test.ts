@@ -226,8 +226,12 @@ describe('team cursors across tabs', () => {
       async () => (await stored(workspaceId)).meta?.teamThrough?.[id(3)] !== undefined,
     );
     await a.close();
-    // Another tab's on-demand list moved on: squad 3 is complete in storage but nobody's.
-    await onReplica(workspaceId, (storage) => storage.touchOnDemand(id(4), 1));
+    // Another tab's on-demand list moved on (the list is never cut, PLAN-021 S11a: five teams
+    // ahead of squad 3 put it past this tab's first five): squad 3 is complete in storage but
+    // nobody's.
+    await onReplica(workspaceId, (storage) =>
+      storage.touchOnDemand([id(11), id(12), id(13), id(14), id(15)]),
+    );
 
     const { store: b } = teamStore(hub, {
       workspaceId,

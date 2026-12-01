@@ -140,6 +140,12 @@ export interface PartialWrite {
   readonly version: number;
   /** The writing tab's applied id: `teamThrough` of `teams` moves up to it. */
   readonly through: number;
+  /**
+   * PLAN-021 S11a: the teams of this write that aren't member teams. Any of them missing from the
+   * saved on-demand list is added, at the front, in the same transaction as the rows, so every
+   * commit that stores a non-member team's rows leaves it listed.
+   */
+  readonly onDemand?: readonly string[];
 }
 
 /** Remove teams' Issue rows that no group of the connection keeps (an unsubscribe, §5.7). */
@@ -148,6 +154,11 @@ export interface TeamRemoval {
   readonly teams: readonly string[];
   /** The connection's groups after the unsubscribe: a row in one of them stays. */
   readonly keep: readonly string[];
+  /**
+   * PLAN-021 S11a: also remove `teams` from the saved on-demand list, in the same transaction as
+   * their rows and cursor. A team leaves the list only here, with its rows (never before).
+   */
+  readonly onDemand?: boolean;
 }
 
 /**
@@ -203,12 +214,6 @@ export interface ContentRead {
 export interface ContentMark {
   readonly parent: string;
   readonly openedAt: number;
-}
-
-/** The on-demand teams after `touchOnDemand`: most recently opened first, and those dropped. */
-export interface OnDemandTeams {
-  readonly teams: readonly string[];
-  readonly dropped: readonly string[];
 }
 
 /**
@@ -400,11 +405,19 @@ export interface SyncStorage {
    */
   readonly buildBytes: () => Promise<boolean>;
 
-  /** The on-demand teams, most recently opened first (kept across bootstraps). */
+  /**
+   * The saved on-demand list (SPEC-021 §5.4 item 5, PLAN-021 S11a): every on-demand team this
+   * replica stores or is about to store, most recently opened first, kept across bootstraps. A
+   * stored list that is missing or damaged reads as what can be trusted of it (`cleanedOnDemand`).
+   */
   readonly readOnDemand: () => Promise<readonly string[]>;
 
-  /** Move `teamId` to the front of the on-demand teams, keeping at most `limit`. */
-  readonly touchOnDemand: (teamId: string, limit: number) => Promise<OnDemandTeams>;
+  /**
+   * Move `teamIds` to the front, in the given order, **never cutting the list**, in one
+   * read-modify-write transaction (several tabs change the list at once). Returns the list. Only
+   * `removeTeamRows` with `onDemand` shortens it.
+   */
+  readonly touchOnDemand: (teamIds: readonly string[]) => Promise<readonly string[]>;
 
   /** Every queue and pending mutation, for a start or for adopting a queue. */
   readonly readQueue: () => Promise<QueueSnapshot>;
@@ -577,14 +590,46 @@ export function meetsGroups(row: ModelRow, keep: ReadonlySet<string>): boolean {
   );
 }
 
-/** The on-demand list after opening `teamId`: it goes first, at most `limit` are kept. */
-export function touchedOnDemand(
-  current: readonly string[],
-  teamId: string,
-  limit: number,
-): OnDemandTeams {
-  const next = [teamId, ...current.filter((team) => team !== teamId)];
-  return { teams: next.slice(0, limit), dropped: next.slice(limit) };
+/** The most teams a saved on-demand list may name; a longer one is damaged (it cannot hold more than there are teams). */
+export const MAX_ON_DEMAND_LIST = 500;
+
+/**
+ * The list a stored value stands for: its team ids in order, once each. Anything else is dropped:
+ * a value that is not an array, an entry that is not a text of 1 to 64 characters, a repeat,
+ * and the entries past `MAX_ON_DEMAND_LIST`. Every storage backend reads and writes the list through it.
+ */
+export function cleanedOnDemand(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const entries: unknown[] = value;
+  for (const entry of entries) {
+    if (typeof entry !== 'string' || entry.length === 0 || entry.length > 64) continue;
+    if (seen.size >= MAX_ON_DEMAND_LIST) break;
+    seen.add(entry);
+  }
+  return [...seen];
+}
+
+/**
+ * The on-demand list after opening `teamIds`: they go first in the given order, the rest follow
+ * in their order. Nothing is cut (PLAN-021 S11a): only removing a team's rows shortens the list.
+ */
+export function touchedOnDemand(current: readonly string[], teamIds: readonly string[]): string[] {
+  const front = cleanedOnDemand(teamIds);
+  const moved = new Set(front);
+  return cleanedOnDemand([...front, ...current.filter((team) => !moved.has(team))]);
+}
+
+/** The list with any of `teamIds` it lacks added at the front; the order of the others is kept. */
+export function withOnDemand(current: readonly string[], teamIds: readonly string[]): string[] {
+  const listed = new Set(current);
+  return cleanedOnDemand([...cleanedOnDemand(teamIds).filter((t) => !listed.has(t)), ...current]);
+}
+
+/** The list without `teamIds`. */
+export function withoutOnDemand(current: readonly string[], teamIds: readonly string[]): string[] {
+  const gone = new Set(teamIds);
+  return current.filter((team) => !gone.has(team));
 }
 
 /** A fresh generation id. Uniqueness, not secrecy, is what matters. */
