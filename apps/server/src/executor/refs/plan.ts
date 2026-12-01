@@ -154,17 +154,78 @@ function collect(
       collect(inner, here, out, consumed, opName);
       continue;
     }
-    // A union whose branches are objects (`scope: 'workspace' | {team: TeamRef}`, SPEC-021 §6):
-    // each branch's references are read at their own path, and `valueAt` finds nothing at the
-    // path of a branch the input didn't take (a string, or another object), so that reference
-    // is simply absent. A reference that is itself a union member stays unsupported (below).
+    // A union with a reference in one of its branches (`scope: 'workspace' | {team: TeamRef}`,
+    // SPEC-021 §6). Clarification of 2026-12-01, not a user decision: the plan reads each location
+    // at its path whichever branch the input took, so every branch must be one the planner can
+    // prove leaves that path empty (`valueAt` finds nothing in a string, a number or another
+    // object). Anything it can't prove is refused when the plan is built. A union with no
+    // reference in any branch is left alone, as on `main`.
     const branches = inner.anyOf ?? inner.oneOf;
-    if (Array.isArray(branches)) {
-      const objects = branches.filter((b): b is JsonSchema => isSchema(b) && b.type === 'object');
+    if (Array.isArray(branches) && branches.some(hasReference)) {
+      const all = branches.filter(isSchema);
+      assertProvablySafeUnion(all, here, opName);
+      const objects = all.filter((b) => b.type === 'object');
       assertNoSharedReference(objects, here, opName);
       for (const branch of objects) collect(branch, here, out, consumed, opName);
     }
   }
+}
+
+const hasReference = (node: unknown): boolean =>
+  JSON.stringify(node)?.includes(`"${SURFACE_REF_KEY}"`) === true;
+
+const SIMPLE_TYPES: ReadonlySet<unknown> = new Set([
+  'string',
+  'number',
+  'integer',
+  'boolean',
+  'null',
+  'array',
+]);
+const isSimpleValue = (value: unknown): boolean =>
+  value === null || ['string', 'number', 'boolean'].includes(typeof value);
+
+/**
+ * Whether the branch can be proved to leave every path below the union's own path empty: a simple
+ * value (an enum or const only of simple values), or a plain object that takes no unknown key.
+ * The input is parsed before the plan is read, and Zod's `object` drops unknown keys, so an object
+ * with no `additionalProperties` (or `false`) can't carry another branch's field name at any depth
+ * (nested objects sit under their own field name, which the shared-name check covers).
+ */
+function isProvablySafe(branch: JsonSchema): boolean {
+  if (
+    branch.$ref !== undefined ||
+    branch.allOf !== undefined ||
+    branch.anyOf !== undefined ||
+    branch.oneOf !== undefined ||
+    branch.not !== undefined
+  ) {
+    return false;
+  }
+  if (branch.type === 'object') {
+    return (
+      (branch.additionalProperties === undefined || branch.additionalProperties === false) &&
+      branch.patternProperties === undefined &&
+      branch.propertyNames === undefined &&
+      branch.enum === undefined &&
+      branch.const === undefined
+    );
+  }
+  if (typeof branch.type !== 'string' || !SIMPLE_TYPES.has(branch.type)) return false;
+  if (
+    branch.enum !== undefined &&
+    !(Array.isArray(branch.enum) && branch.enum.every(isSimpleValue))
+  ) {
+    return false;
+  }
+  return branch.const === undefined || isSimpleValue(branch.const);
+}
+
+function assertProvablySafeUnion(branches: JsonSchema[], at: string[], opName: string): void {
+  if (branches.every(isProvablySafe)) return;
+  throw new RefPlanError(
+    `${opName}: ${at.join('.')} is a union with a reference in one branch, and another branch can't be proved to leave that reference's path empty. Allow only simple values (strings, numbers, booleans, null, arrays, enums of those) and plain objects with no extra keys.`,
+  );
 }
 
 /**

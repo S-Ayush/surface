@@ -11,11 +11,13 @@ import {
 import {
   attachmentCreateFile,
   defineOperation,
+  toJsonSchema,
   userUpdateProfile,
   workspaceUpdate,
 } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { buildPlan } from '../src/executor/refs/plan.js';
 import { refPlan, RefPlanError, scopeTeamOf, valueAt } from '../src/executor/refs/resolve.js';
 
 function op(input: z.ZodObject) {
@@ -202,5 +204,128 @@ describe('refPlan', () => {
   it('caches the plan per operation', () => {
     const def = op(z.object({ team: TeamRef }));
     expect(refPlan(def)).toBe(refPlan(def));
+  });
+});
+
+// Clarification of 2026-12-01 (not a user decision; SPEC-003 §4, M6's review of the union reading):
+// a union with a reference in one branch is planned only when every branch is provably empty at the
+// reference's path. Each case first states the JSON Schema Zod really makes (the `pickOf` lines),
+// so a case can't pass because the shape isn't what its name says. NOT RUN (testing pause); a
+// `pickOf` line that fails means this file's idea of Zod's output is wrong, not the planner.
+describe('refPlan: unions with a reference (the proof rule)', () => {
+  const pickOf = (field: z.ZodType): Record<string, unknown> => {
+    const schema = toJsonSchema(z.object({ pick: field }), 'input');
+    const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
+    return props?.['pick'] ?? {};
+  };
+  const plan = (field: z.ZodType) => refPlan(op(z.object({ pick: field })));
+  const refused = (field: z.ZodType) => {
+    expect(() => plan(field)).toThrow(RefPlanError);
+  };
+  const withTeam = z.object({ team: TeamRef });
+
+  it('accepts S7a’s own union and reads the reference at pick.team', () => {
+    const scope = z.union([z.enum(['workspace', 'personal']), withTeam]);
+    const branches = pickOf(scope)['anyOf'] as Record<string, unknown>[];
+    expect(branches.map((b) => b['type'])).toEqual(['string', 'object']);
+    expect(branches[1]?.['additionalProperties']).toBeUndefined();
+    expect(plan(scope).map((l) => l.key)).toEqual(['pick.team']);
+  });
+
+  it('accepts simple branches: string, number, boolean, null, array, enum and const of simple values', () => {
+    const union = z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(z.string()),
+      z.literal('x'),
+      z.literal(3),
+      withTeam,
+    ]);
+    expect(plan(union).map((l) => l.key)).toEqual(['pick.team']);
+  });
+
+  it('refuses a nullable object branch (it makes a nested union)', () => {
+    const union = z.union([z.string(), withTeam.nullable()]);
+    expect(JSON.stringify(pickOf(union))).toContain('"anyOf"');
+    refused(union);
+  });
+
+  it('refuses a looseObject, a catchall and a record branch (they take unknown keys)', () => {
+    const loose = z.looseObject({ note: z.string() });
+    expect(JSON.stringify(pickOf(z.union([loose, withTeam])))).toContain('"additionalProperties"');
+    refused(z.union([loose, withTeam]));
+    refused(z.union([z.object({ note: z.string() }).catchall(z.string()), withTeam]));
+    refused(z.union([z.record(z.string(), z.string()), withTeam]));
+  });
+
+  it('refuses a branch that accepts anything (unknown, any)', () => {
+    const [anything] = pickOf(z.union([z.unknown(), withTeam]))['anyOf'] as Record<
+      string,
+      unknown
+    >[];
+    expect(anything).toEqual({});
+    refused(z.union([z.unknown(), withTeam]));
+    refused(z.union([z.any(), withTeam]));
+  });
+
+  it('refuses an enum, a const, allOf, $ref and an empty branch that could hold an object (hand-built schemas)', () => {
+    const hand = (branch: Record<string, unknown>) => ({
+      type: 'object',
+      properties: {
+        pick: {
+          anyOf: [
+            branch,
+            {
+              type: 'object',
+              properties: { team: { type: 'string', 'x-surface-ref': 'TeamRef' } },
+            },
+          ],
+        },
+      },
+    });
+    for (const branch of [
+      { allOf: [{ type: 'string' }] },
+      { $ref: '#/$defs/x' },
+      { enum: [{ a: 1 }] },
+      { type: 'string', enum: [{ a: 1 }] },
+      { const: { a: 1 } },
+      { type: 'object', additionalProperties: {} },
+      { type: 'object', patternProperties: { '^x': {} } },
+      {},
+    ]) {
+      expect(() => buildPlan('debug.refs', hand(branch) as never)).toThrow(RefPlanError);
+    }
+  });
+
+  it('refuses branches that share a name at any depth when a reference is under it', () => {
+    refused(z.union([z.object({ team: TeamRef }), z.object({ team: z.string() })]));
+    refused(
+      z.union([
+        z.object({ o: z.object({ t: TeamRef }) }),
+        z.object({ o: z.object({ x: z.string() }) }),
+      ]),
+    );
+    refused(
+      z.union([
+        z.object({ o: z.object({ i: z.object({ t: TeamRef }) }) }),
+        z.object({ o: z.string() }),
+      ]),
+    );
+  });
+
+  it('plans a union with no reference, and a nullable reference, as before', () => {
+    const noRefs = z.union([
+      z.object({ n: z.string() }),
+      z.looseObject({ m: z.number() }),
+      z.unknown(),
+    ]);
+    expect(plan(noRefs)).toEqual([]);
+    const nullable = refPlan(op(z.object({ team: TeamRef.nullable(), other: UserRef.optional() })));
+    expect(nullable.map((l) => [l.key, l.many])).toEqual([
+      ['team', false],
+      ['other', false],
+    ]);
   });
 });
