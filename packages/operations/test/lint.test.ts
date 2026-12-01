@@ -49,6 +49,19 @@ describe('the built-in operations', () => {
     const snapshot = parseSnapshot(committedSnapshot);
     expect(lintOperations(ALL_OPERATIONS, { snapshot, wholeRegistry: true })).toEqual([]);
   });
+
+  // Rule 9 on the whole registry, as `registry:lint` runs it, without running the command: the
+  // default list may name only operations that exist, and the markers and the list agree (§11).
+  it('rule 9: every LENIENT_REF_OPERATIONS entry names an operation in the registry', () => {
+    const names = new Set(ALL_OPERATIONS.map((op) => String(op.name)));
+    const missing = LENIENT_REF_OPERATIONS.filter((entry) => !names.has(entry.operation));
+    expect(missing).toEqual([]);
+    const snapshot = parseSnapshot(committedSnapshot);
+    const rule9 = lintOperations(ALL_OPERATIONS, { snapshot, wholeRegistry: true }).filter(
+      (problem) => problem.rule === 9,
+    );
+    expect(rule9).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
