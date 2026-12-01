@@ -335,7 +335,7 @@ describe('groupIssues: label group', () => {
       l,
       NOW,
     );
-    expect(keys(groups)).toEqual(['id:t-bug', 'id:t-feat', 'none']);
+    expect(keys(groups)).toEqual(['label:Bug', 'label:Feature', 'none']);
     expect(groups[2]?.name).toBe('No Type');
     expect(ids(groups[2])).toEqual(['2']);
   });
@@ -348,7 +348,7 @@ describe('groupIssues: label group', () => {
       NOW,
     );
     expect(groups.flatMap((g) => ids(g))).toEqual(['1']);
-    expect(keys(groups)).toEqual(['id:a-api']);
+    expect(keys(groups)).toEqual(['label:API']);
   });
 
   it('matches the group id without case, and Show empty groups skips archived labels', () => {
@@ -361,7 +361,7 @@ describe('groupIssues: label group', () => {
       l,
       NOW,
     );
-    expect(keys(groups)).toEqual(['id:t-bug', 'id:t-feat', 'none']);
+    expect(keys(groups)).toEqual(['label:Bug', 'label:Feature', 'none']);
   });
 
   it('goes back to Status when the label group the lookups lack was saved, and keeps every issue', () => {

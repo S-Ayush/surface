@@ -3,8 +3,8 @@
  * it names, and a tag keeps the kinds apart: a label called `none` is `label:none`, never the
  * No-value key `none`, and a status named `a:b` is `status:started:a:b`.
  *
- * - `id:<uuid>`: a group identified by an id (a team-view status, a user, a team, a label of a
- *   label group)
+ * - `id:<uuid>`: a group identified by an id (a team-view status, a user, a team). Label and label
+ *   group columns are `label:<name>`, never `id:`
  * - `status:<category>:<name>`: a named status group, one per name and category
  * - `label:<name>`: a label column that merges same-name labels across teams
  * - `none`: the No-value group

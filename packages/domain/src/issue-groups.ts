@@ -478,14 +478,14 @@ function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
 }
 
 /**
- * The label groups a Label group grouping combines (SPEC-020 §3.3, AC-23; the user's decision of
- * 2026-12-01): on a view of several teams (`teamView` false), the chosen group and every label
- * group of exactly the same name in a team of the view or the workspace; on a team's own page, the
- * chosen group alone. The chosen group comes first, then the others by id. Only groups in the
+ * The label groups a Label group grouping combines (SPEC-020 §3.3, AC-23; the user's decisions of
+ * 2026-12-01, on views of several teams and then on a team's own page): the chosen group and every
+ * label group of exactly the same name in a team of the view or the workspace. On a team's page
+ * the view's teams are that team alone, so it combines the team's group with the workspace's and
+ * never another team's. The chosen group comes first, then the others by id. Only groups in the
  * lookups exist, so a group the person can't see changes nothing.
  */
 function combinedGroups(ctx: Ctx, chosen: LookupLabel): LookupLabel[] {
-  if (ctx.lookups.teamView) return [chosen];
   const others = ctx.lookups.labels
     .filter(
       (label) =>
@@ -499,9 +499,9 @@ function combinedGroups(ctx: Ctx, chosen: LookupLabel): LookupLabel[] {
 }
 
 /**
- * One column per label name across the combined groups. The key is `label:<name>` on every view of
- * several teams, even when one label has that name, so a group added in another team never changes
- * a saved key (SPEC-020 §4.1); on a team's page it is `id:<uuid>`. INV-07 applies to each original
+ * One column per label name across the combined groups. The key is `label:<name>` on every view,
+ * even when one label has that name, so a group added in another team or the workspace never
+ * changes a saved key (SPEC-020 §4.1). INV-07 applies to each original
  * group alone: an exclusive group puts an issue in at most one of its columns (D20: the first in
  * group order when it carries two), a multi-select group in all of them, and an issue is in a
  * column once however many groups give it.
@@ -523,7 +523,7 @@ function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, chosen: LookupLab
     labels: [],
   });
   const defOf = (label: LookupLabel): GroupDef => {
-    const key = ctx.lookups.teamView ? idKey(label.id) : labelNameKey(label.name);
+    const key = labelNameKey(label.name);
     let def = defs.get(key);
     if (def === undefined) {
       const pool = labelPool(byName.get(label.name), () => true);

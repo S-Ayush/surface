@@ -132,6 +132,60 @@ describe('combined label groups (properties)', () => {
     );
   });
 
+  it("combines the team's group with the workspace's on a team's own page, and never another team's", () => {
+    fc.assert(
+      fc.property(
+        issueRows,
+        archivedSets,
+        fc.constantFrom('g-a', 'g-w'),
+        (rows, archivedIds, saved) => {
+          const archived = new Set(archivedIds);
+          const list: DisplayIssue[] = [];
+          const carried = new Map<string, LookupLabel[]>();
+          rows.forEach((row, n) => {
+            const id = `i${n}`;
+            const pool = carryable(row.team, archived);
+            const labelsOfIssue = [
+              ...new Set(
+                row.picks.map((pick) => pool[pick % pool.length]).filter((l) => l !== undefined),
+              ),
+            ];
+            carried.set(id, labelsOfIssue);
+            list.push(issue(id, { teamId: row.team, labelIds: labelsOfIssue.map((l) => l.id) }));
+          });
+          const page = lookups({
+            teamView: true,
+            teams: [team('t1', 'ENG')],
+            labels: everyLabel(archived),
+          });
+          const groups = groupIssues(list, state({ grouping: { labelGroup: saved } }), page, NOW);
+          for (const i of list) {
+            const inColumns = groups.filter((g) => g.issues.some((x) => x.id === i.id));
+            if (i.teamId !== 't1') {
+              expect(inColumns).toEqual([]); // not a team of this page: left out
+              continue;
+            }
+            // ENG's group (single choice) and the workspace's (single choice too in SPECS); DES's
+            // group g-b is another team's and is never read.
+            const expected = new Set<string>();
+            for (const spec of SPECS.filter((x) => x.teamId === 't1' || x.teamId === null)) {
+              const mine = (carried.get(i.id) ?? []).filter((l) => l.parentId === spec.id);
+              const kept = spec.exclusive
+                ? mine.sort((x, y) => ORDER.indexOf(x.name) - ORDER.indexOf(y.name)).slice(0, 1)
+                : mine;
+              for (const l of kept) expected.add(`label:${l.name}`);
+            }
+            if (expected.size === 0) expected.add('none');
+            expect(inColumns.map((g) => g.key).sort()).toEqual([...expected].sort());
+          }
+          // No column of the page is keyed by an id.
+          expect(groups.some((g) => g.key.startsWith('id:'))).toBe(false);
+        },
+      ),
+      propertyParameters({ seed: 20_251, numRuns: 400 }, { full: true }),
+    );
+  });
+
   it('is the same whichever combined group is saved', () => {
     fc.assert(
       fc.property(

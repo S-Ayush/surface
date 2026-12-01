@@ -154,14 +154,6 @@ describe('groupIssues: combined label groups keep their keys', () => {
     );
     expect(after).toEqual(before);
   });
-
-  it("uses id:<uuid> on a team's own page and combines nothing there", () => {
-    const page = lookups({ teamView: true, teams: [team('t1', 'ENG')], labels: core });
-    const groups = groupIssues(list, byType(), page, NOW);
-    expect(keys(groups)).toEqual(['id:a-bug', 'id:a-feat', 'none']);
-    expect(idsOf(column(groups, 'id:a-bug'))).toEqual(['i1', 'i2']);
-    expect(idsOf(column(groups, 'id:a-feat'))).toEqual(['i2', 'i7']);
-  });
 });
 
 describe('groupIssues: combined label groups only use what the person can see', () => {
@@ -324,17 +316,6 @@ describe('groupIssues: a sub-grouping that is a combined label group reads as No
     expect(groups.some((g) => g.subGroups !== undefined)).toBe(true);
   });
 
-  it("does not combine on a team's own page", () => {
-    const page = lookups({ teamView: true, teams: [team('t1', 'ENG')], labels: core });
-    const groups = groupIssues(
-      list,
-      state({ grouping: { labelGroup: 'g-a' }, subGrouping: { labelGroup: 'g-w' } }),
-      page,
-      NOW,
-    );
-    expect(groups.some((g) => g.subGroups !== undefined)).toBe(true);
-  });
-
   it('turns a missing sub-grouping group into Status, and both missing into Status and None', () => {
     const missing = groupIssues(
       list,
@@ -432,5 +413,167 @@ describe('groupIssues: scale with combined label groups', () => {
     expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
     const distinct = (i: number) => new Set([i % 50, (i * 7) % 50, (i * 13) % 50]).size;
     expect(rows.length).toBe(many.reduce((n, _, i) => n + distinct(i), 0));
+  });
+});
+
+describe("groupIssues: a team's own page combines the team's group with the workspace's", () => {
+  // ENG's page: ENG's "Type" (single choice), the workspace's "Type" (multiple choice) and DES's
+  // "Type", which is in the lookups but is no team of this page and must never be used.
+  const own: LookupLabel[] = [
+    label('g-a', 'Type', { teamId: 't1', isGroup: true, exclusive: true }),
+    label('a-bug', 'Bug', { teamId: 't1', parentId: 'g-a' }),
+    label('a-feat', 'Feature', { teamId: 't1', parentId: 'g-a' }),
+    label('g-w', 'Type', { teamId: null, isGroup: true, exclusive: false }),
+    label('w-bug', 'Bug', { teamId: null, parentId: 'g-w' }),
+    label('w-docs', 'Docs', { teamId: null, parentId: 'g-w' }),
+    label('w-feat', 'Feature', { teamId: null, parentId: 'g-w' }),
+    label('g-b', 'Type', { teamId: 't2', isGroup: true, exclusive: false }),
+    label('b-bug', 'Bug', { teamId: 't2', parentId: 'g-b' }),
+    label('b-chore', 'Chore', { teamId: 't2', parentId: 'g-b' }),
+  ];
+  const page = (labels: readonly LookupLabel[] = own): GroupLookups =>
+    lookups({ teamView: true, teams: [team('t1', 'ENG')], labels: [...labels] });
+  const group = (saved: string, labels: readonly LookupLabel[] = own, issues = pageIssues) =>
+    groupIssues(issues, state({ grouping: { labelGroup: saved } }), page(labels), NOW);
+  const pageIssues = [
+    issue('i1', { labelIds: ['a-bug', 'w-bug'] }), // the same name in both groups: one column
+    issue('i2', { labelIds: ['a-bug', 'a-feat'] }), // two of the exclusive group: one column
+    issue('i3', { labelIds: ['w-bug', 'w-docs'] }), // two of the multiple-choice group: both
+    issue('i4', { labelIds: ['a-feat', 'w-docs'] }), // one label of each group: both columns
+    issue('i5'),
+  ];
+
+  it('gives one label:<name> column per name across the two groups, never ids', () => {
+    const groups = group('g-a');
+    expect(keys(groups)).toEqual(['label:Bug', 'label:Docs', 'label:Feature', 'none']);
+    expect(idsOf(column(groups, 'label:Bug'))).toEqual(['i1', 'i2', 'i3']);
+    expect(idsOf(column(groups, 'label:Docs'))).toEqual(['i3', 'i4']);
+    expect(idsOf(column(groups, 'label:Feature'))).toEqual(['i4']);
+    expect(idsOf(column(groups, 'none'))).toEqual(['i5']);
+  });
+
+  it('gives the same columns whichever of the two groups is saved', () => {
+    expect(group('g-w')).toEqual(group('g-a'));
+  });
+
+  it("never uses another team's group, even one of the same name that the lookups hold", () => {
+    const groups = group('g-a');
+    const ref = column(groups, 'label:Bug')?.ref;
+    expect(ref?.type === 'labelGroup' ? ref.groups.map((g) => g.id) : []).toEqual(['g-a', 'g-w']);
+    expect(ref?.type === 'labelGroup' ? ref.labels.map((l) => l.id) : []).toEqual([
+      'a-bug',
+      'w-bug',
+    ]);
+    expect(keys(groups)).not.toContain('label:Chore');
+  });
+
+  it('works with only the team group, or only the workspace group, in the lookups', () => {
+    const teamOnly = own.filter((l) => l.id === 'g-a' || l.parentId === 'g-a');
+    expect(keys(group('g-a', teamOnly))).toEqual(['label:Bug', 'label:Feature', 'none']);
+    const workspaceOnly = own.filter((l) => l.id === 'g-w' || l.parentId === 'g-w');
+    expect(keys(group('g-w', workspaceOnly))).toEqual([
+      'label:Bug',
+      'label:Docs',
+      'label:Feature',
+      'none',
+    ]);
+  });
+
+  it('keeps a key when the workspace gains or loses a group of the same name', () => {
+    const teamOnly = own.filter((l) => l.id === 'g-a' || l.parentId === 'g-a');
+    const one = [issue('1', { labelIds: ['a-bug'] })];
+    expect(keys(group('g-a', own, one))).toEqual(keys(group('g-a', teamOnly, one)));
+  });
+
+  it('does not combine groups whose names differ only by case', () => {
+    const lower = own.map((l) => (l.id === 'g-w' ? { ...l, name: 'type' } : l));
+    const groups = group('g-a', lower);
+    expect(idsOf(column(groups, 'label:Docs'))).toEqual([]);
+    expect(keys(groups)).toEqual(['label:Bug', 'label:Feature', 'none']);
+    expect(idsOf(column(groups, 'none'))).toEqual(['i3', 'i5']);
+  });
+
+  it('applies the one-label rule to each group alone', () => {
+    // g-a is single choice, g-w multiple choice: i2 takes one column, i3 takes two.
+    const groups = group('g-a');
+    expect(groups.filter((g) => g.issues.some((i) => i.id === 'i2')).map((g) => g.key)).toEqual([
+      'label:Bug',
+    ]);
+    expect(groups.filter((g) => g.issues.some((i) => i.id === 'i3')).map((g) => g.key)).toEqual([
+      'label:Bug',
+      'label:Docs',
+    ]);
+  });
+
+  it("combines a private team's page the same way", () => {
+    const privateTeam = lookups({
+      teamView: true,
+      teams: [team('p1', 'SEC')],
+      labels: [
+        label('g-p', 'Type', { teamId: 'p1', isGroup: true }),
+        label('p-bug', 'Bug', { teamId: 'p1', parentId: 'g-p' }),
+        label('g-w', 'Type', { teamId: null, isGroup: true }),
+        label('w-bug', 'Bug', { teamId: null, parentId: 'g-w' }),
+        label('w-docs', 'Docs', { teamId: null, parentId: 'g-w' }),
+        label('g-b', 'Type', { teamId: 't2', isGroup: true }),
+        label('b-secret', 'Chore', { teamId: 't2', parentId: 'g-b' }),
+      ],
+    });
+    const groups = groupIssues(
+      [issue('1', { teamId: 'p1', labelIds: ['p-bug', 'w-docs'] })],
+      state({ grouping: { labelGroup: 'g-p' } }),
+      privateTeam,
+      NOW,
+    );
+    expect(keys(groups)).toEqual(['label:Bug', 'label:Docs', 'none']);
+    expect(JSON.stringify(groups)).not.toContain('Chore');
+  });
+
+  it('goes back to Status when the saved group is deleted or not visible, whatever else has its name', () => {
+    const gone = own.filter((l) => l.id !== 'g-a' && l.parentId !== 'g-a');
+    expect(group('g-a', gone)).toEqual(
+      groupIssues(pageIssues, state({ grouping: 'status' }), page(gone), NOW),
+    );
+  });
+
+  it('reads a sub-grouping by the other combined group as None, in both directions', () => {
+    for (const [top, below] of [
+      ['g-a', 'g-w'],
+      ['g-w', 'G-A'],
+    ] as const) {
+      const groups = groupIssues(
+        pageIssues,
+        state({ grouping: { labelGroup: top }, subGrouping: { labelGroup: below } }),
+        page(),
+        NOW,
+      );
+      expect(groups.every((g) => g.subGroups === undefined)).toBe(true);
+    }
+  });
+
+  it('keeps a sub-grouping by a group of another name', () => {
+    const withSize = [...own, label('g-s', 'Size', { teamId: 't1', isGroup: true })];
+    const groups = groupIssues(
+      pageIssues,
+      state({ grouping: { labelGroup: 'g-a' }, subGrouping: { labelGroup: 'g-s' } }),
+      page(withSize),
+      NOW,
+    );
+    expect(groups.some((g) => g.subGroups !== undefined)).toBe(true);
+  });
+
+  it('gives each status group the combined columns when it is the sub-grouping', () => {
+    const groups = groupIssues(
+      pageIssues,
+      state({ grouping: 'status', subGrouping: { labelGroup: 'g-a' } }),
+      page(),
+      NOW,
+    );
+    expect(groups[0]?.subGroups?.map((g) => g.key)).toEqual([
+      'label:Bug',
+      'label:Docs',
+      'label:Feature',
+      'none',
+    ]);
   });
 });
