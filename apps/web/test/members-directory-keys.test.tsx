@@ -179,6 +179,14 @@ describe('J and K on the members page', () => {
     // No row has DOM focus. The first row is still the list's current one (`data-focused`, the
     // tab stop and where J starts), as when the filter has focus: that is not DOM focus.
     expect(document.activeElement).toBe(document.body);
+    // The observer runs on later changes while the dialog is still open, and still leaves focus.
+    await inAct(() => {
+      document.body.append(document.createElement('div'));
+    });
+    await inAct(() => {
+      document.body.append(document.createElement('div'));
+    });
+    expect(document.activeElement).toBe(document.body);
     expect(document.querySelector('[role="row"]:focus')).toBeNull();
     expect(document.querySelectorAll('[data-focused]')).toHaveLength(1);
     expect(document.querySelector('[data-focused]')?.textContent).toContain('Ada');

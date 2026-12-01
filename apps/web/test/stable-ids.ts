@@ -4,7 +4,7 @@
 // `useId` hands out `_r_<counter in base 32>_` (React 19, `react-dom-client` `mountId`, with the
 // default `identifierPrefix`). The counter is one per module, so two mounts in one test file never
 // get the same ids, whatever the root or prefix: the ids must be normalised instead. Each distinct
-// generated id becomes `<id-N>`, N by first appearance, so a label that points at the wrong
+// generated id becomes `[id-N]`, N by first appearance, so a label that points at the wrong
 // element, a missing, extra, swapped or repeated id still changes the markup.
 
 /** The attributes whose value is an id or a list of ids. Nothing else is touched. */
@@ -38,11 +38,13 @@ export function markupWithStableIds(root: Element, reserved: readonly string[] =
   const lowered = reserved.map((word) => word.toLowerCase());
   const placeholders = new Map<string, string>();
   const replace = (token: string): string => {
+    // A page that already holds a placeholder could be mistaken for a normalised one.
+    if (/^\[id-\d+\]$/.test(token)) throw new Error(`The page holds the placeholder ${token}.`);
     if (!GENERATED_ID.test(token)) return token;
     if (lowered.some((word) => word !== '' && token.toLowerCase().includes(word))) return token;
     const known = placeholders.get(token);
     if (known !== undefined) return known;
-    const next = `<id-${String(placeholders.size + 1)}>`;
+    const next = `[id-${String(placeholders.size + 1)}]`;
     placeholders.set(token, next);
     return next;
   };

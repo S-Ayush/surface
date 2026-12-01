@@ -22,7 +22,7 @@ describe('markupWithStableIds', () => {
 
   it('keeps a label tied to its own input', () => {
     expect(html(field('_r_1q0_'))).toBe(
-      '<label for="<id-1>">Filter members</label><input id="<id-1>" aria-label="Search">',
+      '<label for="[id-1]">Filter members</label><input id="[id-1]" aria-label="Search">',
     );
   });
 
@@ -63,7 +63,7 @@ describe('markupWithStableIds', () => {
 
   it('replaces each id inside a list of ids, and only in id attributes', () => {
     expect(html('<p aria-labelledby="_r_1_ _r_2_"></p><i id="_r_1_"></i>')).toBe(
-      '<p aria-labelledby="<id-1> <id-2>"></p><i id="<id-1>"></i>',
+      '<p aria-labelledby="[id-1] [id-2]"></p><i id="[id-1]"></i>',
     );
     // Text, class, aria-label and data attributes are never rewritten.
     const kept = '<p class="_r_1_" aria-label="_r_2_" data-x="_r_3_">_r_4_</p>';
@@ -80,6 +80,10 @@ describe('markupWithStableIds', () => {
     expect(html(`<i id="${uuid}"></i><i id="team-secret"></i>`)).toBe(
       `<i id="${uuid}"></i><i id="team-secret"></i>`,
     );
+  });
+
+  it('refuses a page that already holds a placeholder', () => {
+    expect(() => html('<i id="[id-1]"></i>')).toThrow('placeholder');
   });
 
   it('leaves ids that React did not generate alone', () => {
