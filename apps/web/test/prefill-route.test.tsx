@@ -425,6 +425,26 @@ describe('text from the link is plain data (E23)', () => {
     expect(prefillDescription(`keep\n\n![x](/files/${FILE})`, ORIGIN).doc?.content).toHaveLength(1);
   });
 
+  it('removes a bullet whose only content was a file, and keeps a blank bullet that holds none (E23)', () => {
+    const items = (md: string) => prefillDescription(md, ORIGIN).doc?.content?.[0]?.content ?? [];
+    // A bullet of a file alone goes, the bullets around it stay.
+    const removed = items(`- first\n- ![x](/files/${FILE})\n- last`);
+    expect(removed).toHaveLength(2);
+    expect(JSON.stringify(removed)).toContain('first');
+    expect(JSON.stringify(removed)).toContain('last');
+    expect(JSON.stringify(removed)).not.toMatch(/"type":"(image|file)"/);
+    // A blank bullet with no file in it stays.
+    const blank = items('- first\n- \n- last');
+    expect(blank).toHaveLength(3);
+    expect(JSON.stringify(blank[1])).toBe(
+      JSON.stringify({ type: 'listItem', content: [{ type: 'paragraph' }] }),
+    );
+    // A list of nothing but file bullets leaves no description.
+    expect(
+      prefillDescription(`- ![x](/files/${FILE})\n- ![y](/files/${FILE})`, ORIGIN).doc,
+    ).toBeNull();
+  });
+
   it('a link to another site that happens to hold /files stays a link', () => {
     const { doc, files } = prefillDescription(`[x](https://example.com/files/${FILE})`, ORIGIN);
     expect(found(doc).hrefs).toEqual([`https://example.com/files/${FILE}`]);
