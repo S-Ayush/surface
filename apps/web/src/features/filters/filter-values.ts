@@ -350,38 +350,95 @@ function isValueProperty(
 
 // ---- Dates ---------------------------------------------------------------------------------
 
-/** A relative date choice: the duration it stores and the operator a new chip starts with. */
+/** A relative date choice: the operator and the duration it stores, and its name. */
 export interface DateChoice {
   readonly id: string;
+  /** Sentence case; made by `relativeDateName` from the operator and the value, so the chip says the same. */
   readonly label: string;
   /** A SPEC-003 §7.4 duration from today (due date) or now (instants); negative is past. */
   readonly value: string;
   readonly op: 'before' | 'after';
 }
 
+const DURATION = /^([+-]?)P(\d+)([DW])$/;
+
+/** A duration like `P1W` or `-P3D` (not a calendar day or an instant). */
+export const isRelativeDate = (value: string): boolean => /^[+-]?P/.test(value);
+
+const amountText = (count: number, unit: 'D' | 'W'): string => {
+  const word = unit === 'W' ? 'week' : 'day';
+  return `${String(count)} ${word}${count === 1 ? '' : 's'}`;
+};
+
 /**
- * §3.2 item 4: due date's choices. A chip has only "before" and "after" (S1's grammar), so each
- * choice stores the day and the operator that reads true: Overdue is before today, Today is before
- * tomorrow (it includes overdue issues), Tomorrow is after today. Open question for the coordinator.
+ * The name of a relative date filter, worked out from its operator and value alone, so the menu,
+ * the chip, a reload, a link and a saved view all say the same. It is exact about the days: the
+ * boundary day is never included (`lt` is before it, `gt` is after it). Lowercase, in SPEC-021
+ * §3.2 item 4's words (the user's choice for now, 2026-12-01; Linear not checked):
+ * `lt P0D` overdue, `lt P1D` today or earlier, `gt P0D` after today, `gt P1D` after tomorrow,
+ * `lt P1W` before 1 week from now, `gt -P1W` after 1 week ago. Names for every other pair are
+ * made the same way (plan choice): "before yesterday", "after 3 days ago", "before 2 weeks from
+ * now". A value this cannot read is shown as it is: "after P1M".
+ */
+export function relativeDateName(
+  field: 'dueDate' | 'createdAt' | 'updatedAt' | 'startedAt' | 'completedAt' | 'canceledAt',
+  op: 'before' | 'after',
+  value: string,
+): string {
+  const match = DURATION.exec(value);
+  if (match === null) return `${op} ${value}`;
+  const [, sign, digits, unit] = match;
+  const count = Number(digits);
+  const dayUnit = unit === 'W' ? 'W' : 'D';
+  const days = dayUnit === 'W' ? count * 7 : count;
+  const past = sign === '-';
+  if (field === 'dueDate') {
+    // A day field has no "now": 0 is today and 1 is tomorrow, and the two special names are the
+    // pairs the menu offers ("today or earlier" is "before tomorrow", which includes overdue).
+    if (days === 0) return op === 'before' ? 'overdue' : 'after today';
+    if (!past && dayUnit === 'D' && count === 1) {
+      return op === 'before' ? 'today or earlier' : 'after tomorrow';
+    }
+    if (past && dayUnit === 'D' && count === 1) return `${op} yesterday`;
+  }
+  if (days === 0) return `${op} now`;
+  return `${op} ${amountText(count, dayUnit)} ${past ? 'ago' : 'from now'}`;
+}
+
+const sentenceCase = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+const choice = (
+  id: string,
+  field: 'dueDate' | 'createdAt',
+  op: 'before' | 'after',
+  value: string,
+): DateChoice => ({ id, op, value, label: sentenceCase(relativeDateName(field, op, value)) });
+
+/**
+ * §3.2 item 4: due date's choices, named by what they match (the user's choice for now,
+ * 2026-12-01). A chip has only "before" and "after" (S1's grammar), so each choice stores its own
+ * operator and day, and the names say whether the boundary day is in: "Today or earlier" includes
+ * overdue issues, "After today" starts tomorrow. Choosing one in an existing chip uses its operator.
  */
 export const DUE_DATE_CHOICES: readonly DateChoice[] = [
-  { id: 'overdue', label: 'Overdue', value: 'P0D', op: 'before' },
-  { id: 'today', label: 'Today', value: 'P1D', op: 'before' },
-  { id: 'tomorrow', label: 'Tomorrow', value: 'P0D', op: 'after' },
-  { id: 'in-1-week', label: 'In 1 week', value: 'P1W', op: 'before' },
-  { id: '1-week-ago', label: '1 week ago', value: '-P1W', op: 'after' },
+  choice('overdue', 'dueDate', 'before', 'P0D'),
+  choice('today-or-earlier', 'dueDate', 'before', 'P1D'),
+  choice('after-today', 'dueDate', 'after', 'P0D'),
+  choice('before-1-week-from-now', 'dueDate', 'before', 'P1W'),
+  choice('after-1-week-ago', 'dueDate', 'after', '-P1W'),
 ];
 
 /** Created, updated, started, completed and canceled dates: durations back from now, "after". */
 export const INSTANT_DATE_CHOICES: readonly DateChoice[] = [
-  { id: '1d', label: '1 day ago', value: '-P1D', op: 'after' },
-  { id: '3d', label: '3 days ago', value: '-P3D', op: 'after' },
-  { id: '1w', label: '1 week ago', value: '-P1W', op: 'after' },
-  { id: '2w', label: '2 weeks ago', value: '-P2W', op: 'after' },
-  { id: '1m', label: '1 month ago', value: '-P30D', op: 'after' },
-  { id: '3m', label: '3 months ago', value: '-P90D', op: 'after' },
-  { id: '6m', label: '6 months ago', value: '-P182D', op: 'after' },
-  { id: '1y', label: '1 year ago', value: '-P365D', op: 'after' },
+  choice('after-1-day-ago', 'createdAt', 'after', '-P1D'),
+  choice('after-3-days-ago', 'createdAt', 'after', '-P3D'),
+  choice('after-1-week-ago', 'createdAt', 'after', '-P1W'),
+  choice('after-2-weeks-ago', 'createdAt', 'after', '-P2W'),
+  // "1 month ago" in SPEC-021 is 30 days, and so on: the names say the days they match.
+  choice('after-30-days-ago', 'createdAt', 'after', '-P30D'),
+  choice('after-90-days-ago', 'createdAt', 'after', '-P90D'),
+  choice('after-182-days-ago', 'createdAt', 'after', '-P182D'),
+  choice('after-365-days-ago', 'createdAt', 'after', '-P365D'),
 ];
 
 export const isDateProperty = (
@@ -393,6 +450,15 @@ export const isDateProperty = (
 
 export function dateChoices(property: FilterProperty): readonly DateChoice[] {
   return property === 'dueDate' ? DUE_DATE_CHOICES : INSTANT_DATE_CHOICES;
+}
+
+/** The id of the choice a date chip is, by operator **and** value, or `null` (a custom date). */
+export function selectedDateChoice(
+  property: FilterProperty,
+  chip: Chip | undefined,
+): string | null {
+  if (chip?.kind !== 'date' || chip.field !== property) return null;
+  return dateChoices(property).find((c) => c.op === chip.op && c.value === chip.value)?.id ?? null;
 }
 
 /** A calendar day the user typed (`YYYY-MM-DD`) as the value a date chip stores. */
@@ -414,14 +480,6 @@ export function customDateValue(property: FilterProperty, day: string): string |
   if (property === 'dueDate') return day;
   // Local midnight of the viewer's day, as the UTC instant the filter compares.
   return instant.toISOString();
-}
-
-function relativeText(value: string): string {
-  if (value === 'P0D') return 'today';
-  if (value === 'P1D') return 'tomorrow';
-  if (value === 'P1W') return 'in 1 week';
-  const known = INSTANT_DATE_CHOICES.find((c) => c.value === value);
-  return known === undefined ? value : known.label.toLowerCase();
 }
 
 // ---- Reading a chip ---------------------------------------------------------------------
@@ -511,8 +569,14 @@ export function chipText(
       return done('Title', 'contains', chip.value, false);
     case 'date': {
       const property = PROPERTY_NAMES[chip.field];
-      const value = /^-?P/.test(chip.value) ? relativeText(chip.value) : displayDay(chip.value);
-      return done(property, chip.op, value, false);
+      // A relative date reads as one phrase ("Due date is overdue", "Created date is after 1 week
+      // ago"): the operator part is "is" and the value part carries the comparison, so nothing reads
+      // "before before 1 week from now". Clicking the operator still swaps before and after. A
+      // calendar day keeps "before" and "after" in the operator part (plan choice).
+      if (isRelativeDate(chip.value)) {
+        return done(property, 'is', relativeDateName(chip.field, chip.op, chip.value), false);
+      }
+      return done(property, chip.op, displayDay(chip.value), false);
     }
     case 'advanced':
       return done('Advanced filter', '', 'filter', false);
@@ -569,8 +633,14 @@ export function valuesOperator(field: string, negate: boolean, count: number): s
   return negate ? 'is not either of' : 'is either of';
 }
 
+/** A calendar day as `YYYY-MM-DD`: an instant (a custom date of an instant property) in the viewer's day. */
 function displayDay(value: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : value.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value.slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const year = String(instant.getFullYear()).padStart(4, '0');
+  return `${year}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`;
 }
 
 /**

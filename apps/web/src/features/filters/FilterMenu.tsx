@@ -13,7 +13,9 @@ import {
   customDateValue,
   dateChoices,
   isDateProperty,
+  isRelativeDate,
   isSelected,
+  selectedDateChoice,
   type Choice,
   type FilterProperty,
 } from './filter-values.js';
@@ -282,7 +284,13 @@ function DatePage({
       label={PROPERTY_NAMES[property]}
       placeholder={`${PROPERTY_NAMES[property]}…`}
       options={options}
-      value={null}
+      // The choice an edited chip is, by operator and value; a calendar day is "Custom date…".
+      value={
+        previous?.kind === 'date' && previous.field === property
+          ? (selectedDateChoice(property, previous) ??
+            (isRelativeDate(previous.value) ? null : CUSTOM_DATE))
+          : null
+      }
       onSelect={(id) => {
         if (id === CUSTOM_DATE) {
           wentCustom.current = true;
@@ -291,9 +299,10 @@ function DatePage({
         }
         const choice = choices.find((c) => c.id === id);
         if (choice === undefined || !isDateProperty(property)) return;
-        // An edited chip keeps its operator; a new one starts with the choice's.
-        const op = previous?.kind === 'date' ? previous.op : choice.op;
-        onChip({ kind: 'date', field: property, op, value: choice.value });
+        // A choice always uses its own operator and day, so "Overdue" on an "after" chip saves
+        // `lt P0D` and means overdue (the user's choice, 2026-12-01). A custom date keeps the
+        // chip's operator, below.
+        onChip({ kind: 'date', field: property, op: choice.op, value: choice.value });
       }}
       onClose={() => {
         if (!wentCustom.current) onClose();
