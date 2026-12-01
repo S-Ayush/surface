@@ -110,7 +110,8 @@ export async function resolveElementRefs(
     const first = locations[0]?.element;
     if (scope === undefined || first === undefined)
       throw new Error(`${def.name}: ${group} has no scope`);
-    const list = valueAt(input, first.group);
+    // An optional group that was not given is an empty group (implementation choice, PLAN-022 S4).
+    const list = valueAt(input, first.group) ?? [];
     if (!Array.isArray(list)) throw new Error(`${def.name}: ${group} must be an array`);
     list.forEach((raw: unknown, index) => elements.push({ group, index, scope, raw }));
   }
@@ -188,6 +189,11 @@ export async function resolveElementRefs(
     }
     let failed: ElementResult | undefined;
     const many = new Map<string, RefEntity[]>();
+    // A list that was given, even empty, resolves to a list; only a list not given stays out.
+    for (const location of groups.get(element.group) ?? []) {
+      if (location.many && Array.isArray(valueOf(element, location)))
+        many.set(relKey(location), []);
+    }
     for (const item of todo.get(element) ?? []) {
       const path: Path = [
         ...(item.location.element?.rel ?? []),
@@ -215,15 +221,17 @@ export async function resolveElementRefs(
     results.set(element, failed ?? { ok: true, refs });
   }
 
-  const out: Record<string, ElementResult[]> = {};
+  // Every group of the plan first, so an empty group answers [] (M6's review). A Map, because a
+  // group name like 'constructor' must not find a property of Object.prototype.
+  const out = new Map<string, ElementResult[]>([...groups.keys()].map((g) => [g, []]));
   for (const element of elements) {
-    const list = (out[element.group] ??= []);
+    const list = out.get(element.group);
     const result = results.get(element);
-    if (result === undefined)
+    if (list === undefined || result === undefined)
       throw new Error(`${def.name}: element ${element.index} has no result`);
     list[element.index] = result;
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 const relKey = (location: RefLocation): string => location.element?.rel.join('.') ?? '';
@@ -249,7 +257,10 @@ function valueAt(input: unknown, path: readonly string[]): unknown {
   let current: unknown = input;
   for (const segment of path) {
     if (typeof current !== 'object' || current === null) return undefined;
-    current = (current as Record<string, unknown>)[segment];
+    // Own properties only: a field called 'constructor' must not find Object.prototype's.
+    current = Object.hasOwn(current, segment)
+      ? (current as Record<string, unknown>)[segment]
+      : undefined;
   }
   return current;
 }
@@ -553,7 +564,7 @@ function pick(
 
 /** `ctx.elementRefs(group)`: the group's results, or an error when the operation has no such group. */
 export function elementGroup(refs: ElementRefs, group: string): readonly ElementResult[] {
-  const list = refs[group];
+  const list = Object.hasOwn(refs, group) ? refs[group] : undefined;
   if (list === undefined) {
     throw new Error(
       `This operation has no element references named "${group}". Ask for one of: ${Object.keys(refs).join(', ') || 'none'}.`,

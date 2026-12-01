@@ -405,6 +405,38 @@ describe('element results', () => {
     expect(db.log).toEqual([]);
   });
 
+  it('gives [] for a list that was given empty, and leaves it out only when it was not given', async () => {
+    const { refs } = await run(
+      { updates: [{ issue: 'ENG-1', addLabels: [] }, { issue: 'ENG-1' }] },
+      actor([0]),
+      fakeDb(world(1)),
+    );
+    const list = refs['updates'] ?? [];
+    expect(ok(list[0])['addLabels']).toEqual([]);
+    expect(Object.keys(ok(list[1]))).not.toContain('addLabels');
+  });
+
+  it('gives [] for an empty group, and for an optional group that was not given (an implementation choice)', async () => {
+    const empty = await run({ updates: [] }, actor([0]), fakeDb(world(1)));
+    expect(elementGroup(empty.refs, 'updates')).toEqual([]);
+    expect(empty.db.log).toEqual([]);
+    const optional = operation(
+      z.object({ updates: z.array(z.object({ issue: eachOrSkip(IssueRef) })).optional() }),
+    );
+    const none = await run({}, actor([0]), fakeDb(world(1)), optional);
+    expect(elementGroup(none.refs, 'updates')).toEqual([]);
+    const nulls = await run({ issues: [] }, actor([0]), fakeDb(world(1)), issuesOnly);
+    expect(elementGroup(nulls.refs, 'issues')).toEqual([]);
+  });
+
+  it('does not take a group name from the prototype', async () => {
+    const { refs } = await run({ updates: [{ issue: 'ENG-1' }] }, actor([0]), fakeDb(world(1)));
+    for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+      expect(() => elementGroup(refs, name), name).toThrow(/no element references named/);
+    }
+    expect(() => elementGroup({}, 'toString')).toThrow(/no element references named/);
+  });
+
   it('answers ctx.elementRefs for a group, and throws for a name that is not one', async () => {
     const { refs } = await run({ updates: [{ issue: 'ENG-1' }] }, actor([0]), fakeDb(world(1)));
     expect(elementGroup(refs, 'updates')).toHaveLength(1);
@@ -532,6 +564,8 @@ describe('the grouped result equals the single lookup (property)', () => {
                 if (location.mode === 'eachOrSkip' || location.type === 'IssueRef') continue;
                 const value = (u as Record<string, unknown>)[location.element?.rel[0] ?? ''];
                 if (value === undefined) continue;
+                // A single lookup of an empty list is [], not nothing.
+                if (location.many) refs[location.element?.rel.join('.') ?? ''] = [];
                 const values = location.many ? (value as string[]) : [value as string];
                 for (const [index, v] of values.entries()) {
                   const path = [
