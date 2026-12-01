@@ -7,6 +7,7 @@
 // E21 (an assignee that doesn't resolve), E22 (the address is replaced), E23 (images and markup),
 // E24 (parameters of later milestones), and `next` after sign-in (only paths of this app).
 import type { DocNodeJSON } from '@surface/domain';
+import { PREFILL_DESCRIPTION_MAX_LENGTH } from '@surface/domain';
 import { docFileIds, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { overlayManager } from '@surface/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -456,11 +457,13 @@ describe('text from the link is plain data (E23)', () => {
   });
 
   it('hostile text of a size a description can have is read in one pass', () => {
-    const hostile = `${'/files/'.repeat(7000)}${U1.repeat(1400)}`;
-    expect(hostile.length).toBeLessThanOrEqual(50_000 + 40_000);
+    // The most a link can carry (`PREFILL_DESCRIPTION_MAX_LENGTH`, a longer one is dropped before
+    // it gets here): 3,500 prefixes (24,500 characters) and 700 ids (25,200).
+    const hostile = `${'/files/'.repeat(3500)}${U1.repeat(700)}`;
+    expect(hostile.length).toBeLessThanOrEqual(PREFILL_DESCRIPTION_MAX_LENGTH);
     const result = removeFileReferences(hostile);
-    expect(result.removed).toBe(1400);
-    expect(result.text).toBe('/files/'.repeat(7000 - 1400));
+    expect(result.removed).toBe(700);
+    expect(result.text).toBe('/files/'.repeat(3500 - 700));
   });
 
   it('counts every kind of reference the same way: one for each image, chip and link', () => {
