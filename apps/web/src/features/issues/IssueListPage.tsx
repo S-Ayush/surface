@@ -4,7 +4,7 @@
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { CircleDot, CircleAlert, CloudOff, ListFilter } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { lostTeamMessage, observeTeam, type TeamView } from '../../app/workspace.js';
 import { useCommandContext } from '../../command-menu/context.js';
@@ -24,19 +24,17 @@ import type { ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
 import { useIssueRows } from './useIssueRows.js';
 
-// A `key` per team, so another team starts with an empty bar and a fresh clock: the chips hold ids
-// of one team's statuses and labels, and the old team's filter must never touch the new list, not
-// even for one frame (PLAN-021 S13). Nothing is set during render. The key is the route's team
-// key, not the id, so a team that disappears still reaches the "lost" path below (SPEC-005 E5).
-export function IssueListPage({ teamKey }: { teamKey: string }) {
-  return <TeamIssueList key={teamKey} teamKey={teamKey} />;
+interface TeamRef {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
 }
 
-function TeamIssueList({ teamKey }: { teamKey: string }) {
+export function IssueListPage({ teamKey }: { teamKey: string }) {
   const app = useApp();
   const navigate = useNavigate();
   const team = useObserved(
-    useCallback(() => {
+    useCallback((): TeamRef | null => {
       const row = app.team(teamKey);
       return row === undefined ? null : { id: row.id, key: row.key, name: row.name };
     }, [app, teamKey]),
@@ -55,13 +53,24 @@ function TeamIssueList({ teamKey }: { teamKey: string }) {
     void navigate({ to: '/', replace: true });
   }, [state, teamKey, navigate]);
 
-  const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team?.id ?? '' }), [team?.id]);
-  // PLAN-021 S13: the filter bar. With no chip the passes are `undefined` and the list is the M1 list.
+  if (state === 'not-found') return <NotFoundPage />;
+  if (team === null) return undefined;
+  // PLAN-021 S13: keyed by the team's id, so another team starts with an empty bar and a fresh
+  // clock and the old team's filter never touches the new list, not even for one frame; nothing is
+  // set during render. `/team/eng` and `/team/ENG` are one team (one id): the bar is kept, as M1
+  // kept the list's state. A team that is lost is handled above, with its `view` state intact.
+  return <TeamIssueList key={team.id} team={team} />;
+}
+
+function TeamIssueList({ team }: { team: TeamRef }) {
+  const app = useApp();
+  const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team.id }), [team.id]);
+  // The filter bar. With no chip the passes are `undefined` and the list is the M1 list.
   const lookups = useFilterLookups();
-  const teamIds = useMemo(() => (team === null ? [] : [team.id]), [team]);
+  const teamIds = useMemo(() => [team.id], [team.id]);
   const filterBar = useFilterBar({ me: app.session?.userId ?? null, lookups, teamIds });
   const rows = useIssueRows(scope, 'active', filterBar.passes);
-  const load = useTeamLoadState(team?.id ?? '');
+  const load = useTeamLoadState(team.id);
   const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
   const filter = useFilterControls({
     bar: filterBar,
@@ -71,8 +80,7 @@ function TeamIssueList({ teamKey }: { teamKey: string }) {
     narrow: useNarrow(),
   });
 
-  if (state === 'not-found') return <NotFoundPage />;
-  if (team === null || !rows.ready) return undefined;
+  if (!rows.ready) return undefined;
   const header = (
     <PageHeader
       crumbs={[team.name, 'Issues']}
@@ -88,6 +96,8 @@ function TeamIssueList({ teamKey }: { teamKey: string }) {
     />
   );
 
+  // No bar while the team loads or is offline: there is nothing to filter yet, and no chip can
+  // exist (the page starts with none).
   if (load === 'loading') {
     return (
       <>
@@ -106,38 +116,7 @@ function TeamIssueList({ teamKey }: { teamKey: string }) {
       </>
     );
   }
-  if (rows.filterError === true) {
-    // A filter `resolveFilter` refuses is never evaluated and never shows every issue (§3.2 item 9).
-    return (
-      <>
-        {header}
-        {filter.bar}
-        <div className={styles.empty}>
-          <EmptyState
-            icon={<CircleAlert />}
-            title="This filter can't be read"
-            description="Remove the filter marked in the bar."
-          />
-        </div>
-      </>
-    );
-  }
-  if (rows.groups.length === 0 && filterBar.chips.length > 0) {
-    return (
-      <>
-        {header}
-        {filter.bar}
-        <div className={styles.empty}>
-          <EmptyState
-            icon={<ListFilter />}
-            title="No issues match these filters."
-            action={<Button onClick={filterBar.removeAll}>Remove all filters</Button>}
-          />
-        </div>
-      </>
-    );
-  }
-  if (rows.groups.length === 0) {
+  if (rows.groups.length === 0 && filter.bar === null && rows.filterError !== true) {
     return (
       <>
         {header}
@@ -157,20 +136,51 @@ function TeamIssueList({ teamKey }: { teamKey: string }) {
       </>
     );
   }
+  // One tree for the list, "No issues match" and the unreadable filter: the bar is the first child
+  // of one wrapper and never moves, so its open menu, its focus and its element survive a switch
+  // between them, a live update included. Only what is below it changes.
+  let content: ReactNode;
+  if (rows.filterError === true) {
+    // A filter `resolveFilter` refuses is never evaluated and never shows every issue (§3.2 item 9).
+    content = (
+      <div className={styles.empty}>
+        <EmptyState
+          icon={<CircleAlert />}
+          title="This filter can't be read"
+          description="Remove the filter marked in the bar."
+        />
+      </div>
+    );
+  } else if (rows.groups.length === 0) {
+    content = (
+      <div className={styles.empty}>
+        <EmptyState
+          icon={<ListFilter />}
+          title="No issues match these filters."
+          action={<Button onClick={filterBar.removeAll}>Remove all filters</Button>}
+        />
+      </div>
+    );
+  } else {
+    content = (
+      <IssueList
+        key={team.key}
+        ariaLabel={`Issues in ${team.key}`}
+        listKey={teamListKey(team.key)}
+        href={`/team/${team.key}/issues`}
+        groups={rows.groups}
+      />
+    );
+  }
   return (
     <>
       {header}
       <div className={styles.area}>
         {filter.bar}
-        <IssueList
-          key={team.key}
-          ariaLabel={`Issues in ${team.key}`}
-          listKey={teamListKey(team.key)}
-          href={`/team/${team.key}/issues`}
-          groups={rows.groups}
-        />
-        {/* SPEC-015 §3.3: the way to the team's archive page (PLAN-015 S4). */}
-        <ArchivedCountFooter team={team} />
+        {content}
+        {/* SPEC-015 §3.3: the way to the team's archive page (PLAN-015 S4). The empty page of M1
+            shows it too, so "No issues match" does (SPEC-021 is silent). */}
+        {rows.filterError === true ? null : <ArchivedCountFooter team={team} />}
       </div>
     </>
   );

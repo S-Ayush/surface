@@ -46,8 +46,21 @@ export interface MenuContext {
  * Exactly §3.2 item 4's M2 properties. Team only when the view can hold several teams. Project,
  * Cycle, Milestone, Parent, Sub-issues, Relations (M3) and Subscriber (M4) are not offered.
  */
-export function filterProperties(multiTeam: boolean): FilterProperty[] {
-  return FILTER_PROPERTIES.filter((property) => multiTeam || property !== 'team');
+export function filterProperties(multiTeam: boolean, estimates = true): FilterProperty[] {
+  return FILTER_PROPERTIES.filter(
+    (property) => (multiTeam || property !== 'team') && (estimates || property !== 'estimate'),
+  );
+}
+
+/**
+ * Estimate is offered when at least one of the page's teams has estimates on: SPEC-010 §3 hides
+ * them everywhere for a team whose scale is off. A chip that already names one (a saved view or a
+ * link) is still shown, still applies and can be removed; only the menu stops offering it.
+ */
+export function offersEstimate(ctx: MenuContext): boolean {
+  return ctx.lookups.teams.some(
+    (team) => ctx.teamIds.includes(team.id) && team.estimate.scale !== 'off',
+  );
 }
 
 /** Properties that offer quick filters, in the order they are listed. */
@@ -100,7 +113,7 @@ export function quickFilters(query: string, ctx: MenuContext, limit = 12): MenuI
  */
 export function menuItems(query: string, ctx: MenuContext): MenuItem[] {
   const needle = query.trim().toLowerCase();
-  const properties: MenuItem[] = filterProperties(ctx.teamIds.length > 1)
+  const properties: MenuItem[] = filterProperties(ctx.teamIds.length > 1, offersEstimate(ctx))
     .filter((property) => needle === '' || matches(PROPERTY_NAMES[property], needle))
     .map((property) => ({
       kind: 'property',

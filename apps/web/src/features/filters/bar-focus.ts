@@ -83,12 +83,11 @@ export function placeFocus(
   bar: HTMLElement | null,
   button: HTMLElement | null,
   intent: { readonly kind: 'chip'; readonly index: number } | { readonly kind: 'button' },
-  onlyIfAdrift: boolean,
 ): void {
   const active = document.activeElement;
-  const adrift = focusIsAdrift(active);
   const inside = active instanceof HTMLElement && bar?.contains(active) === true;
-  if (!adrift && (onlyIfAdrift || !inside)) return;
+  // Anything else is something the person chose (a click elsewhere, another dialog or menu).
+  if (!focusIsAdrift(active) && !inside) return;
   const placed = intent.kind === 'chip' && bar !== null && focusChip(bar, intent.index);
   if (!placed) button?.focus();
 }

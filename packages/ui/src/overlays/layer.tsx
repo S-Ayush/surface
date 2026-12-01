@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type ReactElement, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { overlayManager, type LayerKind } from './manager.js';
 
 // Focus restoration for overlays (SPEC-005 §6: "Overlays trap focus and restore it to the trigger
@@ -210,6 +217,14 @@ export function useModalLayer(open: boolean, options: ModalLayerOptions = {}): M
   };
 }
 
+export type AnchoredLayerOptions = {
+  /**
+   * Asked as the layer closes. `false` leaves focus alone: the owner moves it (PLAN-021 S13: a
+   * chip whose last value was removed is gone, so there is nothing to return to). Default: true.
+   */
+  shouldRestore?: () => boolean;
+};
+
 export type AnchoredLayerHandle = {
   /** Render first inside Radix `Content`, which mounts only while open. */
   marker: ReactElement;
@@ -221,11 +236,29 @@ export type AnchoredLayerHandle = {
  * An anchored layer (Popover, Menu, ContextMenu). Focus returns to the Radix trigger, or, with no
  * trigger (a picker anchored to a row), to what was focused when it opened.
  */
-export function useAnchoredLayer(kind: 'popover' | 'menu'): AnchoredLayerHandle {
+export function useAnchoredLayer(
+  kind: 'popover' | 'menu',
+  options: AnchoredLayerOptions = {},
+): AnchoredLayerHandle {
   const handle = useRef<Handle>(freshHandle());
+  const latest = useRef(options);
+  useLayoutEffect(() => {
+    latest.current = options;
+  });
+  // Read when the layer closes, not when it renders: the caller decides at that moment.
+  const shouldRestore = useCallback(() => latest.current.shouldRestore?.() !== false, []);
   return {
-    marker: <LayerMarker kind={kind} handleRef={handle} />,
-    onCloseAutoFocus: (event) => restoreFocus(handle.current, event),
+    marker: <LayerMarker kind={kind} handleRef={handle} shouldRestore={shouldRestore} />,
+    onCloseAutoFocus: (event) => {
+      if (!shouldRestore()) {
+        // The owner places focus itself (a chip removed from its own menu): Radix's own default
+        // would focus a detached element, and ours would fall back to <main>.
+        handle.current.returnFocus = null;
+        event.preventDefault();
+        return;
+      }
+      restoreFocus(handle.current, event);
+    },
     onInteractOutside: () => {
       handle.current.outside = true;
     },
@@ -242,11 +275,18 @@ export function useAnchoredLayer(kind: 'popover' | 'menu'): AnchoredLayerHandle 
 export function LayerMarker({
   kind,
   handleRef,
+  shouldRestore,
 }: {
   kind: 'popover' | 'menu';
   handleRef?: RefObject<Handle>;
+  /** Asked as the layer starts closing; `false` marks focus as handled, so nothing restores it. */
+  shouldRestore?: () => boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const restoreAsked = useRef(shouldRestore);
+  useLayoutEffect(() => {
+    restoreAsked.current = shouldRestore;
+  });
   useLayoutEffect(() => {
     const container = ref.current?.parentElement ?? null;
     // Radix triggers point at their open content with aria-controls.
@@ -265,7 +305,8 @@ export function LayerMarker({
       if (closed && unregister !== null) {
         // Before leaving the stack: submenus are found through it (focusIsOurs).
         if (handleRef !== undefined) {
-          restoreFocusNow(handleRef.current, (el) => container.contains(el));
+          if (restoreAsked.current?.() === false) handleRef.current.restored = true;
+          else restoreFocusNow(handleRef.current, (el) => container.contains(el));
         }
         setInert(container, true);
         unregister();

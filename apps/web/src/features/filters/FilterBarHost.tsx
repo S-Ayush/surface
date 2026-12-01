@@ -151,14 +151,9 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
   const { change, focus: intent, settled } = bar;
   useEffect(() => {
     if (change === undefined && intent === undefined) return;
-    if (intent !== undefined) {
-      placeFocus(barRef.current, buttonRef.current, intent, false);
-      // The closing menu hands focus back from a microtask (`LayerMarker`), to its old target or
-      // `<main>` when that is gone: look again once it has, and take focus only if it is adrift.
-      queueMicrotask(() => {
-        placeFocus(barRef.current, buttonRef.current, intent, true);
-      });
-    }
+    // No timer: a chip's menu is told not to restore focus when it closes with the chip's removal
+    // (`shouldRestoreFocus` below), so nothing moves focus after this.
+    if (intent !== undefined) placeFocus(barRef.current, buttonRef.current, intent);
     if (change !== undefined) announce(announcementFor(change, count));
     settled();
   }, [change, intent, count, settled]);
@@ -264,6 +259,7 @@ interface ChipViewProps {
 
 function ChipView(props: ChipViewProps) {
   const { chip, index, lookups, unreadable, readOnly, editing, ctx } = props;
+  const removedFromMenu = useRef(false);
   const text = chipText(chip, lookups, ctx.teamIds);
   const property = propertyOf(chip);
   if (unreadable) {
@@ -308,8 +304,10 @@ function ChipView(props: ChipViewProps) {
     <Popover
       open={editing}
       onOpenChange={(next) => {
-        if (next) props.onEdit();
-        else props.onMenuClose();
+        if (next) {
+          removedFromMenu.current = false;
+          props.onEdit();
+        } else props.onMenuClose();
       }}
     >
       <PopoverAnchor>
@@ -327,15 +325,27 @@ function ChipView(props: ChipViewProps) {
                 },
               }
             : {})}
-          onValuesClick={props.onEdit}
+          onValuesClick={() => {
+            removedFromMenu.current = false;
+            props.onEdit();
+          }}
           onRemove={props.onRemove}
         />
       </PopoverAnchor>
-      <PopoverContent aria-label={`Change ${text.property}`} align="start">
+      <PopoverContent
+        aria-label={`Change ${text.property}`}
+        align="start"
+        shouldRestoreFocus={() => !removedFromMenu.current}
+      >
         <FilterMenuBody
           ctx={ctx}
           editing={{ property, chip }}
-          onChip={props.onReplace}
+          onChip={(next) => {
+            // Clearing the last value removes the chip, and with it the button this menu would
+            // return focus to; the bar places focus itself (`focusAfterRemove`).
+            removedFromMenu.current = next === undefined;
+            props.onReplace(next);
+          }}
           onClose={props.onMenuClose}
         />
       </PopoverContent>

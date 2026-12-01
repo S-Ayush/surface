@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest';
 import {
   filterProperties,
   menuItems,
+  offersEstimate,
   quickFilters,
   type MenuContext,
 } from '../src/features/filters/filter-menu-model.js';
-import { PROPERTY_NAMES } from '../src/features/filters/filter-values.js';
+import { PROPERTY_NAMES, chipText } from '../src/features/filters/filter-values.js';
 import {
   BOB,
   CATEGORY_OF,
@@ -166,6 +167,53 @@ describe('each choice produces its table Filter, and filterIssues matches it (AC
     expect(filterFromChips([none.chip])).toEqual({
       and: [{ field: 'assignee', op: 'exists', value: false }],
     });
+  });
+});
+
+describe('Estimate is offered only where a team uses estimates (SPEC-010 §3)', () => {
+  const off = { scale: 'off', extended: false, allowZero: false } as const;
+  const lookupsWith = (eng: 'on' | 'off', des: 'on' | 'off') => ({
+    ...LOOKUPS,
+    teams: LOOKUPS.teams.map((team) => {
+      const state = team.id === ENG ? eng : des;
+      return state === 'on' ? team : { ...team, estimate: off };
+    }),
+  });
+  const names = (ctx: MenuContext) => menuItems('', ctx).map((item) => item.label);
+  const run = (chip: Chip, rows: ReturnType<typeof row>[]) => {
+    const filter = filterFromChips([chip]);
+    if (filter === undefined) throw new Error('no filter');
+    return filterIssues(rows, filter, CTX, CATEGORY_OF);
+  };
+
+  it('is not listed when every team on the page has estimates off', () => {
+    const ctx = { lookups: lookupsWith('off', 'off'), teamIds: [ENG, DES] };
+    expect(names(ctx)).not.toContain('Estimate');
+    expect(offersEstimate(ctx)).toBe(false);
+  });
+
+  it('is listed when one of the page’s teams has estimates on', () => {
+    const ctx = { lookups: lookupsWith('off', 'on'), teamIds: [ENG, DES] };
+    expect(names(ctx)).toContain('Estimate');
+  });
+
+  it('looks only at the page’s teams: another team’s estimates do not count', () => {
+    const ctx = { lookups: lookupsWith('off', 'on'), teamIds: [ENG] };
+    expect(names(ctx)).not.toContain('Estimate');
+  });
+
+  it('still shows, applies and removes a filter that is already there', () => {
+    const lookups = lookupsWith('off', 'off');
+    const chip: Chip = {
+      kind: 'values',
+      field: 'estimate',
+      values: [2],
+      negate: false,
+      noValue: false,
+    };
+    expect(chipText(chip, lookups, [ENG]).values).toBe('2');
+    const two = row({ estimate: 2 });
+    expect(run(chip, [two, row({ estimate: 3 }), row()])).toEqual([two]);
   });
 });
 

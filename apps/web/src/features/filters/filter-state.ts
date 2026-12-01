@@ -24,9 +24,8 @@ import { chipText, type FilterLookups } from './filter-values.js';
  * Whether a chip can be written as a Filter node. S1 leaves a chip with no value out of a filter,
  * so a half-built chip would make a bar match every issue and be saved without it.
  *
- * OPEN QUESTION (not decided; Linear not yet checked, "not done: coordinator"): what an unfinished
- * chip does in Linear's bar (stays visible and matches nothing, matches everything, or is removed).
- * Until that is checked, S13 takes the option that can't mislead: an unfinished chip never exists.
+ * DECIDED for now (the user, 2026-12-01; SPEC-021 §3.2 item 10; Linear not checked): only finished
+ * filters appear, and clearing the last value removes the chip. An unfinished chip never exists.
  * This is the one place that rule lives (`settleChips`); every function below goes through it, so a
  * bar's state, a saved view and a shared link never differ. To allow unfinished chips later, change
  * `isFinished` and give the bar an "incomplete" state; nothing else reads the rule.

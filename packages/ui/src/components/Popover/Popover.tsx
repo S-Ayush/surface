@@ -41,6 +41,11 @@ export type PopoverContentProps = PopoverNaming & {
   side?: 'top' | 'right' | 'bottom' | 'left';
   align?: 'start' | 'center' | 'end';
   className?: string;
+  /**
+   * Asked as the popover closes: `false` leaves focus where it is, because the owner moves it
+   * (a filter chip removed from its own menu, PLAN-021 S13). Default: focus returns as usual.
+   */
+  shouldRestoreFocus?: () => boolean;
 };
 
 export function PopoverContent({
@@ -48,9 +53,13 @@ export function PopoverContent({
   side = 'bottom',
   align = 'start',
   className,
+  shouldRestoreFocus,
   ...naming
 }: PopoverContentProps) {
-  const layer = useAnchoredLayer('popover');
+  const layer = useAnchoredLayer(
+    'popover',
+    shouldRestoreFocus === undefined ? {} : { shouldRestore: shouldRestoreFocus },
+  );
   return (
     <RadixPopover.Portal>
       <RadixPopover.Content

@@ -227,6 +227,17 @@ describe('custom dates', () => {
   it('refuses text that is not a day', () => {
     expect(customDateValue('createdAt', 'tomorrow')).toBeUndefined();
   });
+  it('keeps a year below 100: 0050-01-01 is year 50, never 1950', () => {
+    expect(customDateValue('dueDate', '0050-01-01')).toBe('0050-01-01');
+    const instant = customDateValue('createdAt', '0050-06-15');
+    expect(instant).toBeDefined();
+    expect(new Date(instant ?? '').getUTCFullYear()).toBe(50);
+  });
+  it('refuses a day that does not exist, instead of rolling it into the next month', () => {
+    expect(customDateValue('dueDate', '2026-02-31')).toBeUndefined();
+    expect(customDateValue('createdAt', '2026-13-01')).toBeUndefined();
+    expect(customDateValue('dueDate', '0000-01-01')).toBeUndefined();
+  });
 });
 
 describe('unused ids stay out', () => {

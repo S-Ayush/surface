@@ -398,12 +398,22 @@ export function dateChoices(property: FilterProperty): readonly DateChoice[] {
 /** A calendar day the user typed (`YYYY-MM-DD`) as the value a date chip stores. */
 export function customDateValue(property: FilterProperty, day: string): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
-  if (property === 'dueDate') return day;
   const [year, month, date] = day.split('-').map(Number);
   if (year === undefined || month === undefined || date === undefined) return undefined;
+  // `new Date(y, m, d)` reads years 0 to 99 as 1900 to 1999 (so "0050-01-01" became 1950), and
+  // rolls "2026-02-31" over to March. `setFullYear` keeps the year, and the round trip refuses a
+  // day that does not exist.
+  const instant = new Date(0);
+  instant.setHours(0, 0, 0, 0);
+  instant.setFullYear(year, month - 1, date);
+  const real =
+    instant.getFullYear() === year &&
+    instant.getMonth() === month - 1 &&
+    instant.getDate() === date;
+  if (!real || year < 1) return undefined;
+  if (property === 'dueDate') return day;
   // Local midnight of the viewer's day, as the UTC instant the filter compares.
-  const instant = new Date(year, month - 1, date);
-  return Number.isNaN(instant.getTime()) ? undefined : instant.toISOString();
+  return instant.toISOString();
 }
 
 function relativeText(value: string): string {
