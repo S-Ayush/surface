@@ -369,6 +369,13 @@ export interface LenientRefEntry {
 export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   { operation: 'issue.update', path: 'position.after', form: 'orAbsent' },
   { operation: 'issue.update', path: 'position.before', form: 'orAbsent' },
+  // PLAN-022 S9b: a patch's issue is skipped when it does not resolve; its other references fail
+  // only their own element (SPEC-022 §6.2 items 1 and 2).
+  { operation: 'issue.bulkUpdate', path: 'updates[].issue', form: 'eachOrSkip' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].status', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].assignee', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].addLabels[]', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].removeLabels[]', form: 'elementFail' },
 ];
 
 /**

@@ -80,6 +80,9 @@ const Estimate = z.int('Estimate must be a whole number, like 3');
 
 const DueDate = z.iso.date('Due date must be a calendar date, like 2026-11-30');
 
+// The same field schemas for `issue.bulkUpdate`'s patches (issue-bulk.ts), so the messages match.
+export { Priority as IssuePriority, Estimate as IssueEstimate, DueDate as IssueDueDate };
+
 const NewId = z
   .uuid({
     version: 'v7',
@@ -541,6 +544,42 @@ export const issueCreate = defineOperation({
   },
 });
 
+const IssueUpdateInput = z.object({
+  issue: IssueRef,
+  title: IssueTitle.optional(),
+  status: scopedTo(StatusRef, 'issue').optional(),
+  priority: Priority.optional(),
+  assignee: UserRef.nullable().optional(),
+  estimate: Estimate.nullable().optional(),
+  dueDate: DueDate.nullable().optional(),
+  cycle: scopedTo(CycleRef, 'issue').nullable().optional(),
+  project: ProjectRef.nullable().optional(),
+  milestone: MilestoneRef.nullable().optional(),
+  parent: IssueRef.nullable().optional(),
+  addLabels: z
+    .array(scopedTo(LabelRef, 'issue'))
+    .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
+    .optional(),
+  removeLabels: z
+    .array(scopedTo(LabelRef, 'issue'))
+    .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
+    .optional(),
+  // SPEC-020 §4.3 item 2: neighbours that don't resolve are absent, never an error.
+  position: z
+    .object({
+      after: orAbsent(IssueRef).nullable().optional(),
+      before: orAbsent(IssueRef).nullable().optional(),
+    })
+    .refine(
+      (p) => (p.after ?? null) !== null || (p.before ?? null) !== null,
+      'Give an issue for after or before.',
+    )
+    .optional(),
+});
+
+/** What `issue.update` (and one patch of `issue.bulkUpdate`) predicts from: the parsed input. */
+export type IssueUpdatePatch = z.output<typeof IssueUpdateInput>;
+
 export const issueUpdate = defineOperation({
   name: 'issue.update',
   kind: 'mutation',
@@ -558,38 +597,7 @@ export const issueUpdate = defineOperation({
     'reorder issue',
     'move issue to top',
   ],
-  input: z.object({
-    issue: IssueRef,
-    title: IssueTitle.optional(),
-    status: scopedTo(StatusRef, 'issue').optional(),
-    priority: Priority.optional(),
-    assignee: UserRef.nullable().optional(),
-    estimate: Estimate.nullable().optional(),
-    dueDate: DueDate.nullable().optional(),
-    cycle: scopedTo(CycleRef, 'issue').nullable().optional(),
-    project: ProjectRef.nullable().optional(),
-    milestone: MilestoneRef.nullable().optional(),
-    parent: IssueRef.nullable().optional(),
-    addLabels: z
-      .array(scopedTo(LabelRef, 'issue'))
-      .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
-      .optional(),
-    removeLabels: z
-      .array(scopedTo(LabelRef, 'issue'))
-      .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
-      .optional(),
-    // SPEC-020 §4.3 item 2: neighbours that don't resolve are absent, never an error.
-    position: z
-      .object({
-        after: orAbsent(IssueRef).nullable().optional(),
-        before: orAbsent(IssueRef).nullable().optional(),
-      })
-      .refine(
-        (p) => (p.after ?? null) !== null || (p.before ?? null) !== null,
-        'Give an issue for after or before.',
-      )
-      .optional(),
-  }),
+  input: IssueUpdateInput,
   output: IssueOutputSchema,
   permission: (p) => p.any(),
   destructive: false,
@@ -598,116 +606,121 @@ export const issueUpdate = defineOperation({
     { issue: 'ENG-1', priority: 2, dueDate: '2026-12-01' },
     { issue: 'ENG-2', position: { after: 'ENG-1' } },
   ],
-  optimistic: (store, input) => {
-    const issue = store.get('Issue', input.issue);
-    const id = text(issue, 'id');
-    const teamId = text(issue, 'teamId');
-    if (!issue || id === undefined || teamId === undefined) return;
-    // The server refuses edits of archived and deleted issues (§6.1); the client predicts nothing.
-    if (
-      lifecycleOf({ archivedAt: issue['archivedAt'], deletedAt: issue['deletedAt'] }) !== 'live'
-    ) {
-      return;
-    }
-    const team = store.get('Team', teamId);
-    const teamKey = text(team, 'key');
-    if (!team || teamKey === undefined) return;
-
-    const currentStatusId = text(issue, 'statusId');
-    const fromCategory =
-      currentStatusId === undefined ? undefined : categoryOf(store, currentStatusId);
-    let status: StoreStatus | undefined;
-    if (input.status !== undefined) {
-      status = findStatus(store, teamId, input.status);
-      if (status === undefined || issueStatusProblem(status.category) !== undefined) return;
-    }
-
-    const usable = usableLabels(store, teamId);
-    const added = labelIdsOf(store, usable, input.addLabels ?? []);
-    const removed = (input.removeLabels ?? []).map((ref) => findLabel(store, usable, ref));
-    if (added === undefined || removed.some((l) => l === undefined)) return;
-    const removedIds = removed.flatMap((l) => (l ? [l.id] : []));
-    if (added.some((l) => removedIds.includes(l.id))) return;
-    const current = idsOf(issue, 'labelIds');
-    const facts = withGroups(store, usable, added);
-    const fresh = added.filter((l) => !current.includes(l.id));
-    if (fresh.some((l) => issueLabelProblem(l, teamId, teamKey, facts) !== undefined)) return;
-    const merged = mergeLabels(
-      current,
-      added.map((l) => l.id),
-      removedIds,
-      facts,
-    );
-    if (!merged.ok) return;
-
-    const changes: Record<string, unknown> = {};
-    const set = (field: string, value: unknown) => {
-      const old = issue[field];
-      const same =
-        Array.isArray(old) && Array.isArray(value)
-          ? old.length === value.length && old.every((v, i) => v === value[i])
-          : old === value;
-      if (!same) changes[field] = value;
-    };
-    if (input.title !== undefined) set('title', normalizeTitle(input.title));
-    if (status !== undefined) set('statusId', status.id);
-    if (input.priority !== undefined) set('priority', input.priority);
-    if (input.assignee !== undefined) {
-      const assigneeId =
-        input.assignee === null ? null : text(store.get('User', input.assignee), 'id');
-      if (assigneeId === undefined) return;
-      set('assigneeId', assigneeId);
-    }
-    if (input.estimate !== undefined && input.estimate !== issue['estimate']) {
-      if (issueEstimateProblem(estimateConfigOf(team), teamKey, input.estimate) !== undefined) {
-        return;
-      }
-      set('estimate', input.estimate);
-    }
-    if (input.dueDate !== undefined) set('dueDate', input.dueDate);
-    set('labelIds', merged.labelIds);
-    // M3 properties: predicted when named by id, which is what the pickers send.
-    const planned = [
-      ['cycleId', input.cycle, 'Cycle'],
-      ['projectId', input.project, 'Project'],
-      ['projectMilestoneId', input.milestone, 'ProjectMilestone'],
-      ['parentId', input.parent, 'Issue'],
-    ] as const;
-    for (const [field, value, model] of planned) {
-      if (value === undefined) continue;
-      if (value === null) set(field, null);
-      else if (typeof value === 'string') {
-        const target = text(store.get(model, value), 'id');
-        if (target !== undefined) set(field, target);
-      }
-    }
-    if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
-    const sortOrder =
-      input.position === undefined ? undefined : predictedKey(store, id, input.position);
-    // A no-op writes nothing and moves no updatedAt (E12).
-    if (Object.keys(changes).length === 0) {
-      // A position-only change patches `sortOrder` alone: no `updatedAt` (SPEC-020 §4.3 item 5).
-      if (sortOrder !== undefined && sortOrder !== issue['sortOrder']) {
-        store.patch('Issue', id, { sortOrder });
-      }
-      return;
-    }
-
-    const at = store.now.toISOString();
-    if (status !== undefined && fromCategory !== undefined && 'statusId' in changes) {
-      const before = timestamps(issue);
-      const after = statusSideEffects(fromCategory, status.category, at, before);
-      for (const field of ['startedAt', 'completedAt', 'canceledAt'] as const) {
-        if (after[field] !== before[field]) changes[field] = after[field];
-      }
-    }
-    store.patch('Issue', id, {
-      ...changes,
-      ...(sortOrder !== undefined && { sortOrder }),
-      updatedAt: at,
-    });
-  },
+  optimistic: (store, input) => predictIssueUpdate(store, input),
 });
+
+/**
+ * The prediction of one issue edit, shared by `issue.update` and every patch of
+ * `issue.bulkUpdate` (SPEC-022 §4.2, AC-7), so a bulk change and N single changes predict the
+ * same rows. A patch whose issue the store does not hold predicts nothing.
+ */
+export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePatch): void {
+  const issue = store.get('Issue', input.issue);
+  const id = text(issue, 'id');
+  const teamId = text(issue, 'teamId');
+  if (!issue || id === undefined || teamId === undefined) return;
+  // The server refuses edits of archived and deleted issues (§6.1); the client predicts nothing.
+  if (lifecycleOf({ archivedAt: issue['archivedAt'], deletedAt: issue['deletedAt'] }) !== 'live') {
+    return;
+  }
+  const team = store.get('Team', teamId);
+  const teamKey = text(team, 'key');
+  if (!team || teamKey === undefined) return;
+
+  const currentStatusId = text(issue, 'statusId');
+  const fromCategory =
+    currentStatusId === undefined ? undefined : categoryOf(store, currentStatusId);
+  let status: StoreStatus | undefined;
+  if (input.status !== undefined) {
+    status = findStatus(store, teamId, input.status);
+    if (status === undefined || issueStatusProblem(status.category) !== undefined) return;
+  }
+
+  const usable = usableLabels(store, teamId);
+  const added = labelIdsOf(store, usable, input.addLabels ?? []);
+  const removed = (input.removeLabels ?? []).map((ref) => findLabel(store, usable, ref));
+  if (added === undefined || removed.some((l) => l === undefined)) return;
+  const removedIds = removed.flatMap((l) => (l ? [l.id] : []));
+  if (added.some((l) => removedIds.includes(l.id))) return;
+  const current = idsOf(issue, 'labelIds');
+  const facts = withGroups(store, usable, added);
+  const fresh = added.filter((l) => !current.includes(l.id));
+  if (fresh.some((l) => issueLabelProblem(l, teamId, teamKey, facts) !== undefined)) return;
+  const merged = mergeLabels(
+    current,
+    added.map((l) => l.id),
+    removedIds,
+    facts,
+  );
+  if (!merged.ok) return;
+
+  const changes: Record<string, unknown> = {};
+  const set = (field: string, value: unknown) => {
+    const old = issue[field];
+    const same =
+      Array.isArray(old) && Array.isArray(value)
+        ? old.length === value.length && old.every((v, i) => v === value[i])
+        : old === value;
+    if (!same) changes[field] = value;
+  };
+  if (input.title !== undefined) set('title', normalizeTitle(input.title));
+  if (status !== undefined) set('statusId', status.id);
+  if (input.priority !== undefined) set('priority', input.priority);
+  if (input.assignee !== undefined) {
+    const assigneeId =
+      input.assignee === null ? null : text(store.get('User', input.assignee), 'id');
+    if (assigneeId === undefined) return;
+    set('assigneeId', assigneeId);
+  }
+  if (input.estimate !== undefined && input.estimate !== issue['estimate']) {
+    if (issueEstimateProblem(estimateConfigOf(team), teamKey, input.estimate) !== undefined) {
+      return;
+    }
+    set('estimate', input.estimate);
+  }
+  if (input.dueDate !== undefined) set('dueDate', input.dueDate);
+  set('labelIds', merged.labelIds);
+  // M3 properties: predicted when named by id, which is what the pickers send.
+  const planned = [
+    ['cycleId', input.cycle, 'Cycle'],
+    ['projectId', input.project, 'Project'],
+    ['projectMilestoneId', input.milestone, 'ProjectMilestone'],
+    ['parentId', input.parent, 'Issue'],
+  ] as const;
+  for (const [field, value, model] of planned) {
+    if (value === undefined) continue;
+    if (value === null) set(field, null);
+    else if (typeof value === 'string') {
+      const target = text(store.get(model, value), 'id');
+      if (target !== undefined) set(field, target);
+    }
+  }
+  if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
+  const sortOrder =
+    input.position === undefined ? undefined : predictedKey(store, id, input.position);
+  // A no-op writes nothing and moves no updatedAt (E12).
+  if (Object.keys(changes).length === 0) {
+    // A position-only change patches `sortOrder` alone: no `updatedAt` (SPEC-020 §4.3 item 5).
+    if (sortOrder !== undefined && sortOrder !== issue['sortOrder']) {
+      store.patch('Issue', id, { sortOrder });
+    }
+    return;
+  }
+
+  const at = store.now.toISOString();
+  if (status !== undefined && fromCategory !== undefined && 'statusId' in changes) {
+    const before = timestamps(issue);
+    const after = statusSideEffects(fromCategory, status.category, at, before);
+    for (const field of ['startedAt', 'completedAt', 'canceledAt'] as const) {
+      if (after[field] !== before[field]) changes[field] = after[field];
+    }
+  }
+  store.patch('Issue', id, {
+    ...changes,
+    ...(sortOrder !== undefined && { sortOrder }),
+    updatedAt: at,
+  });
+}
 
 export const issueUpdateDescription = defineOperation({
   name: 'issue.updateDescription',

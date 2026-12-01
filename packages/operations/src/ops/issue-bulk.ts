@@ -1,0 +1,121 @@
+/**
+ * `issue.bulkUpdate` (SPEC-022 §4.2, §6.1; PLAN-022 S9b): one patch per issue, up to 250 in a
+ * call. Each patch has the fields of `issue.update`, and an element that cannot be applied is
+ * left out into `skipped` (the executor fills it) instead of failing the call.
+ *
+ * The references of an element are lenient in one place each (`LENIENT_REF_OPERATIONS`): the
+ * `issue` is `eachOrSkip`, and the status, the assignee and the labels are `elementFail`, so a
+ * name that does not resolve skips its own element and no other (SPEC-003 §4, §6.2 items 1, 2).
+ * A status and its labels resolve in the team of their element's issue (`scopedTo(…, 'issue')`).
+ */
+import {
+  eachOrSkip,
+  elementFail,
+  IssueRef,
+  ISSUE_LABEL_LIMIT,
+  LabelRef,
+  scopedTo,
+  StatusRef,
+  UserRef,
+} from '@surface/domain';
+import { z } from 'zod';
+import { defineOperation } from '../define.js';
+import { skippedSchema } from '../skipped.js';
+import { IssueDueDate, IssueEstimate, IssuePriority, predictIssueUpdate } from './issue.js';
+
+/** At most this many patches in one call (SPEC-022 §4.2); the skip channel is bounded the same. */
+export const BULK_UPDATE_MAX = 250;
+
+const LABEL_LIMIT_MESSAGE = `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`;
+
+/** Fields of a patch that change something; an element with none is `INVALID_INPUT` (§6.3). */
+const CHANGE_FIELDS = [
+  'status',
+  'priority',
+  'assignee',
+  'estimate',
+  'dueDate',
+  'addLabels',
+  'removeLabels',
+] as const;
+
+const BulkPatch = z
+  .object({
+    issue: eachOrSkip(IssueRef),
+    status: elementFail(scopedTo(StatusRef, 'issue')).optional(),
+    priority: IssuePriority.optional(),
+    assignee: elementFail(UserRef).nullable().optional(),
+    estimate: IssueEstimate.nullable().optional(),
+    dueDate: IssueDueDate.nullable().optional(),
+    // The limit is per issue and per list, with `issue.update`'s message (the user's decision of
+    // 2026-12-01, SPEC-022 §12): it applies at the schema, before any reference is looked up.
+    addLabels: z
+      .array(elementFail(scopedTo(LabelRef, 'issue')))
+      .max(ISSUE_LABEL_LIMIT, LABEL_LIMIT_MESSAGE)
+      .optional(),
+    removeLabels: z
+      .array(elementFail(scopedTo(LabelRef, 'issue')))
+      .max(ISSUE_LABEL_LIMIT, LABEL_LIMIT_MESSAGE)
+      .optional(),
+  })
+  .refine((patch) => CHANGE_FIELDS.some((field) => patch[field] !== undefined), {
+    message: 'Give each issue at least one change.',
+  });
+
+const NAME_ONCE = 'Each issue can be named once.';
+
+const BulkUpdateInput = z.object({
+  updates: z
+    .array(BulkPatch)
+    .min(1, `Name 1 to ${BULK_UPDATE_MAX} issues.`)
+    .max(BULK_UPDATE_MAX, `Name 1 to ${BULK_UPDATE_MAX} issues.`)
+    // Textual duplicates only (trimmed, case-folded): `ENG-42` and its UUID are told apart by the
+    // handler, once both resolve (SPEC-022 §4.2).
+    .superRefine((updates, ctx) => {
+      const seen = new Set<string>();
+      updates.forEach((patch, index) => {
+        const key = patch.issue.trim().toLowerCase();
+        if (seen.has(key)) {
+          ctx.addIssue({ code: 'custom', message: NAME_ONCE, path: [index, 'issue'] });
+        }
+        seen.add(key);
+      });
+    }),
+});
+
+export const issueBulkUpdate = defineOperation({
+  name: 'issue.bulkUpdate',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Change many issues at once, a patch for each',
+  description:
+    'Takes one patch per issue (1 to 250), with the fields of issue.update: status, priority, assignee, estimate, dueDate, addLabels and removeLabels. Each issue can be named once. A patch that cannot be applied (unknown or hidden issue, archived or deleted, a status or label its issue’s team does not have) is left out and listed in skipped with the reason; the others apply.',
+  keywords: [
+    'bulk update issues',
+    'change many issues',
+    'set status of selected issues',
+    'label several issues',
+    'assign many issues',
+  ],
+  input: BulkUpdateInput,
+  output: z.object({
+    updated: z.array(z.object({ id: z.string(), identifier: z.string() })),
+    skipped: skippedSchema,
+  }),
+  permission: (p) => p.any(),
+  destructive: false,
+  skips: { inputKey: 'updates' },
+  examples: [
+    {
+      updates: [
+        { issue: 'ENG-2', priority: 3 },
+        { issue: 'ENG-1', dueDate: '2026-12-02' },
+      ],
+    },
+  ],
+  // The same prediction as `issue.update`, once per patch whose issue the store holds, in input
+  // order (SPEC-022 §4.2, AC-7).
+  optimistic: (store, input) => {
+    for (const patch of input.updates) predictIssueUpdate(store, patch);
+  },
+});

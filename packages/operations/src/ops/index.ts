@@ -68,6 +68,7 @@ import {
   issueRestore,
 } from './issue-lifecycle.js';
 import { issueMoveTeam, issueMoveTeamPreview } from './issue-move.js';
+import { issueBulkUpdate } from './issue-bulk.js';
 import { draftDiscard, draftSave } from './draft.js';
 import {
   commentCreate,
@@ -139,6 +140,7 @@ export * from './label.js';
 export * from './issue.js';
 export * from './issue-lifecycle.js';
 export { issueMoveTeam, issueMoveTeamPreview };
+export * from './issue-bulk.js';
 export * from './draft.js';
 export * from './comment.js';
 export * from './reaction.js';
@@ -256,6 +258,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   relationList,
   relationCreate,
   relationDelete,
+  // Two patches on ENG-2 and ENG-1, after their single edit (PLAN-022 S9b).
+  issueBulkUpdate,
   // Delete, then restore, the same issue (ENG-3): the seed ends as it started (SPEC-015 §6.1).
   issueDelete,
   issueRestore,

@@ -355,6 +355,9 @@ const AUTO = {
  */
 export const ISSUE_LIFECYCLE_RULES: Readonly<Record<string, LifecycleRule>> = {
   'issue.update': { ...EDIT, spec: 'SPEC-011' },
+  // Per issue, as `issue.update`: an archived or deleted issue is skipped with `CONFLICT`
+  // (PLAN-022 S9b, SPEC-015 §4.3).
+  'issue.bulkUpdate': { ...EDIT, spec: 'SPEC-022' },
   'issue.updateDescription': { ...EDIT, spec: 'SPEC-011' },
   'comment.create': { ...EDIT, spec: 'SPEC-013' },
   'comment.update': { ...EDIT, spec: 'SPEC-013' },

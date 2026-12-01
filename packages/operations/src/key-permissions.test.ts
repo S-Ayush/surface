@@ -136,6 +136,7 @@ describe('the permission of every public operation that is not session-only (SPE
     'draft.discard': 'write',
     'draft.save': 'write',
     'issue.bulkCreate': 'write',
+    'issue.bulkUpdate': 'write',
     'issue.create': 'write+create_issues',
     'issue.delete': 'write',
     'issue.moveTeam': 'write',
@@ -298,6 +299,12 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     // The owner's own drafts, kept without resolving their ids (ADR-0025; SPEC-060 §5.3).
     'draft.discard': 'allowed',
     'draft.save': 'allowed',
+    // All of its team references are lenient (PLAN-022 S9b), so by this test's reading it has none.
+    // A limited key may call it, because every element is checked on its own: an issue outside the
+    // key's teams is skipped as `NOT_FOUND` like an unknown one, before and after the locks, and a
+    // call whose elements are all skipped changes nothing. M6 should confirm this answer
+    // (SPEC-060 §5.3); it is the M2 batch's reading, not a decision by the user.
+    'issue.bulkUpdate': 'allowed',
   };
 
   it('lists every public, non-session-only mutation with no team reference, and nothing else', () => {
