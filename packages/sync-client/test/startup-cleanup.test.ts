@@ -392,3 +392,65 @@ describe('a team named in the stored groups that the user can no longer see', ()
     expect(b.followedTeams.has(id(2))).toBe(true);
   });
 });
+
+// PLAN-021 S11a review, part 2: a private team the user lost leaves the replica only through a
+// re-bootstrap (the hub's `resync(groups)`, sync-protocol §6), which this test reaches with the
+// fake hub's other resync (`too_old`, the same client path: `store.ts` `#receive` → `resync()` →
+// `#bootstrap` → `beginBootstrap`). The server's choice to send it is not tested here.
+describe('a private team the user lost, through a re-bootstrap', () => {
+  const lostSquadTwo = async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    const before = await snapshot(workspaceId);
+    expect(before.cursors).toContain(id(2));
+    expect(before.tasks).toContain(taskOf(2));
+    expect((await onReplica(workspaceId, (s) => s.readMeta()))?.groups).toContain(`team:${id(2)}`);
+    hub.leave(USER_ID, 2);
+    return { hub, workspaceId, locks };
+  };
+
+  it('replaces the rows, cursor, sizes and stored groups together', async () => {
+    const { hub, workspaceId, locks } = await lostSquadTwo();
+    hub.retainedFrom = hub.head;
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return stored.tasks.includes(taskOf(1)) && !stored.tasks.includes(taskOf(2));
+    });
+    const after = await snapshot(workspaceId);
+    expect(after.cursors).not.toContain(id(2));
+    expect(after.bytes?.teamBytes[id(2)]).toBeUndefined();
+    expect(after.list).not.toContain(id(2));
+    expect((await onReplica(workspaceId, (s) => s.readMeta()))?.groups).not.toContain(
+      `team:${id(2)}`,
+    );
+    expect(after.tasks).toContain(taskOf(1));
+  });
+
+  it('leaves nothing of it when the tab dies right after the bootstrap began', async () => {
+    const { hub, workspaceId, locks } = await lostSquadTwo();
+    // `beginBootstrap` is one transaction: every row, the marks and the meta (groups, cursors,
+    // sizes) are replaced together, and the replica is `bootstrapping` until it finishes.
+    await onReplica(workspaceId, async (storage) => {
+      const meta = await storage.readMeta();
+      if (meta === undefined) throw new Error('The replica should exist.');
+      await storage.beginBootstrap({
+        schemaHash: meta.schemaHash,
+        lastSyncId: hub.head,
+        groups: hub.memberGroups(USER_ID),
+      });
+    });
+    const crashed = await snapshot(workspaceId);
+    expect(crashed.tasks).toEqual([]);
+    expect(crashed.cursors).not.toContain(id(2));
+    // The next start finds it unfinished, clears and bootstraps again, without the team.
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    const after = await snapshot(workspaceId);
+    expect(after.tasks).not.toContain(taskOf(2));
+    expect(after.tasks).toContain(taskOf(1));
+    expect(after.cursors).not.toContain(id(2));
+  });
+});
