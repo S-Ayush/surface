@@ -437,11 +437,28 @@ export type RouterEnvironment = {
   readonly scrollRestoration?: boolean;
 };
 
+/**
+ * The query is kept as typed, never parsed. The router's own codec reads a repeated key as a JSON
+ * array and `1.0` as `1`, and writes that back when a redirect passes through it (the sign-in
+ * `next`), so a pre-filled link would arrive changed (SPEC-023 E22, §3.9). No route reads typed
+ * search params: pages read the text (`PrefillRoute`, the guards, the setup token).
+ */
+const RAW_QUERY = 'raw';
+const parseSearch = (query: string): Record<string, unknown> => ({
+  [RAW_QUERY]: query.startsWith('?') ? query.slice(1) : query,
+});
+const stringifySearch = (search: Record<string, unknown>): string => {
+  const raw = search[RAW_QUERY];
+  return typeof raw === 'string' && raw !== '' ? `?${raw}` : '';
+};
+
 export function createAppRouter(app: AppModel, options: RouterEnvironment = {}) {
   const address: RouterContext['address'] = { read: () => undefined };
   const router = createRouter({
     routeTree,
     context: { app, address },
+    parseSearch,
+    stringifySearch,
     scrollRestoration: true,
     ...options,
   });
