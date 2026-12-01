@@ -35,6 +35,14 @@ export default handler(issueUpdate, async (ctx, input) => {
     dueDate: input.dueDate,
     addLabelIds: resolvedIds(ctx.refs['addLabels']),
     removeLabelIds: resolvedIds(ctx.refs['removeLabels']),
+    // A neighbour that didn't resolve is not in `ctx.refs` (orAbsent): absent, whatever the cause.
+    position:
+      input.position === undefined
+        ? undefined
+        : {
+            afterId: optionalId(ctx, 'position.after'),
+            beforeId: optionalId(ctx, 'position.before'),
+          },
   });
   if (changes.statusId !== undefined) {
     await refreshSourceOpen(ctx, issue.id);

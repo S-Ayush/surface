@@ -122,7 +122,11 @@ export function answerFrom(tables: Readonly<Record<string, Record<string, unknow
  * Runs `name`'s registered handler on ENG-1 in `state`, over a connection that records its SQL
  * and a repo that records each write in the same list (as `repo.<method>`).
  */
-export async function runHandler(name: string, state: IssueLifecycle): Promise<Statement[]> {
+export async function runHandler(
+  name: string,
+  state: IssueLifecycle,
+  inputOverride?: Record<string, unknown>,
+): Promise<Statement[]> {
   const { m, issue } = await issueIn(state);
   const found = HANDLERS.find((h) => h.op.name === name);
   if (found === undefined) throw new Error(`no handler for ${name}`);
@@ -225,7 +229,7 @@ export async function runHandler(name: string, state: IssueLifecycle): Promise<S
     audit: () => undefined,
     publicUrl: 'https://surface.test',
   } as unknown as HandlerContext;
-  const input = found.op.input.parse(HANDLER_INPUTS[name]);
+  const input = found.op.input.parse(inputOverride ?? HANDLER_INPUTS[name]);
   // A refusal or a no-op is part of the row; only the order of statements is checked here.
   await found.run(ctx, input).catch(() => undefined);
   return statements;

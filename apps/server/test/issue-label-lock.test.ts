@@ -353,7 +353,15 @@ function world(step: () => Promise<void>) {
         },
       } as unknown as Repo;
       return updateIssue(
-        { access: issueAccess(tx), repo, emit: () => undefined, now: NOW, actor: ADA_ACTOR },
+        {
+          access: issueAccess(tx),
+          repo,
+          emit: () => undefined,
+          now: NOW,
+          actor: ADA_ACTOR,
+          order: m.ctx.order,
+          warn: m.ctx.warn,
+        },
         { issueId, teamId: m.eng.id, addLabelIds, removeLabelIds: [] },
       );
     });
@@ -614,7 +622,15 @@ function statusWorld(step: () => Promise<void>) {
         },
       } as unknown as Repo;
       return updateIssue(
-        { access, repo, emit: () => undefined, now: NOW, actor: ADA_ACTOR },
+        {
+          access,
+          repo,
+          emit: () => undefined,
+          now: NOW,
+          actor: ADA_ACTOR,
+          order: m.ctx.order,
+          warn: m.ctx.warn,
+        },
         {
           issueId: issue.id,
           teamId: m.eng.id,

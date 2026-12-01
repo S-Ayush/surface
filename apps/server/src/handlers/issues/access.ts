@@ -13,11 +13,12 @@ import {
 } from '@surface/domain';
 import { docToMarkdown } from '@surface/editor/schema';
 import type { IssueOutputSchema } from '@surface/operations';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { LOCKS } from '../../db/locks.js';
 import {
   issueContent,
+  issues,
   issueSearchText,
   labels,
   reactions,
@@ -26,6 +27,7 @@ import {
   workflowStatuses,
 } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
+import { visibleTo } from '../../executor/list.js';
 import { claimInlineFiles, claimStore } from '../../files/claim.js';
 import { historyAccess } from '../../issues/history.js';
 import { lockIssueForWrite } from '../../issues/lifecycle.js';
@@ -113,6 +115,49 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .values({ issueId, descriptionText: text })
         .onConflictDoUpdate({ target: issueSearchText.issueId, set: { descriptionText: text } });
     },
+    // Neighbour reads for a move (SPEC-020 §4.3): the actor's sync groups and an API key's teams,
+    // in SQL, so an invisible issue answers exactly like an unknown id. Byte order, like the column.
+    async neighbourKey(issueId) {
+      const [row] = await tx
+        .select({ sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(and(eq(issues.id, issueId), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
+      return row?.sortOrder;
+    },
+    async visibleKeyAbove(key, movedId) {
+      const [row] = await tx
+        .select({ sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(
+          and(
+            visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+            isNull(issues.archivedAt),
+            isNull(issues.deletedAt),
+            ne(issues.id, movedId),
+            sql`${issues.sortOrder} COLLATE "C" > ${key}::text COLLATE "C"`,
+          ),
+        )
+        .orderBy(sql`${issues.sortOrder} COLLATE "C"`)
+        .limit(1);
+      return row?.sortOrder;
+    },
+    async visibleKeyBelow(key, movedId) {
+      const [row] = await tx
+        .select({ sortOrder: issues.sortOrder })
+        .from(issues)
+        .where(
+          and(
+            visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+            isNull(issues.archivedAt),
+            isNull(issues.deletedAt),
+            ne(issues.id, movedId),
+            sql`${issues.sortOrder} COLLATE "C" < ${key}::text COLLATE "C"`,
+          ),
+        )
+        .orderBy(sql`${issues.sortOrder} COLLATE "C" DESC`)
+        .limit(1);
+      return row?.sortOrder;
+    },
     ...historyAccess(tx),
   };
 }
@@ -125,6 +170,8 @@ export function issueWriteContext(ctx: HandlerContext): IssueWriteContext {
     emit: (event) => ctx.emit(event),
     now: ctx.now(),
     actor: ctx.actor,
+    order: ctx.order,
+    warn: (fields, message) => ctx.log.warn(fields, message),
   };
 }
 

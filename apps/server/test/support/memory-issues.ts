@@ -91,6 +91,14 @@ export interface MemoryIssues {
   at(now: Date): void;
   /** The actor `ctx` writes as (default Ada); set with `as`. */
   as(actor: Actor): void;
+  /** Issues the actor can't see (a private team's): neighbour reads answer as for an unknown id. */
+  readonly hidden: Set<string>;
+  /** The jitter `ctx.order` hands out, in order; `'jjjj'` once they run out. Set with `jitters`. */
+  jitters(...values: string[]): void;
+  /** The key limit of `ctx.order` (default 128). */
+  maxKeyLength: number;
+  /** The `warn` lines the rules wrote, with their fields. */
+  readonly warnings: { readonly fields: Record<string, unknown>; readonly message: string }[];
   readonly des: IssueTeam;
   readonly statuses: Map<string, MemoryStatus>;
   readonly labels: Map<string, LabelRow>;
@@ -147,6 +155,10 @@ export function memoryIssues(): MemoryIssues {
   const searchText = new Map<string, string>();
   let clock = NOW;
   let actor: Actor = ADA_ACTOR;
+  const hidden = new Set<string>();
+  const warnings: MemoryIssues['warnings'] = [];
+  let jitterQueue: string[] = [];
+  let maxKeyLength = 128;
 
   function team(key: string): IssueTeam {
     const id = randomUUID();
@@ -247,6 +259,21 @@ export function memoryIssues(): MemoryIssues {
       searchText.set(issueId, text);
       return Promise.resolve();
     },
+    neighbourKey(issueId) {
+      calls.push('neighbourKey');
+      const row = issues.get(issueId);
+      return Promise.resolve(row === undefined || hidden.has(issueId) ? undefined : row.sortOrder);
+    },
+    visibleKeyAbove(key, movedId) {
+      calls.push('visibleKeyAbove');
+      const keys = liveVisibleKeys(movedId).filter((k) => k > key);
+      return Promise.resolve(keys.sort().at(0));
+    },
+    visibleKeyBelow(key, movedId) {
+      calls.push('visibleKeyBelow');
+      const keys = liveVisibleKeys(movedId).filter((k) => k < key);
+      return Promise.resolve(keys.sort().at(-1));
+    },
     latestHistory(issueId) {
       calls.push('latestHistory');
       const rows = historyRows
@@ -280,6 +307,15 @@ export function memoryIssues(): MemoryIssues {
       });
     },
   };
+
+  function liveVisibleKeys(movedId: string): string[] {
+    return [...issues.values()]
+      .filter(
+        (i) =>
+          i.id !== movedId && i.archivedAt === null && i.deletedAt === null && !hidden.has(i.id),
+      )
+      .map((i) => i.sortOrder);
+  }
 
   /** Content and history rows (PLAN-011 S6), recorded in `writes` with their model. */
   function insertChild(model: 'IssueContent' | 'IssueHistory', values: Record<string, unknown>) {
@@ -368,6 +404,13 @@ export function memoryIssues(): MemoryIssues {
     },
     updateEach: () => Promise.reject(new Error('updateEach is not used here')),
     updateWhere(model, ids, patch, options) {
+      // Moves write `sortOrder` this way (SPEC-020 §4.3 item 5); applied so later reads see it.
+      if (model === 'Issue' && 'sortOrder' in patch && typeof patch['sortOrder'] === 'string') {
+        for (const id of ids) {
+          const row = issues.get(id);
+          if (row) issues.set(id, { ...row, sortOrder: patch['sortOrder'] });
+        }
+      }
       writes.push({
         action: 'updateWhere',
         ...(model === 'Issue' ? {} : { model }),
@@ -438,6 +481,17 @@ export function memoryIssues(): MemoryIssues {
     as(next) {
       actor = next;
     },
+    hidden,
+    warnings,
+    jitters(...values) {
+      jitterQueue = [...values];
+    },
+    get maxKeyLength() {
+      return maxKeyLength;
+    },
+    set maxKeyLength(value) {
+      maxKeyLength = value;
+    },
     calls,
     lockModes,
     writes,
@@ -492,6 +546,12 @@ export function memoryIssues(): MemoryIssues {
         emit: (event: DomainEvent) => void events.push(event),
         now: clock,
         actor,
+        order: {
+          jitter: () => jitterQueue.shift() ?? 'jjjj',
+          maxKeyLength,
+        },
+        warn: (fields: Record<string, unknown>, message: string) =>
+          void warnings.push({ fields, message }),
       };
     },
     status(t, name) {

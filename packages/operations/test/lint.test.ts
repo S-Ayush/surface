@@ -455,6 +455,39 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 ยง4 and ย
     expect(lenientRefProblems(ALL_OPERATIONS, LENIENT_REF_OPERATIONS)).toEqual([]);
   });
 
+  it('pins issue.update position.after and position.before as orAbsent in the real list', () => {
+    expect(LENIENT_REF_OPERATIONS).toEqual(
+      expect.arrayContaining([
+        { operation: 'issue.update', path: 'position.after', form: 'orAbsent' },
+        { operation: 'issue.update', path: 'position.before', form: 'orAbsent' },
+      ]),
+    );
+  });
+
+  it('cuts the default list to the operations passed in, unless it is the whole registry', () => {
+    // One operation with the default list: the entries of the others are not missing.
+    expect(lintOperations([teamUpdate])).toEqual([]);
+    const issueUpdate = ALL_OPERATIONS.find((op) => op.name === 'issue.update');
+    if (issueUpdate === undefined) throw new Error('issue.update is registered');
+    expect(lintOperations([issueUpdate])).toEqual([]);
+    // The whole registry without issue.update: its entries have no operation, and that is reported.
+    const without = ALL_OPERATIONS.filter((op) => op.name !== 'issue.update');
+    expect(lintOperations(without)).toEqual([]);
+    const missing = lintOperations(without, { wholeRegistry: true });
+    expect(missing.map((p) => p.rule)).toEqual([9, 9]);
+    expect(missing[0]?.message).toContain('no operation is called issue.update');
+  });
+
+  it('still fails a marker that is not in the list, with or without wholeRegistry', () => {
+    for (const wholeRegistry of [false, true]) {
+      const problems = lintOperations([position], { wholeRegistry });
+      // The unlisted markers fail either way; the whole list also reports entries with no operation.
+      const unlisted = problems.filter((p) => p.message.includes('not in LENIENT_REF_OPERATIONS'));
+      expect(unlisted).toHaveLength(2);
+      expect(problems.every((p) => p.rule === 9)).toBe(true);
+    }
+  });
+
   it('takes rule 9 problems through lintOperations with the list given in options', () => {
     expect(lintOperations([position], { lenient: both })).toEqual([]);
     expect(lintOperations([position], { lenient: [] }).map((p) => p.rule)).toEqual([9, 9]);

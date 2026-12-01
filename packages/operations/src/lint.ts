@@ -120,11 +120,23 @@ export interface LintOptions {
   readonly checked?: CheckedIds;
   /**
    * True when `operations` is the whole registry (`registry:lint`, the `ALL_OPERATIONS` test). Then
-   * every entry of `CHECKED_ID_OPERATIONS` must name an operation in the list. Otherwise (a test
-   * with a few operations) the default list is cut down to the operations passed in. A `checked`
-   * list a test passes is used as it is.
+   * every entry of `CHECKED_ID_OPERATIONS` must name an operation in the list, and rule 9's default
+   * `LENIENT_REF_OPERATIONS` is used whole. Otherwise (a test with a few operations) both default
+   * lists are cut down to the operations passed in. A `checked` or `lenient` list a test passes is
+   * used as it is.
    */
   readonly wholeRegistry?: boolean;
+}
+
+/** Rule 9's list for a lint run: the given one, the whole default, or the default cut to `operations`. */
+function lenientEntries(
+  operations: readonly AnyOperation[],
+  options: LintOptions,
+): readonly LenientRefEntry[] {
+  if (options.lenient !== undefined) return options.lenient;
+  if (options.wholeRegistry === true) return LENIENT_REF_OPERATIONS;
+  const names = new Set(operations.map((op) => String(op.name)));
+  return LENIENT_REF_OPERATIONS.filter((entry) => names.has(entry.operation));
 }
 
 /** Every problem with `operations`, in operation order, then rule order. */
@@ -158,7 +170,7 @@ export function lintOperations(
     listConventions(op, add);
     secretOutputSessionOnly(op, add);
   }
-  problems.push(...lenientRefProblems(operations, options.lenient ?? LENIENT_REF_OPERATIONS));
+  problems.push(...lenientRefProblems(operations, lenientEntries(operations, options)));
   problems.push(...checkedIdProblems(operations, checked));
   if (options.snapshot) problems.push(...breakingChanges(operations, options.snapshot));
   return problems.sort(
@@ -350,11 +362,14 @@ export interface LenientRefEntry {
 
 /**
  * Every place an operation may declare a lenient reference, pinned like `OPAQUE_ID_OPERATIONS`.
- * Empty until an operation uses one: S9 adds `issue.update` `position.after` and `position.before`
- * (`orAbsent`) with the `position` input, PLAN-022 adds its bulk entries. Adding an entry is a
+ * `issue.update` `position.after` and `position.before` (`orAbsent`, PLAN-020 S9) came with the
+ * `position` input; PLAN-022 adds its bulk entries. Adding an entry is a
  * reviewed decision, because a lenient reference changes what an invisible row answers.
  */
-export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [];
+export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
+  { operation: 'issue.update', path: 'position.after', form: 'orAbsent' },
+  { operation: 'issue.update', path: 'position.before', form: 'orAbsent' },
+];
 
 /**
  * Rule 9, both ways: every location of `operations` that carries `x-surface-ref-mode` has an entry

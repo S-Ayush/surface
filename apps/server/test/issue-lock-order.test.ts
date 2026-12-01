@@ -235,3 +235,25 @@ describe('the order lock of issue.create (PLAN-020 S5, SPEC-011 §4.8)', () => {
     expect(texts[firstRowLock]).toMatch(/from "teams".* for share$/);
   });
 });
+
+describe('the order lock of issue.update with position (PLAN-020 S9, SPEC-011 §4.8)', () => {
+  it('is taken first, before the status, label and issue row locks, when position is sent', async () => {
+    const texts = (
+      await runHandler('issue.update', 'live', {
+        issue: 'ENG-1',
+        status: 'Todo',
+        position: { after: 'ENG-2' },
+      })
+    ).map((s) => s.text);
+    expect(texts[0], texts.join('\n')).toMatch(/^SELECT pg_advisory_xact_lock_shared/);
+    const firstRowLock = texts.findIndex((t) =>
+      /\bfor (update|no key update|share|key share)$/.test(t),
+    );
+    expect(firstRowLock, texts.join('\n')).toBeGreaterThan(0);
+  });
+
+  it('is not taken by an edit without position', async () => {
+    const texts = (await runHandler('issue.update', 'live')).map((s) => s.text);
+    expect(texts.some((t) => t.includes('pg_advisory_xact_lock_shared'))).toBe(false);
+  });
+});

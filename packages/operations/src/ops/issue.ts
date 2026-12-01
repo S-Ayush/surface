@@ -35,6 +35,7 @@ import {
   lifecycleOf,
   mergeLabels,
   normalizeTitle,
+  orAbsent,
   parseLabelRef,
   sameDocJson,
   scopedTo,
@@ -504,7 +505,7 @@ export const issueUpdate = defineOperation({
   domain: 'issue',
   summary: 'Change an issue’s title, status, priority, assignee, labels or dates',
   description:
-    'Changes any of title, status, priority, assignee, estimate and dueDate (null clears assignee, estimate and dueDate), and adds or removes labels. Status and label names are those of the issue’s team. Adding a label of a single-choice group replaces the issue’s other label of it. Archived and deleted issues can’t be edited. A change to nothing writes nothing.',
+    'Changes title, status, priority, assignee, estimate, dueDate (null clears the last three) and labels. Status and label names are the issue’s team’s; a label of a single-choice group replaces the other one. position moves the issue in the manual order, after and/or before another issue; a neighbour that doesn’t exist or that you can’t see is ignored. Archived and deleted issues can’t be edited.',
   keywords: [
     'update issue',
     'change status',
@@ -512,6 +513,8 @@ export const issueUpdate = defineOperation({
     'set priority',
     'add label',
     'move to done',
+    'reorder issue',
+    'move issue to top',
   ],
   input: z.object({
     issue: IssueRef,
@@ -533,6 +536,17 @@ export const issueUpdate = defineOperation({
       .array(scopedTo(LabelRef, 'issue'))
       .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
       .optional(),
+    // SPEC-020 §4.3 item 2: neighbours that don't resolve are absent, never an error.
+    position: z
+      .object({
+        after: orAbsent(IssueRef).nullable().optional(),
+        before: orAbsent(IssueRef).nullable().optional(),
+      })
+      .refine(
+        (p) => (p.after ?? null) !== null || (p.before ?? null) !== null,
+        'Give an issue for after or before.',
+      )
+      .optional(),
   }),
   output: IssueOutputSchema,
   permission: (p) => p.any(),
@@ -540,6 +554,7 @@ export const issueUpdate = defineOperation({
   examples: [
     { issue: 'ENG-1', status: 'In Progress', assignee: 'me' },
     { issue: 'ENG-1', priority: 2, dueDate: '2026-12-01' },
+    { issue: 'ENG-2', position: { after: 'ENG-1' } },
   ],
   optimistic: (store, input) => {
     const issue = store.get('Issue', input.issue);

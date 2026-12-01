@@ -28,6 +28,7 @@ import {
   issueLabelProblem,
   issueLockModeOf,
   issueStatusProblem,
+  keyBetween,
   mergeLabels,
   normalizeTitle,
   sameDocJson,
@@ -114,6 +115,20 @@ export interface IssueAccess extends HistoryAccess {
   ): Promise<DocNodeJSON>;
   /** Writes the server-only `issue_search_text` row (§4.3), in the content's transaction. */
   setSearchText(issueId: string, text: string): Promise<void>;
+  /**
+   * The order key of a move's neighbour, or undefined when it is gone or the actor can't see it
+   * (their sync groups, then an API key's teams). Archived and deleted issues still answer (SPEC-020
+   * §4.3 item 2). A plain read: neighbours are never locked.
+   */
+  neighbourKey(issueId: string): Promise<string | undefined>;
+  /**
+   * The smallest key above `key` (byte order) among the live issues the actor can see, the moved
+   * issue left out; undefined when none (SPEC-020 §4.3 item 3). The same visibility as
+   * `neighbourKey`, so a private issue never moves the answer.
+   */
+  visibleKeyAbove(key: string, movedId: string): Promise<string | undefined>;
+  /** The largest key below `key`, the same way. */
+  visibleKeyBelow(key: string, movedId: string): Promise<string | undefined>;
 }
 
 /** What the rules need from the operation besides reads and writes. */
@@ -124,6 +139,10 @@ export interface IssueWriteContext {
   readonly now: Date;
   /** The operation's actor: who history entries name (§4.4). */
   readonly actor: Actor;
+  /** `ctx.order` of the executor (SPEC-020 §4.3 item 6): the jitter source and the key limit. */
+  readonly order: { readonly jitter: () => string; readonly maxKeyLength: number };
+  /** One `warn` line, with no issue ids or titles. */
+  readonly warn: (fields: Record<string, unknown>, message: string) => void;
 }
 
 function historyContext(ctx: IssueWriteContext): HistoryWriteContext {
@@ -373,6 +392,58 @@ export interface UpdateIssueInput {
   readonly dueDate?: string | null | undefined;
   readonly addLabelIds: readonly string[];
   readonly removeLabelIds: readonly string[];
+  /**
+   * The resolved neighbours of `position` (SPEC-020 §4.3). Undefined when the input had no
+   * `position`; an id is undefined when that neighbour didn't resolve (absent).
+   */
+  readonly position?:
+    { readonly afterId?: string | undefined; readonly beforeId?: string | undefined } | undefined;
+}
+
+/**
+ * `lo` and `hi` of SPEC-020 §4.3 item 3, or `[undefined, null]` when both neighbours are absent.
+ * Only live issues the actor can see count when a bound is looked up.
+ */
+async function bounds(
+  access: IssueAccess,
+  movedId: string,
+  afterKey: string | undefined,
+  beforeKey: string | undefined,
+): Promise<[string | null | undefined, string | null]> {
+  if (afterKey !== undefined) {
+    // `lo >= hi`: someone moved a neighbour meanwhile, so the issue goes directly after `after` (E4).
+    const hi =
+      beforeKey !== undefined && beforeKey > afterKey
+        ? beforeKey
+        : ((await access.visibleKeyAbove(afterKey, movedId)) ?? null);
+    return [afterKey, hi];
+  }
+  if (beforeKey !== undefined) {
+    return [(await access.visibleKeyBelow(beforeKey, movedId)) ?? null, beforeKey];
+  }
+  return [undefined, null];
+}
+
+/** The order key for a move, or undefined when both neighbours are absent (SPEC-020 §4.3 items 2-4). */
+async function placedKey(
+  ctx: IssueWriteContext,
+  movedId: string,
+  position: NonNullable<UpdateIssueInput['position']>,
+): Promise<string | undefined> {
+  const { access } = ctx;
+  // A neighbour that is gone or invisible reads exactly like an unknown id: both are undefined.
+  const afterKey =
+    position.afterId === undefined ? undefined : await access.neighbourKey(position.afterId);
+  const beforeKey =
+    position.beforeId === undefined ? undefined : await access.neighbourKey(position.beforeId);
+  const [lo, hi] = await bounds(access, movedId, afterKey, beforeKey);
+  if (lo === undefined) return undefined;
+  const key = keyBetween(lo, hi, ctx.order.jitter());
+  // S11 replaces this with the executor's re-space rerun (`RespaceNeeded`).
+  if (key.length > ctx.order.maxKeyLength) {
+    ctx.warn({ keyLength: key.length }, 'issue order keys over the limit');
+  }
+  return key;
 }
 
 /**
@@ -385,6 +456,8 @@ export async function updateIssue(
   input: UpdateIssueInput,
 ): Promise<{ readonly row: IssueRow; readonly changes: IssueChangeSet }> {
   const { access, repo, now } = ctx;
+  // SPEC-011 §4.8: the order lock, shared, comes before every row lock, and only a move takes it.
+  if (input.position !== undefined) await access.lockOrder();
   // Read before any lock: the team's key and estimate settings. A plain read takes no lock, so
   // nothing about the team is read under the issue lock (§4.8).
   const team = await access.readTeam(input.teamId);
@@ -399,6 +472,14 @@ export async function updateIssue(
   const issue = await access.lockIssue(input.issueId, issueLockModeOf('issue.update'));
   if (issue.teamId !== team.id) {
     throw new SurfaceError('CONFLICT', 'This issue moved to another team. Reload and try again.');
+  }
+  const { afterId, beforeId } = input.position ?? {};
+  // Compared after resolution, so `ENG-42` and its UUID are the same issue (SPEC-020 §4.3 item 1).
+  if (afterId === issue.id || beforeId === issue.id) {
+    throw invalid(
+      ['position', afterId === issue.id ? 'after' : 'before'],
+      "An issue can't be placed next to itself.",
+    );
   }
   if (status !== undefined) checkStatus(status, team, input.statusRef);
   const both = input.addLabelIds.findIndex((id) => input.removeLabelIds.includes(id));
@@ -428,8 +509,16 @@ export async function updateIssue(
     dueDate: input.dueDate === undefined ? issue.dueDate : input.dueDate,
   };
   const changes = issueChangeSet(issue, after);
-  // E12: nothing changes, so nothing is written, logged or emitted.
-  if (Object.keys(changes).length === 0) return { row: issue, changes };
+  // After the property checks (a refusal there writes nothing); undefined when both neighbours are
+  // absent, which ignores `position` and applies the rest (SPEC-020 §4.3 item 2).
+  const sortOrder =
+    input.position === undefined ? undefined : await placedKey(ctx, issue.id, input.position);
+  if (Object.keys(changes).length === 0) {
+    if (sortOrder === undefined) return { row: issue, changes };
+    // A position-only change: no history, no event, no `updatedAt` (§4.3 item 5, D10).
+    await repo.updateWhere('Issue', [issue.id], { sortOrder }, { touchUpdatedAt: false });
+    return { row: { ...issue, sortOrder }, changes };
+  }
   // E8: only an estimate this edit changes is checked against the scale.
   if (changes.estimate !== undefined) checkEstimate(team, after.estimate);
 
@@ -442,6 +531,7 @@ export async function updateIssue(
     ...(changes.labelIds && { labelIds: after.labelIds }),
     ...(changes.estimate && { estimate: after.estimate }),
     ...(changes.dueDate && { dueDate: after.dueDate }),
+    ...(sortOrder !== undefined && { sortOrder }),
   };
   if (status !== undefined && changes.statusId !== undefined) {
     const from = await access.statusCategory(issue.statusId);
