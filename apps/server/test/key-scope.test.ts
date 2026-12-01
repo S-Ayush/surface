@@ -239,6 +239,7 @@ describe('what a key may run (AC-24, property)', () => {
     'relation.delete',
     'attachment.delete',
     'comment.delete',
+    'issue.bulkDelete',
     'issue.delete',
     'issue.purge',
     'label.delete',

@@ -253,9 +253,10 @@ describe('issue.bulkRestore (§4.2, SPEC-015 §4.2)', () => {
         get(target, prop, receiver) {
           const value: unknown = Reflect.get(target, prop, receiver);
           if (typeof value !== 'function' || typeof prop !== 'string') return value;
-          return (...args: unknown[]) => {
+          return (...args: unknown[]): unknown => {
             log.push(`repo.${prop}`);
-            return Reflect.apply(value, target, args);
+            const result: unknown = Reflect.apply(value, target, args);
+            return result;
           };
         },
       }),
