@@ -299,6 +299,41 @@ describe('refPlan: unions with a reference (the proof rule)', () => {
     }
   });
 
+  it('refuses a branch that is not a schema object (JSON Schema true or false) or has a keyword it does not know', () => {
+    const hand = (branch: unknown) => ({
+      type: 'object',
+      properties: {
+        pick: {
+          anyOf: [
+            branch,
+            {
+              type: 'object',
+              properties: { team: { type: 'string', 'x-surface-ref': 'TeamRef' } },
+            },
+          ],
+        },
+      },
+    });
+    for (const branch of [
+      true,
+      false,
+      { type: 'string', not: { const: 'x' } },
+      { type: 'object', propertyNames: { pattern: '^a' } },
+      { type: 'object', unevaluatedProperties: {} },
+      { type: 'string', if: { const: 'x' } },
+    ]) {
+      expect(() => buildPlan('debug.refs', hand(branch) as never), JSON.stringify(branch)).toThrow(
+        RefPlanError,
+      );
+    }
+    // The safe shapes still pass, so the refusals above are about the branch.
+    for (const branch of [{ type: 'string', enum: ['a', 'b'] }, { type: 'null' }]) {
+      expect(buildPlan('debug.refs', hand(branch) as never).map((l) => l.key)).toEqual([
+        'pick.team',
+      ]);
+    }
+  });
+
   it('refuses branches that share a name at any depth when a reference is under it', () => {
     refused(z.union([z.object({ team: TeamRef }), z.object({ team: z.string() })]));
     refused(

@@ -162,14 +162,43 @@ function collect(
     // reference in any branch is left alone, as on `main`.
     const branches = inner.anyOf ?? inner.oneOf;
     if (Array.isArray(branches) && branches.some(hasReference)) {
-      const all = branches.filter(isSchema);
-      assertProvablySafeUnion(all, here, opName);
-      const objects = all.filter((b) => b.type === 'object');
+      // Every branch, schema or not: JSON Schema `true` accepts anything and `false` nothing, and
+      // neither is a shape the planner can prove, so a branch that isn't a schema object is refused.
+      assertProvablySafeUnion(branches, here, opName);
+      const objects = branches.filter(isSchema).filter((b) => b.type === 'object');
       assertNoSharedReference(objects, here, opName);
       for (const branch of objects) collect(branch, here, out, consumed, opName);
     }
   }
 }
+
+/** Keywords a safe branch may carry: its shape, and annotations or checks on a simple value. */
+const SAFE_KEYWORDS: ReadonlySet<string> = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'const',
+  'format',
+  'pattern',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minItems',
+  'maxItems',
+  'uniqueItems',
+  'description',
+  'title',
+  'default',
+  'examples',
+  'deprecated',
+]);
 
 const hasReference = (node: unknown): boolean =>
   JSON.stringify(node)?.includes(`"${SURFACE_REF_KEY}"`) === true;
@@ -193,13 +222,9 @@ const isSimpleValue = (value: unknown): boolean =>
  * (nested objects sit under their own field name, which the shared-name check covers).
  */
 function isProvablySafe(branch: JsonSchema): boolean {
-  if (
-    branch.$ref !== undefined ||
-    branch.allOf !== undefined ||
-    branch.anyOf !== undefined ||
-    branch.oneOf !== undefined ||
-    branch.not !== undefined
-  ) {
+  // An allow-list: a keyword the planner doesn't know (`not`, `$ref`, `allOf`, `anyOf`, `if`,
+  // `propertyNames`, `patternProperties`, `unevaluatedProperties`, ...) refuses the branch.
+  if (!Object.keys(branch).every((key) => SAFE_KEYWORDS.has(key) || key.startsWith('x-surface'))) {
     return false;
   }
   if (branch.type === 'object') {
@@ -221,8 +246,8 @@ function isProvablySafe(branch: JsonSchema): boolean {
   return branch.const === undefined || isSimpleValue(branch.const);
 }
 
-function assertProvablySafeUnion(branches: JsonSchema[], at: string[], opName: string): void {
-  if (branches.every(isProvablySafe)) return;
+function assertProvablySafeUnion(branches: readonly unknown[], at: string[], opName: string): void {
+  if (branches.every((b) => isSchema(b) && isProvablySafe(b))) return;
   throw new RefPlanError(
     `${opName}: ${at.join('.')} is a union with a reference in one branch, and another branch can't be proved to leave that reference's path empty. Allow only simple values (strings, numbers, booleans, null, arrays, enums of those) and plain objects with no extra keys.`,
   );
