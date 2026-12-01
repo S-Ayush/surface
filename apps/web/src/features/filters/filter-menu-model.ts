@@ -68,6 +68,9 @@ export function quickFilters(query: string, ctx: MenuContext, limit = 12): MenuI
   if (needle === '') return [];
   const multiTeam = ctx.teamIds.length > 1;
   const items: MenuItem[] = [];
+  // Two quick filters with one name: the same chip is listed once; different chips (two labels
+  // called "Bug" in two groups) say how they differ, so the names never repeat.
+  const named = new Map<string, string>();
   for (const property of QUICK_PROPERTIES) {
     if (property === 'team' && !multiTeam) continue;
     const choices = choicesFor(property, ctx.lookups, ctx.teamIds);
@@ -75,12 +78,16 @@ export function quickFilters(query: string, ctx: MenuContext, limit = 12): MenuI
       if (!matches(choice.label, needle) && !matches(choice.keywords ?? '', needle)) continue;
       const chip = chipFromChoices(property, [choice], choices);
       if (chip === undefined) continue;
-      items.push({
-        kind: 'quick',
-        id: `quick:${choice.id}:${property}`,
-        label: quickLabel(property, choice),
-        chip,
-      });
+      const base = quickLabel(property, choice);
+      const chipKey = JSON.stringify(chip);
+      const earlier = named.get(base);
+      if (earlier === chipKey) continue;
+      let label = base;
+      if (earlier !== undefined) {
+        label = `${base} (${choice.group ?? String(items.length + 1)})`;
+      }
+      named.set(label, chipKey);
+      items.push({ kind: 'quick', id: `quick:${choice.id}:${property}`, label, chip });
       if (items.length >= limit) return items;
     }
   }

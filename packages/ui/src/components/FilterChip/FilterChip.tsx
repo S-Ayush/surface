@@ -15,6 +15,9 @@ export type FilterChipProps = Common &
   (
     | {
         variant?: 'values';
+        summary?: never;
+        onOpen?: never;
+        message?: never;
         /** The property's name ("Assignee"). Plain text: clicking it does nothing (§3.2 item 5). */
         property: string;
         /** The operator in Linear's words ("is", "is either of", "is not", "before"). */
@@ -29,6 +32,13 @@ export type FilterChipProps = Common &
       }
     | {
         variant: 'advanced';
+        property?: never;
+        operator?: never;
+        values?: never;
+        valuesIcon?: never;
+        onOperatorClick?: never;
+        onValuesClick?: never;
+        message?: never;
         /** "Any of 3 conditions". The chip is one button that opens the builder (§7.4). */
         summary: string;
         onOpen: () => void;
@@ -36,6 +46,14 @@ export type FilterChipProps = Common &
     | {
         /** `resolveFilter` refused the filter: "This filter can't be read. Remove it." */
         variant: 'error';
+        property?: never;
+        operator?: never;
+        values?: never;
+        valuesIcon?: never;
+        onOperatorClick?: never;
+        onValuesClick?: never;
+        summary?: never;
+        onOpen?: never;
         message: string;
       }
   );
@@ -47,8 +65,24 @@ export type FilterChipProps = Common &
  * remove; the error chip shows its message with an icon, never colour alone.
  */
 export function FilterChip(props: FilterChipProps) {
-  const { name, onRemove, readOnly = false, className, ...rest } = props;
-  const { ref, ...domProps } = pickDomProps(rest);
+  const {
+    name,
+    onRemove,
+    readOnly = false,
+    className,
+    ref,
+    variant,
+    property,
+    operator,
+    values,
+    valuesIcon,
+    onOperatorClick,
+    onValuesClick,
+    summary,
+    onOpen,
+    message,
+    ...domProps
+  } = props;
   const remove = (
     <button
       type="button"
@@ -62,29 +96,28 @@ export function FilterChip(props: FilterChipProps) {
   );
 
   let body: ReactNode;
-  if (props.variant === 'advanced') {
+  if (variant === 'advanced') {
     body = readOnly ? (
-      <span className={cx(styles.part, styles.text)}>Advanced filter · {props.summary}</span>
+      <span className={cx(styles.part, styles.text)}>Advanced filter · {summary}</span>
     ) : (
       <button
         type="button"
         className={cx(styles.part, styles.text)}
         data-filter-part=""
-        aria-label={`Advanced filter: ${props.summary}, edit`}
-        onClick={props.onOpen}
+        aria-label={`Advanced filter: ${summary}, edit`}
+        onClick={onOpen}
       >
-        <span aria-hidden="true">Advanced filter · {props.summary}</span>
+        <span aria-hidden="true">Advanced filter · {summary}</span>
       </button>
     );
-  } else if (props.variant === 'error') {
+  } else if (variant === 'error') {
     body = (
       <span className={cx(styles.part, styles.text, styles.error)}>
         <CircleAlert aria-hidden="true" />
-        <span>{props.message}</span>
+        <span>{message}</span>
       </span>
     );
   } else {
-    const { property, operator, values, valuesIcon, onOperatorClick, onValuesClick } = props;
     body = (
       <>
         <span className={cx(styles.part, styles.property)}>{property}</span>
@@ -133,33 +166,12 @@ export function FilterChip(props: FilterChipProps) {
     <div
       ref={ref}
       role="group"
-      aria-label={props.variant === 'error' ? `${name}, unreadable` : name}
-      className={cx(styles.root, props.variant === 'error' && styles.errorRoot, className)}
+      aria-label={variant === 'error' ? `${name}, unreadable` : name}
+      className={cx(styles.root, variant === 'error' && styles.errorRoot, className)}
       {...domProps}
     >
       {body}
       {remove}
     </div>
   );
-}
-
-/** The `div` attributes of the props: everything except the variant-specific members. */
-function pickDomProps(rest: object): ComponentPropsWithRef<'div'> {
-  const own = new Set([
-    'variant',
-    'property',
-    'operator',
-    'values',
-    'valuesIcon',
-    'onOperatorClick',
-    'onValuesClick',
-    'summary',
-    'onOpen',
-    'message',
-  ]);
-  const picked: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(rest)) {
-    if (!own.has(key)) picked[key] = value;
-  }
-  return picked;
 }

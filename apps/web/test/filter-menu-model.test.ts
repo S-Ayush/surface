@@ -168,3 +168,20 @@ describe('each choice produces its table Filter, and filterIssues matches it (AC
     });
   });
 });
+
+describe('quick filters with one name', () => {
+  it('never list the same name twice, whatever the query', () => {
+    for (const ctx of [single, multi]) {
+      for (const query of ['bug', 'a', 'e', 'o', 'in', 'todo', 'ada', 'high']) {
+        const labels = quickFilters(query, ctx, 100).map((item) => item.label);
+        expect(new Set(labels).size, `${query}: ${labels.join(' | ')}`).toBe(labels.length);
+      }
+    }
+  });
+
+  it('list a name once when the choices build the same chip', () => {
+    const items = quickFilters('bug', multi, 100).filter((i) => i.label.startsWith('Labels'));
+    const chips = items.map((i) => JSON.stringify(i.kind === 'quick' ? i.chip : null));
+    expect(new Set(chips).size).toBe(chips.length);
+  });
+});

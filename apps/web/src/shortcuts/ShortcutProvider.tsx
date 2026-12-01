@@ -129,7 +129,7 @@ export function useCommandRegistry(): CommandRegistry {
 
 /**
  * Activates a page scope (shortcuts.md §2: `inbox`, `triage`, `issue-page`) while the page is
- * mounted. Component scopes (`list`, `issue`, `comment`, `settings-row`, `editor`) are not set
+ * mounted. Component scopes (`list`, `issue`, `comment`, `settings-row`, `editor`, `filter-bar`) are not set
  * here: the focused element carries `data-shortcut-scope`, which the engine reads.
  */
 export function usePageScope(scope: Scope): void {

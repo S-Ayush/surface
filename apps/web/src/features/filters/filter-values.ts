@@ -99,6 +99,8 @@ export interface Choice {
   readonly keywords?: string;
 }
 
+const allTeamIds = (lookups: FilterLookups): string[] => lookups.teams.map((team) => team.id);
+
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Teams a view may name. A team list passes its own team; a multi-team view its candidates. */
@@ -203,6 +205,26 @@ export function labelChoices(lookups: FilterLookups, teamIds: readonly string[])
   ];
 }
 
+/**
+ * What a number is called across the teams in scope. SPEC-021 §3.2 item 4 says only "the view's
+ * scale values", so when two teams' scales name one number differently (2 is "S" on a T-shirt
+ * scale and "2" on Fibonacci) the choice and the chip use the plain number: it is true for every
+ * team (PLAN-021 S13 choice). One name when every scale that has the number agrees.
+ */
+export function estimateName(
+  lookups: FilterLookups,
+  teamIds: readonly string[],
+  value: number,
+): string {
+  const names = new Set(
+    teamsIn(lookups, teamIds)
+      .filter((team) => estimateValues(team.estimate).includes(value))
+      .map((team) => formatEstimate(team.estimate, value)),
+  );
+  const [only] = names;
+  return names.size === 1 && only !== undefined ? only : String(value);
+}
+
 /** "No estimate" and the scale values of the teams, once each. */
 export function estimateChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
   const seen = new Set<number>();
@@ -213,7 +235,7 @@ export function estimateChoices(lookups: FilterLookups, teamIds: readonly string
       seen.add(value);
       choices.push({
         id: `estimate:${String(value)}`,
-        label: formatEstimate(team.estimate, value),
+        label: estimateName(lookups, teamIds, value),
         values: [value],
       });
     }
@@ -425,6 +447,7 @@ function nameOfValue(
   property: FilterProperty,
   value: ChipValue,
   lookups: FilterLookups,
+  teamIds: readonly string[],
 ): string | undefined {
   switch (property) {
     case 'status':
@@ -439,8 +462,7 @@ function nameOfValue(
       return lookups.labels.find((l) => l.id === value)?.name;
     case 'estimate': {
       if (typeof value !== 'number') return undefined;
-      const config = lookups.teams[0]?.estimate;
-      return config === undefined ? String(value) : formatEstimate(config, value);
+      return estimateName(lookups, teamIds, value);
     }
     case 'team':
       return lookups.teams.find((t) => t.id === value)?.key;
@@ -457,7 +479,11 @@ function nameOfValue(
 }
 
 /** The pieces of a chip's text, in Linear's words (§3.2 item 5). */
-export function chipText(chip: Chip, lookups: FilterLookups): ChipText {
+export function chipText(
+  chip: Chip,
+  lookups: FilterLookups,
+  teamIds: readonly string[] = allTeamIds(lookups),
+): ChipText {
   const done = (
     property: string,
     operator: string,
@@ -481,11 +507,11 @@ export function chipText(chip: Chip, lookups: FilterLookups): ChipText {
     case 'advanced':
       return done('Advanced filter', '', 'filter', false);
     case 'all': {
-      const { text, unknown } = namesOf('labels', chip.values, lookups);
+      const { text, unknown } = namesOf('labels', chip.values, lookups, teamIds);
       return done('Labels', 'includes all of', text, unknown);
     }
     case 'values': {
-      const { text, unknown } = namesOf(chip.field, chip.values, lookups, chip.noValue);
+      const { text, unknown } = namesOf(chip.field, chip.values, lookups, teamIds, chip.noValue);
       const count = chip.values.length + (chip.noValue ? 1 : 0);
       return done(
         PROPERTY_NAMES[chip.field],
@@ -501,13 +527,14 @@ function namesOf(
   property: FilterProperty,
   values: readonly ChipValue[],
   lookups: FilterLookups,
+  teamIds: readonly string[],
   noValue = false,
 ): { text: string; unknown: boolean } {
   const names: string[] = [];
   let unknown = false;
   if (noValue) names.push(`No ${NO_VALUE[property] ?? 'value'}`);
   for (const value of values) {
-    const found = nameOfValue(property, value, lookups);
+    const found = nameOfValue(property, value, lookups, teamIds);
     const name = found ?? UNKNOWN[property];
     if (found === undefined) unknown = true;
     if (!names.includes(name)) names.push(name);

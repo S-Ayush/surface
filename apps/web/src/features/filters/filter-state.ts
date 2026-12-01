@@ -115,8 +115,8 @@ export function focusAfterRemove(index: number, before: number): FocusIntent {
   return { kind: 'chip', index: Math.min(index, remaining - 1) };
 }
 
-export const chipName = (chip: Chip, lookups: FilterLookups): string =>
-  chipText(chip, lookups).name;
+export const chipName = (chip: Chip, lookups: FilterLookups, teamIds: readonly string[]): string =>
+  chipText(chip, lookups, teamIds).name;
 
 /** "12 issues", "1 issue", "No issues" for a count announcement. */
 export function issueCountText(count: number): string {
@@ -150,10 +150,19 @@ const deviceZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZon
 export interface FilterBarOptions {
   /** The page's built-in filter (Active, Backlog, a label page): never a chip. */
   readonly builtIn?: Filter | undefined;
-  /** A custom view's saved filter (PLAN-021 S16, S18); the bar starts with its chips. */
+  /**
+   * A custom view's saved filter (PLAN-021 S16, S18); the bar starts with its chips. It is read
+   * once, when the hook first renders: S14, S16 and S18 give the page a `key` that changes with
+   * the view, so another view mounts a fresh bar. What happens when the saved view changes while
+   * its page is open (someone edits it) is SPEC-021 E4: the page updates from the delta, and the
+   * user's unsaved URL filter stays with Clear and Save ▾. S16 and S18 build that (the saved part
+   * follows `saved`, the chips the user added stay); S13's team page has no saved view.
+   */
   readonly saved?: Filter | undefined;
   readonly me: string | null;
   readonly lookups: FilterLookups;
+  /** The teams the page shows: estimate names follow their scales (SPEC-021 §3.2 item 4). */
+  readonly teamIds: readonly string[];
 }
 
 export interface FilterBarState {
@@ -179,7 +188,7 @@ export interface FilterBarState {
 }
 
 export function useFilterBar(options: FilterBarOptions): FilterBarState {
-  const { builtIn, saved, me, lookups } = options;
+  const { builtIn, saved, me, lookups, teamIds } = options;
   const [chips, setChipList] = useState<readonly Chip[]>(() => settleChips(chipsFromFilter(saved)));
   const [now, setNow] = useState(() => Date.now());
   const [change, setChange] = useState<FilterChange | undefined>(undefined);
@@ -202,9 +211,9 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
     (chip: Chip | undefined) => {
       if (chip === undefined || !isFinished(chip)) return;
       commit(addChip(chips, chip));
-      setChange({ kind: 'added', name: chipName(chip, lookups) });
+      setChange({ kind: 'added', name: chipName(chip, lookups, teamIds) });
     },
-    [chips, commit, lookups],
+    [chips, commit, lookups, teamIds],
   );
 
   const remove = useCallback(
@@ -212,10 +221,10 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
       const held = chips[index];
       if (held === undefined) return;
       commit(removeChip(chips, index));
-      setChange({ kind: 'removed', name: chipName(held, lookups) });
+      setChange({ kind: 'removed', name: chipName(held, lookups, teamIds) });
       setFocus(focusAfterRemove(index, chips.length));
     },
-    [chips, commit, lookups],
+    [chips, commit, lookups, teamIds],
   );
 
   const replace = useCallback(
@@ -225,9 +234,9 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
         return;
       }
       commit(replaceChip(chips, index, chip));
-      setChange({ kind: 'changed', name: chipName(chip, lookups) });
+      setChange({ kind: 'changed', name: chipName(chip, lookups, teamIds) });
     },
-    [chips, commit, lookups, remove],
+    [chips, commit, lookups, teamIds, remove],
   );
 
   const removeAll = useCallback(() => {

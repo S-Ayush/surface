@@ -24,7 +24,15 @@ import type { ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
 import { useIssueRows } from './useIssueRows.js';
 
+// A `key` per team, so another team starts with an empty bar and a fresh clock: the chips hold ids
+// of one team's statuses and labels, and the old team's filter must never touch the new list, not
+// even for one frame (PLAN-021 S13). Nothing is set during render. The key is the route's team
+// key, not the id, so a team that disappears still reaches the "lost" path below (SPEC-005 E5).
 export function IssueListPage({ teamKey }: { teamKey: string }) {
+  return <TeamIssueList key={teamKey} teamKey={teamKey} />;
+}
+
+function TeamIssueList({ teamKey }: { teamKey: string }) {
   const app = useApp();
   const navigate = useNavigate();
   const team = useObserved(
@@ -50,17 +58,11 @@ export function IssueListPage({ teamKey }: { teamKey: string }) {
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team?.id ?? '' }), [team?.id]);
   // PLAN-021 S13: the filter bar. With no chip the passes are `undefined` and the list is the M1 list.
   const lookups = useFilterLookups();
-  const filterBar = useFilterBar({ me: app.session?.userId ?? null, lookups });
-  // Chips hold ids of one team's statuses and labels: another team starts with an empty bar.
-  const [barTeam, setBarTeam] = useState(team?.id);
-  if (barTeam !== team?.id) {
-    setBarTeam(team?.id);
-    filterBar.setChips([]);
-  }
+  const teamIds = useMemo(() => (team === null ? [] : [team.id]), [team]);
+  const filterBar = useFilterBar({ me: app.session?.userId ?? null, lookups, teamIds });
   const rows = useIssueRows(scope, 'active', filterBar.passes);
   const load = useTeamLoadState(team?.id ?? '');
   const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
-  const teamIds = useMemo(() => (team === null ? [] : [team.id]), [team]);
   const filter = useFilterControls({
     bar: filterBar,
     lookups,

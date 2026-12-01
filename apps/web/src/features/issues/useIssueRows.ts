@@ -53,7 +53,11 @@ export function useIssueRows(
     let kept = all;
     if (passes !== undefined) {
       const statusCategory = new Map(lookups.statuses.map((s) => [s.id, s.category]));
-      const outcome = applyFilterPasses(all, passes, (id) => statusCategory.get(id));
+      // Only this page's issues are evaluated: a row is kept or dropped by itself, so narrowing to
+      // the team first gives the same rows as `buildGroups` selecting them afterwards (the filter is
+      // still resolved once per pass, so an unreadable one is an error whatever the rows).
+      const scoped = scope.kind === 'team' ? all.filter((i) => i.teamId === scope.teamId) : all;
+      const outcome = applyFilterPasses(scoped, passes, (id) => statusCategory.get(id));
       if (!outcome.ok) return { ready: true, groups: [], filterError: true };
       kept = outcome.rows;
     }

@@ -25,7 +25,7 @@ import { announce } from '../issues/announcer.js';
 import {
   PART_SELECTOR,
   chipIndexOf,
-  focusChip,
+  placeFocus,
   focusIsInBar,
   moveFocus,
   type Move,
@@ -151,15 +151,13 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
   const { change, focus: intent, settled } = bar;
   useEffect(() => {
     if (change === undefined && intent === undefined) return;
-    const active = document.activeElement;
-    const adrift = active === null || active === document.body || !active.isConnected;
-    const inside = active instanceof HTMLElement && barRef.current?.contains(active) === true;
-    if (intent !== undefined && (adrift || inside)) {
-      const placed =
-        intent.kind === 'chip' &&
-        barRef.current !== null &&
-        focusChip(barRef.current, intent.index);
-      if (!placed) buttonRef.current?.focus();
+    if (intent !== undefined) {
+      placeFocus(barRef.current, buttonRef.current, intent, false);
+      // The closing menu hands focus back from a microtask (`LayerMarker`), to its old target or
+      // `<main>` when that is gone: look again once it has, and take focus only if it is adrift.
+      queueMicrotask(() => {
+        placeFocus(barRef.current, buttonRef.current, intent, true);
+      });
     }
     if (change !== undefined) announce(announcementFor(change, count));
     settled();
@@ -266,7 +264,7 @@ interface ChipViewProps {
 
 function ChipView(props: ChipViewProps) {
   const { chip, index, lookups, unreadable, readOnly, editing, ctx } = props;
-  const text = chipText(chip, lookups);
+  const text = chipText(chip, lookups, ctx.teamIds);
   const property = propertyOf(chip);
   if (unreadable) {
     return (

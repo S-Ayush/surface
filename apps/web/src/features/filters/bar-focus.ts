@@ -61,3 +61,34 @@ export function focusChip(bar: HTMLElement, index: number): boolean {
   target?.focus();
   return target !== undefined;
 }
+
+/**
+ * Focus is not on anything the user chose: nowhere (`body`), on an element that left the page, on
+ * `<main>` (the overlay layer's fallback when its return target is gone, `layer.tsx` `usableTarget`)
+ * or inside an overlay that is closing. A removal that closes the chip's own menu lands here, so
+ * the bar then places focus itself. A click elsewhere puts focus on a real element, which stays.
+ */
+export function focusIsAdrift(active: Element | null): boolean {
+  return (
+    active === null ||
+    active === document.body ||
+    !active.isConnected ||
+    active.tagName === 'MAIN' ||
+    active.closest('[data-state="closed"]') !== null
+  );
+}
+
+/** Puts focus where `intent` says, if it is still adrift or already in the bar. */
+export function placeFocus(
+  bar: HTMLElement | null,
+  button: HTMLElement | null,
+  intent: { readonly kind: 'chip'; readonly index: number } | { readonly kind: 'button' },
+  onlyIfAdrift: boolean,
+): void {
+  const active = document.activeElement;
+  const adrift = focusIsAdrift(active);
+  const inside = active instanceof HTMLElement && bar?.contains(active) === true;
+  if (!adrift && (onlyIfAdrift || !inside)) return;
+  const placed = intent.kind === 'chip' && bar !== null && focusChip(bar, intent.index);
+  if (!placed) button?.focus();
+}
