@@ -36,17 +36,19 @@ export class FakeLocks {
   readonly #gates = new Map<string, Promise<void>>();
 
   /**
-   * Make every release of tab `tab` that starts from now on take time, as a real browser's does:
-   * the lock stays held (and blocks the next request) until the returned function opens the gate.
-   * Nothing changes for a test that never calls it.
+   * Make every release of tab `tab`'s lock `name` that starts from now on take time, as a real
+   * browser's does: the lock stays held (and blocks the next request) until the returned function
+   * opens the gate. An aborted request still waiting rejects late in the same way. Other locks and
+   * tabs, and a test that never calls it, are unchanged: with no gate nothing is awaited.
    */
-  delayReleases(tab: string): () => void {
+  delayReleases(tab: string, name: string): () => void {
+    const key = `${tab}|${name}`;
     let open: () => void = () => undefined;
     this.#gates.set(
-      tab,
+      key,
       new Promise<void>((resolve) => {
         open = () => {
-          this.#gates.delete(tab);
+          this.#gates.delete(key);
           resolve();
         };
       }),
@@ -110,15 +112,17 @@ export class FakeLocks {
         const held: Held = { name, mode: options.mode, tab };
         this.held.push(held);
         callback({ name, mode: options.mode }).then(
-          async (value) => {
-            await this.#gates.get(tab);
-            this.#release(held);
-            resolve(value);
+          (value) => {
+            this.#afterGate(tab, name, () => {
+              this.#release(held);
+              resolve(value);
+            });
           },
-          async (error: unknown) => {
-            await this.#gates.get(tab);
-            this.#release(held);
-            reject(error instanceof Error ? error : new Error(String(error)));
+          (error: unknown) => {
+            this.#afterGate(tab, name, () => {
+              this.#release(held);
+              reject(error instanceof Error ? error : new Error(String(error)));
+            });
           },
         );
       };
@@ -138,10 +142,17 @@ export class FakeLocks {
           const at = this.#waiting.indexOf(waiting);
           if (at < 0) return;
           this.#waiting.splice(at, 1);
-          reject(aborted());
+          this.#afterGate(tab, name, () => reject(aborted()));
         });
       }
     });
+  }
+
+  /** Run `then` now, or once the gate of this tab's lock `name` opens (no extra turn without one). */
+  #afterGate(tab: string, name: string, then: () => void): void {
+    const gate = this.#gates.get(`${tab}|${name}`);
+    if (gate === undefined) then();
+    else void gate.then(then);
   }
 
   #grantable(name: string, mode: LockMode): boolean {

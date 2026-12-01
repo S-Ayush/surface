@@ -118,9 +118,8 @@ export class TeamSubscriptions {
   /** Teams whose shared team lock this tab holds (or doesn't need: no locks). */
   readonly #held: ObservableSet<string> = observable.set();
   readonly #holds = new Map<string, () => Promise<void>>();
-  readonly #holding = new Set<string>();
-  /** Settles when the request in `#holding` for a team has let go or stored its lock. */
-  readonly #holdSettled = new Map<string, Promise<void>>();
+  /** The request for a team's lock, or the release of one, in flight; ends when it is stored or let go. */
+  readonly #holding = new Map<string, Promise<void>>();
   /** Teams the current connection follows (acked, not unsubscribed). */
   readonly #accepted: ObservableSet<string> = observable.set();
   /** Rows complete through this tab's applied id, and kept live. */
@@ -474,36 +473,35 @@ export class TeamSubscriptions {
     if (!followed) this.#remove([team]);
   }
 
+  /**
+   * Hold the team's shared lock. At most one request or release per team is in flight, kept in
+   * `#holding` until the lock is stored or fully let go; a caller that finds one waits for it
+   * and then checks everything again (store open, team wanted, not held yet), so the first to
+   * continue makes its own request in the current lifetime and the rest wait for that one. A
+   * lock granted to a team no longer wanted, or to a store that closed, is let go before the
+   * entry ends: nobody reads the team's stored cursors or follows it while another tab could
+   * still take it (E36). A closed store never asks.
+   */
   async #hold(team: string): Promise<void> {
-    if (this.#held.has(team) || this.#holding.has(team)) return;
+    for (;;) {
+      if (this.#held.has(team)) return;
+      const pending = this.#holding.get(team);
+      if (pending === undefined) break;
+      await pending;
+    }
+    if (this.#closed.get() || !this.wanted.has(team)) return;
     const locks = this.#host.locks();
     if (locks === undefined) {
       runInAction(() => this.#held.add(team));
       return;
     }
-    this.#holding.add(team);
-    try {
-      // One request at a time per team, so `#holding` names it. A lock granted for a team
-      // that is no longer wanted (or to a store that closed) is let go first; if the team is
-      // wanted again by the time that ends, or the store started again, the request is made
-      // anew in the current lifetime: `prepare()` and `#follow` skipped the team meanwhile
-      // because this call was in `#holding`. A closed store never asks again (E36).
-      while (await this.#holdOnce(team, locks)) {
-        // Asked again.
-      }
-    } finally {
-      this.#holding.delete(team);
-    }
-  }
-
-  /** One request for the team's shared lock; `true` when it must be made again. */
-  async #holdOnce(team: string, locks: ReplicaLocks): Promise<boolean> {
-    const lifetime = this.#lifetime;
-    let settle: () => void = () => undefined;
-    const settled = new Promise<void>((resolve) => {
-      settle = resolve;
+    // No await since the check above: this entry is the only one for the team.
+    let end: () => void = () => undefined;
+    const entry = new Promise<void>((resolve) => {
+      end = resolve;
     });
-    this.#holdSettled.set(team, settled);
+    this.#holding.set(team, entry);
+    const lifetime = this.#lifetime;
     try {
       const release = await holdShared(
         locks,
@@ -513,22 +511,20 @@ export class TeamSubscriptions {
       if (lifetime === this.#lifetime && this.wanted.has(team)) {
         this.#holds.set(team, release);
         runInAction(() => this.#held.add(team));
-        return false;
+      } else {
+        await release();
       }
-      await release();
-      return !this.#closed.get() && this.wanted.has(team);
     } catch {
       // No lock (the store closed meanwhile): the team waits for the next start.
-      return false;
     } finally {
-      if (this.#holdSettled.get(team) === settled) this.#holdSettled.delete(team);
-      settle();
+      if (this.#holding.get(team) === entry) this.#holding.delete(team);
+      end();
     }
   }
 
   /**
-   * Let go of the team's shared lock; resolves once it is released. A request for the lock still
-   * in flight is waited for: it lets go itself when it finds the team unwanted, and the removal
+   * Let go of the team's shared lock; resolves once it is released. A request or release for the
+   * lock still in flight is waited for: it lets go itself when it finds the team unwanted, and the removal
    * that follows must not find this tab's own hold (it would be put off to a touch that may
    * never come).
    */
@@ -536,7 +532,7 @@ export class TeamSubscriptions {
     const release = this.#holds.get(team);
     this.#holds.delete(team);
     runInAction(() => this.#held.delete(team));
-    return Promise.all([release?.(), this.#holdSettled.get(team)]).then(() => undefined);
+    return Promise.all([release?.(), this.#holding.get(team)]).then(() => undefined);
   }
 
   // ---------------------------------------------------------------------------

@@ -183,24 +183,37 @@ describe('a team dropped and opened again while its lock request still waits', (
 // and the team is still being requested: whatever happens to the team meanwhile must end with
 // exactly the locks the store wants (PLAN-021 S11a, E36).
 describe('a team whose lock was granted after it was dropped, while its release is still running', () => {
+  // Every gate and every lock of the other tab is let go after each test, so a failure cannot
+  // leave a request that never ends for the cleanup to wait on.
+  const cleanups: (() => void)[] = [];
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+  });
+  /** Tab `x` takes `name` exclusively, now or queued; the returned function lets it go. */
+  function lockElsewhere(locks: FakeLocks, name: string): () => void {
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    void locks.forTab('x').request(name, { mode: 'exclusive' }, () => held);
+    cleanups.push(letGo);
+    return letGo;
+  }
   async function setup() {
     const hub = world();
     const workspaceId = uniqueName('ws');
     const locks = new FakeLocks();
     const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 1 }));
     await openSquad(a, 3);
-    let letGo: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
     const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(4));
-    void locks.forTab('x').request(name, { mode: 'exclusive' }, () => held);
+    const letGo = lockElsewhere(locks, name);
     a.openTeam(id(4));
     await eventually(() => locks.waiting(name) === 1);
     // Squad 4 is dropped before its lock came; the lock then arrives and tab `a` lets it go,
     // slowly.
     a.openTeam(id(3));
-    const openGate = locks.delayReleases('a');
+    const openGate = locks.delayReleases('a', name);
+    cleanups.push(openGate);
     letGo();
     await idle(30);
     return { hub, workspaceId, locks, a, name, openGate };
@@ -258,11 +271,7 @@ describe('a team whose lock was granted after it was dropped, while its release 
     await idle(30);
     // The other tab asks for the lock again before the release ends: the second request queues
     // behind it.
-    let letGoAgain: () => void = () => undefined;
-    const heldAgain = new Promise<void>((resolve) => {
-      letGoAgain = resolve;
-    });
-    void locks.forTab('x').request(name, { mode: 'exclusive' }, () => heldAgain);
+    const letGoAgain = lockElsewhere(locks, name);
     openGate();
     // The other tab got the lock as soon as the release ended: this tab's second request waits.
     await eventually(() => locks.holders(name).some((h) => h.tab === 'x'));
@@ -280,8 +289,6 @@ describe('a team whose lock was granted after it was dropped, while its release 
     a.openTeam(id(4));
     await idle(30);
     await a.close();
-    // The new start waits for the old release where it removes teams (it must not find this
-    // tab's own hold), so it ends once the release does.
     const restarted = a.start();
     await idle(30);
     openGate();
@@ -293,6 +300,82 @@ describe('a team whose lock was granted after it was dropped, while its release 
     expect((await snapshot(workspaceId)).list).toContain(id(4));
     await a.close();
     expect(locks.holders(name)).toEqual([]);
+  });
+
+  it('does not finish starting again before it holds the lock of a wanted team whose old release is still running', async () => {
+    const { workspaceId, locks, a, name, openGate } = await setup();
+    // Squad 4 is wanted again, the store closes, and another tab queues for the lock.
+    a.openTeam(id(4));
+    await idle(30);
+    await a.close();
+    const letGoAgain = lockElsewhere(locks, name);
+    await eventually(() => locks.waiting(name) === 1);
+    let started = false;
+    const restarted = a.start().then(() => {
+      started = true;
+    });
+    await idle(60);
+    // Another tab may take the lock and remove squad 4's rows once the release ends; until this
+    // tab holds it again, reading the stored cursors would trust rows it does not guard.
+    expect(started).toBe(false);
+    openGate();
+    await eventually(() => locks.holders(name).some((h) => h.tab === 'x'));
+    await idle(30);
+    expect(started).toBe(false);
+    letGoAgain();
+    await restarted;
+    expect(locks.holders(name)).toEqual([{ tab: 'a', mode: 'shared' }]);
+    await eventually(() => a.followedTeams.has(id(4)));
+    await idle(60);
+    expect(locks.waiting(name)).toBe(0);
+    expect((await snapshot(workspaceId)).list).toContain(id(4));
+  });
+
+  it('ends with one lock and one subscription when the team is dropped and opened again while two callers wait', async () => {
+    const { hub, workspaceId, locks, a, name, openGate } = await setup();
+    // Two follows wait behind the release; the first to continue asks, the other waits for it.
+    a.openTeam(id(4));
+    a.openTeam(id(3));
+    a.openTeam(id(4));
+    await idle(30);
+    openGate();
+    await openSquad(a, 4);
+    await idle(60);
+    expect(locks.holders(name)).toEqual([{ tab: 'a', mode: 'shared' }]);
+    expect(locks.waiting(name)).toBe(0);
+    expect(sentOf(hub, 'subscribe').filter((teams) => teams.includes(id(4)))).toHaveLength(1);
+    expect((await snapshot(workspaceId)).list).toContain(id(4));
+  });
+
+  it('holds the team once in the new store when the request of the closed store ends by abort late', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 1 }));
+    await openSquad(a, 3);
+    const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(4));
+    const letGo = lockElsewhere(locks, name);
+    a.openTeam(id(4));
+    await eventually(() => locks.waiting(name) === 1);
+    // The abort of the closed store's request reaches it late; the new start asks meanwhile.
+    const openGate = locks.delayReleases('a', name);
+    cleanups.push(openGate);
+    await a.close();
+    let started = false;
+    const restarted = a.start().then(() => {
+      started = true;
+    });
+    await idle(60);
+    expect(started).toBe(false);
+    openGate();
+    await eventually(() => locks.waiting(name) === 1);
+    expect(started).toBe(false);
+    letGo();
+    await restarted;
+    await eventually(() => a.followedTeams.has(id(4)));
+    await idle(60);
+    expect(locks.holders(name)).toEqual([{ tab: 'a', mode: 'shared' }]);
+    expect(locks.waiting(name)).toBe(0);
   });
 
   it('removes the team and leaves no lock when it is opened and dropped again meanwhile', async () => {
