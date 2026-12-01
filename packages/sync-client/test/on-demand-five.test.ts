@@ -3,10 +3,11 @@
 // opened, and removes each one's rows and saved entry together; a team another tab holds keeps both
 // and is tried again at the next touch.
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { teamLockName } from '../src/locks.js';
 import type { SyncStore } from '../src/store.js';
-import { eventually } from './support/live.js';
+import { eventually, idle } from './support/live.js';
 import { FakeLocks } from './support/locks.js';
-import { id } from './support/models.js';
+import { USER_ID, id } from './support/models.js';
 import { openSquad, snapshot, startTab, storedOthers, taskOf, world } from './support/on-demand.js';
 import { closePorts, uniqueName } from './support/storage.js';
 
@@ -112,5 +113,68 @@ describe('the five-team limit with the saved list that never cuts', () => {
     expect(after.list).toEqual([id(3)]);
     expect(after.tasks).toContain(taskOf(3));
     expect(after.cursors).toContain(id(3));
+  });
+});
+
+describe('a team dropped and opened again while its lock request still waits', () => {
+  it('releases the lock request, does not remove the team, and follows it once the lock is granted', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 1 }));
+    await openSquad(a, 3);
+    // Another tab holds squad 4's lock exclusively, so this tab's shared request waits.
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(4));
+    void locks.forTab('x').request(name, { mode: 'exclusive' }, () => held);
+    a.openTeam(id(4));
+    await eventually(() => locks.waiting(name) === 1);
+    // Squad 3 is opened again: squad 4 is dropped before its lock came, and opened once more.
+    a.openTeam(id(3));
+    a.openTeam(id(4));
+    await idle(30);
+    expect(a.followedTeams.has(id(4))).toBe(false);
+
+    letGo();
+    await openSquad(a, 4);
+    await eventually(async () => (await snapshot(workspaceId)).tasks.includes(taskOf(4)));
+    await idle(60);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toContain(id(4));
+    expect(after.tasks).toContain(taskOf(4));
+    expect(after.cursors).toContain(id(4));
+    // One shared hold of this tab on squad 4, none left waiting, none held for squad 3.
+    expect(locks.holders(name)).toEqual([{ tab: 'a', mode: 'shared' }]);
+    expect(locks.waiting(name)).toBe(0);
+    await a.close();
+    expect(locks.holders(name)).toEqual([]);
+  });
+
+  it('releases the lock request of a team dropped for good, and removes its entry', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const a = track(await startTab(hub, workspaceId, locks, 'a', { onDemandLimit: 1 }));
+    await openSquad(a, 3);
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(4));
+    void locks.forTab('x').request(name, { mode: 'exclusive' }, () => held);
+    a.openTeam(id(4));
+    await eventually(() => locks.waiting(name) === 1);
+    a.openTeam(id(3));
+    letGo();
+    await eventually(async () => !(await snapshot(workspaceId)).list.includes(id(4)));
+    await eventually(() => locks.holders(name).length === 0);
+    expect(locks.waiting(name)).toBe(0);
+    const after = await snapshot(workspaceId);
+    expect(after.list).toEqual([id(3)]);
+    expect(after.tasks).not.toContain(taskOf(4));
+    expect(after.tasks).toContain(taskOf(3));
   });
 });
