@@ -1,6 +1,6 @@
 // PLAN-021 S11a, SPEC-021 §5.4 item 5, AC-45: the saved on-demand list. `touchOnDemand` moves
-// teams to the front and never cuts; a team leaves the list only in the transaction that removes
-// its rows; the rows of a non-member team are written with their entry in one transaction. The
+// teams to the front and never cuts to a limit; this slice's calls take a team out of the list only in
+// the transaction that removes its rows; the rows of a non-member team are written with their entry in one transaction. The
 // same on every backend (memory, IndexedDB, IndexedDB behind the worker RPC).
 import { openDB } from 'idb';
 import { afterAll, describe, expect, it } from 'vitest';

@@ -1,9 +1,9 @@
 /**
  * PLAN-021 S11a, SPEC-021 §5.4 item 5, AC-45: the rule of the saved on-demand list as a property.
  *
- * **Whenever a storage call finishes, every stored non-member team is in the saved list.** "Stored"
+ * **Whenever a partial load finishes, every non-member team it stored is in the saved list.** "Stored"
  * is what the replica reports: a team whose cursor (`teamThrough`) is saved, the set
- * `readBytes().teamBytes` names. A team leaves the list only in the call that deletes its rows.
+ * `readBytes().teamBytes` names. The model's calls take a team out of the list only in the call that deletes its rows.
  *
  * Two tabs share one replica (memory: one object; IndexedDB: two connections). A random sequence
  * of steps, each one storage call or one tab's start, runs against it, and after every step the

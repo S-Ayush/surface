@@ -156,7 +156,7 @@ export interface TeamRemoval {
   readonly keep: readonly string[];
   /**
    * PLAN-021 S11a: also remove `teams` from the saved on-demand list, in the same transaction as
-   * their rows and cursor. A team leaves the list only here, with its rows (never before).
+   * their rows and cursor. This slice's own code takes a team out of the list only here, with its rows (`cleanedOnDemand` and an older tab's touch can also shorten it).
    */
   readonly onDemand?: boolean;
 }
@@ -413,9 +413,10 @@ export interface SyncStorage {
   readonly readOnDemand: () => Promise<readonly string[]>;
 
   /**
-   * Move `teamIds` to the front, in the given order, **never cutting the list**, in one
-   * read-modify-write transaction (several tabs change the list at once). Returns the list. Only
-   * `removeTeamRows` with `onDemand` shortens it.
+   * Move `teamIds` to the front, in the given order, never cutting the list to the five-team limit, in one
+   * read-modify-write transaction (several tabs change the list at once). Returns the list. `cleanedOnDemand`
+   * still drops damaged or repeated entries and anything past `MAX_ON_DEMAND_LIST`, and the cleaned
+   * list is what is saved.
    */
   readonly touchOnDemand: (teamIds: readonly string[]) => Promise<readonly string[]>;
 
@@ -612,7 +613,8 @@ export function cleanedOnDemand(value: unknown): string[] {
 
 /**
  * The on-demand list after opening `teamIds`: they go first in the given order, the rest follow
- * in their order. Nothing is cut (PLAN-021 S11a): only removing a team's rows shortens the list.
+ * in their order. A touch never cuts the list to the five-team limit (PLAN-021 S11a), but `cleanedOnDemand` still drops
+ * damaged or repeated entries and anything past `MAX_ON_DEMAND_LIST`.
  */
 export function touchedOnDemand(current: readonly string[], teamIds: readonly string[]): string[] {
   const front = cleanedOnDemand(teamIds);

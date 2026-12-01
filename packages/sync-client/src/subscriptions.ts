@@ -266,7 +266,7 @@ export class TeamSubscriptions {
     // on them (the startup removal and the view source plan wait for this).
     this.#bytesBuilt = await this.#buildBytes(persistence);
     // The saved list, as read now (PLAN-021 S11a): in memory this tab keeps its first `limit`; the
-    // rest are not cut by a write here (only a team's removal shortens the list) and are
+    // rest are not cut to the limit by a write here (only a removal, `cleanedOnDemand` or an older tab shortens the list) and are
     // removed with their rows at the end of this call.
     let listed: readonly string[] = [];
     if (persistence !== undefined) {
