@@ -64,6 +64,8 @@ export interface LookupTeam {
  *   `hiddenColumns` keeps matching when they join a second team).
  * - `teams` are the view's teams **already in the user's sidebar order** (SPEC-021's
  *   `sidebarTeams`, so this slice doesn't need it). An issue of another team is left out.
+ *   **`teams` means the teams the view covers that the person can see, never the teams of the issues
+ *   shown**: columns (Show empty groups, combined label groups) must not change with the data.
  * - `statuses` are those of the view's teams; Show empty groups lists the groups of `teams` only.
  */
 export interface GroupLookups {
@@ -631,6 +633,23 @@ function findLabelGroup(id: string, ctx: Ctx): LookupLabel | undefined {
   return ctx.lookups.labels.find((label) => label.isGroup && label.id.toLowerCase() === wanted);
 }
 
+/**
+ * Two label groups the view combines into one set of columns are one choice, so a sub-grouping that
+ * is one of them reads as None, whichever is the grouping (SPEC-020 §3.3 "except the current
+ * grouping", §4.1 "a value equal to it reads as none"; a clarification, not a user decision). Both
+ * directions are tried, so the answer doesn't depend on which one the person saved first. A team's
+ * own page combines nothing.
+ */
+function sameCombinedGroups(a: ViewGrouping, b: ViewGrouping, ctx: Ctx): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  const first = findLabelGroup(a.labelGroup, ctx);
+  const second = findLabelGroup(b.labelGroup, ctx);
+  if (first === undefined || second === undefined) return false;
+  const holds = (set: readonly LookupLabel[], group: LookupLabel): boolean =>
+    set.some((member) => member.id.toLowerCase() === group.id.toLowerCase());
+  return holds(combinedGroups(ctx, first), second) || holds(combinedGroups(ctx, second), first);
+}
+
 function dimensionOf<I extends DisplayIssue>(grouping: ViewGrouping, ctx: Ctx): Dimension<I> {
   if (typeof grouping === 'object') {
     const group = findLabelGroup(grouping.labelGroup, ctx);
@@ -733,7 +752,11 @@ export function groupIssues<I extends DisplayIssue>(
   const grouping = effectiveGrouping(state.grouping, ctx);
   const requestedSub = effectiveGrouping(state.subGrouping, ctx);
   const subGrouping =
-    requestedSub === 'none' || sameGrouping(requestedSub, grouping) ? 'none' : requestedSub;
+    requestedSub === 'none' ||
+    sameGrouping(requestedSub, grouping) ||
+    sameCombinedGroups(grouping, requestedSub, ctx)
+      ? 'none'
+      : requestedSub;
   const top = dimensionOf<I>(grouping, ctx);
   const sub = subGrouping === 'none' ? null : dimensionOf<I>(subGrouping, ctx);
 
