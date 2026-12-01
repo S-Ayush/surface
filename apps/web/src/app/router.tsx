@@ -447,6 +447,9 @@ const RAW_QUERY = 'raw';
 const parseSearch = (query: string): Record<string, unknown> => ({
   [RAW_QUERY]: query.startsWith('?') ? query.slice(1) : query,
 });
+// Only the typed text goes back out: a search passed as an object (`navigate({ search: {…} })`) is
+// ignored. Nothing does that today. Later code that sets a query, such as the URL filters of
+// PLAN-021 S14, must build the query string and pass it as the raw query (a `href`).
 const stringifySearch = (search: Record<string, unknown>): string => {
   const raw = search[RAW_QUERY];
   return typeof raw === 'string' && raw !== '' ? `?${raw}` : '';
