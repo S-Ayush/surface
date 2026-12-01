@@ -437,10 +437,7 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 ยง4 and ย
   });
 
   it('fails a form that differs, and a path listed twice', () => {
-    const wrongForm = lenientRefProblems(
-      [position],
-      [{ ...both[0], form: 'eachOrSkip' as never }, both[1]],
-    );
+    const wrongForm = lenientRefProblems([position], [{ ...both[0], form: 'eachOrSkip' }, both[1]]);
     expect(wrongForm.map((p) => p.message)).toEqual([
       expect.stringContaining('is orAbsent, but LENIENT_REF_OPERATIONS lists it as eachOrSkip'),
     ]);
