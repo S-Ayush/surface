@@ -21,6 +21,11 @@
  * not a storage call), so the check skips such a team while it is in `exempt`, and the end of every
  * case runs the startups that clear it.
  *
+ * **What it does not cover:** its `startup` step reads storage and restates the manager's rule, so
+ * it cannot catch a mistake in how `subscriptions.ts` finds the teams (for example collecting the
+ * pool's unkept rows after `#prune()` has dropped them). `startup-cleanup.test.ts` covers the real
+ * manager.
+ *
  * By hand, the property fails if: `touchOnDemand` cut the list (the model's list is longer than
  * the stored one at the first sixth team); a list from an earlier read were saved (two tabs'
  * touches or a removal and a touch lose an entry: the list differs from the model); an entry were

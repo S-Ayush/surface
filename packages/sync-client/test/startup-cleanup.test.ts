@@ -152,6 +152,76 @@ describe('a team that has only early rows and no cursor (E53)', () => {
   });
 });
 
+describe('a team the user stopped being a member of', () => {
+  it('loses its rows, cursor and list entry together when the membership ends while the tab is open', async () => {
+    const hub = world();
+    hub.join(USER_ID, 3);
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    // Squad 3 is listed too, but past this tab's first five (the five ahead of it are unseen
+    // teams that the start removes), so only the membership change can remove it.
+    await onReplica(workspaceId, async (storage) => {
+      await storage.touchOnDemand([id(3)]);
+      await storage.touchOnDemand([11, 12, 13, 14, 15].map(id));
+    });
+    const b = track(await startTab(hub, workspaceId, locks, 'b'));
+    const before = await snapshot(workspaceId);
+    expect(before.list).toContain(id(3));
+    expect(before.cursors).toContain(id(3));
+    expect(before.tasks).toContain(taskOf(3));
+
+    hub.leave(USER_ID, 3);
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return (
+        !stored.list.includes(id(3)) &&
+        !stored.cursors.includes(id(3)) &&
+        !stored.tasks.includes(taskOf(3))
+      );
+    });
+    const after = await snapshot(workspaceId);
+    // The user's own issue stays, held through `user:`; no size is reported for the team.
+    expect(after.tasks).toContain(id(131));
+    expect(after.bytes?.teamBytes[id(3)]).toBeUndefined();
+    expect(b.followedTeams.has(id(3))).toBe(false);
+  });
+
+  it('is removed at the next start when the tab died after saving the membership change and before the removal', async () => {
+    const hub = world();
+    const membership = hub.join(USER_ID, 3);
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    // The change reached the replica (its row deleted, `lastSyncId` moved) and the tab died there:
+    // squad 3 is stored, with its cursor, and is neither a member team nor listed.
+    hub.leave(USER_ID, 3);
+    const head = hub.head;
+    await onReplica(workspaceId, async (storage) => {
+      const meta = await storage.readMeta();
+      if (meta === undefined) throw new Error('The replica should exist.');
+      await storage.applyChanges(
+        meta.generation,
+        [{ kind: 'delete', model: 'SquadMember', version: head, id: membership }],
+        head,
+      );
+    });
+    const crashed = await snapshot(workspaceId);
+    expect(crashed.cursors).toContain(id(3));
+    expect(crashed.tasks).toContain(taskOf(3));
+    expect(crashed.list).toEqual([]);
+
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(async () => {
+      const stored = await snapshot(workspaceId);
+      return !stored.cursors.includes(id(3)) && !stored.tasks.includes(taskOf(3));
+    });
+    expect((await snapshot(workspaceId)).tasks).toContain(id(131));
+  });
+});
+
 describe('what a start never removes', () => {
   it('keeps the member teams, the user’s own issue of a removed team and the home groups', async () => {
     const hub = world();

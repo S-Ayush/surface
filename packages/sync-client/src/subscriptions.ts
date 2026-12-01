@@ -41,6 +41,7 @@ import type { Persistence } from './persistence.js';
 import type { BaseChange, ObjectPool } from './pool.js';
 import type { ConnectionState, Timers } from './socket.js';
 import { backoffDelay } from './socket.js';
+import type { StoredMeta } from './storage/types.js';
 import { meetsGroups, teamOf } from './storage/types.js';
 
 /**
@@ -259,6 +260,7 @@ export class TeamSubscriptions {
    */
   async prepare(): Promise<void> {
     runInAction(() => this.#closed.set(false));
+    const lifetime = this.#lifetime;
     const persistence = this.#host.persistence();
     // PLAN-021 S10: a replica stored before sizes existed is counted once, before anything plans
     // on them (the startup removal and the view source plan wait for this).
@@ -278,6 +280,12 @@ export class TeamSubscriptions {
       }
     }
     for (const teamId of this.#deferred.splice(0)) this.#touch(teamId);
+    // The teams of the stored rows no kept group holds, read from the pool **before** `#prune()`
+    // drops those rows from it (PLAN-021 S11a, E53): a team with early rows and no cursor or list
+    // entry is found only here. The pool is what the warm start (or a bootstrap) just filled, so
+    // this reads nothing from storage. The final filters in `#removeUnwanted` use the latest
+    // membership and wanted teams, so a team that becomes wanted meanwhile is not removed.
+    const unkept = this.#unkeptTeams();
     this.#prune();
     await Promise.all([...this.wanted].map((team) => this.#hold(team)));
     // The cursors came from storage before the shared holds: another tab may have removed a
@@ -301,7 +309,9 @@ export class TeamSubscriptions {
     );
     // After this tab holds its own teams, and still inside `prepared === false` (an opened team
     // waits in `#deferred`): the start's queued task awaits storage reads only, never a team lock.
-    await this.#removeUnwanted(persistence, listed);
+    // `meta` was read after the holds: a team this tab holds can't have been removed since, and the
+    // removal itself reads again inside its transaction, so a figure that is a little old is safe.
+    this.#removeUnwanted(lifetime, meta, listed, unkept);
     runInAction(() => this.#prepared.set(true));
   }
 
@@ -832,21 +842,21 @@ export class TeamSubscriptions {
    * another tab holds keeps rows and entry. The teams come from three places, none of which
    * needs a size: the saved list (entries past `limit`, and any whose team this user can't see
    * as a public team: a private team's id must not stay), the saved cursors (`teamThrough`, the
-   * teams the replica reports as stored), and the pool, which the warm start has just filled
-   * with every stored row (so the scan costs no extra read): the Issue and eager child rows no
-   * kept group holds, which names a team with early rows and no cursor. Never a member team, a
+   * teams the replica reports as stored), and the pool rows no kept group holds, collected by
+   * `#unkeptTeams()` before `#prune()` (a team with early rows and no cursor). Never a member team, a
    * home group or a team this tab wants. Membership and the groups come from server data (the
    * pool's rows and `meta.groups`); while the tab isn't ready nothing is removed.
    */
-  async #removeUnwanted(
-    persistence: Persistence | undefined,
+  #removeUnwanted(
+    lifetime: number,
+    meta: StoredMeta | undefined,
     listed: readonly string[],
-  ): Promise<void> {
-    if (persistence === undefined || this.#host.appliedId() === undefined) return;
-    const lifetime = this.#lifetime;
-    const meta = await persistence.read((storage) => storage.readMeta());
-    // Without the cursors and groups nothing can be told apart: remove nothing until known.
-    if (meta === undefined || lifetime !== this.#lifetime) return;
+    unkept: ReadonlySet<string>,
+  ): void {
+    // Not ready, closed meanwhile, or the metadata couldn't be read: the cursors and the groups
+    // can't be told apart, so nothing is removed until a later start knows them.
+    if (this.#host.appliedId() === undefined || lifetime !== this.#lifetime) return;
+    if (this.#host.persistence() === undefined || meta === undefined) return;
     const { pool, rules } = this.#host;
     const home = new Set(
       meta.groups.filter((g) => g.startsWith('team:')).map((g) => g.slice('team:'.length)),
@@ -858,18 +868,11 @@ export class TeamSubscriptions {
     if (unseen.length > 0) {
       runInAction(() => this.#onDemand.replace(this.#onDemand.filter(visible)));
     }
-    const doomed = new Set<string>(unseen);
+    const doomed = new Set<string>([...unseen, ...unkept]);
     listed.forEach((team, index) => {
       if (index >= this.#host.limit || !visible(team)) doomed.add(team);
     });
     for (const team of Object.keys(meta.teamThrough ?? {})) doomed.add(team);
-    const keep = this.#keepGroups();
-    for (const model of [rules.issue, ...rules.shape.children.map((c) => c.model)]) {
-      for (const { row } of pool.baseRows(model)) {
-        const team = teamOf(row);
-        if (team !== undefined && !meetsGroups(row, keep)) doomed.add(team);
-      }
-    }
     const { publicTeams, privateTeams } = this.#membership.get();
     const teams = [...doomed].filter(
       (team) =>
@@ -879,6 +882,24 @@ export class TeamSubscriptions {
         !this.wanted.has(team),
     );
     if (teams.length > 0) this.#remove(teams);
+  }
+
+  /**
+   * The teams of the pool's Issue rows and eager children that no kept group holds: stored rows
+   * this tab doesn't keep. `#keepGroups()` reads only the membership, the wanted teams and the
+   * refused ones, none of which `#home` or the holds change. Called before `#prune()`.
+   */
+  #unkeptTeams(): Set<string> {
+    const { pool, rules } = this.#host;
+    const keep = this.#keepGroups();
+    const teams = new Set<string>();
+    for (const model of [rules.issue, ...rules.shape.children.map((c) => c.model)]) {
+      for (const { row } of pool.baseRows(model)) {
+        const team = teamOf(row);
+        if (team !== undefined && !meetsGroups(row, keep)) teams.add(team);
+      }
+    }
+    return teams;
   }
 
   /**
