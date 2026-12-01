@@ -408,6 +408,23 @@ describe('text from the link is plain data (E23)', () => {
     ).toContain('kept');
   });
 
+  it('only drops the empty paragraph the converter put before a removed file, never one the text has', () => {
+    // `- ![x](…)` is a list item holding an empty paragraph and the image: both go with the file.
+    expect(prefillDescription(`- ![x](/files/${FILE})`, ORIGIN).doc).toBeNull();
+    // A blank bullet of its own, next to it or in a list with no file, stays (SPEC-023 E23 says
+    // nothing of one, and the user typed it).
+    const blank = prefillDescription(`- ![x](/files/${FILE})\n- \n- kept`, ORIGIN).doc;
+    expect(JSON.stringify(blank)).toContain('kept');
+    expect(JSON.stringify(blank?.content?.[0]?.content?.[0])).toBe(
+      JSON.stringify({ type: 'listItem', content: [{ type: 'paragraph' }] }),
+    );
+    const plain = prefillDescription('- \n- kept', ORIGIN).doc;
+    expect(plain?.content?.[0]?.content).toHaveLength(2);
+    // A blank bullet and nothing else is not a description to keep either way; a file in another
+    // item does not change that item.
+    expect(prefillDescription(`keep\n\n![x](/files/${FILE})`, ORIGIN).doc?.content).toHaveLength(1);
+  });
+
   it('a link to another site that happens to hold /files stays a link', () => {
     const { doc, files } = prefillDescription(`[x](https://example.com/files/${FILE})`, ORIGIN);
     expect(found(doc).hrefs).toEqual([`https://example.com/files/${FILE}`]);
