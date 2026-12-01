@@ -152,6 +152,26 @@ function build(
   return { list, carried };
 }
 
+/**
+ * Status grouping, worked out by hand: every test status is called "Todo" (unstarted), so there is
+ * one column holding exactly the issues of the view's teams, and no label group column.
+ */
+function expectStatusOnly(
+  groups: readonly {
+    key: string;
+    issues: readonly DisplayIssue[];
+    ref: { type: string };
+  }[],
+  list: readonly DisplayIssue[],
+  teams: readonly string[],
+  key: string,
+): void {
+  const shown = list.filter((i) => teams.includes(i.teamId)).map((i) => i.id);
+  expect(groups.map((g) => g.key)).toEqual(shown.length === 0 ? [] : [key]);
+  expect(groups.flatMap((g) => g.issues.map((i) => i.id)).sort()).toEqual([...shown].sort());
+  expect(groups.some((g) => g.ref.type === 'labelGroup')).toBe(false);
+}
+
 describe('combined label groups (properties)', () => {
   it('puts an issue in the column of each label name it carries, group by group', () => {
     fc.assert(
@@ -159,7 +179,7 @@ describe('combined label groups (properties)', () => {
         issueRows,
         archivedSets,
         fc.boolean(),
-        fc.constantFrom('g-a', 'g-b', 'g-w'),
+        fc.constantFrom('g-a', 'g-b', 'g-w', 'g-h'),
         (rows, archivedIds, workspaceExclusive, saved) => {
           const archived = new Set(archivedIds);
           const { list, carried } = build(rows, archived, workspaceExclusive);
@@ -169,6 +189,11 @@ describe('combined label groups (properties)', () => {
             several(everyLabel(archived, workspaceExclusive)),
             NOW,
           );
+          if (saved === 'g-h') {
+            // The saved group belongs to t3, which is not in the view: the view uses Status.
+            expectStatusOnly(groups, list, ['t1', 't2'], 'status:unstarted:Todo');
+            return;
+          }
           for (const i of list) {
             const inColumns = groups.filter((g) => g.issues.some((x) => x.id === i.id));
             if (i.teamId === 't3') {
@@ -195,7 +220,7 @@ describe('combined label groups (properties)', () => {
         issueRows,
         archivedSets,
         fc.boolean(),
-        fc.constantFrom('g-a', 'g-w'),
+        fc.constantFrom('g-a', 'g-w', 'g-b', 'g-h'),
         (rows, archivedIds, workspaceExclusive, saved) => {
           const archived = new Set(archivedIds);
           const { list, carried } = build(rows, archived, workspaceExclusive);
@@ -205,6 +230,11 @@ describe('combined label groups (properties)', () => {
             page(everyLabel(archived, workspaceExclusive)),
             NOW,
           );
+          if (saved === 'g-b' || saved === 'g-h') {
+            // DES's and t3's groups are not this page's: the page uses Status.
+            expectStatusOnly(groups, list, ['t1'], 'id:s-todo');
+            return;
+          }
           // ENG's group and the workspace's; DES's group g-b is another team's and is never read.
           const used = specs(workspaceExclusive).filter(
             (x) => x.teamId === 't1' || x.teamId === null,

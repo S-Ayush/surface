@@ -625,3 +625,202 @@ describe("groupIssues: a team's own page combines the team's group with the work
     ]);
   });
 });
+
+describe("groupIssues: a saved group outside the view's teams goes back to Status", () => {
+  // The user's choice of 2026-12-01 (SPEC-020 §3.3, §4.1, E12): a saved group counts only if it is
+  // the workspace's or its team is in `lookups.teams`. The lookups hold t3's groups, as a replica
+  // of a person who can see t3 would, but t3 is not in the view.
+  const outside: LookupLabel[] = [
+    label('g-x', 'Type', { teamId: 't3', isGroup: true }),
+    label('x-bug', 'Bug', { teamId: 't3', parentId: 'g-x' }),
+    label('x-hidden', 'Hidden', { teamId: 't3', parentId: 'g-x' }),
+    label('g-y', 'Area', { teamId: 't3', isGroup: true }),
+    label('y-web', 'Web', { teamId: 't3', parentId: 'g-y' }),
+  ];
+  const withOutside = (labels: readonly LookupLabel[] = core) => several([...labels, ...outside]);
+  const grouped = (grouping: string, subGrouping: string | null = null, lookup = withOutside()) =>
+    groupIssues(
+      list,
+      state({
+        grouping: { labelGroup: grouping },
+        ...(subGrouping === null ? {} : { subGrouping: { labelGroup: subGrouping } }),
+      }),
+      lookup,
+      NOW,
+    );
+  const asStatus = (lookup = withOutside(), sub: 'none' | 'status' = 'none') =>
+    groupIssues(list, state({ grouping: 'status', subGrouping: sub }), lookup, NOW);
+
+  it('uses Status, even when groups of the same name are in the view', () => {
+    expect(grouped('g-x')).toEqual(asStatus());
+  });
+
+  it('finds the saved id without case, so upper case goes back to Status too', () => {
+    expect(grouped('G-Y')).toEqual(asStatus());
+    expect(grouped('G-X')).toEqual(asStatus());
+  });
+
+  it('gives the result of a deleted group', () => {
+    const deleted = several(core);
+    expect(grouped('g-y')).toEqual(grouped('g-y', null, deleted));
+    expect(grouped('g-x')).toEqual(grouped('g-x', null, deleted));
+  });
+
+  it('lists no column or name of the other team, even with Show empty groups', () => {
+    const groups = groupIssues(
+      list,
+      state({ grouping: { labelGroup: 'g-x' }, showEmptyGroups: { list: true, board: true } }),
+      withOutside(),
+      NOW,
+    );
+    expect(keys(groups).some((key) => key.startsWith('label:'))).toBe(false);
+    expect(JSON.stringify(groups)).not.toContain('Hidden');
+    expect(groups).toEqual(
+      groupIssues(
+        list,
+        state({ grouping: 'status', showEmptyGroups: { list: true, board: true } }),
+        withOutside(),
+        NOW,
+      ),
+    );
+  });
+
+  it('reads a sub-grouping by such a group as Status, and as None when the grouping is Status', () => {
+    expect(grouped('g-a', 'g-y')).toEqual(
+      groupIssues(
+        list,
+        state({ grouping: { labelGroup: 'g-a' }, subGrouping: 'status' }),
+        withOutside(),
+        NOW,
+      ),
+    );
+    const underStatus = groupIssues(
+      list,
+      state({ grouping: 'status', subGrouping: { labelGroup: 'G-Y' } }),
+      withOutside(),
+      NOW,
+    );
+    expect(underStatus).toEqual(asStatus());
+    expect(noSubGroups(underStatus)).toBe(true);
+  });
+
+  it('reads both groupings as Status and None when both groups are outside', () => {
+    expect(grouped('g-x', 'g-y')).toEqual(asStatus());
+    expect(grouped('g-y', 'g-x')).toEqual(asStatus());
+  });
+
+  it('brings the grouping back from the same saved state when the team joins the view', () => {
+    const saved = state({ grouping: { labelGroup: 'g-x' } });
+    const before = JSON.stringify(saved);
+    const away = groupIssues(list, saved, withOutside(), NOW);
+    const joined = groupIssues(
+      [...list, inTeam('i8', 't3', ['x-bug'])],
+      saved,
+      lookups({
+        teamView: false,
+        statuses: STATUSES,
+        teams: [team('t1', 'ENG'), team('t2', 'DES'), team('t3', 'OPS')],
+        labels: [...core, ...outside],
+      }),
+      NOW,
+    );
+    expect(JSON.stringify(saved)).toBe(before); // groupIssues never changes the saved state
+    expect(keys(away).some((key) => key.startsWith('label:'))).toBe(false);
+    // Joined, t3's group combines with the view's groups of its name (g-a, g-b, g-w).
+    expect(keys(joined)).toEqual([
+      'label:Bug',
+      'label:Chore',
+      'label:Docs',
+      'label:Feature',
+      'none',
+    ]);
+    expect(idsOf(column(joined, 'label:Bug'))).toEqual(['i1', 'i2', 'i3', 'i8']);
+  });
+
+  it("still works for the workspace's group, with or without other teams in the lookups", () => {
+    expect(keys(grouped('g-w'))).toEqual(keys(groupIssues(list, byType(), several(), NOW)));
+    expect(grouped('g-w').some((g) => g.ref.type === 'labelGroup')).toBe(true);
+  });
+
+  describe("on a team's own page", () => {
+    const own: LookupLabel[] = [
+      label('g-a', 'Type', { teamId: 't1', isGroup: true }),
+      label('a-bug', 'Bug', { teamId: 't1', parentId: 'g-a' }),
+      label('g-w', 'Type', { teamId: null, isGroup: true }),
+      label('w-docs', 'Docs', { teamId: null, parentId: 'g-w' }),
+      label('g-b', 'Type', { teamId: 't2', isGroup: true }),
+      label('b-chore', 'Chore', { teamId: 't2', parentId: 'g-b' }),
+    ];
+    const page = lookups({
+      teamView: true,
+      statuses: STATUSES,
+      teams: [team('t1', 'ENG')],
+      labels: own,
+    });
+    const pageIssues = [inTeam('p1', 't1', ['a-bug']), inTeam('p2', 't1', ['w-docs'])];
+    const onPage = (grouping: string, subGrouping: string | null = null) =>
+      groupIssues(
+        pageIssues,
+        state({
+          grouping: { labelGroup: grouping },
+          ...(subGrouping === null ? {} : { subGrouping: { labelGroup: subGrouping } }),
+        }),
+        page,
+        NOW,
+      );
+    const status = groupIssues(pageIssues, state({ grouping: 'status' }), page, NOW);
+
+    it("uses Status for another team's group of the same name, in either case", () => {
+      expect(onPage('g-b')).toEqual(status);
+      expect(onPage('G-B')).toEqual(status);
+    });
+
+    it('gives the result of a deleted group, and lists nothing of the other team', () => {
+      const without = lookups({
+        teamView: true,
+        statuses: STATUSES,
+        teams: [team('t1', 'ENG')],
+        labels: own.filter((l) => l.id !== 'g-b' && l.parentId !== 'g-b'),
+      });
+      const deleted = groupIssues(
+        pageIssues,
+        state({ grouping: { labelGroup: 'g-b' }, showEmptyGroups: { list: true, board: true } }),
+        without,
+        NOW,
+      );
+      const outsideGroup = groupIssues(
+        pageIssues,
+        state({ grouping: { labelGroup: 'g-b' }, showEmptyGroups: { list: true, board: true } }),
+        page,
+        NOW,
+      );
+      expect(outsideGroup).toEqual(deleted);
+      expect(JSON.stringify(outsideGroup)).not.toContain('Chore');
+    });
+
+    it("reads a sub-grouping by the other team's group as Status, and None under Status", () => {
+      expect(onPage('g-a', 'g-b')).toEqual(
+        groupIssues(
+          pageIssues,
+          state({ grouping: { labelGroup: 'g-a' }, subGrouping: 'status' }),
+          page,
+          NOW,
+        ),
+      );
+      const underStatus = groupIssues(
+        pageIssues,
+        state({ grouping: 'status', subGrouping: { labelGroup: 'G-B' } }),
+        page,
+        NOW,
+      );
+      expect(underStatus).toEqual(status);
+      expect(noSubGroups(underStatus)).toBe(true);
+      expect(onPage('g-b', 'g-b')).toEqual(status);
+    });
+
+    it("still groups by the workspace's group and by the team's own", () => {
+      expect(keys(onPage('g-w'))).toEqual(['label:Bug', 'label:Docs']);
+      expect(keys(onPage('g-a'))).toEqual(['label:Bug', 'label:Docs']);
+    });
+  });
+});

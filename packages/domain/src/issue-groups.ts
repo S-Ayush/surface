@@ -614,10 +614,11 @@ function noneDimension<I extends DisplayIssue>(): Dimension<I> {
 
 /**
  * The grouping a view really uses: Team on a team page reads as None (E17, AC-32). A label group
- * the lookups don't hold (deleted, or not visible to the person) goes back to Status, whatever
- * other group has the same name (SPEC-020 §4.1, E12: the saved id decides). The view-state
- * resolver normally does this first; a group that moved to the workspace keeps its id and
- * resolves. A sub-grouping equal to the grouping after this is None.
+ * `findLabelGroup` can't use (deleted, not visible to the person, or of a team outside the view)
+ * goes back to Status, whatever other group has the same name (SPEC-020 §4.1, E12: the saved id
+ * decides; the user's choice of 2026-12-01 for a group outside the view). The view-state resolver
+ * normally does this first; a group that moved to the workspace keeps its id and resolves. A
+ * sub-grouping equal to the grouping after this is None.
  */
 function effectiveGrouping(grouping: ViewGrouping, ctx: Ctx): ViewGrouping {
   if (grouping === 'team') return ctx.lookups.teamView ? 'none' : 'team';
@@ -627,20 +628,29 @@ function effectiveGrouping(grouping: ViewGrouping, ctx: Ctx): ViewGrouping {
   return grouping;
 }
 
-/** Label group ids compare without case (PLAN-020 S1). */
+/**
+ * The saved label group, or undefined when the view can't use it: ids compare without case
+ * (PLAN-020 S1), and a group counts only if it is the workspace's or its team is in
+ * `lookups.teams` (SPEC-020 §3.3, §4.1, E12; the user's choice of 2026-12-01, "Go back to Status").
+ * This is the one place that decides it, so the grouping, the sub-grouping, the combined groups and
+ * `sameCombinedGroups` always agree. The saved state itself is never changed: the grouping comes
+ * back when the team joins the view.
+ */
 function findLabelGroup(id: string, ctx: Ctx): LookupLabel | undefined {
   const wanted = id.toLowerCase();
-  return ctx.lookups.labels.find((label) => label.isGroup && label.id.toLowerCase() === wanted);
+  return ctx.lookups.labels.find(
+    (label) => label.isGroup && label.id.toLowerCase() === wanted && inView(ctx, label.teamId),
+  );
 }
 
 /**
  * Two label groups the view combines into one set of columns are one choice, so a sub-grouping that
  * is one of them reads as None, whichever is the grouping (SPEC-020 §3.3 "except the current
  * grouping", §4.1 "a value equal to it reads as none"; a clarification, not a user decision). Both
- * directions are tried, so the answer doesn't depend on which one the person saved first. The same on a
- * team's own page, where the groups are the team's and the workspace's. OPEN QUESTION (asked of the
- * user): a saved group visible in the lookups but outside the view's teams is combined here as the
- * lookups hold it; the answer on whether it should go back to Status decides what this does for it.
+ * directions are tried, so the answer doesn't depend on which one the person saved first. The same
+ * on a team's own page, where the groups are the team's and the workspace's. Both groups come from
+ * `findLabelGroup`, so each is in the view (the workspace's or a team of the view's); a group
+ * outside the view never reaches this function, it is Status already.
  */
 function sameCombinedGroups(a: ViewGrouping, b: ViewGrouping, ctx: Ctx): boolean {
   if (typeof a !== 'object' || typeof b !== 'object') return false;
