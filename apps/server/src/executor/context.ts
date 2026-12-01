@@ -136,6 +136,9 @@ export interface HandlerContext {
    * Reports an input element of an operation that declares `skips` as left out
    * (`ctx.skips.add(index, error, path?)`, SPEC-022 §6.2 item 4). A new, empty channel for every
    * transaction attempt. The executor checks the list and builds `skipped`; a handler never does.
+   * A rerun of a handler inside one attempt (PLAN-020 S5) needs a new channel, never this `ctx`'s
+   * old one. Call `add` only once the element's savepoint can no longer be rolled back
+   * (PLAN-022 S9b). An operation that doesn't declare `skips` fails with `INTERNAL` if it adds.
    */
   readonly skips: SkipChannel;
 }

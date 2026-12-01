@@ -66,6 +66,53 @@ describe('an operation that declares skips', () => {
   });
 });
 
+describe('the skips definition checks (rule 7)', () => {
+  const skips = { inputKey: 'issues' } as const;
+  const define = (extra: Record<string, unknown>) =>
+    defineOperation({ ...base, output: withSkipped, skips, ...extra });
+
+  it('refuses an inputKey that is not an array of the input', () => {
+    expect(() => define({ skips: { inputKey: 'updates' } })).toThrow(/required array/);
+    expect(() => define({ input: z.object({ issues: z.string() }) })).toThrow(/required array/);
+  });
+
+  it('refuses an optional array', () => {
+    expect(() =>
+      define({ input: z.object({ issues: z.array(z.string()).max(250).optional() }) }),
+    ).toThrow(/required array/);
+  });
+
+  it('refuses an array with no maximum or one above 250', () => {
+    expect(() => define({ input: z.object({ issues: z.array(z.string()) }) })).toThrow(
+      /at most 250/,
+    );
+    expect(() => define({ input: z.object({ issues: z.array(z.string()).max(251) }) })).toThrow(
+      /at most 250/,
+    );
+    expect(() =>
+      define({ input: z.object({ issues: z.array(z.string()).max(250) }) }),
+    ).not.toThrow();
+  });
+
+  it('refuses a skipped that is not the exact entry shape', () => {
+    const loose = z.object({
+      done: z.array(z.string()),
+      skipped: z.array(z.object({ index: z.number() })),
+    });
+    expect(() => define({ output: loose })).toThrow(/skippedSchema/);
+    const unbounded = z.object({
+      done: z.array(z.string()),
+      skipped: skippedSchema.element.array(),
+    });
+    expect(() => define({ output: unbounded })).toThrow(/skippedSchema/);
+  });
+
+  it('refuses skips together with createOnlyFields or createKeyPermission', () => {
+    expect(() => define({ createKeyPermission: 'create_issues' })).toThrow(/createOnlyFields/);
+    expect(() => define({ createOnlyFields: ['done'] })).toThrow(/createOnlyFields/);
+  });
+});
+
 describe('an operation without skips', () => {
   it('keeps an output field called skipped as an ordinary field, and its published shape', () => {
     const plain = defineOperation({

@@ -127,6 +127,18 @@ describe('skipped in an API answer', () => {
     expect(answer).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
   });
 
+  it('is INTERNAL when an operation without skips reports a skip, and says nothing of it', async () => {
+    const executor = skipExecutor(scriptedPool().pool, {
+      plain: (ctx) => {
+        ctx.skips.add(0, new SurfaceError('NOT_FOUND', 'Issue "SEC-1" is private.'));
+        return Promise.resolve({ skipped: 7, other: 'x' });
+      },
+    });
+    const answer = await executor.execute('issue.plainSkippedFixture', {}, ME);
+    expect(answer).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+    expect(JSON.stringify(answer)).not.toContain('SEC-1');
+  });
+
   it('leaves an operation without skips alone, even with its own output field called skipped', async () => {
     const executor = skipExecutor(scriptedPool().pool, {});
     expect(await executor.execute('issue.plainSkippedFixture', {}, ME)).toEqual({

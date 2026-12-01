@@ -8,6 +8,7 @@ import type {
   ResolvedRefs,
 } from '@surface/domain';
 import { toJsonSchema } from './schema.js';
+import { MAX_SKIPPED, skippedSchema } from './skipped.js';
 import { isUiContext, UI_CONTEXTS, type OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
@@ -293,7 +294,13 @@ export function defineOperation<
   return Object.freeze({ ...def }) as OperationDef<Name, Kind, In, Out> & SkipsMark<Skips>;
 }
 
-/** The checks for `skips` (SPEC-003 §3.1): a mutation, a known input key, `skipped` in the output. */
+/**
+ * The checks for `skips` (SPEC-003 §3.1, §11 rule 7): a mutation; `inputKey` names a required
+ * array of the input with at most 250 elements (the channel indexes into it and `skipped` holds
+ * at most 250 entries); the output's `skipped` is exactly `skippedSchema`; and no key-limited
+ * answer: a key that can't read never gets `skipped` (SPEC-060 §5.6, SPEC-061 §4.7), so it can't
+ * be combined with `createOnlyFields` or `createKeyPermission`.
+ */
 function skipsProblems(
   def: AnyOperation,
   skips: unknown,
@@ -304,10 +311,23 @@ function skipsProblems(
     typeof skips === 'object' && skips !== null ? Reflect.get(skips, 'inputKey') : undefined;
   if (inputKey !== 'updates' && inputKey !== 'issues') {
     add(7, 'skips.inputKey must be "updates" or "issues"');
+  } else {
+    const input = toJsonSchema(def.input, 'input');
+    const list = input.properties?.[inputKey];
+    const required = Array.isArray(input.required) && input.required.includes(inputKey);
+    if (typeof list !== 'object' || list.type !== 'array' || !required) {
+      add(7, `skips.inputKey "${inputKey}" must name a required array in the input`);
+    } else if (typeof list.maxItems !== 'number' || list.maxItems > MAX_SKIPPED) {
+      add(7, `the input array "${inputKey}" must allow at most ${MAX_SKIPPED} elements`);
+    }
   }
   if (kind !== 'mutation') add(7, 'skips is for mutations: only they skip input elements');
-  const skipped = toJsonSchema(def.output, 'output').properties?.skipped;
-  if (typeof skipped !== 'object' || skipped.type !== 'array') {
-    add(7, 'an operation with skips must list skipped (skippedSchema) in its output schema');
+  const declared = toJsonSchema(def.output, 'output').properties?.skipped;
+  const expected = toJsonSchema(skippedSchema, 'output');
+  if (typeof declared !== 'object' || JSON.stringify(declared) !== JSON.stringify(expected)) {
+    add(7, 'an operation with skips must list skipped: skippedSchema in its output schema');
+  }
+  if (Reflect.get(def, 'createOnlyFields') !== undefined || def.createKeyPermission !== undefined) {
+    add(7, 'skips can not be combined with createOnlyFields or createKeyPermission');
   }
 }

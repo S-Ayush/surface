@@ -30,8 +30,11 @@ export function attachSkipped(
 }
 
 /**
- * Copies `skipped` from the full output into the shaped answer, only when there is a result.
- * An answer that leaves out the whole result (`undefined`) gets no `skipped` and no `[]`.
+ * Copies `skipped` from `full` into the shaped answer, last, after `fields` and any cut.
+ * `full` must be what the caller may see: never pass the stored result of a replay whose access
+ * has shrunk, or of a key that can't read (SPEC-061 §4.7, SPEC-060 §5.6); those answers have no
+ * result, and `shaped` is then not a record, so nothing is added. An answer that leaves out the
+ * whole result (`undefined`) gets no `skipped` and no `[]`.
  */
 export function restoreSkipped(shaped: unknown, full: unknown): unknown {
   if (!isRecord(shaped) || !isRecord(full) || !Object.hasOwn(full, 'skipped')) return shaped;

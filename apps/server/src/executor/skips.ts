@@ -8,6 +8,12 @@
  * caller must not learn about, and an `INTERNAL` fault reports counts only.
  */
 import type { OperationSkips } from '@surface/operations';
+import {
+  MAX_SKIPPED_MESSAGE_BYTES,
+  MAX_SKIPPED_PATH_SEGMENT_BYTES,
+  MAX_SKIPPED_PATH_SEGMENTS,
+  MAX_SKIPPED_PER_RESULT,
+} from '@surface/sync-protocol';
 import type { ErrorCode, SurfaceError } from './errors.js';
 
 /** A path segment is a field name or an array index, relative to the input element. */
@@ -54,11 +60,6 @@ export function createSkipChannel(): SkipChannel {
   };
 }
 
-export const MAX_SKIPS = 250;
-export const MAX_SKIP_MESSAGE_BYTES = 240;
-export const MAX_SKIP_PATH_SEGMENTS = 6;
-export const MAX_SKIP_PATH_SEGMENT_BYTES = 32;
-
 const encoder = new TextEncoder();
 const ELLIPSIS = '…';
 const NUL = String.fromCharCode(0);
@@ -82,7 +83,7 @@ function utf8Length(char: string): number {
  * `wellFormedText`, cut at a code point boundary to at most `maxBytes` UTF-8 bytes, the "…"
  * included when it cuts. Echoed `issue` references don't go through this: they stay as sent.
  */
-export function storableText(text: string, maxBytes = MAX_SKIP_MESSAGE_BYTES): string {
+export function storableText(text: string, maxBytes = MAX_SKIPPED_MESSAGE_BYTES): string {
   const clean = wellFormedText(text);
   if (encoder.encode(clean).length <= maxBytes) return clean;
   const budget = maxBytes - utf8Length(ELLIPSIS);
@@ -104,8 +105,10 @@ function fault(opName: string, what: string): Error {
 
 /**
  * Checks the list (each `index` in range and named once; a path of at most 6 segments, each a
- * field name or a non-negative integer, at most 32 bytes) and bounds it (at most 250 entries,
- * messages through `storableText`). Throws a plain `Error` (`INTERNAL`) for a bad list.
+ * field name or a non-negative integer, at most 32 bytes once made storable) and bounds it
+ * (messages through `storableText`). More than 250 entries is a fault, never a silent cut: a
+ * dropped skip would read as "applied" (SPEC-022 §6.2 item 4). Throws a plain `Error`
+ * (`INTERNAL`) for a bad list.
  */
 export function checkSkips(
   opName: string,
@@ -116,33 +119,62 @@ export function checkSkips(
   const elements: unknown =
     typeof input === 'object' && input !== null ? Reflect.get(input, skips.inputKey) : undefined;
   if (!Array.isArray(elements)) throw fault(opName, `input.${skips.inputKey} is not an array`);
+  if (list.length > MAX_SKIPPED_PER_RESULT) throw fault(opName, 'more than 250 entries');
   const seen = new Set<number>();
   const checked: SkipEntry[] = [];
   for (const skip of list) {
-    const { index, path } = skip;
-    if (!Number.isInteger(index) || index < 0 || index >= elements.length) {
+    const { index } = skip;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= elements.length) {
       throw fault(opName, 'an index is outside the input array');
     }
     if (seen.has(index)) throw fault(opName, 'an index is named twice');
     seen.add(index);
-    if (path !== undefined) {
-      if (path.length > MAX_SKIP_PATH_SEGMENTS) throw fault(opName, 'a path is too long');
-      for (const segment of path) {
-        const valid =
-          typeof segment === 'number'
-            ? Number.isInteger(segment) && segment >= 0
-            : segment !== '' && encoder.encode(segment).length <= MAX_SKIP_PATH_SEGMENT_BYTES;
-        if (!valid) throw fault(opName, 'a path segment is not a field name or an index');
-      }
-    }
     checked.push({
       index,
       code: skip.code,
       message: storableText(skip.message),
-      ...(path === undefined ? {} : { path: [...path] }),
+      ...(skip.path === undefined ? {} : { path: checkedPath(opName, skip.path) }),
     });
   }
-  return checked.slice(0, MAX_SKIPS);
+  return checked;
+}
+
+/**
+ * What the executor calls after the handler: the checked list for an operation that declares
+ * `skips`, and `undefined` for one that doesn't. An operation without `skips` that reported a
+ * skip is a fault (`INTERNAL`): the skip would otherwise vanish and the change read as complete.
+ * The error names the operation and the count only.
+ */
+export function skipsAfterHandler(
+  def: { readonly name: string; readonly skips?: OperationSkips },
+  input: unknown,
+  list: readonly RawSkip[],
+): SkipEntry[] | undefined {
+  if (def.skips === undefined) {
+    if (list.length > 0) {
+      throw new Error(`${def.name} reported ${list.length} skips but does not declare skips`);
+    }
+    return undefined;
+  }
+  return checkSkips(def.name, def.skips, input, list);
+}
+
+/** A path segment is made storable first, then must still fit its 32 bytes. */
+function checkedPath(opName: string, path: readonly SkipPathSegment[]): SkipPathSegment[] {
+  if (path.length > MAX_SKIPPED_PATH_SEGMENTS) throw fault(opName, 'a path is too long');
+  return path.map((segment) => {
+    if (typeof segment === 'number') {
+      if (!Number.isSafeInteger(segment) || segment < 0) {
+        throw fault(opName, 'a path segment is not a field name or an index');
+      }
+      return segment;
+    }
+    const clean = wellFormedText(segment);
+    if (clean === '' || encoder.encode(clean).length > MAX_SKIPPED_PATH_SEGMENT_BYTES) {
+      throw fault(opName, 'a path segment is not a field name or an index');
+    }
+    return clean;
+  });
 }
 
 /**

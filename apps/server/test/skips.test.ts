@@ -1,10 +1,13 @@
 // The skip channel's check and bound (PLAN-022 S5, SPEC-022 §6.2 item 4, AC-12). No database:
 // `isJsonbSafe` stands in for what Postgres' `jsonb` accepts.
+import { MAX_SKIPPED } from '@surface/operations';
+import { MAX_SKIPPED_PER_RESULT } from '@surface/sync-protocol';
 import { describe, expect, it } from 'vitest';
 import { SurfaceError } from '../src/executor/errors.js';
 import {
   checkSkips,
   createSkipChannel,
+  skipsAfterHandler,
   storableText,
   withIssueRefs,
   type RawSkip,
@@ -12,7 +15,18 @@ import {
 
 /** `jsonb` rejects U+0000 and any lone surrogate (it can't encode one). */
 function isJsonbSafe(text: string): boolean {
-  return !text.includes(String.fromCharCode(0)) && !/\p{Surrogate}/u.test(text);
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    if (unit === 0) return false;
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -62,9 +76,22 @@ describe('storableText', () => {
     expect(out.endsWith('…')).toBe(true);
   });
 
-  it('keeps text of exactly 240 bytes uncut', () => {
-    const exact = 'a'.repeat(240);
-    expect(storableText(exact)).toBe(exact);
+  it('keeps 239 and 240 bytes, and cuts 241 to 237 characters and the ellipsis', () => {
+    expect(storableText('a'.repeat(239))).toBe('a'.repeat(239));
+    expect(storableText('a'.repeat(240))).toBe('a'.repeat(240));
+    expect(storableText('a'.repeat(241))).toBe(`${'a'.repeat(237)}\u2026`);
+  });
+
+  it('counts an ellipsis already in the text as 3 bytes', () => {
+    expect(storableText(`${'a'.repeat(237)}\u2026`)).toBe(`${'a'.repeat(237)}\u2026`);
+    expect(storableText(`${'a'.repeat(238)}\u2026`)).toBe(`${'a'.repeat(237)}\u2026`);
+  });
+
+  it('keeps an emoji that ends exactly at 240 bytes and drops one that would cross it', () => {
+    const fits = `${'a'.repeat(236)}\u{1F600}`;
+    expect(storableText(fits)).toBe(fits);
+    expect(storableText(`${'a'.repeat(237)}\u{1F600}`)).toBe(`${'a'.repeat(237)}\u2026`);
+    expect(storableText(`${'a'.repeat(235)}\u{1F600}bb`)).toBe(`${'a'.repeat(235)}\u2026`);
   });
 });
 
@@ -85,6 +112,32 @@ describe('checkSkips', () => {
     expect(() => checkSkips('op', issues, input(3), [skip(3)])).toThrow(/outside/);
     expect(() => checkSkips('op', issues, input(3), [skip(-1)])).toThrow(/outside/);
     expect(() => checkSkips('op', issues, input(3), [skip(1.5)])).toThrow(/outside/);
+  });
+
+  it('refuses more than 250 entries instead of cutting the list', () => {
+    const list = Array.from({ length: 251 }, (_, index) => skip(index % 250));
+    expect(() => checkSkips('op', issues, input(250), list)).toThrow(/250/);
+  });
+
+  it('refuses an index or a path number beyond the safe integers', () => {
+    const huge = Number.MAX_SAFE_INTEGER + 1;
+    expect(() => checkSkips('op', issues, input(3), [skip(huge)])).toThrow(/outside/);
+    expect(() => checkSkips('op', issues, input(3), [skip(0, { path: [huge] })])).toThrow(
+      /path segment/,
+    );
+  });
+
+  it('makes path text storable and checks its 32 bytes afterwards', () => {
+    const nul = String.fromCharCode(0);
+    const [entry] = checkSkips('op', issues, input(1), [skip(0, { path: [`a${nul}b`] })]);
+    expect(entry?.path).toEqual(['a\uFFFDb']);
+    // 11 NULs become 11 three-byte replacements: 33 bytes, one over the limit.
+    expect(() => checkSkips('op', issues, input(1), [skip(0, { path: [nul.repeat(11)] })])).toThrow(
+      /path segment/,
+    );
+    expect(
+      checkSkips('op', issues, input(1), [skip(0, { path: [nul.repeat(10)] })])[0]?.path,
+    ).toEqual(['\uFFFD'.repeat(10)]);
   });
 
   it('refuses an index named twice', () => {
@@ -144,6 +197,36 @@ describe('checkSkips', () => {
       expect(String(error)).not.toContain('SEC-77');
       expect(String(error)).not.toContain(secret);
     }
+  });
+});
+
+describe('skipsAfterHandler', () => {
+  it('fails an operation without skips that reported one, naming only the operation and the count', () => {
+    const secret = 'Issue "SEC-77" is in a private team';
+    try {
+      skipsAfterHandler({ name: 'issue.x' }, input(2), [skip(0, { message: secret })]);
+      expect.unreachable();
+    } catch (error) {
+      expect(String(error)).toContain('issue.x');
+      expect(String(error)).toContain('1 skips');
+      expect(String(error)).not.toContain('SEC-77');
+    }
+  });
+
+  it('gives an operation without skips and with no reports no list at all', () => {
+    expect(skipsAfterHandler({ name: 'issue.x' }, input(2), [])).toBeUndefined();
+  });
+
+  it('checks the list of an operation that declares skips', () => {
+    expect(skipsAfterHandler({ name: 'issue.x', skips: issues }, input(2), [skip(1)])).toEqual([
+      { index: 1, code: 'NOT_FOUND', message: 'gone' },
+    ]);
+  });
+});
+
+describe('the limits are the codec limits', () => {
+  it('shares the 250 entries with the operations package', () => {
+    expect(MAX_SKIPPED).toBe(MAX_SKIPPED_PER_RESULT);
   });
 });
 

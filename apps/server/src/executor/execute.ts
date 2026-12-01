@@ -59,9 +59,8 @@ import { keyScopeProblem, narrowToKeyTeams, refOutsideKeyTeams } from './key-sco
 import { loggableError } from './log-error.js';
 import { attachSkipped, restoreSkipped } from './skipped.js';
 import {
-  checkSkips,
+  skipsAfterHandler,
   createSkipChannel,
-  storableText,
   wellFormedText,
   withIssueRefs,
   type SkipEntry,
@@ -419,8 +418,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     };
     const returned = await handler.run(ctx, input);
     // SPEC-022 §6.2 item 4: the one checked list, used by the API answer and the sync result.
-    const skipped =
-      def.skips === undefined ? undefined : checkSkips(def.name, def.skips, input, skips.list());
+    const skipped = skipsAfterHandler(def, input, skips.list());
     const raw =
       def.skips === undefined || skipped === undefined
         ? returned
@@ -848,7 +846,8 @@ function rejectedResult(seq: number, error: OperationError): MutationResult {
     status: 'error',
     error: {
       code: error.code,
-      message: storableText(error.message),
+      // Made storable, never cut: no spec limits a rejected message (PLAN-022 S5).
+      message: wellFormedText(error.message),
       ...(issues.length > 0 ? { issues } : {}),
     },
   };

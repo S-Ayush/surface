@@ -128,13 +128,25 @@ describe('executeSynced and skipped', () => {
     expect(stored).toContain(`a${String.fromCharCode(0xfffd)}b`);
   });
 
-  it('cuts a long rejected message at a code point to at most 240 bytes', async () => {
+  it('stores a rejected message over 240 bytes whole, replacing only NUL and a lone surrogate', async () => {
     const scripted = scriptedPool();
+    const message = `${'é'.repeat(150)}${String.fromCharCode(0)}x\uD800y${'é'.repeat(150)}`;
     const executor = skipExecutor(scripted.pool, {
-      issues: () => Promise.reject(new SurfaceError('CONFLICT', `${'é'.repeat(300)}`)),
+      issues: () => Promise.reject(new SurfaceError('CONFLICT', message)),
     });
     const outcome = await executor.executeSynced('issue.skipFixture', SENT, ME, ORIGIN);
     if (outcome.kind !== 'result' || outcome.result.status !== 'error') throw new Error('rejected');
-    expect(new TextEncoder().encode(outcome.result.error.message).length).toBeLessThanOrEqual(240);
+    const expected = `${'é'.repeat(150)}\uFFFDx\uFFFDy${'é'.repeat(150)}`;
+    expect(outcome.result.error.message).toBe(expected);
+    expect(new TextEncoder().encode(expected).length).toBeGreaterThan(240);
+    expect(mutationResultSchema.safeParse(scripted.recorded[0]).success).toBe(true);
+  });
+
+  it('gives results the codec accepts, stored and returned', async () => {
+    const { executor, scripted } = executorSkippingOne();
+    const outcome = await executor.executeSynced('issue.skipFixture', SENT, ME, ORIGIN);
+    if (outcome.kind !== 'result') throw new Error('expected a result');
+    expect(mutationResultSchema.safeParse(outcome.result).success).toBe(true);
+    expect(mutationResultSchema.safeParse(scripted.recorded[0]).success).toBe(true);
   });
 });

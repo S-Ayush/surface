@@ -110,11 +110,34 @@ export function scriptedPool(script: Script = {}): Scripted {
   let lastSeq = 0;
   let idempotency: { operation: string; result: unknown } | undefined;
   let failures = script.failCommits ?? 0;
+  // Like Postgres: a ROLLBACK undoes what the transaction wrote, a ROLLBACK TO what the savepoint
+  // did, so a retried attempt (a failed COMMIT, then BEGIN again) sees the ledger as it was.
+  const snapshot = () => ({
+    lastSeq,
+    results: new Map(results),
+    idempotency,
+    recorded: recorded.length,
+    stored: idempotencyStored.length,
+  });
+  let transaction = snapshot();
+  let savepoint = transaction;
+  const restore = (state: ReturnType<typeof snapshot>) => {
+    lastSeq = state.lastSeq;
+    results.clear();
+    for (const [seq, result] of state.results) results.set(seq, result);
+    idempotency = state.idempotency;
+    recorded.length = state.recorded;
+    idempotencyStored.length = state.stored;
+  };
   const client = {
     query(query: unknown, values?: unknown) {
       const text = textOf(query);
       const params = valuesOf(query, values);
       log.push(text.split(' ').slice(0, 2).join(' '));
+      if (text.startsWith('BEGIN')) transaction = snapshot();
+      if (text.startsWith('SAVEPOINT')) savepoint = snapshot();
+      if (text.startsWith('ROLLBACK TO')) restore(savepoint);
+      else if (text === 'ROLLBACK') restore(transaction);
       if (text.includes('FROM client_mutations WHERE client_id')) {
         const stored = results.get(String(params[1])) ?? null;
         const row = { user_id: script.clientOwner ?? 'u1', last_seq: String(lastSeq), stored };
