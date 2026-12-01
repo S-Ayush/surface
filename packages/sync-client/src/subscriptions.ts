@@ -119,6 +119,8 @@ export class TeamSubscriptions {
   readonly #held: ObservableSet<string> = observable.set();
   readonly #holds = new Map<string, () => Promise<void>>();
   readonly #holding = new Set<string>();
+  /** Settles when the request in `#holding` for a team has let go or stored its lock. */
+  readonly #holdSettled = new Map<string, Promise<void>>();
   /** Teams the current connection follows (acked, not unsubscribed). */
   readonly #accepted: ObservableSet<string> = observable.set();
   /** Rows complete through this tab's applied id, and kept live. */
@@ -481,6 +483,13 @@ export class TeamSubscriptions {
     }
     this.#holding.add(team);
     const lifetime = this.#lifetime;
+    let settle: () => void = () => undefined;
+    this.#holdSettled.set(
+      team,
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    );
     try {
       const release = await holdShared(
         locks,
@@ -488,7 +497,7 @@ export class TeamSubscriptions {
         this.#lockAbort.signal,
       );
       if (lifetime !== this.#lifetime || !this.wanted.has(team)) {
-        void release();
+        await release();
         return;
       }
       this.#holds.set(team, release);
@@ -497,15 +506,22 @@ export class TeamSubscriptions {
       // No lock (the store closed meanwhile): the team waits for the next start.
     } finally {
       this.#holding.delete(team);
+      this.#holdSettled.delete(team);
+      settle();
     }
   }
 
-  /** Let go of the team's shared lock; resolves once it is released. */
+  /**
+   * Let go of the team's shared lock; resolves once it is released. A request for the lock still
+   * in flight is waited for: it lets go itself when it finds the team unwanted, and the removal
+   * that follows must not find this tab's own hold (it would be put off to a touch that may
+   * never come).
+   */
   #release(team: string): Promise<void> {
     const release = this.#holds.get(team);
     this.#holds.delete(team);
     runInAction(() => this.#held.delete(team));
-    return release?.() ?? Promise.resolve();
+    return Promise.all([release?.(), this.#holdSettled.get(team)]).then(() => undefined);
   }
 
   // ---------------------------------------------------------------------------
