@@ -9,6 +9,7 @@ import {
   type OutputOf,
   type ParsedInputOf,
 } from '../src/index.js';
+import { skippedSchema } from '../src/skipped.js';
 import { teamList, teamUpdate } from './fixtures.js';
 
 const valid = {
@@ -139,6 +140,132 @@ describe('defineOperation', () => {
     ).toThrow(
       'Operation "Bad" is invalid: name must be <domain>.<verb> with a camelCase verb, like team.update; summary is required',
     );
+  });
+});
+
+// SPEC-060 §5.6: what a key that can't read may get of a create's answer.
+describe('createOnlyFields (SPEC-060 §5.6)', () => {
+  /** `team.update` as a mutation with a Create permission, with some fields replaced. */
+  const createLike = (overrides: Record<string, unknown>): readonly string[] => {
+    try {
+      defineOperation({ ...teamUpdate, createKeyPermission: 'create_issues', ...overrides });
+    } catch (error) {
+      if (error instanceof OperationDefinitionError) return error.problems;
+      throw error;
+    }
+    return [];
+  };
+
+  it('accepts top-level output fields next to createKeyPermission', () => {
+    expect(createLike({ createOnlyFields: ['id'] })).toEqual([]);
+    expect(createLike({ createOnlyFields: ['id', 'key', 'name'] })).toEqual([]);
+  });
+
+  it('refuses a field the output does not have, naming it', () => {
+    expect(createLike({ createOnlyFields: ['id', 'identifier'] })).toEqual([
+      'createOnlyFields names "identifier", which is not a top-level output field',
+    ]);
+  });
+
+  it('refuses dotted paths, empty names, repeats and an empty list', () => {
+    expect(createLike({ createOnlyFields: ['id.value'] })).toEqual([
+      'createOnlyFields entries must be top-level output field names, like "id" (no dots)',
+    ]);
+    expect(createLike({ createOnlyFields: [''] })).toEqual([
+      'createOnlyFields entries must be top-level output field names, like "id" (no dots)',
+    ]);
+    expect(createLike({ createOnlyFields: ['id', 'id'] })).toEqual([
+      'createOnlyFields lists "id" twice',
+    ]);
+    expect(createLike({ createOnlyFields: [] })).toEqual([
+      'createOnlyFields must list at least one output field, like ["id"]',
+    ]);
+    expect(createLike({ createOnlyFields: 'id' })).toEqual([
+      'createOnlyFields must list at least one output field, like ["id"]',
+    ]);
+  });
+
+  it('refuses every field of an output with no top-level properties', () => {
+    expect(
+      createLike({ output: z.array(z.object({ id: z.string() })), createOnlyFields: ['id'] }),
+    ).toEqual(['createOnlyFields names "id", which is not a top-level output field']);
+    expect(createLike({ output: z.string(), createOnlyFields: ['id'] })).toEqual([
+      'createOnlyFields names "id", which is not a top-level output field',
+    ]);
+  });
+
+  it('fails closed when the output is not a schema that can be described', () => {
+    expect(createLike({ output: 'not a schema', createOnlyFields: ['id'] })).toEqual([
+      "createOnlyFields can't be checked because the output isn't a schema that describes its fields. Use a z.object output",
+    ]);
+  });
+
+  it('is required with createKeyPermission, and allowed with nothing else', () => {
+    expect(createLike({})).toEqual([
+      'createKeyPermission needs createOnlyFields: a key with only a Create permission gets just those fields',
+    ]);
+    expect(createLike({ createKeyPermission: undefined, createOnlyFields: ['id'] })).toEqual([
+      "createOnlyFields is for operations with createKeyPermission, the only ones a key that can't read may run",
+    ]);
+  });
+
+  it('is for mutations only', () => {
+    expect(
+      problemsOf({ createKeyPermission: 'create_issues', createOnlyFields: ['text'] }),
+    ).toEqual([
+      'createKeyPermission is for mutations: it names the Create permission that allows one',
+      'createOnlyFields is for mutations',
+    ]);
+  });
+});
+
+// S2 with PLAN-022 S5: M2's rule that `skips` can't be combined with `createOnlyFields` or
+// `createKeyPermission`, tested on its own. S2's `createOnlyProblems` also writes messages that
+// contain "createOnlyFields", so a test that only matches that word would pass without M2's rule.
+// Here the operation is valid in every other way, and the problems list must hold exactly one
+// entry: M2's text.
+describe('skips next to createOnlyFields and createKeyPermission (SPEC-003 §3.1)', () => {
+  const base = {
+    name: 'issue.skipCreateFixture',
+    kind: 'mutation' as const,
+    domain: 'issue' as const,
+    summary: 'Skip and create-only fixture',
+    description: 'Test fixture for the rule that skips and create-only keys never meet.',
+    keywords: ['skip fixture', 'create only fixture'],
+    input: z.object({ issues: z.array(z.string()).min(1).max(250) }),
+    output: z.object({ id: z.string(), skipped: skippedSchema }),
+    permission: () => true,
+    destructive: false,
+    examples: [{ issues: ['ENG-1'] }],
+  };
+  const define = (extra: Record<string, unknown>): readonly string[] => {
+    try {
+      defineOperation({ ...base, ...extra });
+    } catch (error) {
+      if (error instanceof OperationDefinitionError) return error.problems;
+      throw error;
+    }
+    return [];
+  };
+
+  it('refuses skips with createKeyPermission and createOnlyFields, for that reason alone', () => {
+    expect(
+      define({
+        skips: { inputKey: 'issues' },
+        createKeyPermission: 'create_issues',
+        createOnlyFields: ['id'],
+      }),
+    ).toEqual(['skips can not be combined with createOnlyFields or createKeyPermission']);
+  });
+
+  it('accepts the same operation without skips', () => {
+    expect(
+      define({
+        output: z.object({ id: z.string() }),
+        createKeyPermission: 'create_issues',
+        createOnlyFields: ['id'],
+      }),
+    ).toEqual([]);
   });
 });
 

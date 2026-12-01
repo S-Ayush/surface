@@ -348,6 +348,8 @@ export const issueCreate = defineOperation({
   permission: (p) => p.any(),
   destructive: false,
   createKeyPermission: 'create_issues',
+  // SPEC-060 §5.6: all a key that can't read is told about the issue it made.
+  createOnlyFields: ['id', 'identifier', 'url'],
   examples: [
     { team: 'ENG', title: 'Fix the login redirect loop' },
     { team: 'ENG', title: 'Write the release notes', status: 'Todo', priority: 3, assignee: 'me' },

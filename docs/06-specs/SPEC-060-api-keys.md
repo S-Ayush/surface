@@ -252,7 +252,7 @@ The §5.3 registry test must include every operation M2 adds. **AC-8, AC-16 and 
 
 ### 5.6 Key permissions (Q8)
 
-> **Built 2026-11-30 (PLAN-060 S1):** `keyPermission`, the pure rules in `packages/domain/src/permissions.ts` and the pinned permission of every public operation. `ApiKeyScope.scope` is now `permissions`. **Not built yet:** keys that can't read (`createOnlyFields`, fixed errors, no `lastSyncId`; PLAN-060 S2).
+> **Built 2026-11-30 (PLAN-060 S1):** `keyPermission`, the pure rules in `packages/domain/src/permissions.ts` and the pinned permission of every public operation. `ApiKeyScope.scope` is now `permissions`. **Built in PLAN-060 S2; see its note for test results:** keys that can't read (`createOnlyFields`, fixed errors, no `lastSyncId`). The fixed message for each code is in `apps/server/src/executor/create-only.ts`. Their wording is Surface's choice. `CONFLICT` says the request "changed nothing" and, if a `clientMutationId` was sent, to use the same one: every `CONFLICT` from step 7 on ends in a rollback (the handler's archived, deleted or gone checks, a foreign-key race, retries that run out, a failed commit), and a replay writes nothing new. The fixed error has only `code`, `message` and `correlationId`: `operation` and `retryAfter` are left out too, so no `Retry-After` header is sent. Logs and metrics keep the real code.
 
 The names are Linear's. **Linear's docs don't say what each one allows, so these meanings are Surface's.** A permission never gives a key more than its owner has, and never allows session-only operations.
 

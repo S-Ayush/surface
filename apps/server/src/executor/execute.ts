@@ -31,7 +31,6 @@ import {
 } from '@surface/sync-protocol';
 import {
   evaluatePermission,
-  fieldsProblem,
   shapeOutput,
   type AnyOperation,
   type OperationRegistry,
@@ -46,6 +45,13 @@ import type { Pool } from '../db/pool.js';
 import { eventOutbox } from '../db/schema/index.js';
 import { uuidv7 } from '../db/uuidv7.js';
 import { queryHelpers, type DomainEvent, type Handler, type HandlerContext } from './context.js';
+import {
+  createOnlyProblem,
+  createOnlyView,
+  ErrorStage,
+  errorFor,
+  fieldsProblemFor,
+} from './create-only.js';
 import {
   INTERNAL_MESSAGE,
   RespaceNeeded,
@@ -323,7 +329,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
    * name of an operation it can't run (SPEC-060 §5.2, SPEC-003 §6 step 1).
    */
   const knownTo = (op: AnyOperation, actor: Actor) =>
-    callable(op, actor) && keyScopeProblem(op, actor) === undefined;
+    callable(op, actor) &&
+    keyScopeProblem(op, actor) === undefined &&
+    createOnlyProblem(op, actor) === undefined;
 
   /** Steps 3–5: nothing here touches the database. `beforeInput` is step 4, the rate limit. */
   function prepare(
@@ -334,7 +342,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     beforeInput: () => void,
   ): Prepared {
     // 3. Key scope
-    const scopeProblem = keyScopeProblem(def, actor);
+    const scopeProblem = keyScopeProblem(def, actor) ?? createOnlyProblem(def, actor);
     if (scopeProblem) throw new SurfaceError('FORBIDDEN', scopeProblem);
 
     // 4. Rate limit
@@ -344,7 +352,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const parsed = def.input.safeParse(rawInput);
     if (!parsed.success) throw invalidInput(parsed.error);
     if (fields !== undefined) {
-      const problem = fieldsProblem(def, fields);
+      // A key that can't read may ask only for its `createOnlyFields` (SPEC-060 §5.6).
+      const problem = fieldsProblemFor(def, actor, fields);
       if (problem) {
         throw new SurfaceError('INVALID_INPUT', problem.message, {
           issues: [{ path: ['fields', problem.index], message: problem.message }],
@@ -536,6 +545,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     actor: Actor,
     options: ExecuteOptions,
     log: Logger,
+    stage: ErrorStage,
   ): Promise<ExecuteResult> {
     const fields = options.fields;
     const prepared = prepare(def, rawInput, actor, fields, () => takeRate(def, actor));
@@ -549,15 +559,18 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       deps.pool,
       { ...transactionOptions, readOnly: def.kind === 'query' },
       async (client, { respace }): Promise<TransactionOutcome> => {
+        stage.attempt();
         // 6. Idempotency, before anything is read: a replay doesn't look at the present.
         const tx = drizzle({ client, casing: 'snake_case' });
         if (owner !== undefined && clientMutationId !== undefined) {
           const claimed = await claim(tx, owner, clientMutationId, def.name);
           if ('replay' in claimed) {
             checkReplayable(def);
+            stage.reachedStep7();
             return { ...claimed.replay, replayed: true };
           }
         }
+        stage.reachedStep7();
         const applied = await apply(client, def, prepared, actor, {}, log, respace);
         if (owner !== undefined && clientMutationId !== undefined) {
           await record(
@@ -574,12 +587,15 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     afterCommit(outcome, def.name, log);
 
     // 13. Result
-    const { result, lastSyncId, replayed } = outcome;
-    const shaped = fields === undefined ? result : shapeOutput(def, result, fields);
+    // Order: load, cut for a key that can't read (SPEC-060 §5.6), `fields`, then `skipped` last
+    // (SPEC-022 §6.2 item 4). `restoreSkipped` copies from `cut`, never `outcome.result`: a key
+    // that can't read has no `skipped` in `cut`, so the stored list can't reach its answer.
+    const { result: cut, lastSyncId } = createOnlyView(def, actor, outcome);
+    const { replayed } = outcome;
+    const shaped = fields === undefined ? cut : shapeOutput(def, cut, fields);
     return {
       ok: true,
-      // SPEC-022 §6.2 item 4: `skipped` comes back after `fields`, new call and replay alike.
-      result: def.skips === undefined ? shaped : restoreSkipped(shaped, result),
+      result: def.skips === undefined ? shaped : restoreSkipped(shaped, cut),
       ...(lastSyncId !== undefined ? { lastSyncId } : {}),
       ...(def.deprecated ? { deprecation: { replacedBy: def.deprecated.replacedBy } } : {}),
       ...(replayed ? { replayed } : {}),
@@ -698,9 +714,10 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       const def = found && callable(found, actor) ? found : undefined;
 
       let outcome: ExecuteResult;
+      const stage = new ErrorStage();
       try {
         if (!def) throw unknownOperation(opName, deps.registry, (op) => knownTo(op, actor));
-        outcome = await run(def, rawInput, actor, options, log);
+        outcome = await run(def, rawInput, actor, options, log, stage);
       } catch (error) {
         outcome = { ok: false, error: toOperationError(error, def?.name, correlationId) };
         if (outcome.error.code === 'INTERNAL') {
@@ -708,8 +725,10 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         }
       }
 
+      // Logs and metrics keep the real code. Only the caller's answer is replaced, for a key that
+      // can't read and an error from step 7 onwards (SPEC-060 §5.6).
       observe(def, actor, outcome.ok ? 'ok' : outcome.error.code, started, log);
-      return outcome;
+      return outcome.ok ? outcome : { ok: false, error: errorFor(outcome.error, actor, stage) };
     },
 
     async executeSynced(opName, rawInput, actor, origin, options = {}) {

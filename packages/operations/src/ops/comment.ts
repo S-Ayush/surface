@@ -140,6 +140,7 @@ export const commentCreate = defineOperation({
   permission: (p) => p.any(),
   destructive: false,
   createKeyPermission: 'create_comments',
+  createOnlyFields: ['id'],
   examples: [
     { issue: 'ENG-1', body: 'I can reproduce this on **Safari** too.' },
     { issue: 'ENG-1', parent: SEED_THREAD, body: 'Fixed in the latest build.' },

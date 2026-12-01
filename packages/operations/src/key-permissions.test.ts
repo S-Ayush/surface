@@ -327,3 +327,30 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     );
   });
 });
+
+// SPEC-060 §5.6: the answer a key that can't read gets. Written out by hand, like the lists above.
+describe('createOnlyFields (SPEC-060 §5.6, AC-25)', () => {
+  const EXPECTED: Record<string, readonly string[]> = {
+    'issue.create': ['id', 'identifier', 'url'],
+    'comment.create': ['id'],
+  };
+
+  it('is set on exactly the operations a Create permission allows, to the fields SPEC-060 names', () => {
+    const withCreate = ALL_OPERATIONS.filter((op) => op.createKeyPermission !== undefined);
+    expect(names(withCreate)).toEqual(Object.keys(EXPECTED).sort());
+    for (const [name, fields] of Object.entries(EXPECTED)) {
+      expect(byName(name).createOnlyFields, name).toEqual(fields);
+    }
+    expect(names(ALL_OPERATIONS.filter((op) => op.createOnlyFields !== undefined))).toEqual(
+      Object.keys(EXPECTED).sort(),
+    );
+  });
+
+  it('lists only top-level fields the output has', () => {
+    for (const [name, fields] of Object.entries(EXPECTED)) {
+      const output = toJsonSchema(byName(name).output, 'output');
+      const properties = Object.keys(output.properties ?? {});
+      for (const field of fields) expect(properties, `${name}.${field}`).toContain(field);
+    }
+  });
+});

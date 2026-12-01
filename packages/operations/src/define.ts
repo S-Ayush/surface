@@ -118,6 +118,14 @@ export interface OperationDef<
   readonly keyPermission?: Extract<KeyLevel, 'admin'>;
   /** The Create permission that also allows this one mutation (`issue.create`, `comment.create`). */
   readonly createKeyPermission?: KeyCreatePermission;
+  /**
+   * The top-level output fields a key that can't read (only Create permissions) may get, and
+   * nothing else: `issue.create` has `id`, `identifier` and `url`, `comment.create` has `id`. The
+   * executor cuts the result to them after a replay is loaded and before `fields` is applied, and
+   * refuses a `fields` entry outside them. Every operation with `createKeyPermission` must list
+   * them, and no other may (SPEC-060 §5.6; SPEC-003 §3.1).
+   */
+  readonly createOnlyFields?: readonly string[];
   readonly deprecated?: Deprecation;
   /** Mutations only: which input array can have elements skipped (SPEC-022 §6.2 item 4). */
   readonly skips?: OperationSkips;
@@ -263,6 +271,57 @@ export function definitionChecks(def: AnyOperation): DefinitionCheck[] {
   if (skips !== undefined) skipsProblems(def, skips, kind, add);
   if (def.createKeyPermission !== undefined && kind !== 'mutation') {
     add(7, 'createKeyPermission is for mutations: it names the Create permission that allows one');
+  }
+  for (const problem of createOnlyProblems(def, kind)) add(7, problem);
+  return problems;
+}
+
+/**
+ * SPEC-060 §5.6: `createOnlyFields` names real top-level output fields, and pairs with
+ * `createKeyPermission`. An output with no top-level `properties` (an array, a string, a union)
+ * has no such field, so every entry is refused as "not a top-level output field".
+ */
+function createOnlyProblems(def: AnyOperation, kind: unknown): string[] {
+  const fields: unknown = def.createOnlyFields;
+  if (fields === undefined) {
+    return def.createKeyPermission === undefined
+      ? []
+      : [
+          'createKeyPermission needs createOnlyFields: a key with only a Create permission gets just those fields',
+        ];
+  }
+  if (def.createKeyPermission === undefined) {
+    return [
+      "createOnlyFields is for operations with createKeyPermission, the only ones a key that can't read may run",
+    ];
+  }
+  if (kind !== 'mutation') return ['createOnlyFields is for mutations'];
+  if (!Array.isArray(fields) || fields.length === 0) {
+    return ['createOnlyFields must list at least one output field, like ["id"]'];
+  }
+  const listed: unknown[] = fields;
+  const problems: string[] = [];
+  let known: ReadonlySet<string> | undefined;
+  try {
+    known = new Set(Object.keys(toJsonSchema(def.output, 'output').properties ?? {}));
+  } catch {
+    // Fail closed: the fields can't be checked, and the registry lint isn't guaranteed to
+    // reject this definition (it would throw while snapshotting, not report a rule).
+    problems.push(
+      "createOnlyFields can't be checked because the output isn't a schema that describes its fields. Use a z.object output",
+    );
+  }
+  const seen = new Set<unknown>();
+  for (const field of listed) {
+    if (typeof field !== 'string' || field === '' || field.includes('.')) {
+      problems.push(
+        'createOnlyFields entries must be top-level output field names, like "id" (no dots)',
+      );
+    } else if (known !== undefined && !known.has(field)) {
+      problems.push(`createOnlyFields names "${field}", which is not a top-level output field`);
+    }
+    if (seen.has(field)) problems.push(`createOnlyFields lists "${String(field)}" twice`);
+    seen.add(field);
   }
   return problems;
 }
