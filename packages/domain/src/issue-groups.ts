@@ -92,14 +92,24 @@ export type GroupRef =
   | { readonly type: 'priority'; readonly priority: number }
   /**
    * For display only (never to handle a drop, SPEC-020 §3.6): the lowest id among the live labels
-   * of the group's name that the view can use, else an archived one (`chipLabel`). Null for No
+   * of the group's name that the view can use, else an archived one (`chipOf`). Null for No
    * label.
    */
-  | { readonly type: 'label'; readonly label: LookupLabel | null }
+  | {
+      readonly type: 'label';
+      readonly label: LookupLabel | null;
+      /** Every label the column merges (same name, real labels of the view), by id. */
+      readonly labels: readonly LookupLabel[];
+    }
   | {
       readonly type: 'labelGroup';
+      /** The group the view saved. */
       readonly group: LookupLabel;
+      /** Every group combined into the columns: `group` first, then the others by id. */
+      readonly groups: readonly LookupLabel[];
       readonly label: LookupLabel | null;
+      /** Every label the column merges, from all the combined groups, by id. */
+      readonly labels: readonly LookupLabel[];
     }
   | { readonly type: 'team'; readonly team: LookupTeam };
 
@@ -392,7 +402,7 @@ function priorityDimension<I extends DisplayIssue>(): Dimension<I> {
   };
 }
 
-/** The labels of the lookups by name. A merged group's chip comes from all of them, archived too. */
+/** The labels of the lookups by name. */
 function labelsByName(labels: readonly LookupLabel[]): Map<string, LookupLabel[]> {
   const byName = new Map<string, LookupLabel[]>();
   for (const label of labels) {
@@ -403,45 +413,45 @@ function labelsByName(labels: readonly LookupLabel[]): Map<string, LookupLabel[]
   return byName;
 }
 
+/** The real labels (never label groups) among `candidates` that `usable` allows, by id. */
+const labelPool = (
+  candidates: readonly LookupLabel[] | undefined,
+  usable: (label: LookupLabel) => boolean,
+): LookupLabel[] =>
+  (candidates ?? [])
+    .filter((label) => !label.isGroup && usable(label))
+    .sort((a, b) => compareText(a.id, b.id));
+
 /**
- * The label a merged group's chip shows (display only; a drop looks the label up by name, SPEC-020
- * §3.6): the lowest id among the real labels (never label groups) of that name that the view can
- * use, preferring ones that aren't archived and using an archived one only when there is nothing
- * else. Plan choice: the spec doesn't say which label to show. It reads the lookups alone, so it
- * doesn't change with the issues or with Show empty groups. `label` itself, the one an issue
- * carries, is the last resort, so a group always has a chip.
+ * The label a merged column's chip shows (display only; a drop looks the label up by name, SPEC-020
+ * §3.6): the lowest id of the pool, live labels first, an archived one only when nothing else has
+ * the name. Plan choice: the spec doesn't say which label to show. It reads the lookups alone, so
+ * it doesn't change with the issues or with Show empty groups. `fallback`, the label an issue
+ * carries, is the last resort, so a column always has a chip.
  */
-function chipLabel(
-  byName: ReadonlyMap<string, readonly LookupLabel[]>,
-  label: LookupLabel,
-  usable: (candidate: LookupLabel) => boolean,
-): LookupLabel {
-  let live: LookupLabel | undefined;
-  let archived: LookupLabel | undefined;
-  for (const other of byName.get(label.name) ?? []) {
-    if (other.isGroup || !usable(other)) continue;
-    if (other.archivedAt === null) {
-      if (live === undefined || compareText(other.id, live.id) < 0) live = other;
-    } else if (archived === undefined || compareText(other.id, archived.id) < 0) {
-      archived = other;
-    }
-  }
-  return live ?? archived ?? label;
-}
+const chipOf = (pool: readonly LookupLabel[], fallback: LookupLabel): LookupLabel =>
+  pool.find((label) => label.archivedAt === null) ?? pool[0] ?? fallback;
 
 function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   const { get } = registry();
-  const none = noValue('No label', { type: 'label', label: null });
+  const none = noValue('No label', { type: 'label', label: null, labels: [] });
   const byName = labelsByName(ctx.lookups.labels);
   const defOf = (label: LookupLabel): GroupDef =>
-    get(labelNameKey(label.name), () => ({
-      key: labelNameKey(label.name),
-      name: label.name,
-      nameOrder: compareNames,
-      ref: { type: 'label', label: chipLabel(byName, label, (other) => inView(ctx, other.teamId)) },
-      rank: 0,
-      pos: '',
-    }));
+    get(labelNameKey(label.name), () => {
+      const pool = labelPool(byName.get(label.name), (other) => inView(ctx, other.teamId));
+      return {
+        key: labelNameKey(label.name),
+        name: label.name,
+        nameOrder: compareNames,
+        ref: {
+          type: 'label',
+          label: chipOf(pool, label),
+          labels: pool.length > 0 ? pool : [label],
+        },
+        rank: 0,
+        pos: '',
+      };
+    });
   return {
     place(issue) {
       const placed: GroupDef[] = [];
@@ -465,26 +475,67 @@ function labelDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   };
 }
 
-/** The labels of `group`, merged by name: a merged name's key is `label:<name>`, else the id. */
-function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabel): Dimension<I> {
-  const groupId = group.id.toLowerCase();
+/**
+ * The label groups a Label group grouping combines (SPEC-020 §3.3, AC-23; the user's decision of
+ * 2026-12-01): on a view of several teams (`teamView` false), the chosen group and every label
+ * group of exactly the same name in a team of the view or the workspace; on a team's own page, the
+ * chosen group alone. The chosen group comes first, then the others by id. Only groups in the
+ * lookups exist, so a group the person can't see changes nothing.
+ */
+function combinedGroups(ctx: Ctx, chosen: LookupLabel): LookupLabel[] {
+  if (ctx.lookups.teamView) return [chosen];
+  const others = ctx.lookups.labels
+    .filter(
+      (label) =>
+        label.isGroup &&
+        label.id !== chosen.id &&
+        label.name === chosen.name &&
+        inView(ctx, label.teamId),
+    )
+    .sort((a, b) => compareText(a.id, b.id));
+  return [chosen, ...others];
+}
+
+/**
+ * One column per label name across the combined groups. The key is `label:<name>` on every view of
+ * several teams, even when one label has that name, so a group added in another team never changes
+ * a saved key (SPEC-020 §4.1); on a team's page it is `id:<uuid>`. INV-07 applies to each original
+ * group alone: an exclusive group puts an issue in at most one of its columns (D20: the first in
+ * group order when it carries two), a multi-select group in all of them, and an issue is in a
+ * column once however many groups give it.
+ */
+function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, chosen: LookupLabel): Dimension<I> {
+  const groups = combinedGroups(ctx, chosen);
+  const groupById = new Map(groups.map((group) => [group.id.toLowerCase(), group]));
   const children = ctx.lookups.labels.filter(
-    (label) => label.parentId !== null && label.parentId.toLowerCase() === groupId,
+    (label) => label.parentId !== null && groupById.has(label.parentId.toLowerCase()),
   );
   const byName = labelsByName(children);
   const childById = new Map(children.map((label) => [label.id, label]));
   const defs = new Map<string, GroupDef>();
-  const none = noValue(`No ${group.name}`, { type: 'labelGroup', group, label: null });
+  const none = noValue(`No ${chosen.name}`, {
+    type: 'labelGroup',
+    group: chosen,
+    groups,
+    label: null,
+    labels: [],
+  });
   const defOf = (label: LookupLabel): GroupDef => {
-    const key =
-      (byName.get(label.name)?.length ?? 0) > 1 ? labelNameKey(label.name) : idKey(label.id);
+    const key = ctx.lookups.teamView ? idKey(label.id) : labelNameKey(label.name);
     let def = defs.get(key);
     if (def === undefined) {
+      const pool = labelPool(byName.get(label.name), () => true);
       def = {
         key,
         name: label.name,
         nameOrder: compareNames,
-        ref: { type: 'labelGroup', group, label: chipLabel(byName, label, () => true) },
+        ref: {
+          type: 'labelGroup',
+          group: chosen,
+          groups,
+          label: chipOf(pool, label),
+          labels: pool.length > 0 ? pool : [label],
+        },
         rank: 0,
         pos: '',
       };
@@ -494,28 +545,35 @@ function labelGroupDimension<I extends DisplayIssue>(ctx: Ctx, group: LookupLabe
   };
   return {
     place(issue) {
-      const placed: GroupDef[] = [];
+      // The columns each group gives, so INV-07 is applied group by group.
+      const perGroup = new Map<string, GroupDef[]>();
       for (const id of issue.labelIds) {
         const label = childById.get(id);
-        if (label === undefined) continue;
+        if (label === undefined || label.parentId === null) continue;
+        const groupId = label.parentId.toLowerCase();
+        const columns = perGroup.get(groupId);
         const def = defOf(label);
-        if (!placed.includes(def)) placed.push(def);
+        if (columns === undefined) perGroup.set(groupId, [def]);
+        else if (!columns.includes(def)) columns.push(def);
       }
-      if (placed.length === 0) return [none];
-      // An exclusive group puts an issue in at most one group (INV-07); one that carries two
-      // anyway (SPEC-010 D20) shows under the first in group order.
-      if (group.exclusive && placed.length > 1) {
-        return [placed.reduce((first, def) => (compareDefs(def, first) < 0 ? def : first))];
+      const placed: GroupDef[] = [];
+      for (const [groupId, columns] of perGroup) {
+        const kept =
+          groupById.get(groupId)?.exclusive === true && columns.length > 1
+            ? [columns.reduce((first, def) => (compareDefs(def, first) < 0 ? def : first))]
+            : columns;
+        for (const def of kept) if (!placed.includes(def)) placed.push(def);
       }
-      return placed;
+      return placed.length === 0 ? [none] : placed;
     },
     everything() {
       const result: GroupDef[] = [none];
       for (const same of byName.values()) {
-        const live = same.find((label) => label.archivedAt === null);
+        const live = labelPool(same, () => true).find((label) => label.archivedAt === null);
         if (live !== undefined) result.push(defOf(live));
       }
-      return result;
+      // Two groups can give one column (`label:<name>`): keep each key once.
+      return [...new Map(result.map((def) => [def.key, def])).values()];
     },
   };
 }
@@ -553,14 +611,16 @@ function noneDimension<I extends DisplayIssue>(): Dimension<I> {
 }
 
 /**
- * The grouping a view really uses: Team on a team page reads as None (E17, AC-32), and so does a
- * label group the lookups don't hold (the view-state resolver normally replaces it with Status
- * first, E12; this keeps every issue if it didn't).
+ * The grouping a view really uses: Team on a team page reads as None (E17, AC-32). A label group
+ * the lookups don't hold (deleted, or not visible to the person) goes back to Status, whatever
+ * other group has the same name (SPEC-020 §4.1, E12: the saved id decides). The view-state
+ * resolver normally does this first; a group that moved to the workspace keeps its id and
+ * resolves. A sub-grouping equal to the grouping after this is None.
  */
 function effectiveGrouping(grouping: ViewGrouping, ctx: Ctx): ViewGrouping {
   if (grouping === 'team') return ctx.lookups.teamView ? 'none' : 'team';
   if (typeof grouping === 'object') {
-    return findLabelGroup(grouping.labelGroup, ctx) === undefined ? 'none' : grouping;
+    return findLabelGroup(grouping.labelGroup, ctx) === undefined ? 'status' : grouping;
   }
   return grouping;
 }

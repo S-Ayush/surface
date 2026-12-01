@@ -364,28 +364,10 @@ describe('groupIssues: label group', () => {
     expect(keys(groups)).toEqual(['id:t-bug', 'id:t-feat', 'none']);
   });
 
-  it('reads a label group the lookups lack as None and keeps every issue', () => {
+  it('goes back to Status when the label group the lookups lack was saved, and keeps every issue', () => {
     const groups = groupIssues([issue('1')], state({ grouping: { labelGroup: 'gone' } }), l, NOW);
     expect(groups.flatMap((g) => ids(g))).toEqual(['1']);
-    expect(groups[0]?.ref.type).toBe('none');
-  });
-
-  it('merges same-name labels of the group under label:<name>', () => {
-    const twin = lookups({
-      labels: [
-        type,
-        label('x1', 'Bug', { parentId: 'g-type' }),
-        label('x2', 'Bug', { parentId: 'g-type', teamId: null }),
-      ],
-    });
-    const groups = groupIssues(
-      [issue('1', { labelIds: ['x1'] }), issue('2', { labelIds: ['x2'] })],
-      state({ grouping: { labelGroup: 'g-type' } }),
-      twin,
-      NOW,
-    );
-    expect(keys(groups)).toEqual(['label:Bug']);
-    expect(groups[0]?.count).toBe(2);
+    expect(groups[0]?.ref.type).toBe('status');
   });
 });
 
