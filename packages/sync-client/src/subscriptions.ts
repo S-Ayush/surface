@@ -876,14 +876,18 @@ export class TeamSubscriptions {
     const { pool, rules } = this.#host;
     const visible = (team: string) => pool.get(rules.team, team)?.['private'] === false;
     // The groups a bootstrap names include the public teams the user was a member of then. Leaving
-    // a public team changes no groups server-side (sync-protocol §6, no `resync`), so `meta.groups`
-    // names it until the next bootstrap: only a team the pool doesn't know as public is a home
-    // group. A public member team is kept through the live membership, and one left is removed.
+    // a public team, or it turning private or being deleted, changes no group server-side
+    // (sync-protocol §6, no `resync`), so `meta.groups` names it until the next bootstrap. A home
+    // group is a team whose Team row the pool holds as private: a missing row is never one (the
+    // user can't see the team, and its rows must go), and a public one is kept through the live
+    // membership. A private team the user is in has both rows (from the bootstrap that made it a
+    // home group); one they lost goes with a `resync`, whose bootstrap replaces every row, the
+    // cursors, sizes and groups in one transaction (`beginBootstrap`).
     const home = new Set(
       meta.groups
         .filter((g) => g.startsWith('team:'))
         .map((g) => g.slice('team:'.length))
-        .filter((team) => !visible(team)),
+        .filter((team) => pool.get(rules.team, team)?.['private'] === true),
     );
     this.#home = home;
     // Entries this tab can no longer see as a public team leave its own list too.

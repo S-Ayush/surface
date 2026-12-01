@@ -4,6 +4,7 @@
 // one IndexedDB replica behind the worker RPC.
 import { utf8Length } from '@surface/domain';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { teamLockName } from '../src/locks.js';
 import type { SyncStore } from '../src/store.js';
 import type { FakeHub } from './support/hub.js';
 import { eventually, idle } from './support/live.js';
@@ -258,5 +259,136 @@ describe('an entry for a team the user cannot see', () => {
     expect(after.cursors).not.toContain(id(11));
     expect(b.followedTeams.has(id(11))).toBe(false);
     expect(hub.last.teams).toEqual([id(1)]);
+  });
+});
+
+// PLAN-021 S11a, review of `f50319c5`: `meta.groups` names a public team the user was a member of,
+// and leaving it, it turning private or being deleted sends no `resync` (sync-protocol §6). A team
+// is a home group only when the pool holds its Team row as private: a missing row is never one, or
+// the rows of a team the user can't see would stay for good.
+describe('a team named in the stored groups that the user can no longer see', () => {
+  /** The user left squad 3, which is now `kind` on the server. */
+  function lose(hub: FakeHub, kind: 'private' | 'deleted'): void {
+    hub.leave(USER_ID, 3);
+    const row = hub.squads.get(id(3));
+    if (row === undefined) throw new Error('Squad 3 should exist.');
+    if (kind === 'deleted') hub.squads.delete(id(3));
+    else hub.squads.set(id(3), { ...row, private: true });
+  }
+
+  /** What the replica holds when the change reached it (the Team row went) and the removal did not. */
+  async function applyLoss(workspaceId: string, membership: string, hub: FakeHub) {
+    const head = hub.head;
+    await onReplica(workspaceId, async (storage) => {
+      const meta = await storage.readMeta();
+      if (meta === undefined) throw new Error('The replica should exist.');
+      await storage.applyChanges(
+        meta.generation,
+        [
+          { kind: 'delete', model: 'SquadMember', version: head, id: membership },
+          { kind: 'delete', model: 'Squad', version: head, id: id(3) },
+        ],
+        head,
+      );
+    });
+  }
+
+  const gone = async (workspaceId: string) => {
+    const stored = await snapshot(workspaceId);
+    return (
+      !stored.cursors.includes(id(3)) &&
+      !stored.list.includes(id(3)) &&
+      !stored.tasks.includes(taskOf(3)) &&
+      stored.bytes?.teamBytes[id(3)] === undefined
+    );
+  };
+
+  /** A user who was a member of squad 3 (so `meta.groups` names it), with it listed too. */
+  const setUp = async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const membership = hub.join(USER_ID, 3);
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await onReplica(workspaceId, (storage) => storage.touchOnDemand([id(3)]));
+    return { hub, workspaceId, locks, membership, first };
+  };
+
+  it('is removed at the next start after the user left it and it became private (the removal was interrupted)', async () => {
+    const { hub, workspaceId, locks, membership, first } = await setUp();
+    await first.close();
+    const stored = await snapshot(workspaceId);
+    expect(stored.cursors).toContain(id(3));
+    expect(stored.tasks).toContain(taskOf(3));
+    lose(hub, 'private');
+    await applyLoss(workspaceId, membership, hub);
+    expect(await gone(workspaceId)).toBe(false);
+
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(() => gone(workspaceId));
+    // The user's own issue of the team stays, held through `user:`.
+    expect((await snapshot(workspaceId)).tasks).toContain(id(131));
+  });
+
+  it('is removed at the next start after the team was deleted', async () => {
+    const { hub, workspaceId, locks, membership, first } = await setUp();
+    await first.close();
+    lose(hub, 'deleted');
+    await applyLoss(workspaceId, membership, hub);
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await eventually(() => gone(workspaceId));
+  });
+
+  it('stays while another tab holds the team, and is removed at the start after that tab goes', async () => {
+    const { hub, workspaceId, locks, membership, first } = await setUp();
+    await first.close();
+    lose(hub, 'private');
+    await applyLoss(workspaceId, membership, hub);
+    // Another tab follows squad 3 (it holds the team's lock), so tab B cannot remove it.
+    let let_go: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      let_go = resolve;
+    });
+    const name = teamLockName(`surface-${workspaceId}-${USER_ID}`, id(3));
+    void locks.forTab('x').request(name, { mode: 'shared' }, () => held);
+    track(await startTab(hub, workspaceId, locks, 'b'));
+    await idle(60);
+    expect(await gone(workspaceId)).toBe(false);
+    let_go();
+    track(await startTab(hub, workspaceId, locks, 'c'));
+    await eventually(() => gone(workspaceId));
+  });
+
+  it('is still removed by a second start when the first one was closed before its removal ran', async () => {
+    const { hub, workspaceId, locks, membership, first } = await setUp();
+    await first.close();
+    lose(hub, 'private');
+    await applyLoss(workspaceId, membership, hub);
+    // The tab closes at once: its removal may not have run. What stands is whole (one transaction).
+    const b = await startTab(hub, workspaceId, locks, 'b');
+    await b.close();
+    const midway = await snapshot(workspaceId);
+    expect(midway.cursors.includes(id(3))).toBe(midway.bytes?.teamBytes[id(3)] !== undefined);
+    track(await startTab(hub, workspaceId, locks, 'c'));
+    await eventually(() => gone(workspaceId));
+  });
+
+  it('keeps the rows, cursor and sizes of a private team the user is still in, at every start', async () => {
+    const hub = world();
+    const workspaceId = uniqueName('ws');
+    const locks = new FakeLocks();
+    const first = await startTab(hub, workspaceId, locks, 'a');
+    await first.close();
+    const before = await snapshot(workspaceId);
+    expect(before.cursors).toContain(id(2));
+    expect(before.tasks).toContain(taskOf(2));
+    const b = track(await startTab(hub, workspaceId, locks, 'b'));
+    await idle(60);
+    const after = await snapshot(workspaceId);
+    expect(after.cursors).toContain(id(2));
+    expect(after.tasks).toContain(taskOf(2));
+    expect(after.bytes?.teamBytes[id(2)]).toBe(before.bytes?.teamBytes[id(2)]);
+    expect(after.tasks).toContain(taskOf(1));
+    expect(b.followedTeams.has(id(2))).toBe(true);
   });
 });
