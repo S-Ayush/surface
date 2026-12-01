@@ -101,7 +101,15 @@ import {
   type SyncMetrics,
 } from './metrics.js';
 import { unlimited, type RateDecision, type RateLimiter } from './rate-limit.js';
-import { refNotFound, refPlan, resolveRefs, scopeTeamOf, valueAt } from './refs/resolve.js';
+import {
+  elementGroup,
+  refNotFound,
+  refPlan,
+  resolveElementRefs,
+  resolveRefs,
+  scopeTeamOf,
+  valueAt,
+} from './refs/resolve.js';
 import {
   claimSeq,
   FOREIGN_CLIENT_MESSAGE,
@@ -472,6 +480,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       );
     }
 
+    const elementRefs = await resolveElementRefs(def, input, viewer, client);
+
     // 8. Permission
     const permission = evaluatePermission(def, viewer, refs, input);
     if (!permission.allowed) throw new SurfaceError('FORBIDDEN', permission.reason);
@@ -480,6 +490,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const ctx: HandlerContext = {
       actor: viewer,
       refs,
+      elementRefs: (group) => elementGroup(elementRefs, group),
       tx,
       repo,
       files: pgFileTx(client),
