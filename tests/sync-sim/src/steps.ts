@@ -124,6 +124,20 @@ export type Step =
       readonly removeLabels: readonly LabelPick[];
     }
   /**
+   * `issue.update` with `position` (PLAN-020 S12): a drop between two issues, with or without a
+   * status change in the same call (the combined drop of SPEC-020 §4.3). `after` and `before`
+   * pick issues the tab shows (wrapped around them); either may be absent, and one that is the
+   * moved issue itself is left out.
+   */
+  | {
+      readonly t: 'issueMove';
+      readonly tab: number;
+      readonly issue: number;
+      readonly after: number | undefined;
+      readonly before: number | undefined;
+      readonly status: StatusPick | WorkflowPick | 'keep';
+    }
+  /**
    * `issue.updateDescription` (PLAN-011 S6) of an issue the tab has open, from the version it holds
    * (its prediction included, so queued saves chain) or, `stale`, from the one before: the server
    * refuses a base that another save passed with CONFLICT (E10).
@@ -377,6 +391,42 @@ export function issueCase(options: CaseOptions = {}): fc.Arbitrary<Case> {
     ...faultSteps.map((arbitrary) => ({ weight: 1, arbitrary })),
     ...(options.bursts ? [{ weight: 1, arbitrary: burst }] : []),
     ...(options.descriptions ? [{ weight: 8, arbitrary: describeStep }] : []),
+  );
+  return caseOf(step);
+}
+
+/**
+ * PLAN-020 S12 (SPEC-020 D22): issues created and dropped between each other from every tab, with
+ * every fault. Against a server whose key limit is 12 (`startRealServer({ orderKeyMaxLength: 12 })`)
+ * repeated drops into one gap reach re-space mode, so replicas must still converge on the
+ * server's order and keys. Few distinct neighbours are picked (`index` wraps around the issues a
+ * tab shows), so drops pile into the same gaps.
+ */
+export function orderCase(): fc.Arbitrary<Case> {
+  const neighbour = fc.option(fc.nat(7), { nil: undefined, freq: 4 });
+  const step = fc.oneof(
+    {
+      weight: 6,
+      arbitrary: fc.record({
+        t: fc.constant('issueCreate'),
+        tab,
+        title,
+        status: fc.constant('default'),
+        labels: fc.constant([]),
+      }),
+    },
+    {
+      weight: 16,
+      arbitrary: fc.record({
+        t: fc.constant('issueMove'),
+        tab,
+        issue: fc.nat(7),
+        after: neighbour,
+        before: neighbour,
+        status: fc.constantFrom('keep', 'keep', 'keep', 'Todo', 'Done'),
+      }),
+    },
+    ...faultSteps.map((arbitrary) => ({ weight: 1, arbitrary })),
   );
   return caseOf(step);
 }
@@ -713,6 +763,33 @@ export async function apply(world: World, step: Step, options: RunOptions = {}):
         ...(status === undefined ? {} : { status }),
         ...(add.length === 0 ? {} : { addLabels: add }),
         ...(remove.length === 0 ? {} : { removeLabels: remove }),
+      });
+      return;
+    }
+    case 'issueMove': {
+      const target = pick(readyTabs(live), step.tab);
+      const shown = world.issueIds.filter((id) => target?.store.pool.get(Issue, id) !== undefined);
+      const issue = pick(shown, step.issue);
+      const fixtures = isIssueServer(world.server) ? world.server.issueFixtures : undefined;
+      if (target === undefined || issue === undefined || fixtures === undefined) return;
+      const neighbour = (n: number | undefined): string | undefined => {
+        const id = n === undefined ? undefined : pick(shown, n);
+        return id === issue ? undefined : id;
+      };
+      const after = neighbour(step.after);
+      const before = neighbour(step.before);
+      const status = step.status === 'keep' ? undefined : statusRef(step.status, fixtures);
+      world.dispatch(target, issueUpdate, {
+        issue,
+        ...(status === undefined ? {} : { status }),
+        ...(after === undefined && before === undefined
+          ? {}
+          : {
+              position: {
+                ...(after === undefined ? {} : { after }),
+                ...(before === undefined ? {} : { before }),
+              },
+            }),
       });
       return;
     }
