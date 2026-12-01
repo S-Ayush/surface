@@ -143,7 +143,7 @@ export interface PartialWrite {
   /**
    * PLAN-021 S11a: the teams of this write that aren't member teams. Any of them missing from the
    * saved on-demand list is added, at the front, in the same transaction as the rows, so every
-   * commit that stores a non-member team's rows leaves it listed.
+   * partial load that stores a non-member team's rows leaves it listed.
    */
   readonly onDemand?: readonly string[];
 }
