@@ -67,6 +67,20 @@ const bulk = operation(
     ),
   }),
 );
+/** Like `bulk` with both neighbours, for the tests of what a failed element returns. */
+const bulkBoth = operation(
+  z.object({
+    updates: z.array(
+      z.object({
+        issue: eachOrSkip(IssueRef),
+        status: elementFail(scopedTo(StatusRef, 'issue')).optional(),
+        position: z
+          .object({ after: orAbsent(IssueRef).optional(), before: orAbsent(IssueRef).optional() })
+          .optional(),
+      }),
+    ),
+  }),
+);
 const issuesOnly = operation(z.object({ issues: z.array(eachOrSkip(IssueRef)) }));
 
 const ADA = uid(0x3001);
@@ -279,6 +293,62 @@ describe('element results', () => {
       expect(q.db.queries('labels')).toEqual([]);
       expect(q.db.queries('FROM users')).toEqual([]);
     }
+  });
+
+  // PLAN-022 S4 rule 2, corrected 2026-12-01: a failed element still tells a block move its own
+  // `orAbsent` neighbours (SPEC-020 §4.3 item 2), but never anything about a failed scope.
+  it('give a failed element its own neighbours, and leave the scope out when the scope failed, the same for unknown, hidden and out-of-key', async () => {
+    const data = world(2);
+    const input = (scope: string) => ({
+      updates: [{ issue: scope, status: 'Done', position: { after: 'ENG-1', before: 'ENG-77' } }],
+    });
+    const knownOf = (r: ElementResult | undefined): unknown => {
+      if (r === undefined || r.ok) throw new Error('expected a failed element');
+      return r.known;
+    };
+    const unknown = await run(input('ENG-88'), actor([0]), fakeDb(data), bulkBoth);
+    const hidden = await run(input('TAB-1'), actor([0]), fakeDb(data), bulkBoth);
+    const outOfKey = await run(input('TAB-1'), keyed([0], [0, 1]), fakeDb(data), bulkBoth);
+    const lists = [unknown, hidden, outOfKey].map((q) => q.refs['updates'] ?? []);
+    const knowns = lists.map((list) => knownOf(list[0]));
+    for (const known of knowns) {
+      // Only the neighbours, with their own checks: a found one, and a given one not found.
+      expect(Object.keys(known as object).sort()).toEqual(['position.after', 'position.before']);
+      expect(idOf((known as Record<string, unknown>)['position.after'])).toBe(issueId(1));
+      expect((known as Record<string, unknown>)['position.before']).toBeNull();
+    }
+    expect(JSON.stringify(knowns[1])).toBe(JSON.stringify(knowns[0]));
+    expect(JSON.stringify(knowns[2])).toBe(JSON.stringify(knowns[0]));
+    expect(hidden.db.log.length).toBe(unknown.db.log.length);
+    expect(outOfKey.db.log.length).toBe(unknown.db.log.length);
+    // `known` never reaches the error that callers see.
+    expect(JSON.stringify(fail(lists[1]?.[0]))).not.toContain(issueId(1));
+  });
+
+  it('keep a neighbour that was not given apart from one that was given and not found, and check each for visibility and the key', async () => {
+    const data = world(2);
+    const knownOf = (r: ElementResult | undefined): Record<string, unknown> => {
+      if (r === undefined || r.ok) throw new Error('expected a failed element');
+      return { ...r.known };
+    };
+    // ENG-1 is out of this key; TAB-1 is allowed. Only `after` is given.
+    const only = await run(
+      { updates: [{ issue: 'ENG-88', status: 'Done', position: { after: 'ENG-1' } }] },
+      keyed([1], [0, 1]),
+      fakeDb(data),
+    );
+    const known = knownOf((only.refs['updates'] ?? [])[0]);
+    expect(Object.keys(known)).toEqual(['position.after']);
+    expect(known['position.after']).toBeNull();
+    // A scope that passed with a failing status: the scope row is included beside the neighbour.
+    const passed = await run(
+      { updates: [{ issue: 'ENG-1', status: 'Nope', position: { after: 'TAB-1' } }] },
+      actor([0, 1]),
+      fakeDb(data),
+    );
+    const passedKnown = knownOf((passed.refs['updates'] ?? [])[0]);
+    expect(idOf(passedKnown['issue'])).toBe(issueId(1));
+    expect(idOf(passedKnown['position.after'])).toBe(issueId(101));
   });
 
   it('check the scope first: a lookup that wrongly returns an out-of-key issue gets no further queries and none of its values reach them', async () => {

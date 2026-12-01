@@ -55,10 +55,12 @@ export type ElementResult =
         readonly candidates?: readonly ErrorCandidate[];
       };
       /**
-       * An element that failed after its issue resolved (a status, assignee or label): its issue
-       * and its `orAbsent` neighbours, so a bulk call can follow a block move through it as a
-       * skipped element (SPEC-020 §4.3 item 2). Absent for an element whose issue did not resolve:
-       * it can't be an anchor, since a neighbour naming it is absent too.
+       * What a failed element still tells a block move (SPEC-020 §4.3 item 2): its own `orAbsent`
+       * neighbours, each checked for visibility and the key's teams (`null`: given and not
+       * found; missing: not given). When the element failed after its issue resolved, the issue
+       * row is in it too. When the scope itself failed there is no scope field, so an unknown,
+       * hidden and out-of-key scope give the same result. It never reaches output, logs or
+       * permission checks.
        */
       readonly known?: Readonly<Record<string, ResolvedRef | null>>;
     };
@@ -138,6 +140,20 @@ export async function resolveElementRefs(
     ),
   );
 
+  // An element's `orAbsent` neighbours from the step 1 lookup, no query of their own: `null` when
+  // given and not found, hidden or outside the key's teams, and missing when not given.
+  const neighbours = (element: Element): Record<string, ResolvedRef | null> => {
+    const out: Record<string, ResolvedRef | null> = {};
+    for (const location of groups.get(element.group) ?? []) {
+      if (location.mode !== 'orAbsent') continue;
+      const value = valueOf(element, location);
+      if (typeof value !== 'string') continue;
+      const row = issues.get(issueKey(value));
+      out[relKey(location)] = row === undefined || keyCheck(actor, 'IssueRef', row) ? null : row;
+    }
+    return out;
+  };
+
   // 2. Scope check per element, before anything else of the element is read.
   const results = new Map<Element, ElementResult>();
   const live: { element: Element; team: RefEntity; scopeRow: IssueRow }[] = [];
@@ -145,7 +161,12 @@ export async function resolveElementRefs(
     const value = valueOf(element, element.scope);
     const row = typeof value === 'string' ? issues.get(issueKey(value)) : undefined;
     if (row === undefined || keyCheck(actor, 'IssueRef', row) || typeof value !== 'string') {
-      results.set(element, failure(refNotFound('IssueRef', String(value), relPath(element.scope))));
+      // The scope field stays out of `known`: an unknown, hidden and out-of-key scope must give
+      // the same result (PLAN-022 S4 rule 2, corrected 2026-12-01). Neighbours are the element's own.
+      results.set(element, {
+        ...failure(refNotFound('IssueRef', String(value), relPath(element.scope))),
+        known: neighbours(element),
+      });
       continue;
     }
     live.push({ element, team: { id: row.teamId, key: row.teamKey }, scopeRow: row });
@@ -185,15 +206,8 @@ export async function resolveElementRefs(
     const refs: Record<string, ResolvedRef | null> = {
       [relKey(element.scope)]:
         issues.get(issueKey(String(valueOf(element, element.scope)))) ?? null,
+      ...neighbours(element),
     };
-    // Neighbours (`orAbsent`): absent when not found or outside the key's teams.
-    for (const location of groups.get(element.group) ?? []) {
-      if (location.mode !== 'orAbsent') continue;
-      const value = valueOf(element, location);
-      if (typeof value !== 'string') continue;
-      const row = issues.get(issueKey(value));
-      refs[relKey(location)] = row === undefined || keyCheck(actor, 'IssueRef', row) ? null : row;
-    }
     // What an element that fails below still tells a block move: its issue and neighbours.
     const known = { ...refs };
     let failed: ElementResult | undefined;
