@@ -208,12 +208,39 @@ async function lockedLabels(
   labelIds: readonly string[],
   field: string,
 ): Promise<Map<string, IssueLabelFacts>> {
+  const facts = await lockLabelFacts(access, labelIds);
+  requireLabels(facts, labelIds, field);
+  await addLabelGroups(access, facts);
+  return facts;
+}
+
+/** Locks the labels `FOR KEY SHARE` in ascending id; a label that is gone is left out. */
+async function lockLabelFacts(
+  access: IssueAccess,
+  labelIds: readonly string[],
+): Promise<Map<string, IssueLabelFacts>> {
   const facts = new Map<string, IssueLabelFacts>();
   if (labelIds.length === 0) return facts;
   for (const row of await access.shareLabels(ascending(labelIds)))
     facts.set(row.id, labelFacts(row));
+  return facts;
+}
+
+/** A label gone since resolution is `CONFLICT` (E22). */
+function requireLabels(
+  facts: ReadonlyMap<string, IssueLabelFacts>,
+  labelIds: readonly string[],
+  field: string,
+): void {
   const gone = labelIds.findIndex((id) => !facts.has(id));
   if (gone >= 0) throw conflict([field, gone], LABEL_GONE);
+}
+
+/** Reads the groups of the locked labels (a plain read), so INV-07 can see them. */
+async function addLabelGroups(
+  access: IssueAccess,
+  facts: Map<string, IssueLabelFacts>,
+): Promise<void> {
   const groupIds = [...facts.values()].flatMap((l) =>
     l.parentId !== null && !facts.has(l.parentId) ? [l.parentId] : [],
   );
@@ -222,7 +249,6 @@ async function lockedLabels(
       facts.set(row.id, labelFacts(row));
     }
   }
-  return facts;
 }
 
 /** Refuses a newly added label that breaks §4.2 (INV-06, a group, archived: SPEC-010 E12, E13). */
@@ -447,29 +473,71 @@ async function placedKey(
 }
 
 /**
- * `issue.update` (AC-1, AC-3, AC-4, AC-23, E8, E12, E19, E22): writes only the fields that change,
- * with the §4.6 side effects; a no-op writes nothing and emits nothing. Returns the issue as
- * stored afterwards, and what changed.
+ * The four steps of an edit (PLAN-022 S9a), shared by `issue.update` and, later, the bulk handler,
+ * so the rules exist once: (1) `lockUpdateKeys`, (2) the issue lock (`access.lockIssue`),
+ * (3) `checkUpdate`, which writes nothing, (4) `writeUpdate`. `updateIssue` runs them in this
+ * order, so a single call keeps its lock order, its error order, its no-op and its history.
  */
-export async function updateIssue(
-  ctx: IssueWriteContext,
-  input: UpdateIssueInput,
-): Promise<{ readonly row: IssueRow; readonly changes: IssueChangeSet }> {
-  const { access, repo, now } = ctx;
-  // SPEC-011 §4.8: the order lock, shared, comes before every row lock, and only a move takes it.
-  if (input.position !== undefined) await access.lockOrder();
-  // Read before any lock: the team's key and estimate settings. A plain read takes no lock, so
-  // nothing about the team is read under the issue lock (§4.8).
-  const team = await access.readTeam(input.teamId);
-  if (team === undefined) throw refNotFound('IssueRef', input.issueId, ['issue']);
 
-  // Key locks on what the edit sets, before the issue lock (§4.8, AC-20).
-  const status =
-    input.statusId === undefined ? undefined : await lockedStatus(access, input.statusId);
-  const facts = await lockedLabels(access, input.addLabelIds, 'addLabels');
-  // The issue's own state is checked first (AC-23): an archived or deleted issue is CONFLICT
-  // whatever else the edit gets wrong, so the input checks run after the issue lock.
-  const issue = await access.lockIssue(input.issueId, issueLockModeOf('issue.update'));
+/** What step 1 locked: the statuses and labels an edit sets that are still there (§4.8). */
+export interface UpdateKeys {
+  /** The locked statuses, by id; one deleted since resolution is absent. */
+  readonly statuses: ReadonlyMap<string, StatusFacts>;
+  /** The locked labels, by id; one deleted since resolution is absent. */
+  readonly labels: Map<string, IssueLabelFacts>;
+}
+
+/**
+ * Step 1, the key locks (SPEC-011 §4.8, AC-20): statuses in ascending id, then labels in ascending
+ * id, each `FOR KEY SHARE`, for one call or a whole chunk (one list in). It throws nothing: what is
+ * gone is absent from the answer, and the caller decides (a single call is `CONFLICT`, E19, E22).
+ * Statuses are locked one statement each; S9b batches them for a chunk.
+ */
+export async function lockUpdateKeys(
+  access: IssueAccess,
+  statusIds: readonly string[],
+  labelIds: readonly string[],
+): Promise<UpdateKeys> {
+  const statuses = new Map<string, StatusFacts>();
+  for (const id of ascending(statusIds)) {
+    const status = await access.shareStatus(id);
+    if (status !== undefined) statuses.set(id, status);
+  }
+  return { statuses, labels: await lockLabelFacts(access, labelIds) };
+}
+
+/** The fields an edit leaves the issue with (only what step 3 computed). */
+export interface UpdatedFields {
+  readonly title: string;
+  readonly statusId: string;
+  readonly priority: number;
+  readonly assigneeId: string | null;
+  readonly labelIds: readonly string[];
+  readonly estimate: number | null;
+  readonly dueDate: string | null;
+}
+
+/** Step 3's answer: the issue after the edit and what changed. */
+export interface UpdateCheck {
+  readonly after: UpdatedFields;
+  readonly changes: IssueChangeSet;
+}
+
+/**
+ * Step 3, `checkUpdate`: every rule of an edit, over the locked issue and the locked keys, with
+ * **no write**. Order of refusals: the issue moved to another team, the issue named as its own
+ * neighbour, the status, both label lists, the new labels, the label merge (INV-07), then the
+ * estimate when it changes (E8). The issue's own archived or deleted `CONFLICT` came first, at the
+ * lock (AC-23). Only a plain read of the groups of current labels happens here (§4.8).
+ */
+export async function checkUpdate(
+  access: IssueAccess,
+  team: IssueTeam,
+  issue: LockedIssue,
+  keys: { readonly status: StatusFacts | undefined; readonly labels: Map<string, IssueLabelFacts> },
+  input: UpdateIssueInput,
+): Promise<UpdateCheck> {
+  const { status, labels: facts } = keys;
   if (issue.teamId !== team.id) {
     throw new SurfaceError('CONFLICT', 'This issue moved to another team. Reload and try again.');
   }
@@ -499,7 +567,7 @@ export async function updateIssue(
   const merged = mergeLabels(issue.labelIds, input.addLabelIds, input.removeLabelIds, facts);
   if (!merged.ok) throw invalid(['addLabels'], merged.problem);
 
-  const after = {
+  const after: UpdatedFields = {
     title: input.title === undefined ? issue.title : normalizeTitle(input.title),
     statusId: status?.id ?? issue.statusId,
     priority: input.priority ?? issue.priority,
@@ -509,26 +577,33 @@ export async function updateIssue(
     dueDate: input.dueDate === undefined ? issue.dueDate : input.dueDate,
   };
   const changes = issueChangeSet(issue, after);
-  // After the property checks (a refusal there writes nothing); undefined when both neighbours are
-  // absent, which ignores `position` and applies the rest (SPEC-020 §4.3 item 2).
-  const sortOrder =
-    input.position === undefined ? undefined : await placedKey(ctx, issue.id, input.position);
-  if (Object.keys(changes).length === 0) {
-    if (sortOrder === undefined) return { row: issue, changes };
-    // A position-only change: no history, no event, no `updatedAt` (§4.3 item 5, D10).
-    await repo.updateWhere('Issue', [issue.id], { sortOrder }, { touchUpdatedAt: false });
-    return { row: { ...issue, sortOrder }, changes };
-  }
   // E8: only an estimate this edit changes is checked against the scale.
   if (changes.estimate !== undefined) checkEstimate(team, after.estimate);
+  return { after, changes };
+}
 
-  // Only the fields that change, so a concurrent edit of another field keeps its value (NFR-07).
+/**
+ * Step 4, `writeUpdate`: the patch (only the fields that change, so a concurrent edit of another
+ * field keeps its value, NFR-07) with the §4.6 status side effects, `repo.update`, one history
+ * entry or a fold (§4.4), and the `issue.updated` event. Call it only for a change that is not
+ * empty, under the issue lock. `sortOrder`, when a move placed the issue, goes in the same patch.
+ */
+export async function writeUpdate(
+  ctx: IssueWriteContext,
+  team: IssueTeam,
+  issue: LockedIssue,
+  status: StatusFacts | undefined,
+  check: UpdateCheck,
+  sortOrder: string | undefined,
+): Promise<IssueRow> {
+  const { access, repo, now } = ctx;
+  const { after, changes } = check;
   const patch: ModelPatch<'Issue'> = {
     ...(changes.title && { title: after.title }),
     ...(changes.statusId && { statusId: after.statusId }),
     ...(changes.priority && { priority: after.priority }),
     ...(changes.assigneeId && { assigneeId: after.assigneeId }),
-    ...(changes.labelIds && { labelIds: after.labelIds }),
+    ...(changes.labelIds && { labelIds: [...after.labelIds] }),
     ...(changes.estimate && { estimate: after.estimate }),
     ...(changes.dueDate && { dueDate: after.dueDate }),
     ...(sortOrder !== undefined && { sortOrder }),
@@ -547,7 +622,58 @@ export async function updateIssue(
     defaultStatusId: team.defaultStatusId,
   });
   ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: issue.id }, changes });
-  return { row, changes };
+  return row;
+}
+
+/**
+ * `issue.update` (AC-1, AC-3, AC-4, AC-23, E8, E12, E19, E22): writes only the fields that change,
+ * with the §4.6 side effects; a no-op writes nothing and emits nothing. Returns the issue as
+ * stored afterwards, and what changed.
+ */
+export async function updateIssue(
+  ctx: IssueWriteContext,
+  input: UpdateIssueInput,
+): Promise<{ readonly row: IssueRow; readonly changes: IssueChangeSet }> {
+  const { access, repo } = ctx;
+  // SPEC-011 §4.8: the order lock, shared, comes before every row lock, and only a move takes it.
+  if (input.position !== undefined) await access.lockOrder();
+  // Read before any lock: the team's key and estimate settings. A plain read takes no lock, so
+  // nothing about the team is read under the issue lock (§4.8).
+  const team = await access.readTeam(input.teamId);
+  if (team === undefined) throw refNotFound('IssueRef', input.issueId, ['issue']);
+
+  // (1) Key locks on what the edit sets, before the issue lock (§4.8, AC-20). A status or label
+  // deleted since resolution is CONFLICT before the issue is looked at (E19, E22).
+  const keys = await lockUpdateKeys(
+    access,
+    input.statusId === undefined ? [] : [input.statusId],
+    input.addLabelIds,
+  );
+  const status = input.statusId === undefined ? undefined : keys.statuses.get(input.statusId);
+  if (input.statusId !== undefined && status === undefined) {
+    throw conflict(['status'], STATUS_GONE);
+  }
+  requireLabels(keys.labels, input.addLabelIds, 'addLabels');
+  await addLabelGroups(access, keys.labels);
+  // (2) The issue's own state is checked first (AC-23): an archived or deleted issue is CONFLICT
+  // whatever else the edit gets wrong, so the input checks run after the issue lock.
+  const issue = await access.lockIssue(input.issueId, issueLockModeOf('issue.update'));
+  // (3) Every rule, no write.
+  const check = await checkUpdate(access, team, issue, { status, labels: keys.labels }, input);
+  // After the property checks (a refusal there writes nothing); undefined when both neighbours are
+  // absent, which ignores `position` and applies the rest (SPEC-020 §4.3 item 2).
+  const sortOrder =
+    input.position === undefined ? undefined : await placedKey(ctx, issue.id, input.position);
+  if (Object.keys(check.changes).length === 0) {
+    // E12: nothing changes, so nothing is written, logged or emitted.
+    if (sortOrder === undefined) return { row: issue, changes: check.changes };
+    // A position-only change: no history, no event, no `updatedAt` (§4.3 item 5, D10).
+    await repo.updateWhere('Issue', [issue.id], { sortOrder }, { touchUpdatedAt: false });
+    return { row: { ...issue, sortOrder }, changes: check.changes };
+  }
+  // (4) The write.
+  const row = await writeUpdate(ctx, team, issue, status, check, sortOrder);
+  return { row, changes: check.changes };
 }
 
 export interface UpdateDescriptionInput {

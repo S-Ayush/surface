@@ -19,7 +19,7 @@ import {
   type IssueLifecycle,
   type IssueLockMode,
 } from '@surface/domain';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { attachments, issues, teams } from '../db/schema/index.js';
@@ -42,10 +42,73 @@ export type { IssueLockMode };
 export type LockedIssue = ModelRow<'Issue'> & { readonly state: IssueLifecycle };
 
 /**
+ * Locks `ids` in one statement (`SELECT … WHERE id IN (…) ORDER BY id FOR UPDATE`) as `ctx.actor`
+ * sees them: the same `visibleTo` filter as `lockIssueForWrite`, so the actor's sync groups and an
+ * API key's `teamIds` both apply (SPEC-022 §5, PLAN-022 S9a). It **never throws**: an id with no
+ * row and an id the actor can't see are both simply absent, so a caller words them the same way
+ * (`refNotFound('IssueRef', …)`). Rows come back in ascending id with their lifecycle state, and
+ * no mode is applied: use `refusalOf` for that. A bulk call skips a refused element instead of
+ * rolling back, so it needs the rows and not a throw.
+ */
+export async function lockIssuesForWrite(
+  tx: NodePgDatabase,
+  ids: readonly string[],
+  ctx: { readonly actor: Actor },
+): Promise<LockedIssue[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select()
+    .from(issues)
+    .where(
+      and(inArray(issues.id, [...ids]), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)),
+    )
+    .orderBy(asc(issues.id))
+    .for('update');
+  return rows.map((row) => ({ ...row, state: lifecycleOf(row) }));
+}
+
+/**
+ * What `mode` refuses a locked issue for, or undefined: the pure rule `lockIssueForWrite` applies
+ * (SPEC-015 §4.3). The caller words a refusal with `lifecycleRefusal(identifier, refusal)`.
+ */
+export function refusalOf(mode: IssueLockMode, locked: Pick<LockedIssue, 'state'>) {
+  return lockRefusal(mode, locked.state);
+}
+
+/**
+ * `ENG-42` for each row, in ONE plain `SELECT` after the issue locks (a plain read takes no row
+ * lock, SPEC-011 §4.8): the team keys a bulk call needs to word its refusals. It is the only read
+ * of a team row under the issue locks.
+ */
+export async function identifiersOf(
+  tx: NodePgDatabase,
+  rows: readonly { readonly id: string; readonly teamId: string; readonly number: number | null }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (rows.length === 0) return out;
+  const teamIds = [...new Set(rows.map((r) => r.teamId))];
+  const found = await tx
+    .select({ id: teams.id, key: teams.key })
+    .from(teams)
+    .where(inArray(teams.id, teamIds));
+  const keys = new Map(found.map((t) => [t.id, t.key]));
+  for (const row of rows) {
+    const key = keys.get(row.teamId);
+    // `number` is never null on the server (issues_number_check); the fallback only types it.
+    out.set(
+      row.id,
+      key !== undefined && row.number !== null ? issueIdentifier(key, row.number) : 'This issue',
+    );
+  }
+  return out;
+}
+
+/**
  * Locks issue `issueId` (`SELECT … FOR UPDATE`) as `ctx.actor` sees it: filtered by its sync
  * groups and its API key's teams, so a missing or invisible issue is `NOT_FOUND`, worded like an
  * `IssueRef` that matches nothing (SPEC-011 E13), at `ctx.path` (default `['issue']`, the
- * input field most operations name it by). Then applies `mode`.
+ * input field most operations name it by). Then applies `mode`. It is `lockIssuesForWrite` with
+ * one id, plus the throwing.
  */
 export async function lockIssueForWrite(
   tx: NodePgDatabase,
@@ -53,18 +116,13 @@ export async function lockIssueForWrite(
   ctx: { readonly actor: Actor; readonly path?: readonly (string | number)[] },
   mode: IssueLockMode,
 ): Promise<LockedIssue> {
-  const [issue] = await tx
-    .select()
-    .from(issues)
-    .where(and(eq(issues.id, issueId), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)))
-    .for('update');
+  const [issue] = await lockIssuesForWrite(tx, [issueId], ctx);
   if (!issue) throw refNotFound('IssueRef', issueId, ctx.path ?? ['issue']);
-  const state = lifecycleOf(issue);
-  const refused = lockRefusal(mode, state);
+  const refused = refusalOf(mode, issue);
   if (refused !== undefined) {
     throw new SurfaceError('CONFLICT', lifecycleRefusal(await identifierOf(tx, issue), refused));
   }
-  return { ...issue, state };
+  return issue;
 }
 
 /**
