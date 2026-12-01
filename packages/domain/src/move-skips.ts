@@ -33,10 +33,13 @@ function follow(
   let ref = patches[from]?.position?.[side] ?? null;
   while (ref !== null) {
     const at = indexById.get(ref);
+    // A loop is checked before a skip: `A {after: B}` skipped with `B {after: A}` would
+    // otherwise give B itself as its anchor (M6, 2026-12-01). `seen` starts with `from`, so an
+    // element that names itself ends as absent too.
+    if (at !== undefined && seen.has(at)) return null;
     if (at === undefined || !skipped.has(at)) return ref;
     // The chain follows the input as given, never anything about the skipped issue, so an
     // invisible skipped element acts exactly like an unknown one (SPEC-020 AC-11).
-    if (seen.has(at)) return null;
     seen.add(at);
     ref = patches[at]?.position?.[side] ?? null;
   }
