@@ -160,7 +160,8 @@ describe('groupIssues (properties)', () => {
         );
         const nameOf = new Map(L.labels.map((l) => [l.id, l.name]));
         // Whatever the grouping, an issue whose status or team the lookups lack is not shown
-        // (the rule at the top of `groupIssues`, as M1's lists): it is in no group at all.
+        // (the rule at the top of `groupIssues`, which follows M1's lists; SPEC-020 AC-2 does not
+        // state it): it is in no group at all.
         const teamIds = new Set(L.teams.map((t) => t.id));
         const statusIds = new Set(L.statuses.map((s) => s.id));
         const shown = list.filter((i) => teamIds.has(i.teamId) && statusIds.has(i.statusId));
