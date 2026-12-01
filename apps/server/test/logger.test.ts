@@ -88,6 +88,56 @@ describe('redactUrl', () => {
     ['?', '/'],
     ['http://', '/'],
     ['http://h', '/'],
+    // A malformed authority is never trusted to end where it seems to (the failing example of the
+    // property below, found with seed 20261202): the whole path is masked.
+    ['HTTPS://h:8443invite/ZT0Q', `/${REDACTED}`],
+    ['http://u:p@h:8443invite/ZT0Q', `/${REDACTED}`],
+    ['http://h:80x/invite/TOK', `/${REDACTED}`],
+    ['http://h%2Finvite/TOK', `/${REDACTED}`],
+    ['http://h\\invite\\TOK', `/${REDACTED}`],
+    ['http://u@v@h/invite/TOK', `/${REDACTED}`],
+    // Valid authorities, whatever their form, are stripped and the path is judged as usual.
+    ['http://[::1]/invite/TOK', `/invite/${REDACTED}`],
+    ['http://[::1]:8080/api/invite/TOK/accept', `/api/invite/${REDACTED}/accept`],
+    ['http://u:p@[::1]:80/invite/TOK', `/invite/${REDACTED}`],
+    ['http://h:/invite/TOK', `/invite/${REDACTED}`],
+    ['HtTp://H/Invite/TOK', `/Invite/${REDACTED}`],
+    ['http:///invite/TOK', `/invite/${REDACTED}`],
+    ['http://h//invite/TOK', `/invite/${REDACTED}`],
+    // Backslashes and dot segments cannot hide a token from the match; ordinary paths stay as sent.
+    ['/invite\\TOK', `/invite/${REDACTED}`],
+    ['/x/../invite/TOK', `/invite/${REDACTED}`],
+    ['/invite/./TOK', `/invite/${REDACTED}`],
+    ['/%2e/invite/%2E/TOK', `/invite/${REDACTED}`],
+    ['/api/a/./b?x=1', '/api/a/./b?x=1'],
+    // A path that is an invite link as sent or once resolved is logged resolved: what `..` cancels
+    // (a token that was typed) is not in the text, and every segment after an `invite` is masked.
+    ['/invite/TOK/..', '/invite'],
+    ['/invite/TOK/../../x', '/x'],
+    ['/api/invite/TOK/..', '/api/invite'],
+    ['/invite/TOK/..%2f..%2fx', '/x'],
+    ['/invite/TOK/%2E%2E', '/invite'],
+    ['/invite/TOK/..%2fx', `/invite/${REDACTED}`],
+    ['/x/../invite/./TOK/../y', `/invite/${REDACTED}`],
+    ['/invite/T1/invite/T2', `/invite/${REDACTED}/invite/${REDACTED}`],
+    ['/invite/T1/../invite/T2', `/invite/${REDACTED}`],
+    ['/invite/T1/x/../invite/T2/..', `/invite/${REDACTED}/invite`],
+    // %5C and %5c are backslashes, so slashes; %252e is one decode short of a dot.
+    ['/invite%5CTOK', `/invite/${REDACTED}`],
+    ['/invite%5cTOK', `/invite/${REDACTED}`],
+    ['/invite/TOK/%252e%252e', `/invite/${REDACTED}/%2e%2e`],
+    // A semicolon is part of the token's segment.
+    ['/invite/TOK;a=1/accept', `/invite/${REDACTED}/accept`],
+    ['/api/invite/TOK;a=1', `/api/invite/${REDACTED}`],
+    // A segment that follows an `invite` and is still in the text: nothing is trusted.
+    ['/invite/T/T', `/${REDACTED}`],
+    ['/invite/invite/TOK', `/${REDACTED}`],
+    // A zone id is not in the authority's grammar here, so the path is masked whole; an
+    // oversized port is a valid authority (the router answers 400) and the path is judged.
+    ['http://[fe80::1%25eth0]/invite/TOK', `/${REDACTED}`],
+    ['http://h:99999999999/invite/TOK', `/invite/${REDACTED}`],
+    // A host that swallows the word `invite` is a different path, and logs as one.
+    ['http://hinvite/TOK', '/TOK'],
   ])('%s → %s', (input, expected) => {
     expect(redactUrl(input)).toBe(expected);
   });
@@ -114,14 +164,37 @@ describe('redactUrl on invite URLs', () => {
         fc.constantFrom('', '/accept', '%2Faccept', '/x/y'),
         fc.constantFrom('', '%ZZ', '%', '%E0%A4%A', '%E0'),
         fc.constantFrom('', '?a=1', '?token=1&b=2', '?x#y', '#frag', '?a=1#ZW'),
-        (n, origin, lead, api, word, sep, rest, bad, tail) => {
+        (n, origin, lead0, api, word, sep, rest, bad, tail) => {
           const token = `ZT${n}Q`;
+          // A host ends at the first `/`. `http://h` + `invite` is the valid host `hinvite`, and
+          // `/ZT0Q` is an ordinary path, not an invite token: the router routes exactly that
+          // (find-my-way `getPathFromAbsoluteUrl`; fixed example above). Only that origin gets a
+          // `/`; every malformed host (`h:8443invite`, `h%2finvite`) is still generated, and
+          // `redactUrl` masks those whole.
+          const lead = origin === 'http://h' && lead0 === '' && api === '' ? '/' : lead0;
           const url = `${origin}${lead}${api}${api ? sep : ''}${word}${sep}${token}${bad}${rest}${tail}`;
           expect(redactUrl(url)).not.toContain(token);
         },
       ),
-      propertyParameters({ seed: 20261202, numRuns: 600, full: true }),
+      propertyParameters({ seed: 20261202, numRuns: 600 }, { full: true }),
     );
+  });
+});
+
+describe('redactUrl on very long URLs', () => {
+  // Every pattern and loop in `redactUrl` is linear in the URL (no nested quantifiers), so these
+  // finish without a time limit; they only have to return.
+  const long = 50_000;
+  it.each([
+    ['a@ in the authority', `http://${'a@'.repeat(long)}/invite/ZT9Q`],
+    ['a@ in the path', `/invite/ZT9Q/${'a@'.repeat(long)}`],
+    ['% in the path', `/invite/ZT9Q/${'%'.repeat(long)}`],
+    ['valid escapes in the path', `/invite/ZT9Q/${'%41'.repeat(long)}`],
+    ['% in the query', `/api/x?${'%'.repeat(long)}=1&token=ZT9Q`],
+    ['dot segments', `/invite/ZT9Q/${'../'.repeat(long)}`],
+    ['slashes', `/invite${'/'.repeat(long)}ZT9Q`],
+  ])('returns for %s without the token', (_name, url) => {
+    expect(redactUrl(url)).not.toContain('ZT9Q');
   });
 });
 
@@ -156,7 +229,7 @@ describe('redactUrl on server paths', () => {
           }
         },
       ),
-      propertyParameters({ seed: 20261201, numRuns: 400, full: true }),
+      propertyParameters({ seed: 20261201, numRuns: 400 }, { full: true }),
     );
   });
 });

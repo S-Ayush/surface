@@ -43,10 +43,13 @@ export const REDACT_PATHS = [
 const SENSITIVE_QUERY_PARAMS = new Set(['token', 'code', 'secret', 'password', 'key']);
 
 /**
- * Path segments that carry a credential, e.g. `/invite/<token>`. Case-insensitive: the web
+ * An invite link's path, `/invite/<token>` or `/api/invite/<token>`. Case-insensitive: the web
  * router ignores case (TanStack's default), so `/Invite/<token>` opens the invite page.
  */
-const SENSITIVE_PATH_PATTERNS: RegExp[] = [/^(\/(?:api\/)?invite\/)[^/?#]+/i];
+const INVITE_PATH = /^\/(?:api\/)?invite\//i;
+
+/** Path shapes that carry a credential; `maskInvites` masks the invite one (another needs its own). */
+const SENSITIVE_PATH_PATTERNS: RegExp[] = [INVITE_PATH];
 
 /**
  * The URL as it is logged: credentials masked in path segments and query values; and for the
@@ -66,12 +69,16 @@ export function redactUrl(url: string): string {
   const keepQuery = isServerPath(rawPath);
 
   const display = collapseSlashes(decodePath(rawPath));
-  // For matching, an encoded slash is a slash (`/invite%2F<token>`).
-  const matchPath = collapseSlashes(display.replace(/%2f/gi, '/'));
-  let path = display;
-  for (const pattern of SENSITIVE_PATH_PATTERNS) {
-    if (pattern.test(matchPath)) path = matchPath.replace(pattern, `$1${REDACTED}`);
-  }
+  // An encoded slash and a backslash are slashes (`/invite%2F<token>`, `/invite%5C<token>`).
+  const slashed = collapseSlashes(display.replace(/%2f|%5c|\\/gi, '/'));
+  // A raw client can send dot segments that cancel part of the path, so the path is judged as
+  // sent and as resolved; a match in either masks (SPEC-004 §10).
+  const resolved = resolveDots(slashed);
+  const path = SENSITIVE_PATH_PATTERNS.some(
+    (pattern) => pattern.test(slashed) || pattern.test(resolved),
+  )
+    ? maskInvites(slashed, resolved)
+    : display;
   if (!query || !keepQuery) return path;
 
   const params = query.split('&').map((pair) => {
@@ -84,12 +91,62 @@ export function redactUrl(url: string): string {
   return `${path}?${params.join('&')}`;
 }
 
+/** `[userinfo@]host[:port]` as the router accepts it; anything else is malformed. */
+const VALID_AUTHORITY = /^(?:[^@]*@)?(?:\[[0-9a-f:.]+\]|[a-z0-9._-]*)(?::[0-9]*)?$/i;
+
 /**
  * The request target without a scheme and authority (`http://user:pass@h:80/x` is `/x`): a client
  * may send the absolute form, and its user info must never be logged.
+ *
+ * A malformed authority (`http://h:8443invite/TOK`, `http://h%2Finvite/TOK`, `http://h\invite\TOK`)
+ * is never trusted to end where it seems to: find-my-way answers it 400 through `URL.parse`
+ * (find-my-way 9.10.0 `getPathFromAbsoluteUrl`; read, not run), but another parser or proxy may
+ * read the part after it as a route, so the whole path is masked. Valid hosts are unaffected.
  */
 function stripOrigin(url: string): string {
-  return url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
+  const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(url);
+  if (!match) return url;
+  if (!VALID_AUTHORITY.test(match[1] ?? '')) return `/${REDACTED}`;
+  return url.slice(match[0].length);
+}
+
+/**
+ * The text to log for a path that is an invite link as sent or once resolved. The logged text is
+ * the resolved form, which drops what `..` cancelled (`/invite/TOK/..` is `/invite`), with the
+ * segment after every `invite` segment masked, wherever it is (`/invite/A/invite/B`). If a segment
+ * that followed an `invite` in either form is still in the text (`/invite/T/T`), nothing is
+ * trusted and the whole path is masked. Every step is linear in the path.
+ */
+function maskInvites(slashed: string, resolved: string): string {
+  const tokens = new Set<string>();
+  for (const form of [slashed, resolved]) {
+    const segments = form.split('/');
+    segments.forEach((segment, i) => {
+      const token = segments[i + 1];
+      if (segment.toLowerCase() === 'invite' && token !== undefined) tokens.add(token);
+    });
+  }
+  for (const structure of ['', '.', '..', REDACTED]) tokens.delete(structure);
+
+  const segments = resolved.split('/');
+  const masked = segments.map((segment, i) =>
+    segment !== '' && segments[i - 1]?.toLowerCase() === 'invite' ? REDACTED : segment,
+  );
+  return masked.some((segment) => tokens.has(segment)) ? `/${REDACTED}` : masked.join('/');
+}
+
+/** Removes `.` and `..` segments from a path that starts with `/`. */
+function resolveDots(path: string): string {
+  const out: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment === '.') continue;
+    if (segment === '..') {
+      if (out.length > 1) out.pop();
+      continue;
+    }
+    out.push(segment);
+  }
+  return out.join('/') || '/';
 }
 
 function collapseSlashes(path: string): string {

@@ -186,7 +186,7 @@ describe('the label.delete handler on SQL (AC-12, AC-21 reaching the bulk path)'
   it('locks team and label, reads the issues, rewrites them in bulk, counts, then deletes', async () => {
     const { output, statements } = await runHandler(member);
     const texts = statements.map((s) => s.text);
-    expect(texts[0]).toMatch(/^select "id", "key" from "teams" where .* for update$/);
+    expect(texts[0]).toMatch(/^select "id", "key" from "teams" where .* for no key update$/);
     expect(texts[1]).toMatch(/^select .* from "labels" where "labels"\."id" = \$1 for update$/);
     const read = texts.findIndex((t) => t.startsWith('select "id" from "issues"'));
     const bulk = texts.indexOf('repo.updateWhere Issue');

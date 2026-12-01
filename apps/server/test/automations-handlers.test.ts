@@ -430,7 +430,7 @@ describe('the registered handlers take their locks in order (SPEC-011 §4.8)', (
     expect(texts.indexOf('repo.update')).toBeGreaterThan(2);
   });
 
-  it('team.updateAutomations: the team row FOR UPDATE first, then the statuses, then the write', async () => {
+  it('team.updateAutomations: the team row FOR NO KEY UPDATE first, then the statuses, then the write', async () => {
     const texts = await runHandler(
       'team.updateAutomations',
       {
@@ -439,7 +439,7 @@ describe('the registered handlers take their locks in order (SPEC-011 §4.8)', (
       },
       { team: 'ENG', autoCloseMonths: 6 },
     );
-    expect(texts[0]).toMatch(/^select .* from "teams" where .* for update$/);
+    expect(texts[0]).toMatch(/^select .* from "teams" where .* for no key update$/);
     expect(texts[1]).toMatch(/from "workflow_statuses"/);
     expect(texts.indexOf('repo.update')).toBeGreaterThan(1);
   });

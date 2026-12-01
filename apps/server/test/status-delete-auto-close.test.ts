@@ -94,7 +94,7 @@ describe('status.delete and the auto-close status (SPEC-015 E22, SPEC-010 AC-5)'
   it('reads autoCloseStatusId under the team row lock, before anything else', async () => {
     const { statements } = await deleteStatus('Won’t fix', null);
     expect(statements[0]?.text).toMatch(
-      /^select "id", "key", "default_status_id", "auto_close_status_id" from "teams" where .* for update$/,
+      /^select "id", "key", "default_status_id", "auto_close_status_id" from "teams" where .* for no key update$/,
     );
   });
 

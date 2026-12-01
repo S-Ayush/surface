@@ -26,9 +26,13 @@ export declare const GATE_FLOOR: number;
 export declare function propertyRuns(fullRuns: number, options?: PropertyRunOptions): number;
 /** The seed of a property: `seed`, unless the run rotates seeds (`pnpm test:deep`). */
 export declare function propertySeed<S extends number | undefined>(seed: S): number | S;
-/** fast-check `seed` and `numRuns` (100 when unset) for this tier; other fields pass through. */
+/**
+ * fast-check `seed` and `numRuns` (100 when unset) for this tier; other fields pass through.
+ * `full` belongs in `options`, the second argument: `P` is inferred from the call, so excess
+ * property checks never see a `full` in the first, and `full?: never` is what rejects it.
+ */
 export declare function propertyParameters<
   P extends { readonly seed?: number; readonly numRuns?: number },
->(params?: P, options?: PropertyRunOptions): P & { numRuns: number };
+>(params?: P & { readonly full?: never }, options?: PropertyRunOptions): P & { numRuns: number };
 /** Whether this is a `pnpm test:deep` run (full sizes). */
 export declare function isDeepRun(): boolean;
