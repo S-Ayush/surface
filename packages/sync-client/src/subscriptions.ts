@@ -113,7 +113,7 @@ export class TeamSubscriptions {
    * start). Not the saved list: that holds every on-demand team this replica stores.
    */
   readonly #removeLater = new Set<string>();
-  /** Teams in the bootstrap's `groups` (home groups): server-given, never removed here. */
+  /** Teams in the bootstrap's `groups` that aren't public (home groups): server-given, never removed here. */
   #home: ReadonlySet<string> = new Set();
   /** Teams whose shared team lock this tab holds (or doesn't need: no locks). */
   readonly #held: ObservableSet<string> = observable.set();
@@ -858,11 +858,18 @@ export class TeamSubscriptions {
     if (this.#host.appliedId() === undefined || lifetime !== this.#lifetime) return;
     if (this.#host.persistence() === undefined || meta === undefined) return;
     const { pool, rules } = this.#host;
+    const visible = (team: string) => pool.get(rules.team, team)?.['private'] === false;
+    // The groups a bootstrap names include the public teams the user was a member of then. Leaving
+    // a public team changes no groups server-side (sync-protocol §6, no `resync`), so `meta.groups`
+    // names it until the next bootstrap: only a team the pool doesn't know as public is a home
+    // group. A public member team is kept through the live membership, and one left is removed.
     const home = new Set(
-      meta.groups.filter((g) => g.startsWith('team:')).map((g) => g.slice('team:'.length)),
+      meta.groups
+        .filter((g) => g.startsWith('team:'))
+        .map((g) => g.slice('team:'.length))
+        .filter((team) => !visible(team)),
     );
     this.#home = home;
-    const visible = (team: string) => pool.get(rules.team, team)?.['private'] === false;
     // Entries this tab can no longer see as a public team leave its own list too.
     const unseen = this.#onDemand.filter((team) => !visible(team));
     if (unseen.length > 0) {
