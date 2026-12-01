@@ -184,6 +184,7 @@ export class AttachmentServer {
     const rowsOf = (model: string) =>
       model === 'Attachment' ? this.attachments : this.#rows(model);
     return {
+      neighbour: () => undefined,
       now: new Date(),
       get: (model, ref) => {
         const id = model === 'User' && ref === 'me' ? ME : ref;

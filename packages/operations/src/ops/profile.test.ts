@@ -11,6 +11,7 @@ const NOW = new Date('2026-11-12T10:00:00.000Z');
 function fakeStore(signedIn = true) {
   const patches: { model: string; ref: string; changes: StoreRow }[] = [];
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) => (signedIn && model === 'User' && ref === 'me' ? { id: ME } : undefined),
     patch: (model, ref, changes) => void patches.push({ model, ref, changes }),

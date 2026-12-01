@@ -42,6 +42,7 @@ function fakeStore(world: World = {}) {
   const attachments = new Map((world.attachments ?? []).map((row) => [String(row['id']), row]));
   const writes: unknown[][] = [];
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get(model, ref) {
       if (model === 'Issue') return ref === ISSUE || ref === 'ENG-42' ? issue : undefined;

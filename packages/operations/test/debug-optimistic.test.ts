@@ -18,6 +18,7 @@ function memoryStore(): OptimisticStore & { rows: Map<string, StoreRow> } {
   const rows = new Map<string, StoreRow>();
   return {
     rows,
+    neighbour: () => undefined,
     now: new Date('2026-11-07T10:00:00.000Z'),
     get: (_model, id) => rows.get(id),
     patch: (_model, id, changes) => {

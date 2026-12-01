@@ -24,6 +24,7 @@ function fakeStore(preferences: StoreRow | undefined) {
   if (preferences !== undefined) rows.set(ME, UserPreferences.rowSchema.parse(preferences));
   const writes: string[] = [];
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' || ref === ME ? { id: ME } : undefined;

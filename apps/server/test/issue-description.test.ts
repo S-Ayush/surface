@@ -297,6 +297,7 @@ function storeOf(m: MemoryIssues) {
   };
   const table = (model: string) => rows[model] ?? new Map<string, StoreRow>();
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) =>
       model === 'User' && ref === 'me'

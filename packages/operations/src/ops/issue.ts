@@ -31,6 +31,7 @@ import {
   isStatusCategory,
   jitterFromId,
   keyBefore,
+  keyBetween,
   LabelRef,
   lifecycleOf,
   mergeLabels,
@@ -287,6 +288,47 @@ function lowestSortOrder(store: OptimisticStore, teamId: string): string | null 
     if (key !== undefined && (lowest === null || key < lowest)) lowest = key;
   }
   return lowest;
+}
+
+/**
+ * The key a move predicts (SPEC-020 §4.3 items 2-4), over the neighbours the store holds: a
+ * neighbour it lacks is absent, as on the server (E21), and both absent means no key. The same
+ * bounds as the server's `bounds`: after A goes between A and the key above A (or `before`, when
+ * that is above A); before B goes between the key below B and B. The jitter comes from the id, so
+ * every replay gives the same key. No re-space is predicted: the server's key replaces this one.
+ */
+function predictedKey(
+  store: OptimisticStore,
+  movedId: string,
+  position: { readonly after?: string | null; readonly before?: string | null },
+): string | undefined {
+  const keyOf = (ref: string | null | undefined): string | undefined => {
+    if (ref === null || ref === undefined) return undefined;
+    const row = store.get('Issue', ref);
+    // An issue can't be placed next to itself: the server refuses, the client predicts nothing.
+    if (text(row, 'id') === movedId) return undefined;
+    return text(row, 'sortOrder');
+  };
+  const afterKey = keyOf(position.after);
+  const beforeKey = keyOf(position.before);
+  const skip = new Set([movedId]);
+  let lo: string | null;
+  let hi: string | null;
+  if (afterKey !== undefined && position.after !== null && position.after !== undefined) {
+    lo = afterKey;
+    hi =
+      beforeKey !== undefined && beforeKey > afterKey
+        ? beforeKey
+        : (text(store.neighbour('Issue', position.after, 'next', skip), 'sortOrder') ?? null);
+  } else if (beforeKey !== undefined && position.before !== null && position.before !== undefined) {
+    lo = text(store.neighbour('Issue', position.before, 'prev', skip), 'sortOrder') ?? null;
+    hi = beforeKey;
+  } else {
+    return undefined;
+  }
+  // Equal keys (a tie broken by id) can't take a key between them: predict nothing.
+  if (lo !== null && hi !== null && lo >= hi) return undefined;
+  return keyBetween(lo, hi, jitterFromId(movedId));
 }
 
 /** The ids `refs` name among `usable`, or undefined when one can't be found. */
@@ -640,8 +682,16 @@ export const issueUpdate = defineOperation({
       }
     }
     if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
+    const sortOrder =
+      input.position === undefined ? undefined : predictedKey(store, id, input.position);
     // A no-op writes nothing and moves no updatedAt (E12).
-    if (Object.keys(changes).length === 0) return;
+    if (Object.keys(changes).length === 0) {
+      // A position-only change patches `sortOrder` alone: no `updatedAt` (SPEC-020 §4.3 item 5).
+      if (sortOrder !== undefined && sortOrder !== issue['sortOrder']) {
+        store.patch('Issue', id, { sortOrder });
+      }
+      return;
+    }
 
     const at = store.now.toISOString();
     if (status !== undefined && fromCategory !== undefined && 'statusId' in changes) {
@@ -651,7 +701,11 @@ export const issueUpdate = defineOperation({
         if (after[field] !== before[field]) changes[field] = after[field];
       }
     }
-    store.patch('Issue', id, { ...changes, updatedAt: at });
+    store.patch('Issue', id, {
+      ...changes,
+      ...(sortOrder !== undefined && { sortOrder }),
+      updatedAt: at,
+    });
   },
 });
 

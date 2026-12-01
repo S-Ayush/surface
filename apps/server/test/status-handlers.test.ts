@@ -384,6 +384,7 @@ function storeOf(w: MemoryWorkflow): OptimisticStore & { rows: Map<string, Store
   };
   return {
     rows,
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) =>
       model === 'Team' && (ref === 'ENG' || ref === w.team.id) ? team : undefined,

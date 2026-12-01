@@ -5,6 +5,7 @@
  * which `pnpm test:deep` runs (plans README §6).
  */
 import { Issue } from '@surface/domain/model';
+import { issueUpdate } from '@surface/operations';
 import { expect, it } from 'vitest';
 import type { OverlayMutation } from '../src/overlay.js';
 import { DebugItem, id } from './support/models.js';
@@ -53,4 +54,40 @@ it(`rebuilds ${PENDING} pending issue edits in linear time, with ${ISSUES} issue
   // 999,000 for the 1,000 edits.
   expect(rebuild, `${rebuild} vs ${quarter} for a quarter`).toBeLessThanOrEqual(4 * quarter);
   expect(rebuild).toBeLessThanOrEqual(4 * PENDING);
+});
+
+// PLAN-020 S10: the manual-order neighbour read uses the ordered index, not a scan. Counted in
+// entries read, with no clock (the 16 ms budget is a hand measurement, PLAN-020 S10 "As built").
+it(`reads neighbours at ${ISSUES} issues from the ordered index, and ${PENDING} pending moves rebuild in linear reads`, () => {
+  const { pool, engine } = issueScene();
+  const index = pool.orderedBase('Issue')?.index;
+  expect(index?.size).toBe(ISSUES);
+  const now = new Date('2026-11-16T10:00:00.000Z');
+  const moves: OverlayMutation[] = Array.from({ length: PENDING }, (_, i) => ({
+    key: `m:${i + 1}`,
+    op: issueUpdate,
+    input: {
+      issue: editTarget(i),
+      position: { after: issueId(((i * 91 + 5) % ISSUES) + 1) },
+    },
+    now,
+  }));
+  const probesOf = (run: () => void) => {
+    const before = index?.probes ?? 0;
+    const searched = engine.searchedWrites;
+    run();
+    return { probes: (index?.probes ?? 0) - before, searched: engine.searchedWrites - searched };
+  };
+  const quarter = probesOf(() => engine.rebuild(moves.slice(0, PENDING / 4)));
+  const all = probesOf(() => engine.rebuild(moves));
+  // One move reads a few binary searches (about log2(10,000) = 14 entries each) and a short walk;
+  // the whole rebuild is linear in the moves, and it never scans the base or the pending writes.
+  expect(all.probes, `${all.probes} vs ${quarter.probes} for a quarter`).toBeLessThanOrEqual(
+    5 * quarter.probes,
+  );
+  expect(all.probes).toBeLessThanOrEqual(PENDING * 100);
+  expect(all.searched).toBe(0);
+  // The moves changed the order, and the index is unchanged by an overlay.
+  expect(index?.size).toBe(ISSUES);
+  expect(pool.get(Issue, editTarget(0))?.sortOrder).not.toBe(`a${String(ISSUES).padStart(6, '0')}`);
 });

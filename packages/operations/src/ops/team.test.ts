@@ -54,6 +54,7 @@ function fakeStore(): OptimisticStore & { rows: Map<string, Map<string, StoreRow
   };
   return {
     rows,
+    neighbour: () => undefined,
     now: NOW,
     get: find,
     insert: put,

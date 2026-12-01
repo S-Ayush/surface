@@ -83,6 +83,7 @@ function store(team: Record<string, unknown>) {
   };
   const patches: StoreRow[] = [];
   const fake: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) =>
       rows[model]?.find((r) => r['id'] === ref || r['key'] === ref || r['name'] === ref),

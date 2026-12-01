@@ -64,6 +64,7 @@ function fakeStore(issue: Partial<StoreRow> = {}, comment: Partial<StoreRow> = {
   });
   return {
     table,
+    neighbour: () => undefined,
     now: NOW,
     get,
     insert: put,

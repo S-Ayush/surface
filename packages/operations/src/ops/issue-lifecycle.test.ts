@@ -42,6 +42,7 @@ function fakeStore(rows: StoreRow[]) {
       ? undefined
       : (issues.get(ref) ?? (ref === 'ENG-42' ? issues.get(ISSUE) : undefined));
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get,
     find: () => [],

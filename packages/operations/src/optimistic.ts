@@ -25,6 +25,20 @@ export interface OptimisticStore {
    * Empty for a model the client doesn't hold.
    */
   find(model: string, fields: StoreRow): readonly StoreRow[];
+  /**
+   * The nearest row before (`'prev'`) or after (`'next'`) the row `ref` names, in the model's
+   * manual order, skipping the ids in `skip` (PLAN-020 S10, SPEC-020 §4.2). Only Issue has an
+   * order: `(sortOrder, id)` in byte order, over live rows (not archived, not deleted) as base plus
+   * the pending mutations so far show them. `undefined` at either end, for a row the store lacks,
+   * and for a model without an order. Reads of a replay are deterministic: the same store gives
+   * the same row. The model's rows all count as read by the mutation.
+   */
+  neighbour(
+    model: string,
+    ref: string,
+    direction: 'prev' | 'next',
+    skip?: ReadonlySet<string>,
+  ): StoreRow | undefined;
   patch(model: string, ref: string, changes: StoreRow): void;
   /** New rows carry a client-generated UUIDv7 `id` (SPEC-003 §8). */
   insert(model: string, row: StoreRow & { readonly id: string }): void;

@@ -432,6 +432,7 @@ function storeOf(m: MemoryLabels): OptimisticStore & { rows: Map<string, StoreRo
   const team = (ref: string) => teams.find((t) => t['key'] === ref || t['id'] === ref);
   return {
     rows,
+    neighbour: () => undefined,
     now: NOW,
     get: (model, id) => (model === 'Team' ? team(id) : rows.get(id)),
     find: (model, fields) =>

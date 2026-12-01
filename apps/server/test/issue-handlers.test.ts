@@ -443,6 +443,7 @@ function storeOf(m: MemoryIssues): OptimisticStore & { issues: Map<string, Store
   const rows = (model: string) => tables[model]?.() ?? [];
   return {
     issues,
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) =>
       model === 'User' && ref === 'me'

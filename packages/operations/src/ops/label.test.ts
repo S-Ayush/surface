@@ -57,6 +57,7 @@ function fakeStore(): Store {
   };
   return {
     rows,
+    neighbour: () => undefined,
     now: NOW,
     get,
     insert: put,

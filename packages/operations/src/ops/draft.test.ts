@@ -24,6 +24,7 @@ function fakeStore(initial: readonly StoreRow[] = []) {
   const rows = new Map<string, StoreRow>();
   for (const row of initial) rows.set(String(row['id']), Draft.rowSchema.parse(row));
   const store: OptimisticStore = {
+    neighbour: () => undefined,
     now: NOW,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' ? { id: ME } : undefined;

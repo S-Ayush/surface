@@ -26,6 +26,7 @@ import {
 } from '@surface/operations';
 import { runInAction } from 'mobx';
 import { decodeRow } from './bootstrap.js';
+import { ORDERED_FIELDS, OrderedIndex } from './indexes.js';
 import type { ObjectPool, OverlayState } from './pool.js';
 import type { RefSource } from './refs.js';
 import { REF_MODELS, createClientRefResolver } from './refs.js';
@@ -71,6 +72,10 @@ function splitKey(key: string): [model: string, id: string] {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
+/** The row is archived by its flag or by a non-null `archivedAt` (SPEC-011 §5.5). */
+const isArchived = (state: NonNullable<DraftRow>): boolean =>
+  state.archived || (state.row['archivedAt'] ?? null) !== null;
+
 /**
  * The rows pending mutations wrote, keyed `model\0id`, with the ids each model has among them, so
  * a search of one model (`find`, a reference by name) reads that model's writes only. Scanning
@@ -82,6 +87,10 @@ const NO_IDS: ReadonlySet<string> = new Set();
  */
 class Draft extends Map<string, DraftRow> {
   readonly #ids = new Map<string, Set<string>>();
+  /** Per ordered model: the live rows the writes so far leave, by (order field, id). */
+  readonly #ordered = new Map<string, OrderedIndex>();
+  /** The key each such row is indexed under, to remove it when a later write replaces it. */
+  readonly #orderedKey = new Map<string, string>();
 
   override set(key: string, row: DraftRow): this {
     super.set(key, row);
@@ -89,7 +98,28 @@ class Draft extends Map<string, DraftRow> {
     const ids = this.#ids.get(model);
     if (ids === undefined) this.#ids.set(model, new Set([id]));
     else ids.add(id);
+    const field = ORDERED_FIELDS.get(model);
+    if (field !== undefined) this.#place(key, model, id, field, row);
     return this;
+  }
+
+  #place(key: string, model: string, id: string, field: string, row: DraftRow): void {
+    let index = this.#ordered.get(model);
+    if (index === undefined) this.#ordered.set(model, (index = new OrderedIndex()));
+    const old = this.#orderedKey.get(key);
+    if (old !== undefined) index.remove(old, id);
+    this.#orderedKey.delete(key);
+    const order = row?.row[field];
+    // Archived rows are out of the order, as in the pool's base index.
+    if (row !== null && !isArchived(row) && typeof order === 'string') {
+      index.add(order, id);
+      this.#orderedKey.set(key, order);
+    }
+  }
+
+  /** The ordered index of `model`'s writes, if any were made. */
+  orderedOf(model: string): OrderedIndex | undefined {
+    return this.#ordered.get(model);
   }
 
   /** The ids of `model` written so far, in the order first written (as the map's own order). */
@@ -233,9 +263,58 @@ export class OverlayEngine {
       touched.add(rowKey(model, row.id));
     };
 
+    /**
+     * The nearest live row before or after `id` in the model's order (PLAN-020 S10), as base plus
+     * the mutations so far show it. Walks the pool's base index and the draft's index past the ids
+     * `skip` names and the ids a newer layer rewrote, then compares the best of each with the rows
+     * this mutation wrote (a layer is small). Depends on every row of the model: a delta to any of
+     * them rebuilds, like a search by name.
+     */
+    const neighbour = (
+      model: string,
+      ref: string,
+      direction: 'prev' | 'next',
+      skip: ReadonlySet<string>,
+    ): StoreRow | undefined => {
+      const field = ORDERED_FIELDS.get(model);
+      const anchor = live(model, ref);
+      const key = anchor?.current.row[field ?? ''];
+      if (field === undefined || anchor === undefined || typeof key !== 'string') return undefined;
+      searched.add(model);
+      const written = (id: string) => layer.has(rowKey(model, id));
+      const overridden = (id: string) => written(id) || draft.has(rowKey(model, id));
+      const best: { key: string; id: string }[] = [];
+      const base = this.#pool
+        .orderedBase(model)
+        ?.index.neighbour(key, anchor.id, direction, (id) => !skip.has(id) && !overridden(id));
+      if (base !== undefined) best.push(base);
+      const earlier = draft
+        .orderedOf(model)
+        ?.neighbour(key, anchor.id, direction, (id) => !skip.has(id) && !written(id));
+      if (earlier !== undefined) best.push(earlier);
+      for (const [layerKey, state] of layer) {
+        const [rowModel, id] = splitKey(layerKey);
+        const order = state?.row[field];
+        if (rowModel !== model || id === anchor.id || skip.has(id)) continue;
+        if (state === null || isArchived(state) || typeof order !== 'string') continue;
+        const cmp = OrderedIndex.compare(order, id, key, anchor.id);
+        if (direction === 'prev' ? cmp < 0 : cmp > 0) best.push({ key: order, id });
+      }
+      let pick: { key: string; id: string } | undefined;
+      for (const candidate of best) {
+        if (pick === undefined) pick = candidate;
+        else {
+          const cmp = OrderedIndex.compare(candidate.key, candidate.id, pick.key, pick.id);
+          if (direction === 'prev' ? cmp > 0 : cmp < 0) pick = candidate;
+        }
+      }
+      return pick === undefined ? undefined : read(model, pick.id)?.row;
+    };
+
     const store: OptimisticStore = {
       now: mutation.now,
       get: (model, ref) => live(model, ref)?.current.row,
+      neighbour: (model, ref, direction, skip = NO_IDS) => neighbour(model, ref, direction, skip),
       find: (model, fields) => {
         const wanted = Object.entries(fields);
         // Ordered by id, so a replay finds the same rows in the same order (SPEC-011 §6.3, AC-7).

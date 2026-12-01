@@ -12,7 +12,7 @@ import type { ModelDef, ModelRow } from '@surface/domain/model';
 import type { IAtom } from 'mobx';
 import { createAtom, runInAction } from 'mobx';
 import type { IndexKey } from './indexes.js';
-import { FieldIndex, isIndexKey } from './indexes.js';
+import { FieldIndex, ORDERED_FIELDS, OrderedIndex, isIndexKey } from './indexes.js';
 import type {
   AnyInstance,
   InstanceClass,
@@ -76,6 +76,8 @@ export type OverlayState = RowState | null | undefined;
 
 class Entry {
   base: RowState | undefined;
+  /** The key `base` is in the table's ordered index under, if it is (live rows only). */
+  baseKey: string | undefined;
   overlay: OverlayState;
   instance: ModelInstance | undefined;
   /** Whether the instance is currently visible (in indexes and `all`). */
@@ -92,11 +94,15 @@ class ModelTable {
   readonly indexes = new Map<string, FieldIndex>();
   readonly members: IAtom;
   readonly instances: InstanceClass;
+  /** Live base rows ordered by `field` then id; only for models in `ORDERED_FIELDS`. */
+  readonly ordered: { readonly field: string; readonly index: OrderedIndex } | undefined;
   visibleCount = 0;
 
   constructor(readonly def: ModelDef) {
     this.members = createAtom(`${def.name}.*`);
     this.instances = instanceClassFor(def);
+    const field = ORDERED_FIELDS.get(def.name);
+    this.ordered = field === undefined ? undefined : { field, index: new OrderedIndex() };
   }
 }
 
@@ -230,6 +236,15 @@ export class ObjectPool implements ReadonlyPool {
     return rows;
   }
 
+  /**
+   * The ordered index of a model's live base rows (not archived, not deleted), by its ordered
+   * field then id; `undefined` for a model without one. Base only, untracked: the overlay engine
+   * adds what pending mutations wrote (PLAN-020 S10).
+   */
+  orderedBase(model: string): { readonly field: string; readonly index: OrderedIndex } | undefined {
+    return this.#table(model).ordered;
+  }
+
   /** Whether the pool holds this model. */
   has(model: string): boolean {
     return this.#tables.has(model);
@@ -251,7 +266,7 @@ export class ObjectPool implements ReadonlyPool {
         if (change.kind === 'delete') {
           const entry = table.entries.get(change.id);
           if (entry?.base === undefined) continue;
-          entry.base = undefined;
+          this.#setBase(table, change.id, entry, undefined);
           this.#refresh(table, change.id, entry);
           continue;
         }
@@ -260,7 +275,7 @@ export class ObjectPool implements ReadonlyPool {
         const flag =
           change.kind === 'upsert' ? (entry.base?.archived ?? false) : change.kind === 'archive';
         const archived = archivedOf(table.def, change.row, flag);
-        entry.base = { row: deepFreeze(change.row), archived };
+        this.#setBase(table, change.row.id, entry, { row: deepFreeze(change.row), archived });
         this.#refresh(table, change.row.id, entry);
       }
     });
@@ -273,7 +288,7 @@ export class ObjectPool implements ReadonlyPool {
       for (const state of rows) {
         const entry = this.#entry(table, state.row.id);
         const archived = archivedOf(table.def, state.row, state.archived);
-        entry.base = { row: deepFreeze(state.row), archived };
+        this.#setBase(table, state.row.id, entry, { row: deepFreeze(state.row), archived });
         this.#refresh(table, state.row.id, entry);
       }
     });
@@ -288,7 +303,7 @@ export class ObjectPool implements ReadonlyPool {
       for (const table of this.#tables.values()) {
         for (const [id, entry] of table.entries) {
           if (entry.base === undefined || keep(table.def.name, id)) continue;
-          entry.base = undefined;
+          this.#setBase(table, id, entry, undefined);
           this.#refresh(table, id, entry);
         }
       }
@@ -317,6 +332,20 @@ export class ObjectPool implements ReadonlyPool {
     const table = this.#tables.get(model);
     if (table === undefined) throw new Error(`Unknown model ${model}`);
     return table;
+  }
+
+  /** Set an entry's base state and keep the ordered index in line with it. */
+  #setBase(table: ModelTable, id: string, entry: Entry, base: RowState | undefined): void {
+    entry.base = base;
+    const { ordered } = table;
+    if (ordered === undefined) return;
+    if (entry.baseKey !== undefined) ordered.index.remove(entry.baseKey, id);
+    entry.baseKey = undefined;
+    const key = base?.row[ordered.field];
+    if (base !== undefined && !base.archived && typeof key === 'string') {
+      ordered.index.add(key, id);
+      entry.baseKey = key;
+    }
   }
 
   #entry(table: ModelTable, id: string): Entry {

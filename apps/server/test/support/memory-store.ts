@@ -37,6 +37,7 @@ export function storeOver(
   const get = (model: string, ref: string) =>
     table(model).get(model === 'User' && ref === 'me' ? me : ref);
   return {
+    neighbour: () => undefined,
     now: NOW,
     get,
     find: (model, fields) =>
