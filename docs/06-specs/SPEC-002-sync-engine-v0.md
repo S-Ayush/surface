@@ -70,7 +70,7 @@ The mutation result has `status = error`. Remove it from the queue, recompute th
 
 *Changed 2026-11-30 (SPEC-022 §4.3, §6.2 item 4, M2 gate; not built yet).* The outcomes of a mutation grow by one and carry more:
 - **`withdrawn`** is a new outcome: the call was revised away before it was sent (§3.3). The promise settles `{status: 'withdrawn'}`, the overlay is rebuilt without the call, nothing is sent, and no toast shows. It never stays pending.
-- **`confirmed`** carries `skipped: [{index, code, message, path?}]` when the result has it: the elements an operation left unchanged (SPEC-003 §6, the skip channel). The caller reports them.
+- **`confirmed`** carries `skipped: [{index, code, message, path?}]` when the result has it: the elements an operation left unchanged (SPEC-003 §6, the skip channel). The caller reports them. When the server no longer had the result, it carries `resultLost: true` and **no** `skipped` (the change was applied; the caller reads the data again). **Exception to the rule above that a `CONFLICT` answer removes the entry and rolls back its overlay (added 2026-12-01, describes PLAN-022 S6):** an entry whose **ack** arrived is never rejected for it, because an ack proves the commit; it ends `confirmed` with `resultLost`. An entry that was not acked stays a rejection (OPEN question for the user, sync-protocol §5.1).
 - **`PendingRecord`** gains `localKey`, `skipped` and `acked`. `acked: true` with no result yet means the ack beat the response (§3.4). After a reload such an entry is **sent again** and the server answers from its stored result, `skipped` included (§4.4), so the mutation is not applied twice.
 
 ### 3.6 Offline and reconnect
