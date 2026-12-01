@@ -56,7 +56,14 @@ export function skipsOf(input: unknown): SkippedResult[] {
     .parse(input).updates;
   return updates.flatMap((element, index) =>
     element.skip === true
-      ? [{ index, code: 'NOT_FOUND', message: `Issue ${index} not found.` }]
+      ? [
+          {
+            index,
+            code: 'NOT_FOUND',
+            message: `Issue ${index} not found.`,
+            path: ['updates', index, 'issue'],
+          },
+        ]
       : [],
   );
 }

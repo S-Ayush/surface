@@ -4,13 +4,25 @@
  * "not sent yet" (the badge, the sign-out warning, the issue page); the queue is not idle until
  * the result arrives (`isIdle`, `#adopt` and `#queueLost` read `pending.length`).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { pendingCountOf } from '../src/inspect.js';
 import type { PendingView } from '../src/queue.js';
+import type { SocketFactory } from '../src/socket.js';
+import { IndexedDbStorage } from '../src/storage/indexeddb.js';
+import { replicaName } from '../src/storage/open.js';
+import type { PendingRecord } from '../src/storage/types.js';
 import type { SyncStore } from '../src/store.js';
 import { FakeHub } from './support/hub.js';
-import { keptMemoryStorage, liveStore, until } from './support/live.js';
-import { debugBulk, Harness, SKIP_CLIENT, settleMicrotasks } from './support/skip-queue.js';
+import { idle, keptMemoryStorage, liveStore, until } from './support/live.js';
+import { TEST_MODELS, USER_ID } from './support/models.js';
+import {
+  debugBulk,
+  Harness,
+  SKIP_CLIENT,
+  SKIP_OPS,
+  settleMicrotasks,
+} from './support/skip-queue.js';
+import { closePorts, connectViaRpc, uniqueName } from './support/storage.js';
 
 const drain = () => settleMicrotasks(200);
 const input = { updates: [{ n: 1 }, { n: 2, skip: true }] };
@@ -85,6 +97,144 @@ describe('an acked entry in the queue', () => {
     });
     // Only the unsent one: the acked record is applied, the committed one already was.
     expect(await store.countPending()).toBe(1);
+    await store.close();
+  });
+});
+
+/*
+ * A real store in lease mode (no Web Locks), over fake-indexeddb: an acked entry loaded from
+ * storage is the tab's own queue, so `countPending`, the idle check of the lease renewal
+ * (`isIdle`, which decides `#adopt`) and `#queueLost` all read it (SPEC-022 §6.2 item 4).
+ */
+const TAB_A = '0190f4c4-0000-7000-8000-00000000000a';
+const TAB_B = '0190f4c4-0000-7000-8000-00000000000b';
+const TAB_C = '0190f4c4-0000-7000-8000-00000000000c';
+const NOW = 1_000_000;
+const AT = '2026-12-01T00:00:00.000Z';
+
+afterAll(closePorts);
+
+const refusing: SocketFactory = () => {
+  throw new Error('refused');
+};
+
+const ackedRecord = (clientId: string): PendingRecord => ({
+  clientId,
+  seq: 1,
+  op: 'debug.bulk',
+  input,
+  at: AT,
+  acked: true,
+});
+
+/** A queue another tab left, its lease ended, with `records` waiting. */
+async function leave(
+  workspaceId: string,
+  clientId: string,
+  records: PendingRecord[],
+  owner = 'gone',
+): Promise<void> {
+  const storage = await IndexedDbStorage.open(
+    replicaName(workspaceId, USER_ID),
+    TEST_MODELS.map((model) => model.name),
+  );
+  try {
+    await storage.claimQueue({ owner, now: 0, leaseUntil: 0, clientId, fresh: clientId });
+    await storage.writeQueue({ clientId, owner, nextSeq: records.length + 1, put: records });
+  } finally {
+    await storage.close();
+  }
+}
+
+async function queueOf(workspaceId: string) {
+  const storage = await IndexedDbStorage.open(
+    replicaName(workspaceId, USER_ID),
+    TEST_MODELS.map((model) => model.name),
+  );
+  try {
+    return await storage.readQueue();
+  } finally {
+    await storage.close();
+  }
+}
+
+function leaseStore(workspaceId: string, clientId: string) {
+  const hub = new FakeHub();
+  hub.upsert(1);
+  return liveStore(hub, {
+    workspaceId,
+    clientId,
+    connectStorage: connectViaRpc,
+    locks: null,
+    clock: () => NOW,
+    operations: SKIP_OPS,
+    connection: { socket: refusing },
+  });
+}
+
+describe('a tab’s own acked entry, read by the store', () => {
+  it('is in the badge and sign-out counts as nothing, while the store still holds it', async () => {
+    const workspaceId = uniqueName('ws');
+    await leave(workspaceId, TAB_A, [ackedRecord(TAB_A)]);
+    const { store } = leaseStore(workspaceId, TAB_B);
+    await store.start();
+    expect(store.clientId).toBe(TAB_A);
+    expect(store.pending).toMatchObject([{ seq: 1, state: 'acked' }]);
+    expect(await store.countPending()).toBe(0);
+    expect(pendingCountOf(store)).toBe(0);
+    await store.close();
+  });
+
+  it('is not idle: the lease renewal never adopts another tab’s queue over it', async () => {
+    const workspaceId = uniqueName('ws');
+    await leave(workspaceId, TAB_A, [ackedRecord(TAB_A)]);
+    const { store, timers } = leaseStore(workspaceId, TAB_B);
+    await store.start();
+    expect(store.clientId).toBe(TAB_A);
+    await leave(workspaceId, TAB_C, [{ ...ackedRecord(TAB_C), acked: undefined }], 'gone-too');
+
+    timers.advance(5_000);
+    await idle();
+    expect(store.clientId).toBe(TAB_A);
+    // Still not claimed: its owner is the tab that left it.
+    const { clients } = await queueOf(workspaceId);
+    expect(clients.find((client) => client.clientId === TAB_C)?.owner).toBe('gone-too');
+    await store.close();
+  });
+
+  it('control: an empty queue is idle, so the same renewal does adopt the queue with work', async () => {
+    const workspaceId = uniqueName('ws');
+    const { store, timers } = leaseStore(workspaceId, TAB_B);
+    await store.start();
+    expect(store.clientId).toBe(TAB_B);
+    await leave(workspaceId, TAB_C, [ackedRecord(TAB_C)]);
+    timers.advance(5_000);
+    await until(() => store.clientId === TAB_C);
+    await store.close();
+  });
+
+  it('is not replaced when another tab takes the queue over: the store fails, as with any waiting entry', async () => {
+    const workspaceId = uniqueName('ws');
+    await leave(workspaceId, TAB_A, [ackedRecord(TAB_A)]);
+    const { store, timers } = leaseStore(workspaceId, TAB_B);
+    await store.start();
+    expect(store.clientId).toBe(TAB_A);
+    const storage = await IndexedDbStorage.open(
+      replicaName(workspaceId, USER_ID),
+      TEST_MODELS.map((model) => model.name),
+    );
+    await storage.claimQueue({
+      owner: 'thief',
+      now: NOW,
+      leaseUntil: NOW + 15_000,
+      clientId: TAB_A,
+      fresh: TAB_A,
+    });
+    await storage.close();
+
+    timers.advance(5_000);
+    await until(() => store.status === 'failed');
+    expect(store.queueLost).toBe(true);
     await store.close();
   });
 });

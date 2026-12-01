@@ -5,7 +5,9 @@
  * never rejected; an operation without `skips` behaves as before. A fake server holds every
  * response, so each order is made by hand (`support/skip-queue.ts`).
  */
-import { describe, expect, it } from 'vitest';
+import type { SkippedResult } from '@surface/sync-protocol';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { MutationOutcome, QueueResult } from '../src/queue.js';
 import { id } from './support/models.js';
 import { debugRename, debugTouch } from './support/ops.js';
 import {
@@ -190,8 +192,8 @@ describe('a result the server no longer has (E52)', () => {
     h.server.requests[1]?.deliver();
     await drain();
 
-    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: [], resultLost: true }]);
-    expect(call.results).toEqual([{ status: 'ok', skipped: [], resultLost: true }]);
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed', resultLost: true }]);
+    expect(call.results).toStrictEqual([{ status: 'ok', resultLost: true }]);
     expect(h.live.rejections).toEqual([]);
     expect(h.pendingOf()).toEqual([]);
     expect(await h.stored()).toEqual([]);
@@ -248,7 +250,7 @@ describe('a result the server no longer has (E52)', () => {
     await drain();
     h.deliverAcks();
     await drain();
-    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: [], resultLost: true }]);
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed', resultLost: true }]);
   });
 });
 
@@ -422,5 +424,189 @@ describe('SEQ_GAP after a restore', () => {
     await deliverAll(h);
     expect(second.outcomes).toEqual([{ status: 'confirmed', skipped: skipsOf(input) }]);
     expect(h.server.appliedCount(SKIP_CLIENT, 1)).toBe(1);
+  });
+});
+
+describe('the types of a result (PLAN-022 S6 review)', () => {
+  it('a lost result has no skipped, a listed one has no resultLost, and a plain one has neither', () => {
+    // Three `@ts-expect-error` in this file: each line must fail to compile.
+    // @ts-expect-error a lost result carries no skipped list
+    const lostWithList: QueueResult = { status: 'ok', resultLost: true, skipped: [] };
+    // @ts-expect-error a confirmed outcome with a lost result carries no skipped list either
+    const bad: MutationOutcome = { status: 'confirmed', resultLost: true, skipped: [] };
+    const listOf = (outcome: MutationOutcome): readonly SkippedResult[] => {
+      if (outcome.status !== 'confirmed') return [];
+      // @ts-expect-error `skipped` may be undefined (a plain operation, or a lost result)
+      const list: readonly SkippedResult[] = outcome.skipped;
+      return list;
+    };
+    void [lostWithList, bad, listOf];
+
+    const outcome = {} as MutationOutcome;
+    if (outcome.status === 'confirmed' && outcome.resultLost === true) {
+      expectTypeOf(outcome.skipped).toEqualTypeOf<undefined>();
+    }
+    const result = {} as QueueResult;
+    if (result.status === 'ok' && result.resultLost !== true) {
+      expectTypeOf(result.skipped).toEqualTypeOf<readonly SkippedResult[]>();
+    }
+    // An ack that confirms an operation without `skips` says nothing was skipped: not a lost result.
+    expectTypeOf<{ status: 'ok'; skipped: [] }>().toExtend<QueueResult>();
+  });
+});
+
+describe('onResult gets its own copy', () => {
+  /** A handler that changes everything it is given. */
+  const tamper = (result: QueueResult): void => {
+    if (result.status === 'ok') {
+      const list = result.skipped as SkippedResult[] | undefined;
+      for (const entry of list ?? []) {
+        entry.message = 'changed';
+        entry.path?.push('changed');
+      }
+      list?.push({ index: 99, code: 'CHANGED', message: 'extra' });
+    } else {
+      (result.error as { message: string }).message = 'changed';
+    }
+  };
+
+  it('what the handler does to skipped never reaches the stored record or the settled outcome', async () => {
+    const h = new Harness();
+    await h.start();
+    const input = bulk(false, true);
+    const call = h.dispatch(debugBulk, input, { onResult: tamper });
+    await drain();
+    h.server.requests[0]?.deliver();
+    await drain();
+    // Stored with the commit, after the handler ran: the server's list, not the handler's.
+    expect(await h.stored()).toMatchObject([{ seq: 1, skipped: skipsOf(input) }]);
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: skipsOf(input) }]);
+  });
+
+  it('the same when the ack came first and the response finishes it', async () => {
+    const h = new Harness();
+    await h.start();
+    const input = bulk(true, false);
+    const call = h.dispatch(debugBulk, input, { onResult: tamper });
+    await drain();
+    h.deliverAcks();
+    h.server.requests[0]?.deliver();
+    await drain();
+    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: skipsOf(input) }]);
+  });
+
+  it('what the handler does to a rejection never reaches the promise or the rejection report', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugBulk, { updates: [{ n: -1 }] }, { onResult: tamper });
+    await drain();
+    h.server.requests[0]?.deliver();
+    await drain();
+    expect(call.outcomes).toEqual([
+      { status: 'rejected', error: { code: 'CONFLICT', message: 'Refused.' } },
+    ]);
+    expect(h.live.rejections).toEqual(['CONFLICT']);
+  });
+});
+
+describe('the ack arriving after a rejection (E52)', () => {
+  /** Lose the response, drop the stored result, and let the replay answer `forgotten()`. */
+  async function forgottenReplay(h: Harness): Promise<void> {
+    h.server.requests[0]?.lose();
+    h.server.evict(SKIP_CLIENT, 1);
+    await drain();
+    h.live.timers.advance(120_000);
+    await drain();
+    h.server.requests[1]?.deliver();
+    await drain();
+  }
+
+  it('a skips entry: rejected by the replay, then the ack changes nothing', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugBulk, bulk(false, true));
+    await drain();
+    await forgottenReplay(h);
+    expect(call.outcomes).toMatchObject([{ status: 'rejected', error: { code: 'CONFLICT' } }]);
+
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toHaveLength(1);
+    expect(call.results).toHaveLength(1);
+    expect(h.live.rejections).toEqual(['CONFLICT']);
+    expect(h.pendingOf()).toEqual([]);
+  });
+
+  it('an operation without skips: the same order gives the same single rejection', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugTouch, { id: id(1) });
+    await drain();
+    await forgottenReplay(h);
+    expect(call.outcomes).toMatchObject([{ status: 'rejected' }]);
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toHaveLength(1);
+    expect(h.live.rejections).toEqual(['CONFLICT']);
+  });
+
+  it('an operation without skips whose ack came first stays confirmed when the replay is forgotten', async () => {
+    const h = new Harness();
+    await h.start();
+    const call = h.dispatch(debugTouch, { id: id(1) });
+    await drain();
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toStrictEqual([{ status: 'confirmed' }]);
+    h.server.evict(SKIP_CLIENT, 1);
+    h.server.requests[0]?.deliver();
+    await drain();
+    expect(call.outcomes).toHaveLength(1);
+    expect(h.live.rejections).toEqual([]);
+  });
+
+  it('a result that arrives first and then the ack: confirmed with the delivered skips', async () => {
+    const h = new Harness();
+    await h.start();
+    const input = bulk(true, false, true);
+    const call = h.dispatch(debugBulk, input);
+    await drain();
+    const delivered = h.server.requests[0]?.results[0];
+    h.server.requests[0]?.deliver();
+    await drain();
+    h.deliverAcks();
+    await drain();
+    expect(delivered?.status === 'ok' ? delivered.skipped : undefined).toEqual(skipsOf(input));
+    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: skipsOf(input) }]);
+  });
+});
+
+describe('a loaded acked entry that is answered forgotten while the replica is behind', () => {
+  it('is confirmed, never rejected; its layer goes at once (a brief flicker until catch-up)', async () => {
+    const h = new Harness();
+    await h.start();
+    h.dispatch(debugBulk, bulk(false));
+    await drain();
+    h.deliverAcks();
+    await drain();
+    h.server.requests[0]?.lose();
+    h.server.evict(SKIP_CLIENT, 1);
+    // The stored replica lags the stored ack: it has not caught up with the commit yet.
+    h.replica.head = 90;
+
+    const reloaded = await h.start();
+    await drain();
+    expect(reloaded.queue.mutations).toHaveLength(1);
+    const rebuilds = reloaded.rebuilds;
+    h.server.requests.at(-1)?.deliver();
+    await drain();
+    // No result will tell the replica's position, so the layer can't wait for it: the change
+    // is out of the overlay while the replica (at 90) does not hold it, until its catch-up.
+    expect(reloaded.rejections).toEqual([]);
+    expect(h.pendingOf(reloaded)).toEqual([]);
+    expect(reloaded.queue.mutations).toEqual([]);
+    expect(reloaded.rebuilds).toBeGreaterThan(rebuilds);
   });
 });

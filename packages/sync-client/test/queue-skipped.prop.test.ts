@@ -10,6 +10,7 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { SkippedResult } from '@surface/sync-protocol';
 import type { MutationOutcome } from '../src/queue.js';
 import { propertyParameters } from './support/fc.js';
 import { id } from './support/models.js';
@@ -69,7 +70,20 @@ const command: fc.Arbitrary<Command> = fc.oneof(
 );
 
 /** What the fake server's result for a seq looked like when the test delivered it. */
-type Consumed = { kind: 'ok'; skipped: unknown } | { kind: 'refused' } | { kind: 'forgotten' };
+type Consumed =
+  | { kind: 'ok'; skipped: SkippedResult[] | undefined }
+  | { kind: 'refused' }
+  | { kind: 'forgotten' };
+
+/**
+ * The first result of a seq that reached the live queue, and whether its ack was already there
+ * at that moment: an ack that comes after a rejection changes nothing, so the oracle must not
+ * read the ack when it checks, but when the result was delivered.
+ */
+interface Seen {
+  readonly consumed: Consumed;
+  readonly ackedBefore: boolean;
+}
 
 interface Tracked {
   readonly kind: Kind;
@@ -104,29 +118,34 @@ function classify(result: HeldRequest['results'][number]): Consumed {
   return result.error.message === 'Refused.' ? { kind: 'refused' } : { kind: 'forgotten' };
 }
 
-/** The outcome a promise must have, from what reached the queue and whether an ack did. */
+/**
+ * The outcome a promise must have, from what reached the queue and when the ack did.
+ * `plain`: an ack before any result confirms it alone. Otherwise the first result decides.
+ */
 function expectedOutcome(
   tracked: Tracked,
-  consumed: Consumed | undefined,
-  ackSeen: boolean,
+  seen: Seen | undefined,
+  ackNow: boolean,
 ): MutationOutcome | 'unsettled' | 'rejected-conflict' {
   const { kind } = tracked;
-  const rejected = (message: string, code = 'CONFLICT'): MutationOutcome => ({
-    status: 'rejected',
-    error: { code, message },
-  });
-  if (kind === 'plain' && ackSeen) return { status: 'confirmed' };
-  if (consumed === undefined) return 'unsettled';
-  if (consumed.kind === 'refused') return rejected('Refused.');
+  const skips = kind === 'bulk' || kind === 'allskip';
+  if (kind === 'plain' && (seen === undefined ? ackNow : seen.ackedBefore)) {
+    return { status: 'confirmed' };
+  }
+  if (seen === undefined) return 'unsettled';
+  const { consumed } = seen;
+  if (consumed.kind === 'refused') {
+    return { status: 'rejected', error: { code: 'CONFLICT', message: 'Refused.' } };
+  }
   if (consumed.kind === 'forgotten') {
-    // An ack proves the server applied it (sync_log rows only exist for a committed seq).
-    if ((kind === 'bulk' || kind === 'allskip') && ackSeen) {
-      return { status: 'confirmed', skipped: [], resultLost: true };
-    }
-    return 'rejected-conflict';
+    // An ack that was already there proves the server applied it (sync_log rows only exist for
+    // a committed seq); one that comes later changes nothing.
+    return skips && seen.ackedBefore
+      ? { status: 'confirmed', resultLost: true }
+      : 'rejected-conflict';
   }
   if (kind === 'plain') return { status: 'confirmed' };
-  return { status: 'confirmed', skipped: skipsOf(tracked.input) };
+  return { status: 'confirmed', skipped: consumed.skipped ?? [] };
 }
 
 describe('skipped results, acks, crashes and takeovers (property)', () => {
@@ -138,7 +157,7 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
         await h.start();
         const tracked: Tracked[] = [];
         // Per session: the first result to reach the live queue for each seq.
-        const consumed = new Map<number, Map<number, Consumed>>();
+        const consumed = new Map<number, Map<number, Seen>>();
         const answered = new Map<number, Set<number>>();
         const checked = new Set<HeldRequest>();
         let storageLost = false;
@@ -176,17 +195,43 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
             expect(item.call.events).toEqual(['result', 'settled']);
             if (item.session !== live.id) continue;
             const seq = item.call.seq;
-            const expected = expectedOutcome(
-              item,
-              consumed.get(item.session)?.get(seq),
-              live.acked.has(seq),
-            );
+            const seen = consumed.get(item.session)?.get(seq);
+            const expected = expectedOutcome(item, seen, live.acked.has(seq));
             expect(expected).not.toBe('unsettled');
             const [outcome] = item.call.outcomes;
             if (expected === 'rejected-conflict') {
               expect(outcome).toMatchObject({ status: 'rejected', error: { code: 'CONFLICT' } });
             } else expect(outcome).toEqual(expected);
+            // The skips the queue gave are the ones the server sent, which are the input's.
+            if (seen?.consumed.kind === 'ok' && seen.consumed.skipped !== undefined) {
+              expect(seen.consumed.skipped).toEqual(skipsOf(item.input));
+            }
+            // `onResult` heard the same thing as the promise.
+            const [heard] = item.call.results;
+            if (outcome?.status === 'rejected') expect(heard).toMatchObject({ status: 'rejected' });
+            else if (outcome?.resultLost === true) {
+              expect(heard).toStrictEqual({ status: 'ok', resultLost: true });
+            } else expect(heard).toStrictEqual({ status: 'ok', skipped: outcome?.skipped ?? [] });
           }
+        };
+
+        /** Hand a held response to the live queue, noting what it carries and the acks so far. */
+        const deliver = (request: HeldRequest) => {
+          const sessionId = h.live.id;
+          const map = consumed.get(sessionId) ?? new Map<number, Seen>();
+          consumed.set(sessionId, map);
+          const done = answered.get(sessionId) ?? new Set<number>();
+          answered.set(sessionId, done);
+          for (const result of request.results) {
+            if (!map.has(result.seq)) {
+              map.set(result.seq, {
+                consumed: classify(result),
+                ackedBefore: h.live.acked.has(result.seq),
+              });
+            }
+            done.add(result.seq);
+          }
+          request.deliver();
         };
 
         const liveHeld = () =>
@@ -210,16 +255,7 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
               const held = liveHeld();
               const request = held[cmd.which % Math.max(held.length, 1)];
               if (request === undefined) break;
-              const sessionId = h.live.id;
-              const map = consumed.get(sessionId) ?? new Map<number, Consumed>();
-              consumed.set(sessionId, map);
-              const done = answered.get(sessionId) ?? new Set<number>();
-              answered.set(sessionId, done);
-              for (const result of request.results) {
-                if (!map.has(result.seq)) map.set(result.seq, classify(result));
-                done.add(result.seq);
-              }
-              request.deliver();
+              deliver(request);
               break;
             }
             case 'lose': {
@@ -285,18 +321,7 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
         await h.storage.flush();
         h.storage.gated = false;
         for (let round = 0; round < 40 && h.live.queue.pending.length > 0; round += 1) {
-          for (const request of liveHeld()) {
-            const sessionId = h.live.id;
-            const map = consumed.get(sessionId) ?? new Map<number, Consumed>();
-            consumed.set(sessionId, map);
-            for (const result of request.results) {
-              if (!map.has(result.seq)) map.set(result.seq, classify(result));
-              const done = answered.get(sessionId) ?? new Set<number>();
-              answered.set(sessionId, done);
-              done.add(result.seq);
-            }
-            request.deliver();
-          }
+          for (const request of liveHeld()) deliver(request);
           h.deliverAcks();
           h.live.timers.advance(120_000);
           await settleMicrotasks(150);

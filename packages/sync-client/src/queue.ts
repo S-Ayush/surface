@@ -83,30 +83,35 @@ export interface RejectionError {
 }
 
 /**
- * How a dispatched mutation ended. For an operation that declares `skips` (SPEC-022 §6.2 item 4),
- * `confirmed` carries what the server left out. `resultLost` (E52) says the server no longer had
- * the result: the change was applied, `skipped` is `[]` only because it is unknown, and the caller
- * reads the affected data again. Operations without `skips` settle `{ status: 'confirmed' }`.
+ * How a dispatched mutation ended. Three `confirmed` shapes, so `skipped` can't be read as a list
+ * without handling a lost result (E52): an operation without `skips` settles
+ * `{ status: 'confirmed' }`; one that declares `skips` carries `skipped` (`[]`: nothing was left
+ * out); and `resultLost: true` says the server no longer had the result. The change was applied,
+ * what was skipped is unknown, and the caller reads the affected data again.
  */
 export type MutationOutcome =
+  | { readonly status: 'confirmed'; readonly skipped?: undefined; readonly resultLost?: undefined }
   | {
       readonly status: 'confirmed';
-      readonly skipped?: readonly SkippedResult[];
-      readonly resultLost?: true;
+      readonly skipped: readonly SkippedResult[];
+      readonly resultLost?: undefined;
     }
+  | { readonly status: 'confirmed'; readonly resultLost: true; readonly skipped?: undefined }
   | { readonly status: 'rejected'; readonly error: RejectionError };
 
 /**
  * What `DispatchOptions.onResult` hears, once per mutation (SPEC-022 §4.3, §6.2 item 4): the
  * server's answer, from a response or from a replay. `ok` carries `skipped` (`[]` for an
- * operation without `skips`, and when `resultLost`).
+ * operation without `skips`), or `resultLost: true` and no `skipped` when the server no longer
+ * had the result (E52). The handler gets its own copy of every array and object in it.
  */
 export type QueueResult =
   | {
       readonly status: 'ok';
       readonly skipped: readonly SkippedResult[];
-      readonly resultLost?: true;
+      readonly resultLost?: undefined;
     }
+  | { readonly status: 'ok'; readonly resultLost: true; readonly skipped?: undefined }
   | { readonly status: 'rejected'; readonly error: RejectionError };
 
 /** Per-dispatch choices (`dispatch(op, input, options)`). */
@@ -257,7 +262,7 @@ function reportable(entry: Entry): boolean {
 
 /** What `onResult` hears for an `ok` answer; `skipped` unknown (`undefined`) is a lost result. */
 function okResult(keeps: boolean, skipped: readonly SkippedResult[] | undefined): QueueResult {
-  if (keeps && skipped === undefined) return { status: 'ok', skipped: [], resultLost: true };
+  if (keeps && skipped === undefined) return { status: 'ok', resultLost: true };
   return { status: 'ok', skipped: skipped ?? [] };
 }
 
@@ -267,8 +272,32 @@ function resultOutcome(
   skipped: readonly SkippedResult[] | undefined,
 ): MutationOutcome {
   if (!keeps) return { status: 'confirmed' };
-  if (skipped === undefined) return { status: 'confirmed', skipped: [], resultLost: true };
+  if (skipped === undefined) return { status: 'confirmed', resultLost: true };
   return { status: 'confirmed', skipped };
+}
+
+/** A deep copy of a result's arrays and objects, by hand: it can't throw on what the codec allows. */
+function copyOfResult(result: QueueResult): QueueResult {
+  if (result.status === 'ok') {
+    if (result.resultLost === true) return { status: 'ok', resultLost: true };
+    return {
+      status: 'ok',
+      skipped: result.skipped.map((entry) => ({
+        ...entry,
+        ...(entry.path === undefined ? {} : { path: [...entry.path] }),
+      })),
+    };
+  }
+  const { issues, ...error } = result.error;
+  return {
+    status: 'rejected',
+    error: {
+      ...error,
+      ...(issues === undefined
+        ? {}
+        : { issues: issues.map((issue) => ({ ...issue, path: [...issue.path] })) }),
+    },
+  };
 }
 
 /** The outcome of an entry the replica confirmed: its stored `skipped`, if it keeps one. */
@@ -519,9 +548,12 @@ export class MutationQueue {
     if (entry.resulted) return;
     entry.resulted = true;
     try {
-      entry.onResult?.(result);
+      // Its own copy: what it does to it never reaches the stored record, the promise's outcome
+      // or the rejection report, which share the originals.
+      entry.onResult?.(copyOfResult(result));
     } catch {
-      // The handler's own error: the queue carries on.
+      // The handler's own error (or a copy that failed): the queue carries on. Not logged: the
+      // queue has no logger, and a result can describe issues (private).
     }
   }
 
