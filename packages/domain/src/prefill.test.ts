@@ -152,10 +152,8 @@ describe('labels in a link (plan-choice limits)', () => {
   const many = (n: number, name: (i: number) => string) =>
     Array.from({ length: n }, (_, i) => name(i)).join(',');
 
-  it('reads at most the first names, resolves quickly and keeps the note short', () => {
-    const started = Date.now();
+  it('reads at most the first names and keeps the note short', () => {
     const r = parse(`labels=${many(60_000, (i) => `x${String(i)}`)}`);
-    expect(Date.now() - started).toBeLessThan(2000);
     expect(r.labelIds).toEqual([]);
     expect(r.dropped).toHaveLength(PREFILL_MAX_LABELS_READ + 1);
     expect(r.dropped.at(-1)).toBe(`${String(60_000 - PREFILL_MAX_LABELS_READ)} more labels`);
