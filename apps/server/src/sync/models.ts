@@ -20,6 +20,7 @@ import {
   User,
   UserPreferences,
   ViewDefault,
+  ViewPreference,
   WorkflowStatus,
   Workspace,
   customViewGroups,
@@ -44,6 +45,7 @@ import {
   userPreferences,
   users,
   viewDefaults,
+  viewPreferences,
   workflowStatuses,
   workspace,
 } from '../db/schema/index.js';
@@ -424,6 +426,21 @@ export const SYNCED_MODELS = {
     groupsOf: groupsOfTeamRow,
     groupFields: ['teamId'],
     teamColumn: viewDefaults.teamId,
+  },
+  // PLAN-021 S5 (SPEC-021 §4.3, §5.1): only its owner sees a preference, whatever its target. The
+  // groups come from `userId` alone, never from the team, view or label it names, so a row says
+  // nothing to anyone else (as `Draft`). No team column: a key limited to some teams is checked
+  // against the target when the preference is written, never when it is read (nothing reads it).
+  ViewPreference: {
+    table: viewPreferences,
+    def: ViewPreference,
+    fixture: false,
+    groupsOf: (row: AnyRow): readonly string[] => {
+      const userId = stringField(row, 'userId');
+      return userId === undefined ? [] : [userGroup(userId)];
+    },
+    groupFields: ['userId'],
+    teamColumn: null,
   },
 } as const satisfies Record<
   string,

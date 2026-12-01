@@ -494,6 +494,16 @@ export function viewCase(): fc.Arbitrary<Case> {
   return caseOf(step);
 }
 
+/**
+ * The read side of view preferences (PLAN-021 S5): the preferences are seeded before the run
+ * (`ViewPreferenceServer`), and debug items written under every fault keep the replicas
+ * bootstrapping, catching up and resyncing around them. `viewPreference.set` and `.reset` join
+ * once S7a's loader lets `set` save, and the 500-row sweep with them.
+ */
+export function viewPreferenceCase(): fc.Arbitrary<Case> {
+  return viewCase();
+}
+
 const commentText = fc.constantFrom('LGTM', 'Repro on **Safari**', '日本語', 'Done ✅');
 
 /** Two issues every comment case starts with, created by the first two tabs. */

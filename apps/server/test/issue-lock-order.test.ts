@@ -58,6 +58,8 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   'label',
   'draft',
   'view',
+  // PLAN-021 S5: `viewPreference.*` write the actor's own preference rows only.
+  'personal',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */

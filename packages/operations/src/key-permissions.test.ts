@@ -164,6 +164,9 @@ describe('the permission of every public operation that is not session-only (SPE
     // SPEC-021 §6 (PLAN-021 S7a): Write; a limited key still can't touch workspace or personal views.
     'view.create': 'write',
     'view.update': 'write',
+    // SPEC-021 §5.2: a key writes only the user's own display rows; PLAN-021 S5.
+    'viewPreference.reset': 'write',
+    'viewPreference.set': 'write',
   };
 
   const actual = (op: AnyOperation): string => {
@@ -325,6 +328,25 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
       expect(
         evaluatePermission(byName(name), actorWith({ ...limited, teamIds: null }), {}, {}).allowed,
       ).toBe(true);
+    },
+  );
+
+  // PLAN-021 S5 (SPEC-021 §5.2): the two preference operations name team, view and label
+  // references, so a limited key's rule for them is the executor's (TeamRef and LabelRef by
+  // `teamIdOf`, ViewRef by its lookup). A My issues target names no team: SPEC-021 §5.2 lists only
+  // personal views and other teams' targets as `NOT_FOUND`, so a limited key may set or reset it
+  // (its display is still checked against the key's own visibility, item 1).
+  it.each(['viewPreference.set', 'viewPreference.reset'])(
+    'leaves %s to the references for a limited key, and allows a My issues target',
+    (name) => {
+      const op = byName(name);
+      expect(hasTeamBoundRef(op), name).toBe(true);
+      const input = { target: { myIssues: 'assigned' } };
+      expect(evaluatePermission(op, actorWith(limited), {}, input).allowed).toBe(true);
+      expect(
+        evaluatePermission(op, actorWith({ ...limited, teamIds: [] }), {}, input).allowed,
+      ).toBe(true);
+      expect(op.sessionOnly).toBeUndefined();
     },
   );
 

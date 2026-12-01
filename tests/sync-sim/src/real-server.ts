@@ -50,6 +50,8 @@ import type {
   ReactionState,
   StoredDraft,
   StoredView,
+  StoredViewPreference,
+  ViewPreferenceServer,
   ViewServer,
   IssueFixtures,
   IssueLifecycleState,
@@ -171,7 +173,8 @@ export class RealServer
     LifecycleServer,
     DescriptionServer,
     AttachmentServer,
-    ViewServer
+    ViewServer,
+    ViewPreferenceServer
 {
   readonly users: readonly string[];
   readonly models = REAL_MODELS;
@@ -437,6 +440,30 @@ export class RealServer
             teamId: row.teamId,
             issueId: row.issueId,
             data: row.data,
+            groups: [...row.syncGroups],
+          },
+        ]),
+      );
+    });
+  }
+
+  seedViewPreferences(): Promise<void> {
+    return this.#serially('seed the view preferences', () => this.#entry.seedViewPreferences());
+  }
+
+  viewPreferences(): Promise<Record<string, StoredViewPreference>> {
+    return this.#serially('read the view preferences', async () => {
+      const rows = await this.#entry.viewPreferences();
+      return Object.fromEntries(
+        rows.map((row): [string, StoredViewPreference] => [
+          row.id,
+          {
+            userId: row.userId,
+            target: row.target,
+            teamId: row.teamId,
+            viewId: row.viewId,
+            labelId: row.labelId,
+            tab: row.tab,
             groups: [...row.syncGroups],
           },
         ]),

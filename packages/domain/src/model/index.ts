@@ -8,3 +8,4 @@ export * from './draft.js';
 export * from './comment-models.js';
 export * from './attachment-models.js';
 export * from './view-models.js';
+export * from './view-preference.js';

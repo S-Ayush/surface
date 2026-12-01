@@ -219,6 +219,38 @@ export function isViewServer(server: SimServer): server is ViewServer {
   return isIssueServer(server) && 'seedViews' in server;
 }
 
+/**
+ * A stored view preference (PLAN-021 S5): what its owner's replica shows, and the sync groups only
+ * the server holds.
+ */
+export interface StoredViewPreference {
+  readonly userId: unknown;
+  readonly target: unknown;
+  readonly teamId: unknown;
+  readonly viewId: unknown;
+  readonly labelId: unknown;
+  readonly tab: unknown;
+  readonly groups: readonly string[];
+}
+
+/** The preference fields a tab shows. */
+export type ViewPreferenceState = Omit<StoredViewPreference, 'groups'>;
+
+/**
+ * A server with view preferences seeded for the read side (PLAN-021 S5). `viewPreference.set`
+ * joins the steps once S7a's scope-check loader exists; the fake hub holds none.
+ */
+export interface ViewPreferenceServer extends IssueServer {
+  /** Seeds three preferences per user. */
+  seedViewPreferences(): Promise<void>;
+  /** The database's view preferences, by id. */
+  viewPreferences(): Promise<Record<string, StoredViewPreference>>;
+}
+
+export function isViewPreferenceServer(server: SimServer): server is ViewPreferenceServer {
+  return isIssueServer(server) && 'seedViewPreferences' in server;
+}
+
 /** A server the comment steps run against: the real one, with issues. */
 export interface CommentServer extends IssueServer {
   /** The database's comments, by id. */

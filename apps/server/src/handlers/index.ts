@@ -87,6 +87,8 @@ import viewCreate from './views/create.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
 import viewUpdate from './views/update.js';
+import viewPreferenceReset from './view-preferences/reset.js';
+import viewPreferenceSet from './view-preferences/set.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -174,4 +176,6 @@ export const HANDLERS: readonly Handler[] = [
   viewList,
   viewCreate,
   viewUpdate,
+  viewPreferenceSet,
+  viewPreferenceReset,
 ];

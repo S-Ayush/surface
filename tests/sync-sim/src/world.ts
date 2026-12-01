@@ -14,6 +14,7 @@ import {
   CustomView,
   DebugItem,
   Draft,
+  ViewPreference,
   Issue,
   IssueContent,
   IssueHistory,
@@ -40,6 +41,7 @@ import type {
   ItemState,
   ReactionState,
   SimServer,
+  ViewPreferenceState,
   ViewState,
 } from './server.js';
 import { TabTimers } from './timers.js';
@@ -608,6 +610,22 @@ export class World {
         view.id,
         { name: view.name, scope: view.scope, teamId: view.teamId, ownerId: view.ownerId },
       ]);
+    return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
+  }
+
+  /** The view preferences a tab shows (PLAN-021 S5), by id, in the shape the server gives. */
+  viewPreferenceView(tab: Tab): Record<string, ViewPreferenceState> {
+    const entries = tab.store.pool.all(ViewPreference).map((p): [string, ViewPreferenceState] => [
+      p.id,
+      {
+        userId: p.userId,
+        target: p.target,
+        teamId: p.teamId,
+        viewId: p.viewId,
+        labelId: p.labelId,
+        tab: p.tab,
+      },
+    ]);
     return Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
   }
 

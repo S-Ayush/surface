@@ -83,6 +83,7 @@ import {
   attachmentUpdate,
 } from './attachment.js';
 import { viewCreate, viewGet, viewList, viewUpdate } from './view.js';
+import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 
 export * from './debug.js';
 export * from './preferences.js';
@@ -103,6 +104,7 @@ export * from './comment.js';
 export * from './reaction.js';
 export * from './attachment.js';
 export * from './view.js';
+export * from './view-preference.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -223,6 +225,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   viewList,
   viewCreate,
   viewUpdate,
+  viewPreferenceSet,
+  viewPreferenceReset,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

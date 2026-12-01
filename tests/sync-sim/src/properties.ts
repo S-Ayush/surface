@@ -11,6 +11,7 @@ import {
   isDescriptionServer,
   isIssueServer,
   isViewServer,
+  isViewPreferenceServer,
   isLifecycleServer,
   isWorkflowServer,
   type WorkflowState,
@@ -221,6 +222,35 @@ export const viewConvergence: Property = {
           .map(([id, { groups: _groups, ...shown }]) => [id, shown]),
       );
       expect(world.viewView(tab), tab.name).toEqual(mine);
+    }
+  },
+};
+
+/**
+ * View preferences, read side (PLAN-021 S5, SPEC-021 §5.3, permissions.md §5): property 1 for the
+ * debug items; every stored preference is in its owner's user group and no other; every tab shows
+ * exactly the stored preferences of its own user, never another user's.
+ */
+export const viewPreferenceConvergence: Property = {
+  options: convergence.options,
+  check: async (outcome) => {
+    convergence.check(outcome);
+    const { world } = outcome;
+    const server = world.server;
+    if (!isViewPreferenceServer(server)) {
+      throw new Error('The view preference property needs the real server.');
+    }
+    const stored = await server.viewPreferences();
+    for (const [id, pref] of Object.entries(stored)) {
+      expect(pref.groups, id).toEqual([`user:${String(pref.userId)}`]);
+    }
+    for (const tab of world.live) {
+      const mine = Object.fromEntries(
+        Object.entries(stored)
+          .filter(([, pref]) => pref.userId === tab.user.id)
+          .map(([id, { groups: _groups, ...shown }]) => [id, shown]),
+      );
+      expect(world.viewPreferenceView(tab), tab.name).toEqual(mine);
     }
   },
 };

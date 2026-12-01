@@ -42,6 +42,7 @@ export const SYNCED_TABLES = [
   { identifier: 'attachments', name: 'attachments' },
   { identifier: 'customViews', name: 'custom_views' },
   { identifier: 'viewDefaults', name: 'view_defaults' },
+  { identifier: 'viewPreferences', name: 'view_preferences' },
   { identifier: 'syncLog', name: 'sync_log' },
   { identifier: 'syncState', name: 'sync_state' },
 ];

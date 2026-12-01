@@ -120,6 +120,18 @@ export interface ViewRow {
   readonly syncGroups: readonly string[];
 }
 
+/** A `view_preferences` row as stored (PLAN-021 S5): what the preference property compares. */
+export interface ViewPreferenceRow {
+  readonly id: string;
+  readonly userId: string;
+  readonly target: string;
+  readonly teamId: string | null;
+  readonly viewId: string | null;
+  readonly labelId: string | null;
+  readonly tab: string | null;
+  readonly syncGroups: readonly string[];
+}
+
 /** A `comments` row as stored, the fields the comment property compares (PLAN-013 S3). */
 export interface CommentRow {
   readonly id: string;
@@ -244,6 +256,13 @@ export interface TestServer {
    * needs a browser.
    */
   seedViews(): Promise<void>;
+  /** Every `view_preferences` row, by id (PLAN-021 S5). */
+  viewPreferences(): Promise<ViewPreferenceRow[]>;
+  /**
+   * Seeds each user's preferences for the setup team (SIM), a view and My issues, through the repo
+   * (`viewPreference.set` is blocked until S7a's loader exists). Not held: no browser.
+   */
+  seedViewPreferences(): Promise<void>;
   /** Every `comments` row, by id (PLAN-013 S3). */
   comments(): Promise<CommentRow[]>;
   /** How many `reactions` rows are stored (PLAN-013 S3: none until `reaction.set`, S4). */
@@ -678,6 +697,61 @@ export async function startTestServer(options: TestServerOptions): Promise<TestS
           ownerId: row.owner_id,
           syncGroups: row.sync_groups,
         }));
+      },
+      viewPreferences: async () => {
+        const { rows } = await db.query<{
+          id: string;
+          user_id: string;
+          target: string;
+          team_id: string | null;
+          view_id: string | null;
+          label_id: string | null;
+          tab: string | null;
+          sync_groups: string[];
+        }>(
+          `SELECT id, user_id, target, team_id, view_id, label_id, tab, sync_groups FROM view_preferences ORDER BY id`,
+        );
+        return rows.map((row) => ({
+          id: row.id,
+          userId: row.user_id,
+          target: row.target,
+          teamId: row.team_id,
+          viewId: row.view_id,
+          labelId: row.label_id,
+          tab: row.tab,
+          syncGroups: row.sync_groups,
+        }));
+      },
+      seedViewPreferences: async () => {
+        const { rows } = await db.query<{ id: string }>(`SELECT id FROM teams WHERE key = 'SIM'`);
+        const teamId = rows[0]?.id;
+        if (teamId === undefined) throw new Error('The setup team SIM is missing.');
+        await transactionRunner(db)(async (client) => {
+          const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
+          const none = { teamId: null, viewId: null, labelId: null, tab: null };
+          for (const user of users) {
+            const own = { id: uuidv7(), userId: user.id, display: DEFAULT_VIEW_STATE, ...none };
+            await repo.insert('ViewPreference', {
+              ...own,
+              target: 'team',
+              teamId,
+              tab: 'all',
+            });
+            await repo.insert('ViewPreference', {
+              ...own,
+              id: uuidv7(),
+              target: 'view',
+              viewId: uuidv7(),
+            });
+            await repo.insert('ViewPreference', {
+              ...own,
+              id: uuidv7(),
+              target: 'myIssues',
+              tab: 'assigned',
+            });
+          }
+          await repo.flush({});
+        });
       },
       seedViews: async () => {
         const owner = users[0];
