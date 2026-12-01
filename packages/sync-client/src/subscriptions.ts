@@ -482,31 +482,46 @@ export class TeamSubscriptions {
       return;
     }
     this.#holding.add(team);
+    try {
+      // One request at a time per team, so `#holding` names it. A lock granted for a team
+      // that is no longer wanted (or to a store that closed) is let go first; if the team is
+      // wanted again by the time that ends, or the store started again, the request is made
+      // anew in the current lifetime: `prepare()` and `#follow` skipped the team meanwhile
+      // because this call was in `#holding`. A closed store never asks again (E36).
+      while (await this.#holdOnce(team, locks)) {
+        // Asked again.
+      }
+    } finally {
+      this.#holding.delete(team);
+    }
+  }
+
+  /** One request for the team's shared lock; `true` when it must be made again. */
+  async #holdOnce(team: string, locks: ReplicaLocks): Promise<boolean> {
     const lifetime = this.#lifetime;
     let settle: () => void = () => undefined;
-    this.#holdSettled.set(
-      team,
-      new Promise<void>((resolve) => {
-        settle = resolve;
-      }),
-    );
+    const settled = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    this.#holdSettled.set(team, settled);
     try {
       const release = await holdShared(
         locks,
         teamLockName(this.#host.replica, team),
         this.#lockAbort.signal,
       );
-      if (lifetime !== this.#lifetime || !this.wanted.has(team)) {
-        await release();
-        return;
+      if (lifetime === this.#lifetime && this.wanted.has(team)) {
+        this.#holds.set(team, release);
+        runInAction(() => this.#held.add(team));
+        return false;
       }
-      this.#holds.set(team, release);
-      runInAction(() => this.#held.add(team));
+      await release();
+      return !this.#closed.get() && this.wanted.has(team);
     } catch {
       // No lock (the store closed meanwhile): the team waits for the next start.
+      return false;
     } finally {
-      this.#holding.delete(team);
-      this.#holdSettled.delete(team);
+      if (this.#holdSettled.get(team) === settled) this.#holdSettled.delete(team);
       settle();
     }
   }

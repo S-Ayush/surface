@@ -32,6 +32,27 @@ export class FakeLocks {
   queryMode: 'answer' | 'reject' | 'missing' = 'answer';
   /** How many times any tab called `query`. */
   queries = 0;
+  /** While set, a lock stays held after its holder lets go, until the gate opens. */
+  readonly #gates = new Map<string, Promise<void>>();
+
+  /**
+   * Make every release of tab `tab` that starts from now on take time, as a real browser's does:
+   * the lock stays held (and blocks the next request) until the returned function opens the gate.
+   * Nothing changes for a test that never calls it.
+   */
+  delayReleases(tab: string): () => void {
+    let open: () => void = () => undefined;
+    this.#gates.set(
+      tab,
+      new Promise<void>((resolve) => {
+        open = () => {
+          this.#gates.delete(tab);
+          resolve();
+        };
+      }),
+    );
+    return open;
+  }
 
   /** The `navigator.locks` of tab `tab`. */
   forTab(tab: string): ReplicaLocks {
@@ -89,11 +110,13 @@ export class FakeLocks {
         const held: Held = { name, mode: options.mode, tab };
         this.held.push(held);
         callback({ name, mode: options.mode }).then(
-          (value) => {
+          async (value) => {
+            await this.#gates.get(tab);
             this.#release(held);
             resolve(value);
           },
-          (error: unknown) => {
+          async (error: unknown) => {
+            await this.#gates.get(tab);
             this.#release(held);
             reject(error instanceof Error ? error : new Error(String(error)));
           },
