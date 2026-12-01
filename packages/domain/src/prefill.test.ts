@@ -188,9 +188,8 @@ describe('labels in a link (plan-choice limits)', () => {
       const b = parse(`labels=${unknown}`);
       expect(a.labelIds).toEqual(b.labelIds);
       expect(a.dropped.map((d) => d.replace('Embargo', 'Nothing'))).toEqual(b.dropped);
-      expect((prefillNote(a.dropped) ?? '').replaceAll('Embargo', 'Nothing')).toBe(
-        prefillNote(b.dropped),
-      );
+      // No note at all is `undefined` on both sides: `?? ''` on one side would turn it into a difference.
+      expect(prefillNote(a.dropped)?.replaceAll('Embargo', 'Nothing')).toBe(prefillNote(b.dropped));
     }
   });
 
