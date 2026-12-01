@@ -1,6 +1,7 @@
 // permissions.md §3.5: API-key scope, destructive flag and team narrowing (wired to keys in M6).
 import {
   KEY_PERMISSIONS,
+  REF_TYPES,
   LabelRef,
   StatusRef,
   TeamRef,
@@ -8,6 +9,8 @@ import {
   type Actor,
   type ApiKeyScope,
   type KeyPermission,
+  type RefEntity,
+  type RefType,
 } from '@surface/domain';
 import { propertyParameters } from '@surface/config/properties';
 import { ALL_OPERATIONS, defineOperation, isPublicOperation } from '@surface/operations';
@@ -18,7 +21,9 @@ import {
   keyScopeProblem,
   narrowToKeyTeams,
   refOutsideKeyTeams,
+  rowOutsideKeyTeams,
 } from '../src/executor/key-scope.js';
+import type { RefLocation } from '../src/executor/refs/plan.js';
 import { visibleTo } from '../src/executor/list.js';
 import { refPlan } from '../src/executor/refs/resolve.js';
 import { lookup, type LookupContext } from '../src/executor/refs/sources.js';
@@ -615,4 +620,48 @@ describe('an empty team list reaches no team (SPEC-060 §4.1, unit side of AC-9 
       },
     );
   });
+});
+
+describe('one row and a plan of rows give the same answer (PLAN-022 S4, M6 review)', () => {
+  const IN = 'team-in';
+  const OUT = 'team-out';
+  const rowsOf = (type: RefType): RefEntity[] =>
+    type === 'TeamRef'
+      ? [{ id: IN }, { id: OUT }]
+      : [
+          { id: 'row-1', teamId: IN },
+          { id: 'row-1', teamId: OUT },
+          { id: 'row-1', teamId: null },
+          { id: 'row-1' },
+        ];
+
+  it.each(REF_TYPES.map((t) => [t] as const))(
+    '%s agrees for a key with teamIds null, [] and a list',
+    (type) => {
+      for (const teamIds of [null, [], [IN]] as const) {
+        const actor = actorFor(user, {
+          kind: 'api',
+          apiKey: key({ teamIds: teamIds === null ? null : [...teamIds] }),
+        });
+        for (const row of rowsOf(type)) {
+          const location: RefLocation = {
+            path: ['r'],
+            key: 'r',
+            type,
+            many: false,
+            allowInactive: false,
+            allowDetached: false,
+          };
+          const single = refOutsideKeyTeams(actor, [location], { r: row as never }) !== undefined;
+          const list =
+            refOutsideKeyTeams(actor, [{ ...location, many: true }], { r: [row] as never }) !==
+            undefined;
+          expect(single, JSON.stringify([type, teamIds, row])).toBe(
+            rowOutsideKeyTeams(actor, type, row),
+          );
+          expect(list).toBe(single);
+        }
+      }
+    },
+  );
 });
