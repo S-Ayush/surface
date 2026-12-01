@@ -744,10 +744,23 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           applied = await apply(client, def, prepared, actor, origin, log, respace);
           seen.output = applied.output;
         } catch (error) {
-          if (!recordable(error) && !syncedRateOutcome(def, error)) throw error;
+          // SPEC-020 §4.3 item 6, E35 (user decision, 2026-12-01): re-space mode asking again is
+          // saved as `INTERNAL`, so the move is undone and later changes continue. In normal mode
+          // `RespaceNeeded` still reaches `inTransaction` for the rerun, with nothing saved.
+          const askedAgain = error instanceof RespaceNeeded && respace;
+          if (!askedAgain && !recordable(error) && !syncedRateOutcome(def, error)) throw error;
           // The client row stays locked: only the mutation's own work is undone.
           await client.query('ROLLBACK TO SAVEPOINT mutation');
-          const refused = toOperationError(error, def?.name, correlationId);
+          // Built explicitly: `toOperationError` reads `postgresCode` through `cause`, so a 23503
+          // cause would turn this bug into `CONFLICT`.
+          const refused: OperationError = askedAgain
+            ? {
+                code: 'INTERNAL',
+                ...(def?.name !== undefined ? { operation: def.name } : {}),
+                message: INTERNAL_MESSAGE,
+                correlationId,
+              }
+            : toOperationError(error, def?.name, correlationId);
           if (refused.code === 'INTERNAL') {
             log.error({ err: loggableError(error), op: def?.name }, 'operation failed');
           }
@@ -908,6 +921,7 @@ export function syncedRateOutcome(
 
 function recordable(error: unknown): boolean {
   // SPEC-003 §6: the rerun belongs to `inTransaction`; stored here it would end as `INTERNAL`.
+  // Only the second ask (re-space mode already on) is saved, by `runSynced` itself (E35).
   if (error instanceof RespaceNeeded) return false;
   if (error instanceof SurfaceError) return error.code !== 'RATE_LIMITED';
   if (isRetryable(error)) return false;

@@ -63,7 +63,8 @@ export const INTERNAL_MESSAGE = 'Something went wrong. The error has been logged
 /**
  * A handler's request to run the call again in re-space mode (SPEC-020 §4.3 item 6, E35). Only
  * `inTransaction` takes it. A plain `Error`, never a `SurfaceError`: it is not an operation
- * outcome, so no client ever sees it and `executeSynced` never records it.
+ * outcome, so no client ever sees it. `executeSynced` never records the first one; a second one in
+ * re-space mode is saved as that change's `INTERNAL` result (SPEC-020 E35).
  */
 export class RespaceNeeded extends Error {
   override readonly name = 'RespaceNeeded';

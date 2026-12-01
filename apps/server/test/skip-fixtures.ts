@@ -98,6 +98,8 @@ export interface Script {
   readonly clientOwner?: string;
   /** The caller's memberships as the database has them when a change has run (SPEC-061 §4.7). */
   readonly memberships?: () => readonly { teamId: string; private: boolean }[];
+  /** Per `UPDATE client_mutations` (a stored result), in order: an error to fail it with. */
+  readonly recordFailures?: readonly (Error | undefined)[];
 }
 
 /** What the scripted connection saw and stored. */
@@ -146,6 +148,7 @@ export function scriptedPool(script: Script = {}): Scripted {
   let lastSeq = 0;
   let idempotency: IdempotencyRow | undefined;
   let failures = script.failCommits ?? 0;
+  let recordCalls = 0;
   // Like Postgres: a ROLLBACK undoes what the transaction wrote, a ROLLBACK TO what the savepoint
   // did, so a retried attempt (a failed COMMIT, then BEGIN again) sees the ledger as it was.
   const snapshot = () => ({
@@ -180,6 +183,8 @@ export function scriptedPool(script: Script = {}): Scripted {
         return Promise.resolve({ rows: [row], rowCount: 1 });
       }
       if (text.startsWith('UPDATE client_mutations')) {
+        const failure = script.recordFailures?.[recordCalls++];
+        if (failure !== undefined) return Promise.reject(failure);
         const result: unknown = JSON.parse(String(params[2]));
         recorded.push(result);
         lastSeq = Number(params[1]);

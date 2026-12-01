@@ -142,6 +142,10 @@ export class FakeHub {
    * of an archived issue (SPEC-011 §6.1, E26). Off by default: debug items stay editable.
    */
   refuseArchivedEdits = false;
+  /** Answer the next rename with the saved `INTERNAL` result the server gives (SPEC-020 E35). */
+  internalNextRename = false;
+  /** Every `seq` the hub ran or answered for a rename, so a test can show nothing was resent. */
+  readonly renameSeqs: number[] = [];
   /** The `userId` each request named, in order (SPEC-002 E14). */
   readonly users: { bootstrap: string[]; mutate: string[]; socket: string[]; content: string[] } = {
     bootstrap: [],
@@ -746,6 +750,15 @@ export class FakeHub {
           break;
         case 'debug.rename':
         case 'debug.broken':
+          this.renameSeqs.push(seq);
+          if (this.internalNextRename) {
+            this.internalNextRename = false;
+            return {
+              seq,
+              status: 'error',
+              error: { code: 'INTERNAL', message: 'Something went wrong on our side. Try again.' },
+            };
+          }
           if (!existing) return notFound();
           if (this.refuseArchivedEdits && existing.archived) return archivedRefusal();
           this.#upsertRow({ ...existing.row, title: String(get('title')) });

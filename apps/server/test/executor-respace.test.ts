@@ -7,7 +7,7 @@ import { isJitter } from '@surface/domain';
 import { Registry } from 'prom-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
-import { RespaceNeeded, SurfaceError } from '../src/executor/errors.js';
+import { INTERNAL_MESSAGE, RespaceNeeded, SurfaceError } from '../src/executor/errors.js';
 import type { RateLimiter } from '../src/executor/rate-limit.js';
 import { inTransaction } from '../src/executor/transaction.js';
 import type { Pool } from '../src/db/pool.js';
@@ -208,21 +208,26 @@ describe.each(ENTRY_POINTS)('the RespaceNeeded rerun through %s', (entry) => {
     expect(steps.modes).toEqual([false, true, true]);
   });
 
-  it('answers INTERNAL when re-space mode asks again, and keeps nothing', async () => {
+  it('answers INTERNAL when re-space mode asks again; the API keeps nothing, sync saves the INTERNAL error (E35)', async () => {
     const steps = script([new RespaceNeeded(), new RespaceNeeded()]);
     const scripted = scriptedPool();
     const executor = skipExecutor(scripted.pool, { plain: steps.run });
     expect(
       await call(entry, executor, 'issue.plainSkippedFixture', {}, { clientMutationId: 'c1' }),
-    ).toEqual({
-      status: 'error',
-      code: 'INTERNAL',
-    });
+    ).toEqual({ status: 'error', code: 'INTERNAL' });
     expect(steps.modes).toEqual([false, true]);
-    // Nothing saved: no stored mutation result (not even an INTERNAL rejection), no idempotency row.
-    expect(scripted.recorded).toEqual([]);
-    expect(scripted.idempotencyStored).toEqual([]);
-    expect(count(scripted.log, 'COMMIT')).toBe(0);
+    if (entry === 'execute') {
+      // The API path: no stored result, no idempotency row, nothing committed.
+      expect(scripted.recorded).toEqual([]);
+      expect(scripted.idempotencyStored).toEqual([]);
+      expect(count(scripted.log, 'COMMIT')).toBe(0);
+    } else {
+      // The sync path (user decision 2026-12-01): one INTERNAL saved, committed.
+      expect(scripted.recorded).toEqual([
+        { seq: 1, status: 'error', error: { code: 'INTERNAL', message: INTERNAL_MESSAGE } },
+      ]);
+      expect(count(scripted.log, 'COMMIT')).toBe(1);
+    }
   });
 
   it('never stores RespaceNeeded as a result: the one result is the rerun’s', async () => {
@@ -491,5 +496,112 @@ describe.each(ENTRY_POINTS)('issue.update with position and a long key, through 
     const after = orderOf(m);
     expect(after.filter((id) => id !== moved.id)).toEqual(before);
     expect(after.indexOf(moved.id)).toBe(after.indexOf(a.id) + 1);
+  });
+});
+
+// PLAN-020 S11, E35 (user decision, 2026-12-01): a second `RespaceNeeded` in sync is saved as
+// `INTERNAL`; the request path is unchanged.
+describe('a second RespaceNeeded in sync', () => {
+  const RESEND = { ...ORIGIN };
+  const saved = (seq: number) => ({
+    seq,
+    status: 'error',
+    error: { code: 'INTERNAL', message: INTERNAL_MESSAGE },
+  });
+
+  it('saves exactly INTERNAL, in the order savepoint rollback, save, commit, with no events and no handler rerun', async () => {
+    const steps = script([new RespaceNeeded(), new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind).toBe('result');
+    expect(outcome.kind === 'result' ? outcome.result : undefined).toEqual(saved(1));
+    expect(scripted.recorded).toEqual([saved(1)]);
+    const log = scripted.log;
+    const last = log.slice(log.findLastIndex((l) => l.startsWith('BEGIN')));
+    const at = (w: string) => last.findIndex((l) => l.startsWith(w));
+    expect(at('ROLLBACK TO')).toBeGreaterThan(-1);
+    expect(at('UPDATE client_mutations')).toBeGreaterThan(at('ROLLBACK TO'));
+    expect(at('COMMIT')).toBeGreaterThan(at('UPDATE client_mutations'));
+  });
+
+  it('runs the next seq after it, and a resend of the same seq returns the saved error without running the handler', async () => {
+    const steps = script([new RespaceNeeded(), new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    const ran = steps.modes.length;
+    const next = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, {
+      ...RESEND,
+      seq: 2,
+    });
+    expect(next.kind === 'result' ? next.result.status : undefined).toBe('ok');
+    const again = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(again.kind === 'result' ? again.result : undefined).toEqual(saved(1));
+    expect(steps.modes.length).toBe(ran + 1);
+  });
+
+  it('does not save for the first ask: the first attempt leaves nothing and the rerun works', async () => {
+    const steps = script([new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind === 'result' ? outcome.result.status : undefined).toBe('ok');
+    expect(scripted.recorded).toHaveLength(1);
+    expect(steps.modes).toEqual([false, true]);
+  });
+
+  it('after thrown once, then 40001, then thrown again: the rerun keeps respace and one INTERNAL is saved', async () => {
+    const steps = script([new RespaceNeeded(), pgError('40001'), new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind === 'result' ? outcome.result : undefined).toEqual(saved(1));
+    expect(steps.modes).toEqual([false, true, true]);
+    expect(scripted.recorded).toEqual([saved(1)]);
+  });
+
+  it('saves INTERNAL, not CONFLICT, when the request carried a 23503 cause', async () => {
+    const asks = new RespaceNeeded();
+    Object.defineProperty(asks, 'cause', { value: pgError('23503') });
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, {
+      plain: script([new RespaceNeeded(), asks]).run,
+    });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind === 'result' ? outcome.result : undefined).toEqual(saved(1));
+  });
+
+  it('saves nothing when saving the error fails, and a 40001 there reruns the whole call with respace still true', async () => {
+    const steps = script([new RespaceNeeded(), new RespaceNeeded(), new RespaceNeeded()]);
+    const scripted = scriptedPool({ recordFailures: [pgError('40001')] });
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind === 'result' ? outcome.result : undefined).toEqual(saved(1));
+    expect(steps.modes).toEqual([false, true, true]);
+    expect(scripted.recorded).toEqual([saved(1)]);
+  });
+
+  it('saves nothing when the commit fails with a plain error', async () => {
+    const steps = script([new RespaceNeeded(), new RespaceNeeded()]);
+    const scripted = scriptedPool({ recordFailures: [new Error('disk')] });
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced('issue.plainSkippedFixture', {}, ME, RESEND);
+    expect(outcome.kind).toBe('refused');
+    expect(scripted.recorded).toEqual([]);
+  });
+
+  it('saves nothing for an API key actor: the actor check stays first', async () => {
+    const steps = script([]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    const outcome = await executor.executeSynced(
+      'issue.plainSkippedFixture',
+      {},
+      { ...ME, kind: 'apiKey' } as never,
+      RESEND,
+    );
+    expect(outcome.kind).toBe('refused');
+    expect(scripted.recorded).toEqual([]);
   });
 });
