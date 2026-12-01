@@ -501,6 +501,25 @@ describe('the grouped result equals the single lookup (property)', () => {
     'bob@x.test',
     'me',
     '',
+    // UUIDs of a status, a user and labels (also in upper case), mixed-case emails, padded
+    // values, and U+0000.
+    uid(0x4000),
+    uid(0x4000).toUpperCase(),
+    uid(0x4011),
+    ADA,
+    ADA.toUpperCase(),
+    BOB,
+    uid(0x5000),
+    uid(0x5001).toUpperCase(),
+    uid(0x5fff),
+    uid(0x5ffe),
+    'Ada@X.test',
+    'BOB@x.test',
+    ' Todo ',
+    ' ada@x.test',
+    'Sam ',
+    'To\u0000do',
+    '\u0000',
   ];
 
   it('gives each element the same code, message, path and candidates as one lookup per reference, in the same order', async () => {
@@ -511,6 +530,14 @@ describe('the grouped result equals the single lookup (property)', () => {
       addLabels: fc.option(fc.array(fc.constantFrom(...NAMES), { maxLength: 4 }), {
         nil: undefined,
       }),
+      position: fc.option(
+        fc.record({
+          after: fc.option(fc.constantFrom('ENG-1', 'TAB-1', 'ENG-77', ' ENG-1', ''), {
+            nil: undefined,
+          }),
+        }),
+        { nil: undefined },
+      ),
     });
     await fc.assert(
       fc.asyncProperty(
@@ -557,10 +584,29 @@ describe('the grouped result equals the single lookup (property)', () => {
                 return toFailure(e);
               }
               if (rowOutsideKeyTeams(viewer, 'IssueRef', scope))
-                return toFailure(refNotFound('IssueRef', String(u['issue']), ['issue']));
+                return toFailure(refNotFound('IssueRef', `${u['issue'] as string}`, ['issue']));
               refs['issue'] = scope;
               const scopeTeam = { id: scope['teamId'] as string, key: scope['teamKey'] as string };
               for (const location of plan) {
+                if (location.mode === 'orAbsent') {
+                  // A neighbour: null when it is not found or outside the key's teams.
+                  const raw = (u as { position?: { after?: string } }).position?.after;
+                  if (raw === undefined) continue;
+                  const name = location.element?.rel.join('.') ?? '';
+                  try {
+                    const row = await lookup(location.type, raw, {
+                      db: single.db,
+                      actor: viewer,
+                      path: location.element?.rel ?? [],
+                      allowInactive: false,
+                    });
+                    refs[name] = rowOutsideKeyTeams(viewer, location.type, row) ? null : row;
+                  } catch (e) {
+                    if (toFailure(e).ok) throw e;
+                    refs[name] = null;
+                  }
+                  continue;
+                }
                 if (location.mode === 'eachOrSkip' || location.type === 'IssueRef') continue;
                 const value = (u as Record<string, unknown>)[location.element?.rel[0] ?? ''];
                 if (value === undefined) continue;
