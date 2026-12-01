@@ -159,16 +159,25 @@ describe('groupIssues (properties)', () => {
           NOW,
         );
         const nameOf = new Map(L.labels.map((l) => [l.id, l.name]));
+        // Whatever the grouping, an issue whose status or team the lookups lack is not shown
+        // (the rule at the top of `groupIssues`, as M1's lists): it is in no group at all.
+        const teamIds = new Set(L.teams.map((t) => t.id));
+        const statusIds = new Set(L.statuses.map((s) => s.id));
+        const shown = list.filter((i) => teamIds.has(i.teamId) && statusIds.has(i.statusId));
         for (const i of list) {
           const names = new Set(i.labelIds.flatMap((id) => nameOf.get(id) ?? []));
-          const expected = names.size === 0 ? ['none'] : [...names].map((n) => `label:${n}`);
+          const expected = !shown.includes(i)
+            ? []
+            : names.size === 0
+              ? ['none']
+              : [...names].map((n) => `label:${n}`);
           const actual = groups
             .filter((g) => g.issues.some((x) => x.id === i.id))
             .map((g) => g.key);
           expect(actual.sort()).toEqual(expected.sort());
         }
         const total = groups.reduce((n, g) => n + g.count, 0);
-        const wanted = list.reduce(
+        const wanted = shown.reduce(
           (n, i) => n + Math.max(1, new Set(i.labelIds.flatMap((id) => nameOf.get(id) ?? [])).size),
           0,
         );
