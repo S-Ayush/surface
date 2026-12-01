@@ -71,6 +71,15 @@ const taken = new WeakSet<Event>();
  */
 const closedMenus = new WeakMap<OpenMenu, boolean>();
 
+/**
+ * Per host (by `menuId`): where focus goes if a gone-target close leaves it on `<body>`. Only the
+ * list element, never the menu, its request, its element or its origin (rows with a private name).
+ * Set by `closeMenu`; deleted by the commit check once used, when another menu opens, and when the
+ * host unmounts. Module state and not React state: setting it must not render, and a ref read in a
+ * callback that reaches render is a lint error.
+ */
+const repairs = new Map<string, HTMLElement | null>();
+
 const LIST_ROLES =
   '[role="treegrid"], [role="grid"], [role="listbox"], [role="list"], [role="tree"], nav';
 
@@ -89,8 +98,8 @@ function focusIsFree(menuId: string, goneItem: HTMLElement | null): boolean {
 }
 
 /** The first of the list, else `<main>`, that is in the page and takes focus. */
-function focusFallback(open: OpenMenu): boolean {
-  for (const candidate of [open.fallback, document.getElementById('main')]) {
+function focusFallback(list: HTMLElement | null): boolean {
+  for (const candidate of [list, document.getElementById('main')]) {
     if (candidate === null || !candidate.isConnected) continue;
     candidate.focus({ preventScroll: true });
     if (document.activeElement === candidate) return true;
@@ -144,7 +153,7 @@ export function returnFocus(
     origin.focus({ preventScroll: true });
     if (document.activeElement === origin) return true;
   }
-  focusFallback(open);
+  focusFallback(open.fallback);
   return false;
 }
 
@@ -187,9 +196,6 @@ export function ContextMenuHost({
   // Recomputed when the replica changes: a removed target, a role change, a renamed item.
   const live = useReactive(compute, sameLive);
 
-  /** The last menu that closed because its item left the replica: the commit check below reads it. */
-  const [goneMenu, setGoneMenu] = useState<OpenMenu | null>(null);
-
   const targetPresent = useCallback(
     (request: Omit<OpenRequest, 'target'>): boolean => {
       const entry = targets.get(request.type);
@@ -206,21 +212,33 @@ export function ContextMenuHost({
       // Whatever closed it (Esc, a choice, the replica), a gone item never gets focus back.
       const gone = !targetPresent(current.request);
       const onItem = returnFocus(current, targets, menuId, gone);
-      if (gone) setGoneMenu(current);
+      if (gone) repairs.set(menuId, current.fallback);
       closedMenus.set(current, onItem);
       return onItem;
     },
     [targets, menuId, targetPresent],
   );
 
-  // E32, second half: the list may drop its row, or the whole list, in the same commit that
-  // unmounts this menu, after focus already moved. If that left focus on `<body>`, move it to what
-  // is still there. Runs only after a gone-target close, and never takes focus from an element.
+  // E32, second half: the list may drop its row, or the whole list, in a commit after focus already
+  // moved. The sync commit of the replica change comes first, with this menu still in state, so the
+  // check waits for the commit that unmounts it (`open === null`). If focus is then on `<body>`,
+  // it goes to the list if it is still there, else `<main>`. Used once, then cleared: nothing of
+  // the old menu is read by a later close. No state is set, so it cannot loop; running twice
+  // (Strict Mode) finds it cleared.
+  useEffect(
+    () => () => {
+      repairs.delete(menuId);
+    },
+    [menuId],
+  );
+
   useLayoutEffect(() => {
-    if (goneMenu === null || open !== null) return;
+    if (open !== null || !repairs.has(menuId)) return;
+    const list = repairs.get(menuId) ?? null;
+    repairs.delete(menuId);
     const active = document.activeElement;
-    if (active === null || active === document.body) focusFallback(goneMenu);
-  }, [goneMenu, open]);
+    if (active === null || active === document.body) focusFallback(list);
+  });
 
   // E32: the target left the replica (or no command is left): drop the menu and move focus. A
   // subscription, not an effect that sets state: it also fires at once if the target is already
@@ -294,6 +312,7 @@ export function ContextMenuHost({
       if (request === null || claimedFocus === null) return;
       taken.add(event);
       const claimed: { origin: HTMLElement; fallback: HTMLElement | null } = claimedFocus;
+      repairs.delete(menuId);
       setOpen({
         key: ++counter.current,
         request: {

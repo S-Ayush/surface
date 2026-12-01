@@ -129,14 +129,18 @@ describe('a target that leaves the replica (AC-34, E32)', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
-  it('puts focus on a list that stays when the list itself goes in the same update', async () => {
+  // The list takes focus (tabindex -1) when the item goes, then leaves the page in the commit after
+  // that (the replica change is a sync-lane update, the menu's close a later one), which drops focus
+  // to <body>. Only the host's commit check can move it on to <main>; without it this test ends on
+  // <body>.
+  it('moves focus on to <main> when the list it fell back to leaves the page in the same update', async () => {
     const widgets = replica([['w1', SECRET]]);
     const registry = new ContextTargetRegistry();
     registry.register(widgetType(widgets));
     function Gate() {
       const shown = useObserved(useCallback(() => widgets.has('w1'), []));
       return shown ? (
-        <section role="list">
+        <section role="list" tabIndex={-1} data-testid="list">
           <div role="listitem" {...widgetProps('w1')} tabIndex={0}>
             {widgets.get('w1')}
           </div>
@@ -155,11 +159,71 @@ describe('a target that leaves the replica (AC-34, E32)', () => {
         widgets.delete('w1');
       });
     });
+    expect(document.querySelector('[data-testid="list"]')).toBeNull();
     expect(el('w1')).toBeNull();
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(document.getElementById('main'));
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  // A close that has used the fallback must not leave it behind: a later menu on another item is
+  // chosen, its command blurs the page (a command that opens a dialog and closes it again, say),
+  // and the host must leave focus alone. A version that kept the old list and ran its check on
+  // every close would pull focus to the old list here.
+  it('does not reuse the old fallback when a later menu closes with focus on <body>', async () => {
+    const widgets = replica([
+      ['w1', SECRET],
+      ['w2', 'Public team'],
+    ]);
+    const registry = new ContextTargetRegistry();
+    registry.register(widgetType(widgets));
+    const blur = vi.fn(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    function Lists() {
+      const ids = useObserved(useCallback(() => [...widgets.keys()], []));
+      return (
+        <>
+          <section role="list" tabIndex={-1} data-testid="list-one">
+            {ids.includes('w1') && (
+              <div role="listitem" {...widgetProps('w1')} tabIndex={0}>
+                {widgets.get('w1')}
+              </div>
+            )}
+          </section>
+          <section role="list" tabIndex={-1} data-testid="list-two">
+            <div role="listitem" {...widgetProps('w2')} tabIndex={0}>
+              {widgets.get('w2')}
+            </div>
+          </section>
+        </>
+      );
+    }
+    mounted = await mountHost({
+      registry,
+      sources: [sourceOf(fakeCommand('fake:open', { title: 'Open item', run: blur }))],
+      children: <Lists />,
+    });
+    const listOne = document.querySelector<HTMLElement>('[data-testid="list-one"]');
+    // First menu: its item goes, so focus falls back to its list (which stays), and the fallback is used.
+    fire(el('w1') as HTMLElement);
+    await inAct(() => undefined);
+    await inAct(() => {
+      runInAction(() => {
+        widgets.delete('w1');
+      });
+    });
+    expect(document.activeElement).toBe(listOne);
+    // Second menu, on an item that stays: choosing its command leaves focus on <body>.
+    fire(el('w2') as HTMLElement);
+    await inAct(() => undefined);
+    await inAct(() => {
+      document.querySelector<HTMLElement>('[role="menuitem"]')?.click();
+    });
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('runs nothing when a command is chosen as its target goes, and nothing for another item', async () => {
