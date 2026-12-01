@@ -614,6 +614,37 @@ function toFailure(error: unknown): ElementResult {
 }
 
 describe('the plan', () => {
+  it('refuses a LabelRef with no scope inside an element, also when its default scope field is not in the element', () => {
+    // No scopedTo: LabelRef's default scope field `team` is not a field of the element.
+    expect(() =>
+      refPlan(
+        operation(
+          z.object({
+            u: z.array(
+              z.object({ issue: eachOrSkip(IssueRef), labels: z.array(elementFail(LabelRef)) }),
+            ),
+          }),
+        ),
+      ),
+    ).toThrow(/needs the element's issue as its scope/);
+    // A scope that names a field outside the element is refused too.
+    expect(() =>
+      refPlan(
+        operation(
+          z.object({
+            team: TeamRef,
+            u: z.array(
+              z.object({
+                issue: eachOrSkip(IssueRef),
+                labels: z.array(elementFail(scopedTo(LabelRef, 'team'))),
+              }),
+            ),
+          }),
+        ),
+      ),
+    ).toThrow(RefPlanError);
+  });
+
   it('refuses a reference inside an element with no mode, an unsupported type, and an element with no scope issue', () => {
     expect(() =>
       refPlan(

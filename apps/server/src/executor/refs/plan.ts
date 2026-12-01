@@ -444,7 +444,12 @@ function assertElementGroups(opName: string, locations: readonly RefLocation[]):
       );
     }
     for (const member of members) {
-      if (member.type === 'StatusRef' && member.scope === undefined) {
+      // A label with no scope would match workspace labels only in a single lookup, but the
+      // grouped one searches the element's team too, so the two would differ (M6's review).
+      if (
+        (member.type === 'StatusRef' || member.type === 'LabelRef') &&
+        member.scope === undefined
+      ) {
         throw new RefPlanError(
           `${opName}: ${member.key} needs the element's issue as its scope: scopedTo(StatusRef, 'issue').`,
         );
