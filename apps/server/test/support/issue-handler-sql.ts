@@ -98,7 +98,13 @@ export const HANDLER_INPUTS: Readonly<Record<string, Record<string, unknown>>> =
  * (SPEC-011 §4.8), and a scripted row per table can't answer both a status's category and the
  * Canceled one: `automations-handlers.test.ts` runs their handlers on SQL with its own script.
  */
-export const OWN_SQL_TEST = new Set(['issue.autoArchive', 'issue.autoClose']);
+export const OWN_SQL_TEST = new Set([
+  'issue.autoArchive',
+  'issue.autoClose',
+  // Locks a chunk in one statement through `lockIssuesForWrite`, not `lockIssueForWrite`, and
+  // reads `ctx.elementRefs`: `bulk-update-handler.test.ts` checks its SQL order (PLAN-022 S9b).
+  'issue.bulkUpdate',
+]);
 
 const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const snakeRow = (row: Record<string, unknown>) =>

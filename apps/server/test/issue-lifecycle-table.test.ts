@@ -29,6 +29,7 @@ import {
   type CommentTarget,
   type CommentWriteContext,
 } from '../src/handlers/comments/core.js';
+import { applyBulkUpdate } from '../src/handlers/issues/bulk-update.js';
 import { updateDescription, updateIssue, type IssueRow } from '../src/handlers/issues/core.js';
 import { setReaction } from '../src/handlers/reactions/core.js';
 import { deleteLabel, type LabelAccess } from '../src/handlers/labels/core.js';
@@ -240,6 +241,27 @@ const CASES: Readonly<Record<string, Case>> = {
       addLabelIds: [],
       removeLabelIds: [],
     }),
+  // PLAN-022 S9b: one patch of the bulk update; a skipped element is the table's refusal.
+  'issue.bulkUpdate': async (m, issue) => {
+    const done = await applyBulkUpdate(m.ctx, [
+      {
+        index: 0,
+        sent: 'ENG-1',
+        issueId: issue.id,
+        teamId: issue.teamId,
+        statusId: undefined,
+        input: {
+          issueId: issue.id,
+          teamId: issue.teamId,
+          title: 'Fix the login',
+          addLabelIds: [],
+          removeLabelIds: [],
+        },
+      },
+    ]);
+    const refused = done.skipped[0];
+    if (refused !== undefined) throw refused.error;
+  },
   // PLAN-011 S6: a save from the version the issue was created with.
   'issue.updateDescription': (m, issue) =>
     updateDescription(m.ctx, { issueId: issue.id, baseVersion: 1, description: commentBody }),
@@ -317,6 +339,13 @@ const CASES: Readonly<Record<string, Case>> = {
  */
 const NO_ISSUE_LOCK = new Set(['files-cleanup']);
 
+/**
+ * The bulk operations (PLAN-022 S9b, S11): they lock a chunk through `lockIssues` (one statement)
+ * and skip a refused element instead of throwing, so the case below rethrows the skip. The
+ * table's `conflict` is the skip's CONFLICT, with the single form's words.
+ */
+const BULK_ROWS = new Set(['issue.bulkUpdate']);
+
 /** What happened, in the table's words. */
 function outcome(
   before: IssueRow,
@@ -392,9 +421,15 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
       async (state) => {
         const { m, result } = await run(name, state);
         if (NO_ISSUE_LOCK.has(name)) expect(m.lockModes).toEqual([]);
-        else expect(m.lockModes[0]).toBe(rule.mode);
+        // A bulk operation locks its chunk in one statement and applies the mode itself, so the
+        // mode shows in the result below (an archived issue is `conflict` in `edit` mode).
+        else if (BULK_ROWS.has(name)) {
+          expect(m.calls.some((c) => c.startsWith('lockIssues:'))).toBe(true);
+          expect(rule.mode).toBe('edit');
+        } else expect(m.lockModes[0]).toBe(rule.mode);
         const firstWrite = m.calls.findIndex((c) => c.startsWith('write:'));
-        if (firstWrite >= 0) expect(m.calls.indexOf('lockIssue')).toBeLessThan(firstWrite);
+        const lockAt = m.calls.findIndex((c) => c === 'lockIssue' || c.startsWith('lockIssues:'));
+        if (firstWrite >= 0) expect(lockAt).toBeLessThan(firstWrite);
         const listed = rule[state];
         // Before purgeAfter (now) a deleted issue is restored; the boundary case follows.
         // A job counts a CONFLICT as `skipped` (§4.3); a purge's date check reads the same.

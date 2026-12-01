@@ -115,6 +115,8 @@ export interface MemoryIssues {
    * ascending (SPEC-020 §4.3 item 6, AC-15).
    */
   readonly rowLockBatches: string[][];
+  /** Each `lockIssues` call's ids, in order: a chunk's issues are locked in ONE statement. */
+  readonly lockBatches: string[][];
   /** The `warn` lines the rules wrote, with their fields. */
   readonly warnings: { readonly fields: Record<string, unknown>; readonly message: string }[];
   readonly des: IssueTeam;
@@ -187,6 +189,7 @@ export function memoryIssues(): MemoryIssues {
     return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * bound);
   };
   const rowLockBatches: string[][] = [];
+  const lockBatches: string[][] = [];
 
   function team(key: string): IssueTeam {
     const id = randomUUID();
@@ -299,6 +302,22 @@ export function memoryIssues(): MemoryIssues {
         return Promise.reject(new SurfaceError('CONFLICT', message));
       }
       return Promise.resolve({ ...issue, state });
+    },
+    lockIssues(issueIds) {
+      // One statement, ascending id; a missing and a hidden issue are both absent (never throws).
+      calls.push(`lockIssues:${[...issueIds].sort().length}`);
+      lockBatches.push([...issueIds]);
+      const found = [...new Set(issueIds)].sort().flatMap((id) => {
+        const issue = issues.get(id);
+        return issue === undefined || hidden.has(id)
+          ? []
+          : [{ ...issue, state: lifecycleOf(issue) }];
+      });
+      return Promise.resolve(found);
+    },
+    identifiersOf(rows) {
+      calls.push('identifiersOf');
+      return Promise.resolve(new Map(rows.map((row) => [row.id, identifierOf(row as IssueRow)])));
     },
     readContent(issueId) {
       calls.push('readContent');
@@ -564,6 +583,7 @@ export function memoryIssues(): MemoryIssues {
       jitterQueue = [...values];
     },
     rowLockBatches,
+    lockBatches,
     get respace() {
       return respace;
     },

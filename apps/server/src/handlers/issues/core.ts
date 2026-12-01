@@ -106,6 +106,20 @@ export interface IssueAccess extends HistoryAccess {
    * (SPEC-015 §4.3): in `edit`, archived and deleted issues are `CONFLICT` (§6.1).
    */
   lockIssue(issueId: string, mode: IssueLockMode): Promise<LockedIssue>;
+  /**
+   * `lockIssuesForWrite` (PLAN-022 S9a): a chunk's issues in **one statement, ascending id**,
+   * filtered by the actor's groups and an API key's teams. A missing issue and an invisible one
+   * are both absent; it never throws and applies no mode (a bulk call skips a refused element).
+   */
+  lockIssues(issueIds: readonly string[]): Promise<LockedIssue[]>;
+  /** `ENG-42` for each row, in one plain read after the locks: the words of a refusal. */
+  identifiersOf(
+    rows: readonly {
+      readonly id: string;
+      readonly teamId: string;
+      readonly number: number | null;
+    }[],
+  ): Promise<Map<string, string>>;
   /** The issue's IssueContent without a lock (the issue lock covers it); undefined when absent. */
   readContent(issueId: string): Promise<StoredContent | undefined>;
   /**
@@ -257,7 +271,7 @@ async function lockLabelFacts(
 }
 
 /** A label gone since resolution is `CONFLICT` (E22). */
-function requireLabels(
+export function requireLabels(
   facts: ReadonlyMap<string, IssueLabelFacts>,
   labelIds: readonly string[],
   field: string,
@@ -267,7 +281,7 @@ function requireLabels(
 }
 
 /** Reads the groups of the locked labels (a plain read), so INV-07 can see them. */
-async function addLabelGroups(
+export async function addLabelGroups(
   access: IssueAccess,
   facts: Map<string, IssueLabelFacts>,
 ): Promise<void> {

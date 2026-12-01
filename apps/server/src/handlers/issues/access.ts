@@ -30,7 +30,7 @@ import type { HandlerContext } from '../../executor/context.js';
 import { visibleTo } from '../../executor/list.js';
 import { claimInlineFiles, claimStore } from '../../files/claim.js';
 import { historyAccess } from '../../issues/history.js';
-import { lockIssueForWrite } from '../../issues/lifecycle.js';
+import { identifiersOf, lockIssueForWrite, lockIssuesForWrite } from '../../issues/lifecycle.js';
 import { newIssuePosition } from '../../issues/numbering.js';
 import { attachmentsByIssue } from '../attachment/access.js';
 import type { IssueAccess, IssueRow, IssueTeam, IssueWriteContext } from './core.js';
@@ -104,6 +104,8 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
       );
     },
     lockIssue: (issueId, mode) => lockIssueForWrite(tx, issueId, { actor: ctx.actor }, mode),
+    lockIssues: (issueIds) => lockIssuesForWrite(tx, issueIds, { actor: ctx.actor }),
+    identifiersOf: (rows) => identifiersOf(tx, rows),
     async readContent(issueId) {
       const [row] = await tx
         .select({ description: issueContent.description, version: issueContent.version })

@@ -52,6 +52,7 @@ import sessionRevoke from './sessions/revoke.js';
 import sessionRevokeOthers from './sessions/revoke-others.js';
 import issueCreate from './issues/create.js';
 import issueGet from './issues/get.js';
+import issueBulkUpdate from './issues/bulk-update.js';
 import issueUpdate from './issues/update.js';
 import issueDelete from './issues/delete.js';
 import issueRestore from './issues/restore.js';
@@ -169,6 +170,7 @@ export const HANDLERS: readonly Handler[] = [
   issueGet,
   issueCreate,
   issueUpdate,
+  issueBulkUpdate,
   issueDelete,
   issueRestore,
   issuePurge,
