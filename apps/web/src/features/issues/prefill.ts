@@ -10,6 +10,7 @@ import {
   type PrefillResult,
   type PrefillStore,
 } from '@surface/domain';
+import type { ModelRow } from '@surface/domain/model';
 import type { ContentAccess } from '@surface/sync-client';
 import { docToMarkdown, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { observable, runInAction } from 'mobx';
@@ -76,7 +77,28 @@ function plainDoc(text: string): DocNodeJSON {
 }
 
 /** `/files/<uuid>` anywhere in text, in any case: what a plain-text fallback must not keep. */
-const FILE_IN_TEXT = /\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const FILE_AT_END = /\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FILE_REFERENCE_LENGTH = '/files/'.length + 36;
+
+/**
+ * `text` without any `/files/<uuid>` (any case), including one that only appears once another is
+ * removed (`/files/` + `/files/<U1>` + `<U2>`), and how many were removed. One pass over a buffer
+ * that is checked at its end, so hostile text can't make it slow.
+ */
+export function removeFileReferences(text: string): { text: string; removed: number } {
+  const out: string[] = [];
+  let removed = 0;
+  for (const unit of text) {
+    out.push(unit);
+    // Only a hex digit can end a reference, and a reference is plain ASCII of fixed length.
+    if (out.length < FILE_REFERENCE_LENGTH || !/[0-9a-f]/i.test(unit)) continue;
+    if (FILE_AT_END.test(out.slice(-FILE_REFERENCE_LENGTH).join(''))) {
+      out.length -= FILE_REFERENCE_LENGTH;
+      removed++;
+    }
+  }
+  return { text: out.join(''), removed };
+}
 
 /**
  * Whether a link points at this server's `/files/…`: relative, or absolute on `origin`, in any
@@ -123,27 +145,35 @@ export interface WithoutFiles {
 }
 
 /**
- * `doc` without any uploaded-file image or chip, wherever it is nested, and without a link to this
- * server's `/files/…` (the label stays, as text). A paragraph, list item or other block this
+ * `doc` without any uploaded-file image or chip, wherever it is nested, and (a plan choice, the
+ * safer reading of the user's "Links never bring in uploaded files") without a link to this
+ * server's `/files/…`, whose label stays as text. A paragraph, list item or other block this
  * leaves empty goes too, and a list item keeps an empty first paragraph when its own went, so the
  * document stays valid. Nothing is fetched: a file is never looked up, so the result is the same
  * whether it exists, is hidden or doesn't.
  */
 export function docWithoutFiles(doc: DocNodeJSON, origin: string): WithoutFiles {
-  let nodes = 0;
-  const hrefs = new Set<string>();
+  // What counts, one way for every kind: each image, each file chip, and each link to this
+  // server's `/files/…` (even one with no valid id); the pieces of one link next to each other
+  // (a bold part inside it) are one link.
+  let removed = 0;
+  const fileLinkOf = (node: DocNodeJSON): string | undefined => {
+    for (const mark of node.marks ?? []) {
+      const href = mark.type === 'link' ? String(mark.attrs?.['href']) : undefined;
+      if (href !== undefined && isFileLink(href, origin)) return href;
+    }
+    return undefined;
+  };
   const strip = (node: DocNodeJSON): DocNodeJSON | null => {
     if (node.type === 'image' || node.type === 'file') {
-      nodes++;
+      removed++;
       return null;
     }
     let next = node;
     const marks = node.marks ?? [];
     const kept = marks.filter((mark) => {
       const href = mark.type === 'link' ? String(mark.attrs?.['href']) : undefined;
-      if (href === undefined || !isFileLink(href, origin)) return true;
-      hrefs.add(href);
-      return false;
+      return href === undefined || !isFileLink(href, origin);
     });
     if (kept.length !== marks.length) {
       const { marks: _marks, ...rest } = node;
@@ -153,7 +183,11 @@ export function docWithoutFiles(doc: DocNodeJSON, origin: string): WithoutFiles 
     const children: DocNodeJSON[] = [];
     let firstGone = false;
     let anyGone = false;
+    let previousLink: string | undefined;
     next.content.forEach((child, index) => {
+      const link = fileLinkOf(child);
+      if (link !== undefined && link !== previousLink) removed++;
+      previousLink = link;
       const stripped = strip(child);
       if (stripped === null) {
         anyGone = true;
@@ -169,7 +203,7 @@ export function docWithoutFiles(doc: DocNodeJSON, origin: string): WithoutFiles 
   const stripped = strip(doc);
   const empty: DocNodeJSON = { type: 'doc', content: [{ type: 'paragraph' }] };
   const result = stripped === null || (stripped.content ?? []).length === 0 ? empty : stripped;
-  return { doc: result, removed: nodes + hrefs.size };
+  return { doc: result, removed };
 }
 
 export interface PrefillDescription {
@@ -193,9 +227,9 @@ export function prefillDescription(markdown: string | null, origin = ''): Prefil
   if (converted.ok) {
     return { doc: composerDescription(converted.doc), files: stripped.removed };
   }
-  const files = markdown.match(FILE_IN_TEXT)?.length ?? 0;
-  const plain = validateDoc(plainDoc(markdown.replace(FILE_IN_TEXT, '')));
-  return { doc: plain.ok ? composerDescription(plain.doc) : null, files };
+  const kept = removeFileReferences(markdown);
+  const plain = validateDoc(plainDoc(kept.text));
+  return { doc: plain.ok ? composerDescription(plain.doc) : null, files: kept.removed };
 }
 
 export interface PrefillSession {
@@ -232,12 +266,13 @@ export function prefillSession(
     estimate: result.estimate,
     labelIds: [...result.labelIds],
   };
-  // One entry for all the files, whatever their names or whether they exist (§3.9 item 4).
+  // One entry for all the files, whatever their names or whether they exist (§3.9 items 4 and 7).
+  // It comes first, so the note's cut ("and N more") can never hide that files were left out.
   const files =
     description.files === 0
       ? []
       : [`${String(description.files)} uploaded file${description.files === 1 ? '' : 's'}`];
-  return { state, note: prefillNote([...result.dropped, ...files]) };
+  return { state, note: prefillNote([...files, ...result.dropped]) };
 }
 
 export const CREATE_URL_COPIED = 'Copied create issue URL';
@@ -297,7 +332,54 @@ export function loadedDescriptionMarkdown(
   origin: string,
 ): string | null | undefined {
   if (content.state(issueId) !== 'ready') return undefined;
-  const doc = descriptionOf(content.rows(issueId)['IssueContent'])?.doc;
-  if (doc === undefined) return null;
+  const rows = content.rows(issueId)['IssueContent'];
+  // Ready with no row: the replica no longer shows the issue's content, so nothing is there.
+  if (rows === undefined || rows.length === 0) return null;
+  return markdownOfLoaded(descriptionOf(rows)?.doc, origin);
+}
+
+/** A loaded description as Markdown without files; a row that can't be read is an error, not empty. */
+function markdownOfLoaded(doc: DocNodeJSON | undefined, origin: string): string {
+  if (doc === undefined) throw new Error('The description row is unreadable.');
   return docToMarkdown(docWithoutFiles(doc, origin).doc);
+}
+
+/** What the read-only page knows of the description: the server's answer, or its content read. */
+export interface PageContent {
+  readonly state: string;
+  readonly rows: Readonly<Record<string, readonly ModelRow[] | undefined>>;
+}
+
+/**
+ * The description a **page** holds for the copy command, apart from the replica: `undefined` when
+ * it has no answer yet (loading, offline or a failed read), `null` when the server answered and the
+ * description is empty, else the document. The read-only page uses it; a live page holds none (the
+ * replica is read, and only when ready). Throws when the answer's row can't be read.
+ */
+export function pageDescription(
+  answered: DocNodeJSON | undefined,
+  server: PageContent | undefined,
+): DocNodeJSON | null | undefined {
+  if (answered !== undefined) return answered;
+  if (server?.state !== 'ready') return undefined;
+  const rows = server.rows['IssueContent'];
+  if (rows === undefined || rows.length === 0) return null;
+  const doc = descriptionOf(rows)?.doc;
+  if (doc === undefined) throw new Error('The description row is unreadable.');
+  return doc;
+}
+
+/**
+ * The description for "Copy pre-filled create issue URL": the replica's when its content is ready,
+ * else the page's own answer; undefined when neither has it (not loaded), null when loaded and empty.
+ */
+export function copyDescription(
+  content: Pick<ContentAccess, 'state' | 'rows'>,
+  issueId: string,
+  fromPage: DocNodeJSON | null | undefined,
+  origin: string,
+): string | null | undefined {
+  const replica = loadedDescriptionMarkdown(content, issueId, origin);
+  if (replica !== undefined || fromPage === undefined) return replica;
+  return fromPage === null ? null : markdownOfLoaded(fromPage, origin);
 }

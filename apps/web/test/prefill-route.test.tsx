@@ -7,7 +7,7 @@
 // E21 (an assignee that doesn't resolve), E22 (the address is replaced), E23 (images and markup),
 // E24 (parameters of later milestones), and `next` after sign-in (only paths of this app).
 import type { DocNodeJSON } from '@surface/domain';
-import { docFileIds, validateDoc } from '@surface/editor/schema';
+import { docFileIds, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { overlayManager } from '@surface/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { guard, loginFor, safeNext } from '../src/app/guards.js';
@@ -29,7 +29,11 @@ import {
 } from './composer-harness.js';
 import { inAct, keydown, setValue } from './issue-fixtures.js';
 import { REPLACE_FOR_LINK } from '../src/features/issues/IssuesHost.js';
-import { prefillDescription, prefillRequest } from '../src/features/issues/prefill.js';
+import {
+  prefillDescription,
+  prefillRequest,
+  removeFileReferences,
+} from '../src/features/issues/prefill.js';
 
 vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
 
@@ -324,7 +328,7 @@ describe('text from the link is plain data (E23)', () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  // SPEC-023 §3.9 item 4, E23 (the user's decision, 2026-12-01): a link never brings in an
+  // SPEC-023 §3.9 item 4, E23 (the user's decision "Leave files out", 2026-11-30): a link never brings in an
   // uploaded file. Every way a reference could get through is a row here; none may leave an
   // image or file node, a link to this server's /files, or anything `docFileIds` (what Create
   // claims) would find.
@@ -416,13 +420,71 @@ describe('text from the link is plain data (E23)', () => {
     expect(JSON.stringify(doc)).toContain('"type":"bold"');
   });
 
-  it('the plain-text fallback keeps no /files/<uuid> that could turn back into a file', () => {
-    // Nested far past the schema's depth limit, so the converted document is refused.
-    const deep = `${'> '.repeat(60)}![x](/files/${FILE}) text`;
+  // The fallback: a text the schema refuses (more than 64 levels deep) stays as plain text.
+  const textOf = (doc: DocNodeJSON | null): string =>
+    JSON.stringify(doc?.content?.[0]?.content?.map((node) => node.text) ?? []);
+  const U1 = '0192f0c1-7e5a-7b3c-9d4e-0000000000a1';
+  const U2 = '0192f0c1-7e5a-7b3c-9d4e-0000000000a2';
+
+  it('the plain-text fallback is really used past the depth limit, and keeps no file reference', () => {
+    const deep = `${'> '.repeat(90)}![x](/files/${FILE}) text`;
+    expect(validateDoc(markdownToDoc(deep)).ok).toBe(false);
     const { doc, files } = prefillDescription(deep, ORIGIN);
+    // One paragraph holding the typed text, not a nest of quotes.
+    expect(doc?.content).toHaveLength(1);
+    expect(doc?.content?.[0]?.type).toBe('paragraph');
+    expect(textOf(doc)).toContain('> > > >');
     expect(files).toBe(1);
     expect(JSON.stringify(doc)).not.toContain(FILE);
     expect(doc === null ? [] : docFileIds(doc)).toEqual([]);
+  });
+
+  it('removes a reference that only appears once another is removed, until none are left', () => {
+    // "/files/" + "/files/<U1>" + "<U2>": removing the first reference leaves "/files/<U2>".
+    const joined = `/files//files/${U1}${U2}`;
+    expect(removeFileReferences(joined)).toEqual({ text: '', removed: 2 });
+    // Deeper, and in any case.
+    const nested = `${'/files/'.repeat(300)}${U1.toUpperCase().repeat(300)}`;
+    expect(removeFileReferences(nested)).toEqual({ text: '', removed: 300 });
+    expect(removeFileReferences(`a/FILES/${U1}b`)).toEqual({ text: 'ab', removed: 1 });
+    expect(removeFileReferences(`/files/${U1.slice(1)}`).removed).toBe(0);
+    // The same through the fallback.
+    const deep = `${'> '.repeat(90)}${joined} end`;
+    const { doc, files } = prefillDescription(deep, ORIGIN);
+    expect(files).toBe(2);
+    expect(JSON.stringify(doc)).not.toMatch(/\/files\/[0-9a-f]{8}-/i);
+  });
+
+  it('hostile text of a size a description can have is read in one pass', () => {
+    const hostile = `${'/files/'.repeat(7000)}${U1.repeat(1400)}`;
+    expect(hostile.length).toBeLessThanOrEqual(50_000 + 40_000);
+    const result = removeFileReferences(hostile);
+    expect(result.removed).toBe(1400);
+    expect(result.text).toBe('/files/'.repeat(7000 - 1400));
+  });
+
+  it('counts every kind of reference the same way: one for each image, chip and link', () => {
+    const md = [
+      `![a](/files/${FILE})`,
+      `[b](/files/${FILE})`,
+      `[c](${ORIGIN}/files/not-an-id)`,
+      `[d **bold** e](${ORIGIN}/files/${FILE})`,
+      `[f](${ORIGIN}/files/${FILE}) [g](${ORIGIN}/files/${FILE})`,
+    ].join('\n\n');
+    // image, chip, link with no valid id, one link split by bold, and two links side by side.
+    expect(prefillDescription(md, ORIGIN).files).toBe(6);
+    expect(prefillDescription(md, ORIGIN).doc).not.toBeNull();
+  });
+
+  it('the note says files were left out even when many other values were not applied', async () => {
+    const labels = Array.from({ length: 30 }, (_, i) => `x${String(i)}`).join(',');
+    await openLink(
+      new ComposerApp(),
+      `/new?title=t&assignee=nobody&labels=${labels}&description=${encodeURIComponent(`![n](/files/${FILE})`)}`,
+    );
+    const text = note() ?? '';
+    expect(text).toMatch(/^Not applied from the link: 1 uploaded file, /);
+    expect(text).toMatch(/ and \d+ more\.$/);
   });
 
   it('opening the link makes no request for a file, and Create issue claims none; the note counts them', async () => {

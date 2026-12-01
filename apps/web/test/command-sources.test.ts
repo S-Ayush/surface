@@ -16,11 +16,15 @@ import { propertySource, type PropertyCommand } from '../src/command-menu/source
 import { CommandRegistry } from '../src/commands/registry.js';
 import type { ComposerWorld } from '../src/features/issues/composer-model.js';
 import {
+  copyDescription,
   CREATE_URL_DESCRIPTION_NOT_LOADED,
   loadedDescriptionMarkdown,
+  pageDescription,
   planCreateUrlCopy,
   prefillStore,
 } from '../src/features/issues/prefill.js';
+import type { ModelRow } from '@surface/domain/model';
+import { descriptionOf } from '../src/features/issues/server-issue.js';
 import { context, ENG, fixtureRegistry, noBoost } from './command-fixtures.js';
 
 const available = (commands: readonly Command[], ctx = context()) =>
@@ -346,56 +350,69 @@ describe('Copy pre-filled create issue URL', () => {
     expect(plan.ok && plan.text).not.toContain('assignee');
   });
 
-  // SPEC-023 §3.9 item 6 (the user's decisions of 2026-12-01): the description is read only when
+  // SPEC-023 §3.9 item 6 (the user's decisions of 2026-11-30): the description is read only when
   // it is already on this device, and a link never carries an uploaded file.
   describe('the description it copies', () => {
     const FILE = '0192f0c1-7e5a-7b3c-9d4e-000000000001';
+    const ISSUE = '0192f0c1-7e5a-7b3c-9d4e-0000000000a1';
+    const TEAM = '0192f0c1-7e5a-7b3c-9d4e-0000000000e1';
+    const AT = '2026-11-12T10:00:00.000Z';
     const ORIGIN = 'https://surface.test';
+    const EMPTY = { type: 'doc', content: [{ type: 'paragraph' }] };
     const doc = (text: string) => ({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
     });
+    /** An `IssueContent` row `rowSchema` accepts: real ids and ISO dates, as the replica holds. */
+    const row = (description: unknown) => ({
+      id: ISSUE,
+      issueId: ISSUE,
+      teamId: TEAM,
+      description,
+      version: 1,
+      createdAt: AT,
+      updatedAt: AT,
+    });
     const content = (
       state: 'loading' | 'ready' | 'offline',
       description: unknown,
-      rows: boolean = true,
+      rows = true,
     ) => ({
       state: () => state,
-      rows: () =>
-        rows
-          ? {
-              IssueContent: [
-                {
-                  id: 'i1',
-                  issueId: 'i1',
-                  teamId: 't1',
-                  description,
-                  version: 1,
-                  createdAt: 0,
-                  updatedAt: 0,
-                },
-              ],
-            }
-          : {},
+      rows: (): Record<string, readonly ModelRow[]> =>
+        rows ? { IssueContent: [row(description)] } : {},
+    });
+    const read = (c: ReturnType<typeof content>) => loadedDescriptionMarkdown(c, ISSUE, ORIGIN);
+
+    it('the fixture is a row the app reads (otherwise every test below proves nothing)', () => {
+      expect(descriptionOf([row(doc('Steps')) as never])?.doc).toEqual(doc('Steps'));
+      expect(descriptionOf([row(EMPTY) as never])?.doc).toEqual(EMPTY);
+      expect(descriptionOf([row('not a document') as never])).toBeUndefined();
     });
 
     it('reads it only when the content is ready, for each state', () => {
-      const read = (state: 'loading' | 'ready' | 'offline') =>
-        loadedDescriptionMarkdown(content(state, doc('Steps')) as never, 'i1', ORIGIN);
-      expect(read('ready')).toBe('Steps');
-      expect(read('loading')).toBeUndefined();
-      expect(read('offline')).toBeUndefined();
+      expect(read(content('ready', doc('Steps')))).toBe('Steps');
+      expect(read(content('loading', doc('Steps')))).toBeUndefined();
+      expect(read(content('offline', doc('Steps')))).toBeUndefined();
     });
 
     it('a loaded empty description is not a missing one', () => {
-      expect(
-        loadedDescriptionMarkdown(content('ready', doc('')) as never, 'i1', ORIGIN)?.trim(),
-      ).toBe('');
-      expect(
-        loadedDescriptionMarkdown(content('ready', null, false) as never, 'i1', ORIGIN),
-      ).toBeNull();
-      const plan = planCreateUrlCopy(world, facts, '', ORIGIN);
-      expect(plan).toMatchObject({ ok: true, message: 'Copied create issue URL' });
+      // A real empty document, and a ready answer with no row at all (the issue's content is gone).
+      expect(read(content('ready', EMPTY))).toBe('');
+      expect(read(content('ready', EMPTY, false))).toBeNull();
+      for (const description of ['', null] as const) {
+        expect(planCreateUrlCopy(world, facts, description, ORIGIN)).toMatchObject({
+          ok: true,
+          message: 'Copied create issue URL',
+        });
+      }
+    });
+
+    it('a row that can not be read is an error for the command to report, not an empty description', () => {
+      expect(() => read(content('ready', 'not a document'))).toThrow();
+      expect(() =>
+        read(content('ready', { type: 'doc', content: [{ type: 'nonsense' }] })),
+      ).toThrow();
     });
 
     it('says it was not loaded, and copies the link without the description', () => {
@@ -411,13 +428,48 @@ describe('Copy pre-filled create issue URL', () => {
     });
 
     it('reads what the replica holds, which includes edits not yet sent', () => {
-      expect(
-        loadedDescriptionMarkdown(
-          content('ready', doc('Edited, not sent yet')) as never,
-          'i1',
-          ORIGIN,
-        ),
-      ).toBe('Edited, not sent yet');
+      expect(read(content('ready', doc('Edited, not sent yet')))).toBe('Edited, not sent yet');
+    });
+
+    describe('with a read-only page, which holds the server answer', () => {
+      const server = (state: string, description?: unknown) => ({
+        state,
+        rows: description === undefined ? {} : { IssueContent: [row(description) as never] },
+      });
+      const nothing = content('loading', EMPTY, false);
+
+      it('has nothing before the server answers, or when the read failed', () => {
+        for (const state of ['loading', 'offline', 'failed']) {
+          expect(pageDescription(undefined, server(state, doc('x')))).toBeUndefined();
+        }
+        expect(pageDescription(undefined, undefined)).toBeUndefined();
+        expect(copyDescription(nothing, ISSUE, undefined, ORIGIN)).toBeUndefined();
+      });
+
+      it('an empty answer is loaded and empty, not missing', () => {
+        expect(pageDescription(undefined, server('ready'))).toBeNull();
+        expect(pageDescription(undefined, server('ready', EMPTY))).toEqual(EMPTY);
+        expect(copyDescription(nothing, ISSUE, null, ORIGIN)).toBeNull();
+        expect(copyDescription(nothing, ISSUE, EMPTY, ORIGIN)).toBe('');
+      });
+
+      it('a description in the answer is copied, and an unreadable row is an error', () => {
+        expect(pageDescription(doc('Answered'), undefined)).toEqual(doc('Answered'));
+        expect(pageDescription(undefined, server('ready', doc('From rows')))).toEqual(
+          doc('From rows'),
+        );
+        expect(copyDescription(nothing, ISSUE, doc('Answered'), ORIGIN)).toBe('Answered');
+        expect(() => pageDescription(undefined, server('ready', 'garbage'))).toThrow();
+      });
+
+      it('a live page that is not ready has no description, even when rows are held', () => {
+        expect(copyDescription(content('loading', doc('Held')), ISSUE, undefined, ORIGIN)).toBe(
+          undefined,
+        );
+        expect(copyDescription(content('ready', doc('Held')), ISSUE, undefined, ORIGIN)).toBe(
+          'Held',
+        );
+      });
     });
 
     it('leaves uploaded files out, so no file id is in the link', () => {
@@ -432,7 +484,7 @@ describe('Copy pre-filled create issue URL', () => {
           },
         ],
       };
-      const md = loadedDescriptionMarkdown(content('ready', withFiles) as never, 'i1', ORIGIN);
+      const md = read(content('ready', withFiles));
       expect(md?.trim()).toBe('See');
       const plan = planCreateUrlCopy(world, facts, md, ORIGIN);
       expect(plan).toMatchObject({ ok: true, message: 'Copied create issue URL' });
@@ -450,19 +502,13 @@ describe('Copy pre-filled create issue URL', () => {
         attrs: { src: `/files/${FILE.slice(0, -2)}${String(10 + i)}`, alt: 'x'.repeat(100) },
       }));
       const mostlyFiles = { type: 'doc', content: [...blocks, ...doc('kept').content] };
-      const md = loadedDescriptionMarkdown(content('ready', mostlyFiles) as never, 'i1', ORIGIN);
-      expect(planCreateUrlCopy(world, facts, md, ORIGIN)).toMatchObject({
-        message: 'Copied create issue URL',
-      });
+      expect(
+        planCreateUrlCopy(world, facts, read(content('ready', mostlyFiles)), ORIGIN),
+      ).toMatchObject({ message: 'Copied create issue URL' });
       // Long text is still left out over the limit.
-      const long = loadedDescriptionMarkdown(
-        content('ready', doc('word '.repeat(3000))) as never,
-        'i1',
-        ORIGIN,
-      );
-      expect(planCreateUrlCopy(world, facts, long, ORIGIN)).toMatchObject({
-        message: "Copied without the description: it's too long for a link.",
-      });
+      expect(
+        planCreateUrlCopy(world, facts, read(content('ready', doc('word '.repeat(3000)))), ORIGIN),
+      ).toMatchObject({ message: "Copied without the description: it's too long for a link." });
     });
   });
 });

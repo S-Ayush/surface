@@ -1,4 +1,4 @@
-// SPEC-023 AC-21, with the user's decision of 2026-12-01: a copied link and a link read back leave
+// SPEC-023 AC-21, with the user's decision of 2026-11-30: a copied link and a link read back leave
 // out uploaded files and keep everything else. The expected description is built from the parts
 // that are not files, never from what the code returns. Cases with files are kept: they are the
 // point.
@@ -144,6 +144,150 @@ describe('AC-21 with uploaded files left out (properties)', () => {
         },
       ),
       propertyParameters({ seed: 23031, numRuns: 300 }),
+    );
+  });
+});
+
+// The risky shapes: every way of writing a reference to this server's files, inside quotes, task
+// lists and nested lists, with text on both sides, next to ordinary links that must stay. The
+// expected result comes from what was generated (the words, the ordinary links, how many
+// references), never from the code's cleanup rules.
+describe('a pre-filled description with files in every shape (properties)', () => {
+  const HOST = 'http://localhost';
+  /** Each brings in a file or links to one: it is removed and counted once. */
+  const COUNTED: readonly ((id: string) => string)[] = [
+    (id) => `![i](/files/${id})`,
+    (id) => `[c](/files/${id})`,
+    (id) => `![i](${HOST}/files/${id})`,
+    (id) => `[c](${HOST}/files/${id})`,
+    (id) => `[c](HTTP://LOCALHOST/FILES/${id.toUpperCase()})`,
+    (id) => `[c](${HOST}/%66iles/${id})`,
+    (id) => `[c](${HOST}/files/${id}?download=1)`,
+    (id) => `[c](${HOST}/files/${id}#top)`,
+    () => `[c](${HOST}/files/no-valid-id)`,
+    (id) => `<${HOST}/files/${id}>`,
+  ];
+  /** Looks like a file reference but is not one: it stays text and is not counted. */
+  const TEXT_ONLY: readonly ((id: string) => string)[] = [
+    (id) => `[c](/files/${id.toUpperCase()})`,
+    (id) => `[c](/files/${id}?x=1)`,
+    (id) => `[c](/files/${id}#top)`,
+    (id) => `[c](/%66iles/${id})`,
+    (id) => `<img src="/files/${id}">`,
+    (id) => `\`/files/${id}\``,
+  ];
+  const ORDINARY: readonly ((n: number) => string)[] = [
+    (n) => `https://example.com/p${String(n)}`,
+    (n) => `https://example.com/files/p${String(n)}`,
+    (n) => `mailto:a${String(n)}@example.com`,
+  ];
+
+  const item = fc.record({
+    context: fc.constantFrom('paragraph', 'quote', 'task', 'nested', 'ordered'),
+    kind: fc.constantFrom('file', 'file', 'reference', 'text', 'ordinary', 'code'),
+    form: fc.nat(1000),
+    id: uuid,
+  });
+
+  const read = (doc: DocNodeJSON | null) => {
+    const texts: string[] = [];
+    const hrefs: string[] = [];
+    const types: string[] = [];
+    const walk = (node: DocNodeJSON) => {
+      types.push(node.type);
+      for (const mark of node.marks ?? []) {
+        if (mark.type === 'link') hrefs.push(String(mark.attrs?.['href']));
+      }
+      if (node.type === 'text') texts.push(node.text ?? '');
+      node.content?.forEach(walk);
+    };
+    if (doc !== null) walk(doc);
+    return { text: texts.join(' '), hrefs, types };
+  };
+
+  it('no file is left, everything else stays in order, and each reference is counted once', () => {
+    fc.assert(
+      fc.property(fc.array(item, { minLength: 1, maxLength: 12 }), (items) => {
+        const blocks: string[] = [];
+        const definitions: string[] = [];
+        const words: string[] = [];
+        const links: string[] = [];
+        let counted = 0;
+        items.forEach((it, i) => {
+          const n = String(i);
+          const before = `w${n}a`;
+          const after = `w${n}b`;
+          // A plain paragraph between blocks, so neighbouring lists and quotes stay apart.
+          const apart = `sep${n}`;
+          if (it.kind === 'code') {
+            blocks.push(`\`\`\`\n![x](/files/${it.id})\n\`\`\``, apart);
+            words.push(apart);
+            return;
+          }
+          let middle: string;
+          let context = it.context;
+          if (it.kind === 'file') {
+            middle = COUNTED[it.form % COUNTED.length]?.(it.id) ?? '';
+            counted++;
+          } else if (it.kind === 'reference') {
+            middle = `[r][ref${n}]`;
+            definitions.push(`[ref${n}]: ${HOST}/files/${it.id}`);
+            counted++;
+            context = 'paragraph';
+          } else if (it.kind === 'text') {
+            middle = TEXT_ONLY[it.form % TEXT_ONLY.length]?.(it.id) ?? '';
+          } else {
+            const href = ORDINARY[it.form % ORDINARY.length]?.(i) ?? '';
+            middle = `[l${n}](${href})`;
+            links.push(href);
+          }
+          const line = `${before} ${middle} ${after}`;
+          const lead = context === 'nested' ? [`n${n}`] : [];
+          words.push(...lead, before, after, apart);
+          switch (context) {
+            case 'quote':
+              blocks.push(`> ${line}`, apart);
+              break;
+            case 'task':
+              blocks.push(`- [ ] ${line}`, apart);
+              break;
+            case 'nested':
+              blocks.push(`- n${n}\n  - ${line}`, apart);
+              break;
+            case 'ordered':
+              blocks.push(`1. ${line}`, apart);
+              break;
+            case 'paragraph':
+              blocks.push(line, apart);
+              break;
+          }
+        });
+        const markdown = [...blocks, ...definitions].join('\n\n');
+        const { doc, files } = prefillDescription(markdown, HOST);
+        const found = read(doc);
+
+        // No file: no image or chip, nothing the server would claim, no link to its files.
+        expect(found.types).not.toContain('image');
+        expect(found.types).not.toContain('file');
+        expect(doc === null ? [] : docFileIds(doc)).toEqual([]);
+        for (const href of found.hrefs) {
+          expect(/^https?:\/\/localhost(:\d+)?\/files/i.test(href), href).toBe(false);
+        }
+        // Every ordinary link is still there, in order.
+        expect(found.hrefs).toEqual(links);
+        // Every word, in order.
+        let from = 0;
+        for (const word of words) {
+          const at = found.text
+            .slice(from)
+            .search(new RegExp(`(?<![A-Za-z0-9])${word}(?![A-Za-z0-9])`));
+          expect(at, word).toBeGreaterThanOrEqual(0);
+          from += at + word.length;
+        }
+        // One count for each reference written.
+        expect(files).toBe(counted);
+      }),
+      propertyParameters({ seed: 23032, numRuns: 300 }),
     );
   });
 });

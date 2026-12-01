@@ -5,7 +5,6 @@
 // run the same handlers. A command whose subject isn't editable is unavailable, and its key shows
 // the reason ("ENG-42 is archived. Restore it to edit it.").
 import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
-import { docToMarkdown } from '@surface/editor/schema';
 import { User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
@@ -21,7 +20,7 @@ import {
   readIssueFacts,
   type PickerKind,
 } from './issue-pickers.js';
-import { docWithoutFiles, loadedDescriptionMarkdown, planCreateUrlCopy } from './prefill.js';
+import { copyDescription, planCreateUrlCopy } from './prefill.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -37,6 +36,13 @@ export interface IssueSubject {
   readonly editable: boolean;
   /** For "Copy issue as Markdown": the page has it once PLAN-012 S4b mounts the description. */
   readonly description?: DocNodeJSON | null;
+  /**
+   * For "Copy pre-filled create issue URL": what the page itself holds of the description, apart
+   * from the replica. Undefined: nothing loaded (a list row, or a read-only page without an answer);
+   * null: loaded and empty; else the document. A live page leaves it out: its content is read from
+   * the replica, and only when ready.
+   */
+  readonly pageDescription?: DocNodeJSON | null;
 }
 
 export interface IssueCommandOptions {
@@ -159,12 +165,12 @@ export function useIssueCommands(
       let description: string | null | undefined;
       let unreadable = false;
       try {
-        const origin = window.location.origin;
-        description = loadedDescriptionMarkdown(store.content, current.id, origin);
-        // A read-only page holds the server's answer, not replica content.
-        if (description === undefined && current.description != null) {
-          description = docToMarkdown(docWithoutFiles(current.description, origin).doc);
-        }
+        description = copyDescription(
+          store.content,
+          current.id,
+          current.pageDescription,
+          window.location.origin,
+        );
       } catch {
         // A saved description that no longer matches the schema: the normal copy error, no crash.
         unreadable = true;
