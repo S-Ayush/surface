@@ -156,6 +156,23 @@ describe('refPlan', () => {
     expect(valueAt({ scope: { team: 'ENG' } }, ['scope', 'team'])).toBe('ENG');
   });
 
+  it('refuses union branches that share a field name when it is a reference in either', () => {
+    const sameRefTwice = z.union([z.object({ who: UserRef }), z.object({ who: TeamRef })]);
+    expect(() => refPlan(op(z.object({ pick: sameRefTwice })))).toThrow(
+      /pick\.who is a reference in one branch of a union/,
+    );
+    const refAndText = z.union([z.object({ team: TeamRef }), z.object({ team: z.string() })]);
+    expect(() => refPlan(op(z.object({ pick: refAndText })))).toThrow(RefPlanError);
+    // Branches that share a name with no reference in either are fine, and so are distinct names.
+    const plain = z.union([z.object({ n: z.string() }), z.object({ n: z.number() })]);
+    expect(refPlan(op(z.object({ pick: plain })))).toEqual([]);
+    const distinct = z.union([z.object({ team: TeamRef }), z.object({ user: UserRef })]);
+    expect(refPlan(op(z.object({ pick: distinct }))).map((l) => l.key)).toEqual([
+      'pick.team',
+      'pick.user',
+    ]);
+  });
+
   it("scopes a status and labels to an issue: the issue's team, not a team named elsewhere (PLAN-011 S4)", () => {
     const plan = refPlan(
       op(

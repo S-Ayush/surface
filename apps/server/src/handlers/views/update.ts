@@ -20,6 +20,7 @@ import {
   KEY_HIDDEN_SETTINGS_MESSAGE,
   lockTeamsShared,
   STORED_SETTINGS_UNREADABLE_MESSAGE,
+  teamStillVisible,
   userSeesTeam,
   VIEW_CHANGED_MESSAGE,
 } from './write.js';
@@ -54,9 +55,18 @@ export default handler(viewUpdate, async (ctx, input) => {
   if (row.scope !== ref['scope'] || row.teamId !== teamIdOf(ref['teamId'])) {
     throw new SurfaceError('CONFLICT', VIEW_CHANGED_MESSAGE);
   }
+  // After the lock, a fresh read: someone who left a private team (or whom a key's limit never
+  // allowed) gets the answer for a view or team that never existed, never its id, key or name.
+  // `team.removeMember` takes the team row `FOR NO KEY UPDATE`, which our `FOR SHARE` conflicts
+  // with, so the membership we read now can't change before this call commits.
+  if (row.teamId !== null && !(await teamStillVisible(ctx, locks.get(row.teamId)))) {
+    throw refNotFound('ViewRef', input.view, ['view']);
+  }
   const lockedNew = newTeam === undefined ? undefined : locks.get(newTeam.id);
-  if (newTeam !== undefined && lockedNew === undefined) {
-    throw refNotFound('TeamRef', newTeam.key, ['scope', 'team']);
+  if (newTeam !== undefined && !(await teamStillVisible(ctx, lockedNew))) {
+    // What the caller sent (an id, a key or a name), not the row's own key.
+    const sent = typeof input.scope === 'object' ? input.scope.team : '';
+    throw refNotFound('TeamRef', sent, ['scope', 'team']);
   }
 
   // Where the view ends up.
@@ -101,7 +111,7 @@ export default handler(viewUpdate, async (ctx, input) => {
         : row.ownerId;
   if (kind === 'team' && teamId !== null && (scopeChanged || ownerId !== row.ownerId)) {
     const team = locks.get(teamId);
-    if (team === undefined) throw refNotFound('TeamRef', teamId, ['scope', 'team']);
+    if (team === undefined) throw new Error('A team this call locked is missing');
     if (!(await userSeesTeam(ctx, team, ownerId))) {
       const message = viewOwnerMustSeeTeamMessage(team.key);
       throw new SurfaceError('INVALID_INPUT', message, {

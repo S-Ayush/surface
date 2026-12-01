@@ -110,7 +110,11 @@ async function run(c: Case) {
         .map((t) => pick(t as unknown as Record<string, unknown>));
     }
     if (table === 'custom_views') return [pick(stored)];
-    if (table === 'users') return [pick({ id: ME, name: 'Me' })];
+    if (table === 'users') {
+      // The users that were asked for, as the answer reads its owners.
+      const asked = params.flat().filter((p): p is string => typeof p === 'string');
+      return [ME, SAM].filter((id) => asked.includes(id)).map((id) => pick({ id, name: id }));
+    }
     if (table === 'team_memberships') {
       return (c.members ?? []).some((id) => params.includes(id)) ? [pick({ userId: ME })] : [];
     }
@@ -289,6 +293,7 @@ describe('view.update (SPEC-021 §3.4, §6)', () => {
       input: { view: VIEW, scope: { team: 'ENG' } },
       stored: { teamId: SEC },
       refs: { 'scope.team': { id: ENG, key: 'ENG', private: false } },
+      members: [ME],
     });
     const teamLocks = texts.filter((t) => /from "teams".* for share$/.test(t));
     expect(teamLocks).toHaveLength(1);
@@ -369,7 +374,7 @@ describe('view.update (SPEC-021 §3.4, §6)', () => {
       input: { view: VIEW, scope: { team: 'SEC' }, owner: 'sam' },
       refs: { 'scope.team': { id: SEC, key: 'SEC', private: true }, owner: { id: SAM } },
       visibleTeams: [ENG, SEC],
-      members: [],
+      members: [ME],
     });
     expect(error?.code).toBe('INVALID_INPUT');
     expect(error?.message).toBe('The owner must be able to see SEC. Pick a member of SEC.');
@@ -382,7 +387,7 @@ describe('view.update (SPEC-021 §3.4, §6)', () => {
       input: { view: VIEW, scope: { team: 'SEC' }, owner: 'sam' },
       refs: { 'scope.team': { id: SEC, key: 'SEC', private: true }, owner: { id: SAM } },
       visibleTeams: [ENG, SEC],
-      members: [SAM],
+      members: [ME, SAM],
     });
     expect(error).toBeUndefined();
     expect(writes[0]?.params[0]).toMatchObject({ scope: 'team', teamId: SEC, ownerId: SAM });
@@ -496,5 +501,90 @@ describe('view.update by a key limited to some teams (SPEC-021 §5.2, 2026-12-01
     });
     expect(writes).toEqual([]);
     expect(output).toMatchObject({ filters: HIDDEN_SETTINGS });
+  });
+});
+
+// Item 1 of the S7a review: the caller left a private team after its reference was resolved. The
+// handler reads the membership again once it holds the team lock (`FOR SHARE`, which
+// `team.removeMember`'s `FOR NO KEY UPDATE` conflicts with), so the answer is the one for a team
+// that never existed, with what the caller sent, and nothing is written.
+//
+// Mutations these tests catch (NOT RUN): (1) drop `teamStillVisible` from create.ts (the create
+// cases write a view into SEC); (2) drop it from update.ts's new-team check (the move case);
+// (3) drop the check of the view's own team in update.ts (the "already in SEC" case edits a view
+// of a team the caller left); (4) put the row's own key in the error instead of the caller's
+// value (the three ways of naming the team); (5) skip the key's team limit in `teamStillVisible`
+// (the limited key case).
+describe('a caller who left a private team before the lock (S7a review item 1)', () => {
+  const sec = { id: SEC, key: 'SEC', private: true };
+  const asks = ['SEC', 'Security', SEC];
+
+  it.each(asks)(
+    'refuses view.create into the team named %s as one that never existed',
+    async (sent) => {
+      const left = await run({
+        name: 'view.create',
+        input: { name: 'x', scope: { team: sent }, filters: FILTER },
+        refs: { 'scope.team': sec },
+        members: [],
+      });
+      const never = await run({
+        name: 'view.create',
+        input: { name: 'x', scope: { team: sent }, filters: FILTER },
+        refs: { 'scope.team': { id: randomUUID(), key: 'SEC', private: true } },
+        members: [],
+      });
+      expect(left.error?.code).toBe('NOT_FOUND');
+      expect(left.error?.message).toContain(sent);
+      expect(left.error?.message).toBe(never.error?.message);
+      expect(left.writes).toEqual([]);
+    },
+  );
+
+  it('still creates it for a member, so the check is not a blanket refusal', async () => {
+    const { error, writes } = await run({
+      name: 'view.create',
+      input: { name: 'x', scope: { team: 'SEC' }, filters: FILTER },
+      refs: { 'scope.team': sec },
+      members: [ME],
+    });
+    expect(error).toBeUndefined();
+    expect(writes).toHaveLength(1);
+  });
+
+  it.each(asks)('refuses a move into the team named %s with what was sent', async (sent) => {
+    const { error, writes } = await run({
+      name: 'view.update',
+      input: { view: VIEW, scope: { team: sent } },
+      refs: { 'scope.team': sec },
+      members: [],
+    });
+    expect(error?.code).toBe('NOT_FOUND');
+    expect(error?.message).toContain(sent);
+    expect(writes).toEqual([]);
+  });
+
+  it('answers a view already in the private team like an unknown view, and writes nothing', async () => {
+    const { error, writes, output } = await run({
+      name: 'view.update',
+      input: { view: VIEW, name: 'Still here' },
+      stored: { teamId: SEC },
+      members: [],
+    });
+    expect(error?.code).toBe('NOT_FOUND');
+    expect(error?.message).toContain(VIEW);
+    expect(writes).toEqual([]);
+    expect(output).toBeUndefined();
+  });
+
+  it('refuses a team outside a key’s limit even when the team is public', async () => {
+    const { error, writes } = await run({
+      name: 'view.create',
+      actor: limitedKey([SEC]),
+      input: { name: 'x', scope: { team: 'ENG' }, filters: FILTER },
+      members: [ME],
+    });
+    expect(error?.code).toBe('NOT_FOUND');
+    expect(writes).toEqual([]);
   });
 });

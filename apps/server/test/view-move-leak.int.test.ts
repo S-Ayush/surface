@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_VIEW_STATE, type Actor } from '@surface/domain';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uuidv7 } from '../src/db/uuidv7.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
 import { actorFor } from './helpers.js';
@@ -83,8 +84,8 @@ const filters = { field: 'priority', op: 'eq', value: 1 };
 
 describe('the sync log of a view that is created, edited and moved', () => {
   it('records a team view under its team groups: workspace for a public team, team:<id> for a private one', async () => {
-    const pub = randomUUID();
-    const priv = randomUUID();
+    const pub = uuidv7();
+    const priv = uuidv7();
     await run('view.create', { id: pub, name: 'Pub', scope: { team: 'ENG' }, filters }, samActor());
     await run(
       'view.create',
@@ -96,13 +97,13 @@ describe('the sync log of a view that is created, edited and moved', () => {
   });
 
   it('records a personal view under its owner only', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run('view.create', { id, name: 'Mine', scope: 'personal', filters }, samActor());
     expect(await log(id)).toEqual([{ action: 'I', groups: [`user:${sam}`] }]);
   });
 
   it('deletes a view for the old groups before writing it for the new ones when it moves', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run('view.create', { id, name: 'Mover', scope: { team: 'ENG' }, filters }, samActor());
     const moved = await run('view.update', { view: id, scope: { team: 'SEC' } }, samActor());
     expect(moved['ok']).toBe(true);
@@ -117,7 +118,7 @@ describe('the sync log of a view that is created, edited and moved', () => {
   });
 
   it('moves a shared view to personal for its owner: D for the old groups, then U for user:<owner>', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run('view.create', { id, name: 'Shared', scope: 'workspace', filters }, samActor());
     await run('view.update', { view: id, scope: 'personal' }, samActor());
     expect(await log(id)).toEqual([
@@ -129,7 +130,7 @@ describe('the sync log of a view that is created, edited and moved', () => {
   });
 
   it('writes one U for an edit that keeps the groups, and nothing for a no-op', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run('view.create', { id, name: 'Edit', scope: { team: 'ENG' }, filters }, samActor());
     await run('view.update', { view: id, name: 'Edited' }, samActor());
     await run('view.update', { view: id, name: 'Edited' }, samActor());
@@ -140,7 +141,7 @@ describe('the sync log of a view that is created, edited and moved', () => {
   });
 
   it('refuses a private team view whose owner is not a member, and writes nothing', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run('view.create', { id, name: 'Handover', scope: { team: 'ENG' }, filters }, samActor());
     const before = await log(id);
     const answer = await run(
@@ -153,7 +154,7 @@ describe('the sync log of a view that is created, edited and moved', () => {
   });
 
   it('keeps a view for another user out of a personal view of mine', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     await run(
       'view.create',
       { id, name: 'Hidden', scope: 'personal', filters, display: DEFAULT_VIEW_STATE },

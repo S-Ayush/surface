@@ -25,6 +25,7 @@
 import {
   ISSUE_FILTER_FIELDS,
   FilterSchema,
+  isUuid,
   readViewState,
   viewScopeProblems,
   viewScopeReferences,
@@ -41,7 +42,10 @@ export const HIDDEN_SETTINGS = {
     "This view mentions teams, statuses, labels or users that this API key can't see. Use a key for all teams to read it.",
 } as const;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A field name the issue filter model has (a type guard, so nothing is cast). */
+function isIssueFilterField(field: string): field is keyof typeof ISSUE_FILTER_FIELDS {
+  return Object.hasOwn(ISSUE_FILTER_FIELDS, field);
+}
 
 /** What one stored view needs checked, before any lookup. */
 export interface StoredSettings {
@@ -92,11 +96,11 @@ function hasUnexpectedCondition(filter: Filter): boolean {
       stack.push(...node.or);
       continue;
     }
-    if (!Object.hasOwn(ISSUE_FILTER_FIELDS, node.field)) return true;
-    const type = ISSUE_FILTER_FIELDS[node.field as keyof typeof ISSUE_FILTER_FIELDS].type;
+    if (!isIssueFilterField(node.field)) return true;
+    const type = ISSUE_FILTER_FIELDS[node.field].type;
     if (type === 'ref' || type === 'refs' || type === 'text') continue;
     const values = Array.isArray(node.value) ? node.value : [node.value];
-    if (values.some((v) => typeof v === 'string' && UUID.test(v))) return true;
+    if (values.some((v) => typeof v === 'string' && isUuid(v))) return true;
   }
   return false;
 }

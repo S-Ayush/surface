@@ -25,6 +25,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
 import { HIDDEN_SETTINGS } from '../src/handlers/views/hidden-settings.js';
+import { uuidv7 } from '../src/db/uuidv7.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
 import { actorFor } from './helpers.js';
@@ -377,7 +378,7 @@ describe('a key limited to ENG writes views (view.create, view.update; S7a)', ()
   const eng = () => key([h.teams.eng]);
 
   it('creates an ENG team view and is answered with the hidden marker, never the settings', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     const answer = await run(
       'view.create',
       { id, name: 'Key made', scope: { team: 'ENG' }, filters: cond('team', [h.teams.eng]) },
@@ -392,7 +393,7 @@ describe('a key limited to ENG writes views (view.create, view.update; S7a)', ()
   });
 
   it('answers a replay of a write with the marker, so a stored answer never holds settings', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     const input = { id, name: 'Replay', scope: { team: 'ENG' }, filters: cond('priority', '1') };
     const first = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
     const again = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
@@ -445,7 +446,7 @@ describe('a key limited to ENG writes views (view.create, view.update; S7a)', ()
   it('refuses to edit a workspace view, and cannot see a personal view at all', async () => {
     const edit = await run('view.update', { view: ids['plain'], name: 'renamed' }, eng());
     expect(errorOf(edit).code).toBe('FORBIDDEN');
-    const personalId = randomUUID();
+    const personalId = uuidv7();
     const made = await run(
       'view.create',
       { id: personalId, name: 'Mine', scope: 'personal', filters: cond('priority', '1') },
@@ -465,7 +466,7 @@ describe('a key limited to ENG writes views (view.create, view.update; S7a)', ()
   });
 
   it('renames a team view whose settings it cannot see, but cannot replace or move them', async () => {
-    const id = randomUUID();
+    const id = uuidv7();
     const made = await run(
       'view.create',
       { id, name: 'Eng view', scope: { team: 'ENG' }, filters: cond('priority', '1') },

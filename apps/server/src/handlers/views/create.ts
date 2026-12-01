@@ -5,7 +5,7 @@ import { handler } from '../../executor/context.js';
 import { refNotFound } from '../../executor/refs/sources.js';
 import { teamRef } from '../teams/shared.js';
 import { viewOutputs } from './access.js';
-import { checkFilterShape, checkScope, lockTeamsShared } from './write.js';
+import { checkFilterShape, checkScope, lockTeamsShared, teamStillVisible } from './write.js';
 
 /**
  * `view.create` (SPEC-021 §6, §3.4, §4.4; PLAN-021 S7a). The caller owns the view. Order: the
@@ -25,8 +25,12 @@ export default handler(viewCreate, async (ctx, input) => {
   } else {
     const ref = teamRef(ctx.refs['scope.team']);
     const locked = (await lockTeamsShared(ctx, [ref.id])).get(ref.id);
-    // Deleted since the reference was resolved: the same answer as a team nobody sees.
-    if (locked === undefined) throw refNotFound('TeamRef', input.scope.team, ['scope', 'team']);
+    // Deleted, or no longer visible to the caller (left the private team, a key's limit), since
+    // the reference was resolved: the same answer as a team that never existed, with what the
+    // caller sent. The membership read after the lock can't change before this call commits.
+    if (locked === undefined || !(await teamStillVisible(ctx, locked))) {
+      throw refNotFound('TeamRef', input.scope.team, ['scope', 'team']);
+    }
     teamId = locked.id;
     scope = { kind: 'team', teamId };
   }

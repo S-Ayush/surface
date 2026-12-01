@@ -11,6 +11,7 @@
 import {
   FilterError,
   ISSUE_FILTER_FIELDS,
+  keyTeamLimit,
   resolveFilter,
   viewScopeProblems,
   viewScopeReferences,
@@ -120,4 +121,22 @@ export async function userSeesTeam(
     .where(and(eq(teamMemberships.teamId, team.id), eq(teamMemberships.userId, userId)))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * Whether the actor still sees a team it has just locked, read fresh: the key's team limit, and
+ * for a private team the actor's membership now (the actor's own groups were built before the
+ * call). A missing team is not visible. The system actor sees every team.
+ */
+export async function teamStillVisible(
+  ctx: Pick<HandlerContext, 'tx' | 'actor'>,
+  team: LockedTeam | undefined,
+): Promise<boolean> {
+  if (team === undefined) return false;
+  const { actor } = ctx;
+  if (actor.kind === 'system') return true;
+  const limit = keyTeamLimit(actor);
+  if (limit !== null && !limit.includes(team.id)) return false;
+  if (!team.private) return true;
+  return actor.userId !== undefined && (await userSeesTeam(ctx, team, actor.userId));
 }

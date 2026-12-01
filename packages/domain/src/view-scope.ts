@@ -15,6 +15,7 @@
  */
 import type { Filter, FilterValue } from './filter/index.js';
 import { ISSUE_FILTER_FIELDS } from './issue.js';
+import { isUuid } from './refs.js';
 import type { StatusCategory } from './status-category.js';
 import { parseGroupingKey, parseGroupKey } from './view-state-keys.js';
 import {
@@ -92,7 +93,6 @@ type FilterRefField = keyof typeof FILTER_REF_KIND;
 const isFilterRefField = (field: string): field is FilterRefField =>
   Object.hasOwn(FILTER_REF_KIND, field) && Object.hasOwn(ISSUE_FILTER_FIELDS, field);
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Condition = Extract<Filter, { field: string }>;
 
@@ -123,7 +123,7 @@ function filterRefs(filter: Filter, out: ViewScopeRef[]): void {
       for (const { raw, segment } of conditionValues(node.op, node.value)) {
         if (raw === 'me') continue;
         out.push(
-          typeof raw === 'string' && UUID.test(raw)
+          typeof raw === 'string' && isUuid(raw)
             ? { kind, id: raw.toLowerCase(), path: path + segment }
             : { kind: 'unknown', path: path + segment },
         );
@@ -430,7 +430,7 @@ export function dropUnresolvable(
     const ok = (raw: unknown): boolean =>
       raw === 'me' ||
       (typeof raw === 'string' &&
-        UUID.test(raw) &&
+        isUuid(raw) &&
         resolve({ kind, id: raw.toLowerCase(), path }, lookups) !== undefined);
     if (Array.isArray(node.value)) {
       const kept = node.value.filter(ok);

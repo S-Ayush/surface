@@ -160,11 +160,32 @@ function collect(
     // is simply absent. A reference that is itself a union member stays unsupported (below).
     const branches = inner.anyOf ?? inner.oneOf;
     if (Array.isArray(branches)) {
-      for (const branch of branches) {
-        if (isSchema(branch) && branch.type === 'object') {
-          collect(branch, here, out, consumed, opName);
-        }
+      const objects = branches.filter((b): b is JsonSchema => isSchema(b) && b.type === 'object');
+      assertNoSharedReference(objects, here, opName);
+      for (const branch of objects) collect(branch, here, out, consumed, opName);
+    }
+  }
+}
+
+/**
+ * Two object branches of one union may not share a property name when it is a reference in either:
+ * the plan reads each location at its path whichever branch the input took, so a value of the
+ * chosen branch would also be resolved as the other branch's reference type (a valid value
+ * refused as `NOT_FOUND`, or a plain string looked up as a team). Refused when the plan is built,
+ * so the shape never runs.
+ */
+function assertNoSharedReference(branches: JsonSchema[], at: string[], opName: string): void {
+  const seen = new Map<string, boolean>();
+  for (const branch of branches) {
+    for (const [name, child] of Object.entries(branch.properties ?? {})) {
+      const isRef = JSON.stringify(child).includes(`"${SURFACE_REF_KEY}"`);
+      const before = seen.get(name);
+      if (before !== undefined && (before || isRef)) {
+        throw new RefPlanError(
+          `${opName}: ${[...at, name].join('.')} is a reference in one branch of a union and also a property of another. Give the branches different field names.`,
+        );
       }
+      seen.set(name, isRef);
     }
   }
 }
