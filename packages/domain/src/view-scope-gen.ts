@@ -86,19 +86,31 @@ const LABEL_NAME: Record<NameVariant, string> = {
   wrongCategory: 'Gone',
 };
 
-const PRIVATE_VARIANTS = new Set<string>(['private', 'privateHr', 'pair']);
+/** `true`: the actor is in neither private team; an array: the private teams the actor can't see. */
+export type Hide = boolean | readonly ('DES' | 'HR')[];
+const TEAMS_OF: Record<string, readonly ('DES' | 'HR')[]> = {
+  private: ['DES'],
+  privateHr: ['HR'],
+  pair: ['DES', 'HR'],
+};
+/** Whether a private variant is invisible to the actor: every team that holds it is hidden. */
+function hides(hide: Hide, variant: string): boolean {
+  const teams = TEAMS_OF[variant];
+  if (teams === undefined || hide === false) return false;
+  return hide === true || teams.every((team) => hide.includes(team));
+}
 
 /** The id text of a spec; `hide` turns what an outsider can't see into an unknown id. */
-export function idOf(spec: IdSpec, hide: boolean): string {
+export function idOf(spec: IdSpec, hide: Hide): string {
   if (spec.variant === 'junk') return 'not-an-id';
   if (spec.variant === 'me') return 'me';
-  const hidden = hide ? HIDDEN_AS[spec.kind][spec.variant] : undefined;
+  const hidden = hides(hide, spec.variant) ? HIDDEN_AS[spec.kind][spec.variant] : undefined;
   const id = hidden ?? ID[spec.kind][spec.variant] ?? UNKNOWN[spec.kind];
   return spec.upper ? id.toUpperCase() : id;
 }
 
-function keyOfName(spec: NameSpec, hide: boolean): string {
-  const variant = hide && PRIVATE_VARIANTS.has(spec.name) ? 'unknown' : spec.name;
+function keyOfName(spec: NameSpec, hide: Hide): string {
+  const variant = hides(hide, spec.name) ? 'unknown' : spec.name;
   return spec.of === 'status'
     ? namedStatusKey(STATUS_KEY[variant].category, STATUS_KEY[variant].name)
     : labelNameKey(LABEL_NAME[variant]);
@@ -338,10 +350,10 @@ export function specArb(mode: SpecMode): fc.Arbitrary<ViewSpec> {
 
 // -- build --------------------------------------------------------------------------------------
 
-const groupingOf = (spec: GroupingSpec, hide: boolean): ViewGrouping =>
+const groupingOf = (spec: GroupingSpec, hide: Hide): ViewGrouping =>
   'plain' in spec ? spec.plain : { labelGroup: idOf(spec.labelGroup, hide) };
 
-function filterOf(node: NodeSpec, hide: boolean): Filter {
+function filterOf(node: NodeSpec, hide: Hide): Filter {
   if (node.t === 'cond') {
     const values = node.refs.map((r) => idOf(r, hide));
     const value =
@@ -356,7 +368,7 @@ function filterOf(node: NodeSpec, hide: boolean): Filter {
   return node.t === 'and' ? { and: kids } : { or: kids };
 }
 
-function keyText(key: KeySpec, hide: boolean): string {
+function keyText(key: KeySpec, hide: Hide): string {
   switch (key.t) {
     case 'id':
       return idKey(idOf(key.ref, hide));
@@ -371,12 +383,12 @@ function keyText(key: KeySpec, hide: boolean): string {
   }
 }
 
-export function groupKeyOf(entry: HiddenSpec, hide: boolean): string {
+export function groupKeyOf(entry: HiddenSpec, hide: Hide): string {
   return entry.group === 'labelGroup' ? `labelGroup:${idOf(entry.labelGroup, hide)}` : entry.group;
 }
 
 /** The values of a spec; `hide`: what an actor in neither private team can't see becomes unknown. */
-export function build(spec: ViewSpec, hide: boolean): { filter: Filter; display: ViewState } {
+export function build(spec: ViewSpec, hide: Hide): { filter: Filter; display: ViewState } {
   const grouping = groupingOf(spec.grouping, hide);
   let subGrouping = groupingOf(spec.subGrouping, hide);
   if (subGrouping !== 'none' && sameGrouping(subGrouping, grouping)) subGrouping = 'none';

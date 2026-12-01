@@ -211,3 +211,24 @@ describe('resolveDisplay with a stored empty display', () => {
     expect(resolveDisplay(hidden, null).hiddenColumns).toEqual(hidden.hiddenColumns);
   });
 });
+
+describe('a name whose first match is private and whose second is public', () => {
+  // A check that looks only at the first holder would refuse these; one that asks "any team the
+  // scope can see" passes them (SPEC-021 §4.4 item 7 (b)).
+  const lookups: ViewScopeLookups = {
+    ...scanLookups(IN_DES),
+    statusNameTeams: () => [DES.id, ENG.id],
+    labelNameTeams: () => [DES.id, ENG.id],
+  };
+
+  it('passes a status name and a label name in a workspace view', () => {
+    const d = state({ hiddenColumns: { status: ['status:started:Any'], label: ['label:Any'] } });
+    expect(viewScopeProblems(null, d, { kind: 'workspace' }, lookups)).toEqual([]);
+  });
+
+  it('refuses it when the only holder is the private one', () => {
+    const only: ViewScopeLookups = { ...lookups, statusNameTeams: () => [DES.id] };
+    const d = state({ hiddenColumns: { status: ['status:started:Any'] } });
+    expect(viewScopeProblems(null, d, { kind: 'workspace' }, only)).toHaveLength(1);
+  });
+});

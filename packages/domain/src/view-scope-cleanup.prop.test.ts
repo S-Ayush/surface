@@ -17,7 +17,7 @@ import {
   type PrivateTeam,
 } from './view-scope-gen.js';
 import { DES, HR, scanLookups } from './view-scope-world.js';
-import { sameGrouping, ViewStateSchema } from './view-state.js';
+import { readViewState, ViewStateSchema } from './view-state.js';
 
 const MEMBERS: PrivateTeam[][] = [[], ['DES'], ['HR'], ['DES', 'HR']];
 const idsOf = (member: readonly PrivateTeam[]): string[] =>
@@ -67,12 +67,14 @@ describe('dropUnresolvable (properties)', () => {
             typeof display.subGrouping !== 'string' && modelGroupingGone(spec.subGrouping, member);
           expect(result.resetGroupings.includes('grouping')).toBe(resetGrouping);
           expect(result.resetGroupings.includes('subGrouping')).toBe(resetSub);
-          // SPEC-020 §4.1: Status for each, and a sub-grouping equal to the grouping reads as none.
-          const grouping = resetGrouping ? 'status' : display.grouping;
-          let sub = resetSub ? 'status' : display.subGrouping;
-          if (sub !== 'none' && sameGrouping(sub, grouping)) sub = 'none';
-          expect(result.display?.grouping).toEqual(grouping);
-          expect(result.display?.subGrouping).toEqual(sub);
+          // Status for each missing group; `readViewState` then applies the "equal reads as none" rule.
+          const expected = readViewState({
+            ...display,
+            grouping: resetGrouping ? 'status' : display.grouping,
+            subGrouping: resetSub ? 'status' : display.subGrouping,
+          });
+          expect(result.display?.grouping).toEqual(expected.grouping);
+          expect(result.display?.subGrouping).toEqual(expected.subGrouping);
         }
       }),
       propertyParameters({ seed: 21_122, numRuns: 500 }, { full: true }),

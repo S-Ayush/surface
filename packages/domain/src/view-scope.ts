@@ -222,8 +222,9 @@ function displayRefs(display: ViewState, out: ViewScopeRef[]): void {
  * (and `keyTeamLimit(actor)` for a key):
  * - a team id: the team;
  * - a status or label id: the row and its team (none for a workspace label);
- * - a user id: the user;
- * - a status or label name: every visible match with its team (`null` for a workspace label).
+ * - a user id: the user (deactivated users too: users can always be named, SPEC-021 §4.4 item 3);
+ * - a status name together with its category, or a label name: every visible match with its team
+ *   (`null` for a workspace label).
  * A team the lookups lack is never accepted: an id whose team is missing, and a name whose
  * holders are all missing, give `NOT_FOUND`. When several teams hold a name, a missing one drops
  * out of the answer, so a name another team would have passed can give `INVALID_INPUT` (or name
@@ -398,7 +399,9 @@ export interface DroppedStale {
  *
  * **Call it only once the replica has finished loading** (the label groups of every team the
  * actor sees are in the lookups). Before that, a group the user can see looks missing: it would be
- * reset, and the saved choice lost with the next change.
+ * reset, and the saved choice lost with the next change. Only the web client calls this (PLAN-021
+ * S14, S16 and S18), and only when a change is about to be sent; the server never does, and a
+ * filter read from a link keeps ids the person can't find.
  *
  * `emptyConditions` lists a condition this run left with no value. A second run doesn't list a
  * list that was already `[]`, so the UI must not rely on it alone for "Pick at least one value."

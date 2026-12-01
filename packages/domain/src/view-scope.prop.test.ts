@@ -18,6 +18,7 @@ import {
   modelProblems,
   scopeTeamId,
   specArb,
+  type Hide,
   type PrivateTeam,
   type ScopeName,
   type ViewSpec,
@@ -125,19 +126,26 @@ describe('viewScopeProblems (properties)', () => {
   });
 
   it('answers what the actor cannot see exactly like an unknown value, and never names it', () => {
+    // An actor in neither team, one only in HR, one only in DES: each hides the other team's rows.
+    const actors: { member: PrivateTeam[]; hide: Hide; hiddenTeams: PrivateTeam[] }[] = [
+      { member: [], hide: true, hiddenTeams: ['DES', 'HR'] },
+      { member: ['HR'], hide: ['DES'], hiddenTeams: ['DES'] },
+      { member: ['DES'], hide: ['HR'], hiddenTeams: ['HR'] },
+    ];
     fc.assert(
       fc.property(specArb('any'), (spec) => {
         const hidden = build(spec, false);
-        const unknown = build(spec, true);
-        const lookups = scanLookups([]);
-        for (const name of SCOPES) {
-          const a = viewScopeProblems(hidden.filter, hidden.display, scopeOf(name), lookups);
-          const b = viewScopeProblems(unknown.filter, unknown.display, scopeOf(name), lookups);
-          expect(a).toEqual(b);
-          const text = JSON.stringify(a);
-          expect(text).not.toContain('DES');
-          expect(text).not.toContain('HR');
-          expect(text).not.toContain('Only DES');
+        for (const { member, hide, hiddenTeams } of actors) {
+          const unknown = build(spec, hide);
+          const lookups = scanLookups(idsOf(member));
+          for (const name of SCOPES) {
+            const a = viewScopeProblems(hidden.filter, hidden.display, scopeOf(name), lookups);
+            const b = viewScopeProblems(unknown.filter, unknown.display, scopeOf(name), lookups);
+            expect(a).toEqual(b);
+            const text = JSON.stringify(a);
+            for (const team of hiddenTeams) expect(text).not.toContain(team);
+            if (hiddenTeams.includes('DES')) expect(text).not.toContain('Only DES');
+          }
         }
       }),
       propertyParameters({ seed: 21_103, numRuns: 500 }, { full: true }),
