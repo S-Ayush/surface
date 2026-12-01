@@ -2,6 +2,7 @@
 // size in `meta`, updated by the writes that change the rows, the same on every backend.
 import { utf8Length } from '@surface/domain';
 import { afterAll, describe, expect, it } from 'vitest';
+import { MemoryStorage } from '../src/storage/memory.js';
 import type { IssueShape, StoredChange, SyncStorage } from '../src/storage/types.js';
 import { id } from './support/models.js';
 import { BACKENDS, closePorts, uniqueName } from './support/storage.js';
@@ -229,6 +230,41 @@ describe.each(BACKENDS)('$name storage, replica sizes', (backend) => {
     expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(size(kept) + size(task(43, SQUAD_B)));
   });
 
+  it('keeps a stored team reported while it reloads, its size always equal to the rows it holds', async () => {
+    const { storage, generation } = await replica();
+    const first = [
+      { model: 'Task', row: task(41, SQUAD_B), archived: false },
+      { model: 'Task', row: task(42, SQUAD_B), archived: false },
+    ];
+    const load = (gen: string, version: number, rows: typeof first) =>
+      storage.writePartialRows(gen, {
+        shape: SHAPE,
+        teams: [SQUAD_B],
+        version,
+        through: version,
+        rows,
+      });
+    /** The bytes of team B's stored rows, measured from the rows themselves. */
+    const held = async () => {
+      const page = await storage.readRows('Task', undefined, 100);
+      return page.rows
+        .filter((stored) => stored.row['teamId'] === SQUAD_B)
+        .reduce((sum, stored) => sum + size(stored.row), 0);
+    };
+    await load(generation, 20, first);
+    const before = (await bytes(storage))?.teamBytes[SQUAD_B];
+    expect(before).toBe(await held());
+    // A reload that is refused changes neither the rows nor the size, which stays reported.
+    await expect(load('another-generation', 30, first.slice(0, 1))).rejects.toThrow();
+    expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(before);
+    expect(await held()).toBe(before);
+    // A reload that goes through replaces the rows and the size together, in one write.
+    const newer = task(41, SQUAD_B, { title: 'Reloaded' });
+    await load(generation, 30, [{ model: 'Task', row: newer, archived: false }]);
+    expect((await bytes(storage))?.teamBytes[SQUAD_B]).toBe(size(newer));
+    expect(await held()).toBe(size(newer));
+  });
+
   it('reports a team loaded with no rows as stored with 0, and not a team that was never loaded', async () => {
     const { storage, generation } = await replica();
     await storage.writePartialRows(generation, {
@@ -361,5 +397,40 @@ describe('every backend reports the same sizes for the same writes', () => {
     const [first, ...rest] = results;
     for (const result of rest) expect(result.bytes).toEqual(first?.bytes);
     expect(first?.bytes?.storedBytes).toBeGreaterThan(0);
+  });
+});
+
+describe('the memory storage when a write fails after its rows were planned', () => {
+  it('writes nothing when the content of a deleted parent cannot be dropped', async () => {
+    // The content model `TaskNote` has no table here, as a store opened without it would be.
+    const memory = new MemoryStorage(['Task'], CONTENT, SHAPE);
+    const generation = await memory.beginBootstrap({
+      schemaHash: HASH,
+      lastSyncId: 10,
+      groups: ['workspace', `team:${SQUAD_A}`],
+    });
+    await memory.writeBootstrapRows(generation, [
+      { model: 'Task', row: task(1, SQUAD_A), archived: false },
+    ]);
+    await memory.finishBootstrap(generation);
+    const before = await memory.readBytes();
+    const meta = await memory.readMeta();
+    await expect(
+      memory.applyChanges(
+        generation,
+        [
+          upsert('Task', 11, task(2, SQUAD_A)),
+          { kind: 'delete', model: 'Task', version: 11, id: id(1) },
+        ],
+        11,
+        [SQUAD_A],
+      ),
+    ).rejects.toThrow();
+    // Neither the rows, the sizes nor the cursor moved: the check is made before the commit.
+    expect((await memory.readRows('Task', undefined, 10)).rows.map((r) => r.row.id)).toEqual([
+      id(1),
+    ]);
+    expect(await memory.readBytes()).toEqual(before);
+    expect(await memory.readMeta()).toEqual(meta);
   });
 });

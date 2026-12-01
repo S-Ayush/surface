@@ -568,12 +568,20 @@ export class SyncStore {
    * `teamThrough` is saved, 0 when it has no rows): `undefined` for any other team, while a full
    * bootstrap runs, when the sizes are not built and when storage can't be read. A kept issue
    * of a removed team does not make it stored. The size is UTF-8 JSON, as `issue-size.test.ts`.
+   *
+   * It runs behind the store's write queue, so **never call it from a queued task or from the
+   * subscription manager** (its removal, load and startup code runs in that queue): it would wait
+   * for itself. Code there reads with `persistence.read((storage) => storage.readBytes())`.
    */
   async teamBytes(teamId: string): Promise<number | undefined> {
     return (await this.#readBytes())?.teamBytes[teamId];
   }
 
-  /** The replica's stored size: every team, the user's own rows and the other eager models. */
+  /**
+   * The replica's stored size: every team, the user's own rows and the other eager models. Same
+   * rule as `teamBytes`: never call it from a queued task or the subscription manager; use
+   * `persistence.read((storage) => storage.readBytes())` there.
+   */
   async storedBytes(): Promise<number | undefined> {
     return (await this.#readBytes())?.storedBytes;
   }

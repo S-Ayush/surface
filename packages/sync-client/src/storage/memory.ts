@@ -153,6 +153,10 @@ export class MemoryStorage implements SyncStorage {
       const meta = this.#check(generation);
       // All or nothing, like the IndexedDB transaction: check every model first.
       for (const change of changes) this.#table(change.model);
+      // Dropping a deleted parent's content runs after the commit and reads each content table:
+      // look them up now, so a missing one fails the call before anything is written.
+      const gone = goneParents(changes, this.#content);
+      if (gone.size > 0) for (const ref of this.#content) this.#table(ref.model);
       const ledger = new ByteLedger(meta, this.#bytes);
       const staged = this.#staged();
       // The marks of this call are prepared here and applied after the rows commit, so a call
@@ -178,7 +182,7 @@ export class MemoryStorage implements SyncStorage {
       });
       staged.commit();
       for (const parent of marked) this.#hydrated.set(parent, 0);
-      this.#dropContent(goneParents(changes, this.#content), lastSyncId);
+      this.#dropContent(gone, lastSyncId);
       this.#meta = next;
     });
   }
