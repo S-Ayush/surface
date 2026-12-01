@@ -95,6 +95,14 @@ class FakeAccounts {
       link.used = true;
       return Promise.resolve(link.userId);
     },
+    // SPEC-060 §4.6 rule 3: read the link's user, lock the row, then use the link. The ordering
+    // and the keys are tested in account-recovery-keys.test.ts; here they only have to exist.
+    linkUser: (_db, kind, token) =>
+      Promise.resolve(
+        this.links.find((l) => l.kind === kind && l.token === token && !l.used)?.userId,
+      ),
+    lockUser: () => Promise.resolve(true),
+    revokeApiKeys: () => Promise.resolve([]),
     setPasswordHash: (_db, userId, hash) => {
       this.passwords.set(userId, hash);
       return Promise.resolve();

@@ -7,7 +7,8 @@
  * Server-only: `issue_search_text`, the plain text of a description for search (SPEC-011 §4.3).
  *
  * Every foreign key from an issue table is `ON DELETE RESTRICT` (the default `NO ACTION` defers
- * nothing here, but RESTRICT says it): a status can't vanish under an issue, and purge deletes an
+ * nothing here, but RESTRICT says it), except `issue_history.api_key_id`, which names no action
+ * (SPEC-060 §4.1; key rows are never deleted): a status can't vanish under an issue, and purge deletes an
  * issue's content and history explicitly before the issue (SPEC-015 §4.5, ADR-0022), so no
  * cascade hides that choice. `labelIds` has no foreign key (Postgres has no array keys): the
  * handlers check them and `label.delete` keeps them clean (SPEC-011 §4.9).
@@ -35,6 +36,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { apiKeys } from './api-keys.js';
 import { instant, oneOf, syncGroups, teams, users, workflowStatuses } from './workspace.js';
 
 const audit = () => ({
@@ -156,8 +158,11 @@ export const issueHistory = pgTable(
     actorKind: text().$type<HistoryActorKind>().notNull(),
     /** Null for `system`; the key's owner for `api` and `mcp`. */
     actorId: uuid().references(() => users.id, { onDelete: 'restrict' }),
-    /** For `api` and `mcp`. A plain uuid: the API key table arrives in M6. */
-    apiKeyId: uuid(),
+    /**
+     * For `api` and `mcp`. The foreign key has no `ON DELETE` action: key rows are never
+     * deleted (SPEC-060 §4.1). A synced table pointing at a server-only one.
+     */
+    apiKeyId: uuid().references(() => apiKeys.id),
     kind: text().$type<IssueHistoryKind>().notNull(),
     /** Field → `{ from, to }`, with names stored next to ids (§4.4). */
     changes: jsonb().notNull().default({}),

@@ -26,6 +26,9 @@ const SENSITIVE_KEYS = [
   'secret',
   'sessionSecret',
   'apiKey',
+  // SPEC-060 §4.1: an API key's stored hash (a row read from `api_keys` has it as `key_hash`).
+  'keyHash',
+  'key_hash',
   'cookie',
   'authorization',
 ];

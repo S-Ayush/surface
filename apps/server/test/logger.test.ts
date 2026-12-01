@@ -272,6 +272,30 @@ describe('log redaction', () => {
     expect(logs.lines[0]).toMatchObject({ level: 'info', msg: 'event', password: REDACTED });
   });
 
+  // SPEC-060 §4.1, §6.2: a key's stored hash and its token never reach a log line.
+  it('censors an API key’s hash and token, as a column name or a camelCase field', () => {
+    const logs = captureLogs();
+    const log = createLogger({ logLevel: 'info' }, logs.stream);
+    const hash = 'f'.repeat(64);
+    log.info(
+      {
+        keyHash: hash,
+        row: { id: 'k1', key_hash: hash, keyHash: hash, prefix: 'sfc_AbCd' },
+        input: { apiKey: 'sfc_token-in-input', secret: 'sfc_secret-in-output' },
+        result: { key: { keyHash: hash }, secret: 'sfc_shown-once' },
+      },
+      'event',
+    );
+    const text = logs.text();
+    for (const leaked of [hash, 'sfc_token-in-input', 'sfc_secret-in-output', 'sfc_shown-once']) {
+      expect(text).not.toContain(leaked);
+    }
+    expect(logs.lines[0]).toMatchObject({ keyHash: REDACTED });
+    expect(logs.lines[0]).toMatchObject({
+      row: { id: 'k1', key_hash: REDACTED, keyHash: REDACTED },
+    });
+  });
+
   describe('request logs', () => {
     let t: TestApp;
     afterEach(async () => {

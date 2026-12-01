@@ -10,6 +10,8 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 import {
+  apiKeys,
+  apiSettings,
   issueContent,
   issueHistory,
   issues,
@@ -204,10 +206,17 @@ describe('SPEC-011 issue tables', () => {
     for (const table of [issueContent, issueHistory]) {
       expect(columns(table)).toEqual(expect.arrayContaining(['issueId', 'teamId', 'syncGroups']));
     }
-    // No foreign key to API keys until M6 adds their table.
-    expect(
-      getTableConfig(issueHistory).foreignKeys.map((fk) => fk.reference().columns[0]?.name),
-    ).not.toContain('apiKeyId');
+    // PLAN-060 S3a: `api_key_id` points at `api_keys` (SPEC-060 §4.1). It names no ON DELETE
+    // action, and drizzle-orm 0.45.4 reports that as `'no action'` (`ForeignKeyBuilder` starts
+    // `_onDelete` at `"no action"`, pg-core/foreign-keys.js), which drizzle-kit writes as
+    // `ON DELETE no action` and Postgres treats as NO ACTION. `column.name` is the TypeScript
+    // key here, hence `apiKeyId`.
+    const toKeys = getTableConfig(issueHistory).foreignKeys.filter(
+      (fk) => getTableConfig(fk.reference().foreignTable).name === 'api_keys',
+    );
+    expect(toKeys.map((fk) => fk.reference().columns.map((c) => c.name))).toEqual([['apiKeyId']]);
+    expect(toKeys.map((fk) => fk.reference().foreignColumns.map((c) => c.name))).toEqual([['id']]);
+    expect(toKeys.map((fk) => fk.onDelete)).toEqual(['no action']);
   });
 
   it('put a child row in its team’s group only, from the team id the repo set', () => {
@@ -220,7 +229,14 @@ describe('SPEC-011 issue tables', () => {
 describe('server-only tables', () => {
   it('hold the secrets and counters, and are not synced', () => {
     const synced = new Set(Object.values(SYNCED_MODELS).map((m) => getTableConfig(m.table).name));
-    for (const table of [userCredentials, teamIssueCounters, sessions, issueSearchText]) {
+    for (const table of [
+      userCredentials,
+      teamIssueCounters,
+      sessions,
+      issueSearchText,
+      apiKeys,
+      apiSettings,
+    ]) {
       expect(synced.has(getTableConfig(table).name)).toBe(false);
     }
   });

@@ -11,7 +11,11 @@
  *   that asks first, so a mail scanner opening it uses nothing, and another site can't sign the
  *   browser into someone else's account (login CSRF; like sign-in, another `Origin` is refused).
  * - `POST /auth/reset {token, password}` sets the password, ends every session of the user
- *   (E10) and signs this browser in.
+ *   (E10), **revokes every API key of the user** and signs this browser in. One transaction, in
+ *   SPEC-060 §4.6's order: read the link's user without a lock, lock that user's row
+ *   (`FOR NO KEY UPDATE`), use the link (which checks it again), then write. So a key created
+ *   under the same lock is revoked here, and a create that comes after finds its session gone;
+ *   and the lock order matches `issueLink`'s (user, then links), so the two can't deadlock.
  *
  * Writes and the email they queue share one transaction (`withTransaction`): a link is stored
  * only if its email is queued, and the other way round.
@@ -25,11 +29,12 @@ import {
 } from '@surface/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { audit } from '../../auth/audit.js';
+import { lockUserRow, revokeUserApiKeys, runOnClient } from '../../auth/api-keys.js';
+import { apiKeyRevokedLines, audit } from '../../auth/audit.js';
 import { hashPassword } from '../../auth/password.js';
 import { createSession, type NewSession } from '../../auth/session.js';
 import type { SessionAuth } from '../../auth/sessions.js';
-import { deleteUserSessions, type SessionSelection } from '../../auth/store.js';
+import { deleteUserSessions } from '../../auth/store.js';
 import type { WithTransaction } from '../../executor/transaction.js';
 import { errorBody } from '../../http/errors.js';
 import type { EmailOutbox } from '../../jobs/email.js';
@@ -39,6 +44,7 @@ import {
   issueLink,
   LINK_REQUEST_COOLDOWN_MS,
   LINK_TOKEN_MAX_LENGTH,
+  linkUser,
   setPasswordHash,
   useLink,
   workspaceName,
@@ -47,6 +53,7 @@ import {
 } from '../../mail/link-tokens.js';
 import { magicLinkUrl, passwordResetUrl } from '../../mail/links.js';
 import type { AttemptStore } from '../../auth/attempts.js';
+import { resetPassword, type ResetStore } from './reset.js';
 import { registerInviteRoutes } from '../invites/routes.js';
 import type { InviteStore } from '../invites/store.js';
 import { closeAfterResponse, newSession, sameOrigin, signedIn, unavailable } from './sign-in.js';
@@ -57,15 +64,11 @@ export const FORGOT_PATH = '/auth/forgot';
 export const RESET_PATH = '/auth/reset';
 
 /** What the routes read and write, on the route's transaction. Tests pass a fake. */
-export interface AccountStore {
+export interface AccountStore extends ResetStore {
   activeUserByEmail(db: LinkDb, email: string): Promise<{ id: string; email: string } | undefined>;
   workspaceName(db: LinkDb): Promise<string>;
   issueLink: typeof issueLink;
-  useLink: typeof useLink;
-  setPasswordHash(db: LinkDb, userId: string, hash: string, now: Date): Promise<void>;
   createSession(db: LinkDb, session: NewSession): Promise<{ id: string; token: string }>;
-  /** Deletes sessions and returns their ids, for closing their sockets after the commit. */
-  endSessions(db: LinkDb, userId: string, which: SessionSelection): Promise<string[]>;
 }
 
 export const PG_ACCOUNT_STORE: AccountStore = {
@@ -73,6 +76,9 @@ export const PG_ACCOUNT_STORE: AccountStore = {
   workspaceName,
   issueLink,
   useLink,
+  linkUser,
+  lockUser: (db, userId) => lockUserRow(runOnClient(db), userId),
+  revokeApiKeys: (db, userId, options) => revokeUserApiKeys(runOnClient(db), userId, options),
   setPasswordHash,
   createSession,
   endSessions: deleteUserSessions,
@@ -252,17 +258,20 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     const at = now();
     const previous = await deps.auth.session(request);
     const reset = await deps.withTransaction(async (client) => {
-      const userId = await store.useLink(client, 'passwordReset', body.data.token, at);
-      if (userId === undefined) return undefined;
-      await store.setPasswordHash(client, userId, passwordHash, at);
-      // Every session of the user ends, wherever it is (E10).
-      const ended = await store.endSessions(client, userId, { all: true });
-      // So does this browser's, if it was someone else's (SPEC-001 Q11).
+      // The locked part (SPEC-060 §4.6): link's user, lock, use the link, password, sessions, keys.
+      const done = await resetPassword(store, client, {
+        token: body.data.token,
+        passwordHash,
+        at,
+      });
+      if (done === undefined) return undefined;
+      const { userId, ended, revokedKeys } = done;
+      // This browser's session ends too, if it was someone else's (SPEC-001 Q11).
       if (previous !== undefined && previous.userId !== userId) {
         ended.push(...(await store.endSessions(client, previous.userId, { only: previous.id })));
       }
       const session = await store.createSession(client, newSession(request, userId, at));
-      return { userId, session, ended };
+      return { userId, session, ended, revokedKeys };
     });
     if (reset === undefined) {
       audit(
@@ -280,6 +289,10 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       { userId: reset.userId, sessionId: reset.session.id, ip: request.ip },
       'password reset',
     );
+    // After the commit, one line per key (SPEC-060 §6.2): ids and facts, never a token or hash.
+    for (const line of apiKeyRevokedLines(reset.revokedKeys, { reason: 'password_reset' })) {
+      audit(request.log, line.event, line.fields, line.message);
+    }
     return signIn(reply, reset.session, reset.userId);
   });
 

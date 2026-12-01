@@ -1,10 +1,16 @@
 // `user.changePassword` (SPEC-001 §3.5, E10; PLAN-001 S6): after checking the current password,
 // sets the new one and ends the user's other sessions; their sockets close with `4001` once the
 // operation commits. This session stays signed in.
+//
+// With `revokeApiKeys` (SPEC-060 §4.5, §4.6, Q4; PLAN-060 S3a) it also revokes every API key of the
+// user, in this transaction. The lock order is then SPEC-060 §4.6's: the user's row first
+// (`FOR NO KEY UPDATE`), then the password row, then the keys. Without it nothing here changes: no
+// user lock and no key is touched. The attempt is reserved before any lock, on its own connection.
 import { userChangePassword } from '@surface/operations';
 import { eq } from 'drizzle-orm';
+import { lockUserRow, revokeUserApiKeys, runOnTx } from '../../auth/api-keys.js';
 import { accountKey } from '../../auth/attempts.js';
-import { audit } from '../../auth/audit.js';
+import { apiKeyRevokedLines, audit } from '../../auth/audit.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import { userCredentials } from '../../db/schema/index.js';
 import { handler } from '../../executor/context.js';
@@ -51,6 +57,13 @@ export default handler(userChangePassword, async (ctx, input) => {
       { retryAfter: reservation.lockedForSeconds },
     );
   }
+  // SPEC-060 §4.6 rule 1: when keys are revoked, the user's row is locked **first**, before the
+  // password row, as a reset does. Then a key created under that lock is seen by the revoke below,
+  // and one that waits for it is created after. Never taken when keys are left alone.
+  const revokeKeys = input.revokeApiKeys === true;
+  if (revokeKeys && !(await lockUserRow(runOnTx(ctx.tx), userId))) {
+    throw new SurfaceError('NOT_FOUND', 'Your account no longer exists.');
+  }
   // Locked, so two changes at once can't each pass the check against the old password.
   const [credentials] = await ctx.tx
     .select({ passwordHash: userCredentials.passwordHash })
@@ -81,5 +94,19 @@ export default handler(userChangePassword, async (ctx, input) => {
   );
   // SPEC-001 §10: ids only, never a password.
   ctx.audit('auth.password_changed', { userId }, 'password changed');
+  if (revokeKeys) {
+    // The owner revoked them, so `revoked_by_id` is the owner (SPEC-060 §4.1). A new statement
+    // after the lock, so it sees every key committed under the lock before this one got it.
+    const revoked = await revokeUserApiKeys(runOnTx(ctx.tx), userId, {
+      at: ctx.now(),
+      revokedById: userId,
+    });
+    for (const line of apiKeyRevokedLines(revoked, {
+      reason: 'password_change',
+      actorId: userId,
+    })) {
+      ctx.audit(line.event, line.fields, line.message);
+    }
+  }
   return { endedSessions };
 });

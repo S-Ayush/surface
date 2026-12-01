@@ -121,6 +121,29 @@ export async function useLink(
   return rows[0]?.user_id;
 }
 
+/**
+ * The user a link belongs to, **read without locking anything**: the first step of a password
+ * reset, which then locks that user's row and only then uses the link (SPEC-060 §4.6 rule 3).
+ * The answer can be stale by the time the lock is held, so `useLink` checks the link again: this
+ * is only how the reset knows whose row to lock. `undefined` for a link that is unknown, used,
+ * expired or whose user is deactivated, all alike, as for `useLink`.
+ */
+export async function linkUser(
+  db: LinkDb,
+  kind: LinkKind,
+  token: string,
+  now: Date,
+): Promise<string | undefined> {
+  if (token.length === 0 || token.length > LINK_TOKEN_MAX_LENGTH) return undefined;
+  const { rows } = await db.query<{ user_id: string }>(
+    `SELECT t.user_id
+       FROM ${TABLE[kind]} t JOIN users u ON u.id = t.user_id
+      WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > $2 AND u.active`,
+    [hashLinkToken(token), now],
+  );
+  return rows[0]?.user_id;
+}
+
 /** The active user with this (normalised) email. */
 export async function activeUserByEmail(
   db: LinkDb,

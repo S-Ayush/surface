@@ -103,11 +103,16 @@ export const userChangePassword = defineOperation({
   domain: 'user',
   summary: 'Change your password',
   description:
-    'Sets a new password for your account, after checking your current one. Logs out your other sessions; this one stays signed in. The new password needs at least 10 characters.',
+    'Sets a new password for your account, after checking your current one. Logs out your other sessions; this one stays signed in. The new password needs at least 10 characters. API keys keep working unless you ask to revoke them too.',
   keywords: ['change password', 'new password', 'update password'],
   input: z.object({
     currentPassword: z.string().max(PASSWORD_MAX_LENGTH * 2),
     newPassword: checked(PASSWORD_MAX_LENGTH * 2, passwordProblem),
+    /**
+     * Also revoke every API key of yours, in the same transaction (SPEC-060 §4.5, Q4). Off when
+     * left out: a changed password alone leaves keys working. A reset by link always revokes them.
+     */
+    revokeApiKeys: z.boolean().optional(),
   }),
   output: z.object({
     /** How many other sessions were logged out. */

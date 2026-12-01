@@ -19,7 +19,10 @@ export type AuditEvent =
   | 'user.joined'
   | 'user.role_changed'
   // SPEC-015 §4.5 step 5: an issue purged for good, by an Admin or the `trash-purge` job.
-  | 'issue.purged';
+  | 'issue.purged'
+  // SPEC-060 §6.2, PLAN-060 S3a: one line per key that a password reset or a password change
+  // revoked. `api_key.created` and `api_settings.updated` follow in S3b.
+  | 'api_key.revoked';
 
 export interface AuditFields {
   /** The user the event is about: who signed in or failed to, who joined, whose role changed. */
@@ -44,6 +47,15 @@ export interface AuditFields {
   readonly issueId?: string;
   readonly teamId?: string;
   readonly number?: number;
+  /**
+   * For `api_key.revoked` (SPEC-060 §6.2): the key's id, never its name, prefix, hash or secret.
+   * `userId` is the owner and `actorId` who did it (absent for a reset, which has no signed-in
+   * actor).
+   */
+  readonly apiKeyId?: string;
+  /** For `api_key.revoked`: `'full'` for full access, otherwise the key's permissions. */
+  readonly permissions?: readonly string[] | 'full';
+  readonly allowDestructive?: boolean;
 }
 
 /** One line, as an operation's handler records it for after the commit (`ctx.audit`). */
@@ -68,4 +80,35 @@ export function audit(
   const line = { audit: true, event, ...fields };
   if (FAILURES.has(event)) log.warn(line, message);
   else log.info(line, message);
+}
+
+/**
+ * The `api_key.revoked` lines for keys revoked by a password reset or change (SPEC-060 §6.2): one
+ * per key, ids and facts only. Call it after the transaction commits (a route) or hand each to
+ * `ctx.audit` (an operation, which the executor writes after its commit).
+ */
+export function apiKeyRevokedLines(
+  keys: readonly {
+    readonly id: string;
+    readonly userId: string;
+    readonly permissions: readonly string[] | null;
+    readonly allowDestructive: boolean;
+  }[],
+  {
+    reason,
+    actorId,
+  }: { readonly reason: 'password_reset' | 'password_change'; readonly actorId?: string },
+): AuditLine[] {
+  return keys.map((key) => ({
+    event: 'api_key.revoked',
+    fields: {
+      apiKeyId: key.id,
+      userId: key.userId,
+      ...(actorId === undefined ? {} : { actorId }),
+      permissions: key.permissions === null ? 'full' : key.permissions,
+      allowDestructive: key.allowDestructive,
+      reason,
+    },
+    message: 'api key revoked',
+  }));
 }
