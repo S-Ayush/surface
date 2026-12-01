@@ -4,6 +4,7 @@
  * `ctx.skips`, so a handler never returns it (`apps/server/src/executor/skipped.ts`).
  */
 import { z } from 'zod';
+import { toJsonSchema, type JsonSchema } from './schema.js';
 
 /** At most this many entries; an operation's input arrays hold at most 250 elements anyway. */
 export const MAX_SKIPPED = 250;
@@ -19,3 +20,13 @@ export const skippedEntrySchema = z.object({
 
 export const skippedSchema = z.array(skippedEntrySchema).max(MAX_SKIPPED);
 export type SkippedEntry = z.infer<typeof skippedEntrySchema>;
+
+/**
+ * The JSON Schema of `skipped` as a field of an output object. `skipsProblems` compares it with
+ * the same field of an operation's own output: a nested schema has no `$schema`, which the root
+ * export of `skippedSchema` alone would add.
+ */
+export function skippedFieldSchema(): JsonSchema | undefined {
+  const field = toJsonSchema(z.object({ skipped: skippedSchema }), 'output').properties?.skipped;
+  return typeof field === 'object' ? field : undefined;
+}

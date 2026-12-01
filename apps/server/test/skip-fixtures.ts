@@ -70,6 +70,28 @@ export const plainSkipped = defineOperation({
   examples: [{}],
 });
 
+/**
+ * An operation that declares `skips` AND `secretOutput` (a link shown once). No real operation is
+ * both; this one pins what keeps the link, and the skips beside it, out of stored results: the
+ * executor refuses it on the sync path and stores no output of it for a replay.
+ */
+export const secretSkips = defineOperation({
+  name: 'issue.secretSkipFixture',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Secret and skips fixture',
+  description: 'Test fixture: an operation with a secret output that also declares skips.',
+  keywords: ['secret fixture', 'skips fixture'],
+  input: z.object({ issues: z.array(z.string()).min(1).max(250) }),
+  output: z.object({ url: z.string(), skipped: skippedSchema }),
+  permission: (p) => p.any(),
+  destructive: false,
+  sessionOnly: true,
+  secretOutput: { replayMessage: 'The link was shown once. Create a new one.' },
+  examples: [{ issues: ['ENG-1'] }],
+  skips: { inputKey: 'issues' },
+});
+
 export interface Script {
   /** `failCommits`: how many COMMITs fail as serialization failures (the transaction reruns). */
   readonly failCommits?: number;
@@ -187,6 +209,7 @@ export function skipExecutor(
     readonly issues?: Run<{ done: string[]; note?: string }>;
     readonly updates?: Run<{ updated: string[] }>;
     readonly plain?: Run<{ skipped: number; other: string }>;
+    readonly secret?: Run<{ url: string }>;
     /** Handlers that return a `skipped` of their own (a fault the executor must refuse). */
     readonly rogue?: () => Promise<unknown>;
   },
@@ -202,10 +225,16 @@ export function skipExecutor(
   const plain = handler(plainSkipped, (ctx, input) =>
     (handlers.plain ?? (() => Promise.resolve({ skipped: 7, other: 'x' })))(ctx, input as never),
   );
+  const secret = handler(secretSkips, (ctx, input) =>
+    (handlers.secret ?? (() => Promise.resolve({ url: 'https://x.example/none' })))(
+      ctx,
+      input as never,
+    ),
+  );
   return createExecutor({
     pool,
-    registry: createRegistry([bulkIssues, bulkUpdates, plainSkipped]),
-    handlers: [issues, updates, plain],
+    registry: createRegistry([bulkIssues, bulkUpdates, plainSkipped, secretSkips]),
+    handlers: [issues, updates, plain, secret],
     log: pino({ level: 'silent' }),
     allowInternal: true,
     backoff: () => 0,

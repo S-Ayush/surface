@@ -7,8 +7,8 @@ import type {
   PermissionPredicates,
   ResolvedRefs,
 } from '@surface/domain';
-import { toJsonSchema } from './schema.js';
-import { MAX_SKIPPED, skippedSchema } from './skipped.js';
+import { toJsonSchema, type JsonSchema } from './schema.js';
+import { MAX_SKIPPED, skippedFieldSchema } from './skipped.js';
 import { isUiContext, UI_CONTEXTS, type OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
@@ -312,9 +312,10 @@ function skipsProblems(
   if (inputKey !== 'updates' && inputKey !== 'issues') {
     add(7, 'skips.inputKey must be "updates" or "issues"');
   } else {
-    const input = toJsonSchema(def.input, 'input');
-    const list = input.properties?.[inputKey];
-    const required = Array.isArray(input.required) && input.required.includes(inputKey);
+    const input = inputJsonSchema(def);
+    const list = input?.properties?.[inputKey];
+    const required =
+      input !== undefined && Array.isArray(input.required) && input.required.includes(inputKey);
     if (typeof list !== 'object' || list.type !== 'array' || !required) {
       add(7, `skips.inputKey "${inputKey}" must name a required array in the input`);
     } else if (typeof list.maxItems !== 'number' || list.maxItems > MAX_SKIPPED) {
@@ -322,12 +323,34 @@ function skipsProblems(
     }
   }
   if (kind !== 'mutation') add(7, 'skips is for mutations: only they skip input elements');
-  const declared = toJsonSchema(def.output, 'output').properties?.skipped;
-  const expected = toJsonSchema(skippedSchema, 'output');
-  if (typeof declared !== 'object' || JSON.stringify(declared) !== JSON.stringify(expected)) {
+  // Both sides are read as a field of an object: a root schema carries `$schema`, a nested one
+  // does not, so only like is compared with like. A schema JSON Schema can't describe makes the
+  // export throw: that is a refusal too, not a raw error out of `defineOperation`.
+  let skippedOk: boolean;
+  try {
+    const output = toJsonSchema(def.output, 'output');
+    const declared = output.properties?.skipped;
+    const required = Array.isArray(output.required) && output.required.includes('skipped');
+    skippedOk =
+      required &&
+      typeof declared === 'object' &&
+      JSON.stringify(declared) === JSON.stringify(skippedFieldSchema());
+  } catch {
+    skippedOk = false;
+  }
+  if (!skippedOk) {
     add(7, 'an operation with skips must list skipped: skippedSchema in its output schema');
   }
   if (Reflect.get(def, 'createOnlyFields') !== undefined || def.createKeyPermission !== undefined) {
     add(7, 'skips can not be combined with createOnlyFields or createKeyPermission');
+  }
+}
+
+/** The input's JSON Schema, or `undefined` when it can't be described (the rule then refuses). */
+function inputJsonSchema(def: AnyOperation): JsonSchema | undefined {
+  try {
+    return toJsonSchema(def.input, 'input');
+  } catch {
+    return undefined;
   }
 }

@@ -59,6 +59,7 @@ describe('pnpm sim:deep', () => {
       'test/real-server-archive.int.test.ts',
       'test/real-server-convergence.int.test.ts',
       'test/real-server-exactly-once.int.test.ts',
+      'test/views-real-server.int.test.ts',
       'test/workflow-real-server.int.test.ts',
     ]);
   });

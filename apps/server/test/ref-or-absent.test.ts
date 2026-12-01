@@ -41,8 +41,14 @@ const ISSUES: IssueRow[] = [
   { id: PRV_ISSUE, teamId: PRV, teamKey: 'PRV', number: 1, syncGroups: ['team:' + PRV] },
 ];
 
-/** The issue lookup of `refs/sources.ts`, in memory. `leakyKeyFilter` simulates a SQL bug. */
-function fakeDb(options: { leakyKeyFilter?: boolean; fail?: Error } = {}) {
+/**
+ * The issue lookup of `refs/sources.ts`, in memory. `leakyVisibility` simulates a SQL bug that
+ * returns rows both the group filter and the key's team filter should hide. It must switch off
+ * both: a key's narrowed groups already hide another team's issue, so with only the team filter
+ * off the row never leaves the lookup and the later checks (the or-absent drop in `resolve.ts`
+ * and the executor's `refOutsideKeyTeams` backstop) would not be reached.
+ */
+function fakeDb(options: { leakyVisibility?: boolean; fail?: Error } = {}) {
   const queries: unknown[][] = [];
   const db = {
     query: (_sql: string, params: unknown[]) => {
@@ -59,8 +65,9 @@ function fakeDb(options: { leakyKeyFilter?: boolean; fail?: Error } = {}) {
           (number === undefined
             ? row.id === first
             : row.teamKey === first && row.number === number) &&
-          (groups === null || row.syncGroups.some((g) => groups.includes(g))) &&
-          (options.leakyKeyFilter || keyTeams === null || keyTeams.includes(row.teamId)),
+          (options.leakyVisibility ||
+            ((groups === null || row.syncGroups.some((g) => groups.includes(g))) &&
+              (keyTeams === null || keyTeams.includes(row.teamId)))),
       );
       return Promise.resolve({ rows });
     },
@@ -190,7 +197,7 @@ describe('an orAbsent reference that does not resolve (E6, AC-11, AC-14)', () =>
       move,
       { issue: PRV_ISSUE, after: ENG_ISSUE },
       who,
-      fakeDb({ leakyKeyFilter: true }),
+      fakeDb({ leakyVisibility: true }),
     );
     expect(Object.keys(refs)).toEqual(['issue']);
     expect(outside).toBeUndefined();
@@ -198,12 +205,15 @@ describe('an orAbsent reference that does not resolve (E6, AC-11, AC-14)', () =>
 
   it('still fails a required reference outside the key teams through the backstop', async () => {
     const who = keyed([PRV], { groups: ['workspace', 'user:u1', 'team:' + PRV] });
-    const { outside } = await step7(
+    const { refs, outside } = await step7(
       move,
       { issue: ENG_ISSUE },
       who,
-      fakeDb({ leakyKeyFilter: true }),
+      fakeDb({ leakyVisibility: true }),
     );
+    // The lookup leaked the row, so only the backstop (`refOutsideKeyTeams`) refuses it: without
+    // it `outside` is undefined and this fails.
+    expect(refs['issue']).toMatchObject({ id: ENG_ISSUE, teamId: ENG });
     expect(outside?.location.key).toBe('issue');
   });
 });
