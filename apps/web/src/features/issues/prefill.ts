@@ -196,7 +196,11 @@ export function docWithoutFiles(doc: DocNodeJSON, origin: string): WithoutFiles 
     });
     const merged = mergeText(children);
     if (!anyGone) return { ...next, content: merged };
-    if (merged.length === 0) return next.type === 'doc' ? { ...next, content: merged } : null;
+    // The converter puts an image after an empty paragraph (`- ![x](…)` is a list item holding
+    // both): once the image is gone only that empty paragraph is left, and the item is empty too.
+    const blank = (node: DocNodeJSON) =>
+      node.type === 'paragraph' && (node.content ?? []).length === 0;
+    if (merged.every(blank)) return next.type === 'doc' ? { ...next, content: [] } : null;
     const item = next.type === 'listItem' || next.type === 'taskItem';
     return { ...next, content: item && firstGone ? [{ type: 'paragraph' }, ...merged] : merged };
   };
