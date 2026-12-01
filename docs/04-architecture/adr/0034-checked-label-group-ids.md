@@ -8,14 +8,16 @@ A view's display (`ViewState`, SPEC-020 §4.1) can group by a label group: `grou
 ADR-0025 skips resolution for ids the server never looks up (a draft's team, issue and choices). A label group id is the opposite: it names something a shared view must not point at unless the person can see it, so a handler **always** checks it (SPEC-021 §4.4, AC-9 and AC-11).
 
 ## Options
+The three options below are the author's summary of the alternatives; the record doesn't show that the user was shown this list. What the user chose is quoted under Decision.
+
 1. **Change the display to hold a `LabelRef`.** Changes a stored and released shape and every client.
 2. **Add the two fields to `OPAQUE_ID_OPERATIONS`.** That exception says the id is never looked up, which is wrong here and would let a handler skip the check silently.
 3. **A new, separate exception for checked ids, with a fixed list of operations and exact paths.**
 
 ## Decision
-The user chose option 3 on 2026-12-01 ("Add a checked exception (Recommended)"). The option read: "A new ADR would allow only the two label group fields (grouping and sub-grouping) in four operations: view.create, view.update, view.setDefaultDisplay and viewPreference.set. Each must check that the person can see the group, and a missing group gives the same answer as a hidden one. The automatic check would make sure the list matches the fields, and tests would cover the visibility check. Stored views stay the same. SPEC-003 would say this."
+The user chose the checked exception on 2026-12-01 ("Add a checked exception (Recommended)"). That option read: "A new ADR would allow only the two label group fields (grouping and sub-grouping) in four operations: view.create, view.update, view.setDefaultDisplay and viewPreference.set. Each must check that the person can see the group, and a missing group gives the same answer as a hidden one. The automatic check would make sure the list matches the fields, and tests would cover the visibility check. Stored views stay the same. SPEC-003 would say this."
 
-**Plan choices that carry out the decision (not the user's words):**
+**Plan choices that carry out the decision (the author's, not the user's words):**
 - A fixed list in `packages/operations/src/lint.ts`, `CHECKED_ID_OPERATIONS`, separate from `OPAQUE_ID_OPERATIONS` and from the `opaqueIds` field. Each entry is an operation with its exact input paths: `display.grouping.labelGroup` and `display.subGrouping.labelGroup`, as `rawUuidPaths` reports them (a path through a union keeps the field's own path).
 - Rule 4 fails when a listed path is not a raw uuid in that operation, when a listed operation does not exist, when an operation is outside the four above or a path outside the two, when a path is listed twice or is also in `opaqueIds`, and, as before, when a raw uuid is not covered.
 - Each slice adds its own entry when it registers its operation: `view.create` and `view.update` in PLAN-021 S7a, `view.setDefaultDisplay` in S8, `viewPreference.set` in S5. Any other operation or path needs a new ADR.
