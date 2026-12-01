@@ -364,12 +364,19 @@ interface Found {
   readonly requests: Requests;
 }
 
-type Rows<T> = { rows: (T & { pos?: string | number })[] };
-const byPos = <T>(rows: Rows<T>['rows']): Map<number, T[]> => {
-  const out = new Map<number, T[]>();
-  for (const row of rows) {
-    const pos = Number(row.pos);
-    out.set(pos, [...(out.get(pos) ?? []), row]);
+/**
+ * Groups rows by the position of the request that matched them. The `pos` column is removed from
+ * each row first: a single lookup's row has no such field, and `ctx.elementRefs` must hold the
+ * same rows (PLAN-022 S4, M6's review).
+ */
+const byPos = <R extends RefEntity>(
+  rows: readonly (R & { pos: string | number })[],
+): Map<number, R[]> => {
+  const out = new Map<number, R[]>();
+  for (const { pos, ...rest } of rows) {
+    const key = Number(pos);
+    // `rest` is `R` without `pos`; TypeScript cannot show that for a generic spread.
+    out.set(key, [...(out.get(key) ?? []), rest as unknown as R]);
   }
   return out;
 };

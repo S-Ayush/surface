@@ -23,6 +23,7 @@ import { narrowToKeyTeams, rowOutsideKeyTeams } from '../src/executor/key-scope.
 import {
   elementGroup,
   refPlan,
+  refNotFound,
   RefPlanError,
   resolveElementRefs,
   resolveRefs,
@@ -524,17 +525,8 @@ describe('the grouped result equals the single lookup (property)', () => {
                 return toFailure(e);
               }
               if (rowOutsideKeyTeams(viewer, 'IssueRef', scope))
-                return toFailure(
-                  await lookup('IssueRef', `${String(u['issue'])}\u0001`, {
-                    db: single.db,
-                    actor: viewer,
-                    path: ['issue'],
-                    allowInactive: false,
-                  }).then(
-                    () => new Error('x'),
-                    (e: unknown) => e,
-                  ),
-                );
+                return toFailure(refNotFound('IssueRef', String(u['issue']), ['issue']));
+              refs['issue'] = scope;
               const scopeTeam = { id: scope['teamId'] as string, key: scope['teamKey'] as string };
               for (const location of plan) {
                 if (location.mode === 'eachOrSkip' || location.type === 'IssueRef') continue;
@@ -555,7 +547,12 @@ describe('the grouped result equals the single lookup (property)', () => {
                       allowInactive: false,
                     });
                     if (rowOutsideKeyTeams(viewer, location.type, row)) throw new Error('outside');
-                    refs[`${location.element?.rel.join('.')}:${index}`] = row.id;
+                    const name = location.element?.rel.join('.') ?? '';
+                    if (location.many) {
+                      refs[name] = [...((refs[name] as RefEntity[] | undefined) ?? []), row];
+                    } else {
+                      refs[name] = row;
+                    }
                   } catch (e) {
                     return toFailure(e);
                   }
@@ -567,6 +564,13 @@ describe('the grouped result equals the single lookup (property)', () => {
             const got = grouped[i];
             if (expected.ok) {
               expect(got?.ok, JSON.stringify([u, got])).toBe(true);
+              // The exact rows, in the same order: a grouped lookup that picked another row fails.
+              const rows = ok(got);
+              const ids: Record<string, unknown> = {};
+              for (const [name, ref] of Object.entries(rows)) {
+                ids[name] = ref;
+              }
+              expect(ids).toEqual(expected.refs);
             } else {
               const e = fail(got);
               expect({
