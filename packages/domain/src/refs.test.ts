@@ -167,9 +167,10 @@ describe('reference schemas', () => {
 describe('orAbsent and the lenient reference marker (PLAN-020 S7)', () => {
   it('uses one key, x-surface-ref-mode, and starts with one mode', () => {
     expect(SURFACE_REF_MODE_KEY).toBe('x-surface-ref-mode');
-    expect([...REF_MODES]).toEqual(['orAbsent']);
+    expect([...REF_MODES]).toEqual(['orAbsent', 'eachOrSkip', 'elementFail']);
     expect(isRefMode('orAbsent')).toBe(true);
-    expect(isRefMode('eachOrSkip')).toBe(false);
+    expect(isRefMode('eachOrSkip')).toBe(true);
+    expect(isRefMode('lenient')).toBe(false);
     expect(isRefMode(true)).toBe(false);
   });
 

@@ -13,6 +13,13 @@ import { isRefNotFound, lookup, type ResolveActor } from './sources.js';
 
 export { refNotFound, type ResolveActor } from './sources.js';
 export { refPlan, RefPlanError, type RefLocation } from './plan.js';
+export {
+  elementGroup,
+  hasElementRefs,
+  resolveElementRefs,
+  type ElementRefs,
+  type ElementResult,
+} from './elements.js';
 
 /**
  * Resolves every reference in `input` (already parsed by `def.input`). Fields that are absent
@@ -26,6 +33,8 @@ export async function resolveRefs(
 ): Promise<ResolvedRefs> {
   const resolved: Record<string, ResolvedRef> = {};
   for (const location of refPlan(def)) {
+    // Element references are resolved per element by `elements.ts`, never into `refs` (PLAN-022 S4).
+    if (location.element !== undefined) continue;
     const value = valueAt(input, location.path);
     if (value === undefined || value === null) continue;
 

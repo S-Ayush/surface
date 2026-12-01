@@ -34,6 +34,7 @@ import {
 } from './list.js';
 import type { Repo } from '../sync/repo.js';
 import type { SkipChannel } from './skips.js';
+import type { ElementResult } from './refs/elements.js';
 
 /** A domain event as a handler emits it (events.md envelope, minus what the executor fills in). */
 export interface DomainEvent {
@@ -70,6 +71,13 @@ export interface HandlerContext {
   readonly actor: Actor;
   /** References resolved and visibility-checked by the executor (step 7). */
   readonly refs: ResolvedRefs;
+  /**
+   * The per-element results of an operation with element references (`'updates'`, or `'issues'`
+   * for an array of issues), aligned with the input; stored apart from `refs` and never read by
+   * the permission check (PLAN-022 S4). Throws for a name that is not an element group, so a
+   * handler that asks for the wrong one fails loudly instead of seeing an empty list.
+   */
+  elementRefs(group: string): readonly ElementResult[];
   /** The operation's transaction, for reads. Writes to synced tables go through `repo`. */
   readonly tx: NodePgDatabase;
   readonly repo: Repo;

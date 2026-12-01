@@ -139,7 +139,7 @@ describe('refPlan', () => {
   it('refuses references it cannot resolve, so none reaches a handler unchecked', () => {
     expect(() =>
       refPlan(op(z.object({ items: z.array(z.object({ assignee: UserRef })) }))),
-    ).toThrow(/is in a position the resolver does not support/);
+    ).toThrow(/needs eachOrSkip, elementFail or orAbsent/);
     expect(() => refPlan(op(z.object({ who: z.union([UserRef, z.number()]) })))).toThrow(
       RefPlanError,
     );

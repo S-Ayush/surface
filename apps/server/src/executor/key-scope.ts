@@ -72,6 +72,18 @@ export function refOutsideKeyTeams(
   return undefined;
 }
 
+/**
+ * Whether one resolved row is outside the key's teams: the rule of `refOutsideKeyTeams` for a
+ * single row, also run for every element reference (PLAN-022 S4). `[]` reaches no team, only
+ * `null` means every team.
+ */
+export function rowOutsideKeyTeams(actor: Actor, type: RefType, row: RefEntity): boolean {
+  const teamIds = keyTeamLimit(actor);
+  if (teamIds === null) return false;
+  const teamId = teamIdOf(type, row);
+  return teamId !== null && !teamIds.includes(teamId);
+}
+
 /** The team a resolved row belongs to, or `null` for workspace-wide rows (users, invites, sessions, files, workspace labels). */
 export function teamIdOf(type: RefType, row: RefEntity): string | null {
   switch (type) {

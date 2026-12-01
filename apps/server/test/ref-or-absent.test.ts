@@ -300,9 +300,9 @@ describe('the reference plan reads and checks the marker', () => {
   });
 
   it('refuses a mode the resolver does not handle, so a new form cannot be declared unhandled', () => {
-    const unknown = IssueRef.meta({ ...IssueRef.meta(), [SURFACE_REF_MODE_KEY]: 'eachOrSkip' });
+    const unknown = IssueRef.meta({ ...IssueRef.meta(), [SURFACE_REF_MODE_KEY]: 'lenient' });
     expect(() => refPlan(operation(z.object({ issue: unknown })))).toThrow(
-      /unknown reference mode "eachOrSkip"/,
+      /unknown reference mode "lenient"/,
     );
     const nonsense = IssueRef.meta({ ...IssueRef.meta(), [SURFACE_REF_MODE_KEY]: true });
     expect(() => refPlan(operation(z.object({ issue: nonsense })))).toThrow(RefPlanError);
@@ -328,9 +328,10 @@ describe('the reference plan reads and checks the marker', () => {
     expect(() =>
       refPlan(operation(z.object({ either: z.union([orAbsent(IssueRef), z.number()]) }))),
     ).toThrow(/position the resolver does not support/);
+    // Inside an array of objects the elements need their own scope issue (PLAN-022 S4).
     expect(() =>
       refPlan(operation(z.object({ items: z.array(z.object({ after: orAbsent(IssueRef) })) }))),
-    ).toThrow(/position the resolver does not support/);
+    ).toThrow(/need exactly one eachOrSkip issue/);
   });
 });
 

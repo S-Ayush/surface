@@ -28,7 +28,7 @@ export const SURFACE_REF_MODE_KEY = 'x-surface-ref-mode';
  * The values of `x-surface-ref-mode` the executor handles. The reference plan refuses any other
  * value, so a new form can't be declared before the resolver handles it.
  */
-export const REF_MODES = ['orAbsent'] as const;
+export const REF_MODES = ['orAbsent', 'eachOrSkip', 'elementFail'] as const;
 export type RefMode = (typeof REF_MODES)[number];
 
 export function isRefMode(value: unknown): value is RefMode {
@@ -441,6 +441,24 @@ export function scopedTo<T extends z.ZodType>(ref: T, field: string): T {
  */
 export function orAbsent<T extends z.ZodType>(ref: T): T {
   return ref.meta({ ...ref.meta(), [SURFACE_REF_MODE_KEY]: 'orAbsent' satisfies RefMode });
+}
+
+/**
+ * Marks the reference an element of a bulk call is scoped by (`updates[].issue`, or the items of
+ * `issues: IssueRef[]`): when it doesn't resolve, that element alone is left out (a skip), and the
+ * call goes on (SPEC-022 §6.2 item 2, PLAN-022 S4). Wrap the reference itself, before `.nullable()`.
+ */
+export function eachOrSkip<T extends z.ZodType>(ref: T): T {
+  return ref.meta({ ...ref.meta(), [SURFACE_REF_MODE_KEY]: 'eachOrSkip' satisfies RefMode });
+}
+
+/**
+ * Marks any other reference of a bulk element (`updates[].status`, `.assignee`, `.addLabels[]`):
+ * when it fails (not found, ambiguous, deactivated), that element's result is the error, and the
+ * other elements still resolve (SPEC-022 §6.2 item 2, PLAN-022 S4).
+ */
+export function elementFail<T extends z.ZodType>(ref: T): T {
+  return ref.meta({ ...ref.meta(), [SURFACE_REF_MODE_KEY]: 'elementFail' satisfies RefMode });
 }
 
 // ---------------------------------------------------------------------------------------------

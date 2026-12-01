@@ -99,7 +99,7 @@ export async function lookup(
  * (SPEC-011 §5.6). `null` means "every group": the system actor is not subject to visibility
  * (permissions.md §1).
  */
-function groupsFilter(actor: ResolveActor): readonly string[] | null {
+export function groupsFilter(actor: ResolveActor): readonly string[] | null {
   return actor.kind === 'system' ? null : visibleGroups(actor);
 }
 
@@ -110,15 +110,50 @@ function stringValue(value: unknown): string {
   return value;
 }
 
-function invalid(ctx: LookupContext, message: string, candidates?: ErrorCandidate[]): SurfaceError {
+function invalid(
+  ctx: Pick<LookupContext, 'path'>,
+  message: string,
+  candidates?: ErrorCandidate[],
+): SurfaceError {
   return new SurfaceError('INVALID_INPUT', message, {
     issues: [{ path: ctx.path, message }],
     ...(candidates ? { candidates } : {}),
   });
 }
 
+/** SPEC-003 E1, marked where it is made so an element can take it (PLAN-022 S4). */
+export function meRequiresUser(ctx: Pick<LookupContext, 'path'>): SurfaceError {
+  return elementFailure(invalid(ctx, "'me' requires a user actor"));
+}
+
+/** An element-level refusal: the same `invalid` error, marked at the place it is thrown. */
+function ambiguousOrInactive(
+  ctx: Pick<LookupContext, 'path'>,
+  message: string,
+  candidates?: ErrorCandidate[],
+): SurfaceError {
+  return elementFailure(invalid(ctx, message, candidates));
+}
+
 /** The errors `refNotFound` made: the only failures a lenient reference may turn into "absent". */
 const LOOKUP_MISSES = new WeakSet<Error>();
+
+/**
+ * The failures that are about one reference and may become an element's skip or error (PLAN-022
+ * S4): a miss, an ambiguous name, a deactivated user, `'me'` without a user. **Marked where they
+ * are thrown**, never by shape or in the shared `invalid()`, so a bug that happens to be an
+ * `INVALID_INPUT` still fails the whole call.
+ */
+const ELEMENT_FAILURES = new WeakSet<Error>();
+
+function elementFailure(error: SurfaceError): SurfaceError {
+  ELEMENT_FAILURES.add(error);
+  return error;
+}
+
+export function isElementFailure(error: unknown): error is SurfaceError {
+  return error instanceof SurfaceError && ELEMENT_FAILURES.has(error);
+}
 
 /**
  * Whether `error` is a lookup that found nothing (`refNotFound`), as opposed to bad input, an
@@ -189,6 +224,7 @@ export function refNotFound(
   })();
   const error = new SurfaceError('NOT_FOUND', message, { issues: [{ path, message }] });
   LOOKUP_MISSES.add(error);
+  ELEMENT_FAILURES.add(error);
   return error;
 }
 
@@ -262,7 +298,7 @@ async function lookupTeam(value: string, ctx: LookupContext): Promise<TeamRow> {
 // ---------------------------------------------------------------------------------------------
 // Users
 
-interface UserRow extends RefEntity {
+export interface UserRow extends RefEntity {
   email: string;
   name: string;
   displayName: string;
@@ -278,7 +314,7 @@ async function lookupUser(value: string, ctx: LookupContext): Promise<UserRow> {
 
   if (ref?.by === 'me' && ctx.actor.userId === undefined) {
     // SPEC-003 E1
-    throw invalid(ctx, "'me' requires a user actor");
+    throw meRequiresUser(ctx);
   }
   const id = ref?.by === 'id' ? ref.id : ref?.by === 'me' ? ctx.actor.userId : undefined;
   if (id !== undefined) {
@@ -305,19 +341,31 @@ async function lookupUser(value: string, ctx: LookupContext): Promise<UserRow> {
     ));
   }
 
+  return pickUser(rows, value, ctx);
+}
+
+/**
+ * The user a lookup's rows name, or the refusal. Shared by the single lookup and the grouped one
+ * (`elements.ts`), so both choose and word errors the same way (PLAN-022 S4).
+ */
+export function pickUser(
+  rows: readonly UserRow[],
+  value: string,
+  ctx: Pick<LookupContext, 'path' | 'allowInactive'>,
+): UserRow {
   const picked = pickByName(rows, (row) => row.displayName === value.trim());
   if (picked === undefined) {
     throw refNotFound('UserRef', value, ctx.path);
   }
   if (isAmbiguous(picked)) {
-    throw invalid(
+    throw ambiguousOrInactive(
       ctx,
       `${picked.ambiguous.length} users match "${value}". Use the email or the user id instead.`,
       candidates(picked.ambiguous, (u) => `${u.displayName} (${u.email})`),
     );
   }
   if (!picked.active && !ctx.allowInactive) {
-    throw invalid(
+    throw ambiguousOrInactive(
       ctx,
       `${picked.displayName} is deactivated. Choose an active user, or reactivate them first.`,
     );
@@ -328,7 +376,7 @@ async function lookupUser(value: string, ctx: LookupContext): Promise<UserRow> {
 // ---------------------------------------------------------------------------------------------
 // Workflow statuses (scoped to a team)
 
-interface StatusRow extends RefEntity {
+export interface StatusRow extends RefEntity {
   teamId: string;
   name: string;
   category: string;
@@ -428,7 +476,6 @@ async function lookupFile(value: string, ctx: LookupContext): Promise<RefEntity>
 async function lookupStatus(value: string, ctx: LookupContext): Promise<StatusRow> {
   const team = ctx.scopeTeam;
   if (!team) throw invalid(ctx, `Status "${value}" needs a team. Set the team as well.`);
-  const teamKey = String(team.key);
   const ref = parseNamedRef(value);
   const groups = groupsFilter(ctx.actor);
   let rows: StatusRow[] = [];
@@ -450,12 +497,23 @@ async function lookupStatus(value: string, ctx: LookupContext): Promise<StatusRo
     ));
   }
 
+  return pickStatus(rows, value, team, ctx);
+}
+
+/** The status a lookup's rows name, or the refusal; shared with the grouped lookup. */
+export function pickStatus(
+  rows: readonly StatusRow[],
+  value: string,
+  team: RefEntity,
+  ctx: Pick<LookupContext, 'path'>,
+): StatusRow {
+  const teamKey = String(team.key);
   const picked = pickByName(rows, (row) => row.name === value.trim());
   if (picked === undefined) {
     throw refNotFound('StatusRef', value, ctx.path, team);
   }
   if (isAmbiguous(picked)) {
-    throw invalid(
+    throw ambiguousOrInactive(
       ctx,
       `${picked.ambiguous.length} statuses in ${teamKey} match "${value}". Use the exact name or the status id.`,
       candidates(picked.ambiguous, (s) => s.name),
@@ -467,7 +525,7 @@ async function lookupStatus(value: string, ctx: LookupContext): Promise<StatusRo
 // ---------------------------------------------------------------------------------------------
 // Issues (PLAN-011 S3)
 
-interface IssueRow extends RefEntity {
+export interface IssueRow extends RefEntity {
   teamId: string;
   teamKey: string;
   number: number;
@@ -484,7 +542,7 @@ interface IssueRow extends RefEntity {
 /** `issues.number` is a Postgres `integer`. */
 const MAX_ISSUE_NUMBER = 2_147_483_647;
 
-function isIssueNumberInRange(n: number): boolean {
+export function isIssueNumberInRange(n: number): boolean {
   return Number.isSafeInteger(n) && n <= MAX_ISSUE_NUMBER;
 }
 
@@ -724,7 +782,7 @@ function viewScopeLabel(view: ViewRefRow): string {
 // ---------------------------------------------------------------------------------------------
 // Labels (team labels first, then workspace labels)
 
-interface LabelRow extends RefEntity {
+export interface LabelRow extends RefEntity {
   teamId: string | null;
   parentId: string | null;
   groupName: string | null;
@@ -765,7 +823,20 @@ async function lookupLabel(value: string, ctx: LookupContext): Promise<LabelRow>
     ));
   }
 
-  // SPEC-003 §4: the team's labels win over workspace labels with the same name.
+  return pickLabel(rows, ref, value, team, ctx);
+}
+
+/**
+ * The label a lookup's rows name, or the refusal. The team's labels win over workspace labels with
+ * the same name (SPEC-003 §4). Shared with the grouped lookup.
+ */
+export function pickLabel(
+  rows: readonly LabelRow[],
+  ref: ReturnType<typeof parseLabelRef>,
+  value: string,
+  team: RefEntity | undefined,
+  ctx: Pick<LookupContext, 'path'>,
+): LabelRow {
   const teamRows = ref?.by === 'id' ? [] : rows.filter((row) => row.teamId !== null);
   const pool = teamRows.length > 0 ? teamRows : rows;
 
@@ -778,7 +849,7 @@ async function lookupLabel(value: string, ctx: LookupContext): Promise<LabelRow>
       l.groupName ? `${l.groupName}/${l.name}` : l.name,
     );
     // E9: "2 labels named 'Small': Size/Small, Scope/Small. Use Group/Label or the label id."
-    throw invalid(
+    throw ambiguousOrInactive(
       ctx,
       `${picked.ambiguous.length} labels named '${picked.ambiguous[0]?.name ?? value}': ${names
         .map((c) => c.label)

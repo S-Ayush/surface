@@ -23,8 +23,26 @@ const OPTIONALLY_SCOPED: ReadonlySet<RefType> = new Set(['LabelRef']);
 /** What a scope field may be: a team, or an issue whose team is the scope (PLAN-011 S4). */
 const SCOPE_TYPES: ReadonlySet<RefType> = new Set(['TeamRef', 'IssueRef']);
 
+/** The reference types an element may hold: the ones `elements.ts` resolves in groups. */
+export const ELEMENT_REF_TYPES: ReadonlySet<RefType> = new Set([
+  'IssueRef',
+  'StatusRef',
+  'LabelRef',
+  'UserRef',
+]);
+
+/**
+ * Where a reference sits inside the elements of an array (PLAN-022 S4). `group` is the array's
+ * path (`['updates']`), `rel` the path inside one element (`['status']`; `[]` when the items of the
+ * array are the references themselves, `issues: IssueRef[]`).
+ */
+export interface ElementPlace {
+  readonly group: readonly string[];
+  readonly rel: readonly string[];
+}
+
 export interface RefLocation {
-  /** Field path in the parsed input, like `['owner', 'team']`. */
+  /** Field path in the parsed input, like `['owner', 'team']`; `'*'` stands for an array element. */
   readonly path: readonly string[];
   /** Dot-joined path; the key in `ResolvedRefs`. */
   readonly key: string;
@@ -41,6 +59,11 @@ export interface RefLocation {
   readonly allowDetached: boolean;
   /** Set only for a lenient reference (`x-surface-ref-mode`, SPEC-003 §4). Absent: unresolved fails. */
   readonly mode?: RefMode;
+  /**
+   * Set for a reference inside the elements of an array. These are resolved per element by
+   * `elements.ts`, never by `resolveRefs`, and are never in `ctx.refs`.
+   */
+  readonly element?: ElementPlace;
 }
 
 /** A definition bug, found the first time the operation runs (and in its tests). */
@@ -68,6 +91,7 @@ interface Found {
   allowInactive: boolean;
   allowDetached: boolean;
   mode?: RefMode;
+  element?: { group: string[]; rel: string[] };
 }
 
 export function buildPlan(opName: string, root: JsonSchema): readonly RefLocation[] {
@@ -87,10 +111,13 @@ export function buildPlan(opName: string, root: JsonSchema): readonly RefLocatio
       allowInactive: f.allowInactive,
       allowDetached: f.allowDetached,
       ...(f.mode !== undefined ? { mode: f.mode } : {}),
+      ...(f.element !== undefined ? { element: f.element } : {}),
     };
     if (!f.scopeField) return base;
 
-    const scope = byKey.get(f.scopeField);
+    // Inside an element the scope is a sibling of the same element (`issue` -> `updates.*.issue`).
+    const scopeKey = f.element ? [...f.element.group, '*', f.scopeField].join('.') : f.scopeField;
+    const scope = byKey.get(scopeKey);
     if (!scope) {
       if (OPTIONALLY_SCOPED.has(f.type)) return base;
       throw new RefPlanError(
@@ -103,19 +130,26 @@ export function buildPlan(opName: string, root: JsonSchema): readonly RefLocatio
         `${opName}: ${key} is scoped to "${f.scopeField}", which must be a single TeamRef or IssueRef.`,
       );
     }
-    return { ...base, scope: f.scopeField, scopeType: scope.type };
+    if (f.element && scope.element?.group.join('.') !== f.element.group.join('.')) {
+      throw new RefPlanError(
+        `${opName}: ${key} is scoped to "${f.scopeField}", which must be a reference of the same element.`,
+      );
+    }
+    return { ...base, scope: scopeKey, scopeType: scope.type };
   });
 
   // A lenient reference that another reference resolves within would leave that one unscoped
-  // (it would widen to workspace labels or fail differently), so no reference may take one as scope.
+  // (it would widen to workspace labels or fail differently), so no reference may take one as
+  // scope. The one exception is an element's own `eachOrSkip` issue: that is what scopes it.
   for (const location of locations) {
     const scope = location.scope === undefined ? undefined : byKey.get(location.scope);
-    if (scope?.mode !== undefined) {
+    if (scope?.mode !== undefined && !(location.element && scope.mode === 'eachOrSkip')) {
       throw new RefPlanError(
         `${opName}: ${location.key} is scoped to "${location.scope}", which is ${scope.mode}. A lenient reference can't be a scope.`,
       );
     }
   }
+  assertElementGroups(opName, locations);
 
   // Scopes are unscoped TeamRefs, so one pass ordering unscoped first is a valid topological order.
   return [...locations.filter((l) => !l.scope), ...locations.filter((l) => l.scope)];
@@ -127,6 +161,7 @@ function collect(
   out: Found[],
   consumed: Set<JsonSchema>,
   opName: string,
+  element?: { group: string[]; rel: string[] },
 ): void {
   const properties = node.type === 'object' ? node.properties : undefined;
   if (!properties) return;
@@ -134,10 +169,11 @@ function collect(
   for (const [field, child] of Object.entries(properties)) {
     if (!isSchema(child)) continue;
     const here = [...path, field];
+    const place = element ? { group: element.group, rel: [...element.rel, field] } : undefined;
     const refNode = refNodeOf(child);
     if (refNode) {
       consume(child, consumed);
-      out.push(found(refNode, here, false));
+      out.push(found(refNode, here, false, place));
       continue;
     }
     const inner = nonNull(child);
@@ -145,13 +181,21 @@ function collect(
       const itemRef = refNodeOf(inner.items);
       if (itemRef) {
         consume(inner.items, consumed);
-        out.push(found(itemRef, here, true));
+        // The items of a top-level array marked eachOrSkip are the elements (`issues: IssueRef[]`).
+        const own = !element && itemRef[SURFACE_REF_MODE_KEY] === 'eachOrSkip';
+        out.push(found(itemRef, here, true, own ? { group: here, rel: [] } : place));
+        continue;
       }
-      // Refs inside arrays of objects are left unconsumed, so assertAllConsumed reports them.
+      const item = nonNull(inner.items);
+      if (!element && item.type === 'object' && item.properties) {
+        // An array of objects: its references are per element (PLAN-022 S4); `'*'` is the element.
+        collect(item, [...here, '*'], out, consumed, opName, { group: here, rel: [] });
+      }
+      // Refs inside other arrays of objects are left unconsumed, so assertAllConsumed reports them.
       continue;
     }
     if (inner.type === 'object') {
-      collect(inner, here, out, consumed, opName);
+      collect(inner, here, out, consumed, opName, place);
       continue;
     }
     // A union with a reference in one of its branches (`scope: 'workspace' | {team: TeamRef}`,
@@ -167,7 +211,7 @@ function collect(
       assertProvablySafeUnion(branches, here, opName);
       const objects = branches.filter(isSchema).filter((b) => b.type === 'object');
       assertNoSharedReference(objects, here, opName);
-      for (const branch of objects) collect(branch, here, out, consumed, opName);
+      for (const branch of objects) collect(branch, here, out, consumed, opName, place);
     }
   }
 }
@@ -286,7 +330,12 @@ function consume(node: unknown, consumed: Set<JsonSchema>): void {
   }
 }
 
-function found(node: JsonSchema, path: string[], many: boolean): Found {
+function found(
+  node: JsonSchema,
+  path: string[],
+  many: boolean,
+  element?: { group: string[]; rel: string[] },
+): Found {
   const type = node[SURFACE_REF_KEY];
   if (!isRefType(type)) throw new RefPlanError(`Unknown reference type ${String(type)}`);
   const declared = node[SURFACE_REF_SCOPE_KEY];
@@ -294,13 +343,14 @@ function found(node: JsonSchema, path: string[], many: boolean): Found {
     typeof declared === 'string' && (TEAM_SCOPED.has(type) || OPTIONALLY_SCOPED.has(type))
       ? declared
       : undefined;
-  const mode = modeOf(node, path, many, declared !== undefined);
+  const mode = modeOf(node, path, many, declared !== undefined, type, element);
   return {
     path,
     type,
     many,
     scopeField,
     ...(mode !== undefined ? { mode } : {}),
+    ...(element !== undefined ? { element } : {}),
     allowInactive: node[SURFACE_REF_ALLOW_INACTIVE_KEY] === true,
     allowDetached: node[SURFACE_REF_ALLOW_DETACHED_KEY] === true,
   };
@@ -308,26 +358,102 @@ function found(node: JsonSchema, path: string[], many: boolean): Found {
 
 /**
  * The lenient mode of a reference, or `undefined`. Anything the resolver doesn't handle is a plan
- * error, so a new form (PLAN-022 S4) can't be declared before it is handled: an unknown value, a
- * list, or a scoped reference (the or-absent form is for single, unscoped references).
+ * error, so a new form can't be declared before it is handled: an unknown value, a list, a scoped
+ * reference where the form is for single unscoped ones, and every reference inside the elements
+ * of an array that has no mode at all (PLAN-022 S4).
  */
 function modeOf(
   node: JsonSchema,
   path: readonly string[],
   many: boolean,
   scoped: boolean,
+  type: RefType,
+  element: { group: readonly string[]; rel: readonly string[] } | undefined,
 ): RefMode | undefined {
   const mode = node[SURFACE_REF_MODE_KEY];
-  if (mode === undefined) return undefined;
   const where = path.join('.');
-  if (!isRefMode(mode)) {
+  if (mode !== undefined && !isRefMode(mode)) {
     throw new RefPlanError(
       `${where}: unknown reference mode ${JSON.stringify(mode)}. The resolver handles only the modes in REF_MODES.`,
     );
   }
+  if (element !== undefined) {
+    // Every reference of an element is checked per element, so each says what a failure does.
+    if (mode === undefined) {
+      throw new RefPlanError(
+        `${where}: a reference inside an array of objects needs eachOrSkip, elementFail or orAbsent.`,
+      );
+    }
+    if (!ELEMENT_REF_TYPES.has(type)) {
+      throw new RefPlanError(
+        `${where}: a ${type} inside an array of objects is not supported. The element resolver handles ${[...ELEMENT_REF_TYPES].join(', ')}.`,
+      );
+    }
+    if (mode === 'eachOrSkip') {
+      const items = many && element.rel.length === 0;
+      if (type !== 'IssueRef' || scoped || (many && !items)) {
+        throw new RefPlanError(
+          `${where}: eachOrSkip is for the unscoped IssueRef that scopes the element, or the items of an array of IssueRef.`,
+        );
+      }
+    } else if (mode === 'orAbsent') {
+      if (type !== 'IssueRef' || many || scoped) {
+        throw new RefPlanError(`${where}: orAbsent is for a single, unscoped IssueRef.`);
+      }
+    } else if (type === 'IssueRef') {
+      throw new RefPlanError(`${where}: an IssueRef in an element is eachOrSkip or orAbsent.`);
+    }
+    return mode;
+  }
+  if (mode === undefined) return undefined;
+  if (mode === 'elementFail') {
+    throw new RefPlanError(`${where}: elementFail is for a reference inside an array of objects.`);
+  }
+  if (mode === 'eachOrSkip') {
+    // The items of a top-level `IssueRef[]` are the elements; nothing else is skippable.
+    if (!many || type !== 'IssueRef' || scoped) {
+      throw new RefPlanError(
+        `${where}: eachOrSkip is for the items of an array of IssueRef, or the issue of an element.`,
+      );
+    }
+    return mode;
+  }
   if (many) throw new RefPlanError(`${where}: ${mode} is for a single reference, not a list.`);
   if (scoped) throw new RefPlanError(`${where}: ${mode} is not supported on a scoped reference.`);
   return mode;
+}
+
+/**
+ * Every element group has exactly one `eachOrSkip` reference (the element's issue, or the items
+ * themselves), and a status takes that issue as its scope. A group whose references couldn't be
+ * told apart per element would resolve against the wrong team, so the plan refuses it.
+ */
+function assertElementGroups(opName: string, locations: readonly RefLocation[]): void {
+  const groups = new Map<string, RefLocation[]>();
+  for (const location of locations) {
+    if (location.element === undefined) continue;
+    const key = location.element.group.join('.');
+    groups.set(key, [...(groups.get(key) ?? []), location]);
+  }
+  for (const [group, members] of groups) {
+    const scopes = members.filter((m) => m.mode === 'eachOrSkip');
+    const [scope] = scopes;
+    if (scope === undefined || scopes.length !== 1) {
+      throw new RefPlanError(
+        `${opName}: the elements of ${group} need exactly one eachOrSkip issue, found ${scopes.length}.`,
+      );
+    }
+    for (const member of members) {
+      if (member.type === 'StatusRef' && member.scope === undefined) {
+        throw new RefPlanError(
+          `${opName}: ${member.key} needs the element's issue as its scope: scopedTo(StatusRef, 'issue').`,
+        );
+      }
+      if (member.scope !== undefined && member.scope !== scope.key) {
+        throw new RefPlanError(`${opName}: ${member.key} must be scoped to ${scope.key}.`);
+      }
+    }
+  }
 }
 
 /** The node carrying the ref annotation: the field itself, or its non-null branch. */
