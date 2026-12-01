@@ -120,7 +120,8 @@ describe('redactUrl', () => {
     ['/invite/TOK/..%2fx', `/invite/${REDACTED}`],
     ['/x/../invite/./TOK/../y', `/invite/${REDACTED}`],
     ['/invite/T1/invite/T2', `/invite/${REDACTED}/invite/${REDACTED}`],
-    ['/invite/T1/../invite/T2', `/invite/${REDACTED}`],
+    // This resolves to `/invite/invite/T2`, where a segment after `invite` is itself still shown.
+    ['/invite/T1/../invite/T2', `/${REDACTED}`],
     ['/invite/T1/x/../invite/T2/..', `/invite/${REDACTED}/invite`],
     // %5C and %5c are backslashes, so slashes; %252e is one decode short of a dot.
     ['/invite%5CTOK', `/invite/${REDACTED}`],
