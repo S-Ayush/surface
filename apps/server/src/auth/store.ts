@@ -6,6 +6,7 @@
 import type { Membership, Role } from '@surface/domain';
 import type pg from 'pg';
 import { z } from 'zod';
+import type { WithTransaction } from '../executor/transaction.js';
 import { createSession, SESSION_TTL_MS, type CreatedSession, type NewSession } from './session.js';
 
 export interface Credentials {
@@ -25,10 +26,32 @@ export interface SessionRecord {
   readonly lastUsedAt: Date;
 }
 
+/** What a password sign-in verified, outside any lock: who, by which email, against which hash. */
+export interface VerifiedPassword {
+  readonly userId: string;
+  /** The (normalised) email the sign-in used. */
+  readonly email: string;
+  /** The exact stored string that argon2 accepted the password against. */
+  readonly passwordHash: string;
+}
+
 export interface AuthStore {
   /** The password hash of an active user with this (lowercase) email. */
   credentials(email: string): Promise<Credentials | undefined>;
+  /** Inserts a session and checks nothing. Sign-in must use `createVerifiedSession`. */
   createSession(session: NewSession): Promise<CreatedSession>;
+  /**
+   * The session of a password sign-in, created only if nothing changed since `verified` was
+   * checked (SPEC-001 E15): one transaction that locks the user's row and the password row, checks
+   * both again, inserts the session and ends `replaces` (the browser's previous session, Q11).
+   * `undefined`, with nothing written, when the user is gone or inactive, has another email, or
+   * the stored hash is not `verified.passwordHash`. Never runs argon2.
+   */
+  createVerifiedSession(
+    session: NewSession,
+    verified: VerifiedPassword,
+    replaces?: string,
+  ): Promise<CreatedSession | undefined>;
   /** The session with this token hash, unless it expired or its user was deactivated. */
   session(tokenHash: string, now: Date): Promise<SessionRecord | undefined>;
   /** Sliding expiry: the session lasts 30 days from now. */
@@ -60,7 +83,10 @@ const SELECT_SESSION = `
     FROM sessions s JOIN users u ON u.id = s.user_id
    WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.active`;
 
-export function pgAuthStore(pool: Pick<pg.Pool, 'query'>): AuthStore {
+export function pgAuthStore(
+  pool: Pick<pg.Pool, 'query'>,
+  withTransaction?: WithTransaction,
+): AuthStore {
   return {
     async credentials(email) {
       const { rows } = await pool.query<{ user_id: string; password_hash: string }>(
@@ -74,6 +100,15 @@ export function pgAuthStore(pool: Pick<pg.Pool, 'query'>): AuthStore {
     },
 
     createSession: (session) => createSession(pool, session),
+
+    createVerifiedSession(session, verified, replaces) {
+      // Optional only so tests can build a store to read with. Never falls back to an unlocked insert.
+      if (withTransaction === undefined) {
+        return Promise.reject(new Error('pgAuthStore needs a transaction runner to sign in.'));
+      }
+      // Rerun whole on a deadlock or serialization failure: locks, checks and a new token each time.
+      return withTransaction((client) => signInInTransaction(client, session, verified, replaces));
+    },
 
     async session(tokenHash, now) {
       const { rows } = await pool.query(SELECT_SESSION, [tokenHash, now]);
@@ -134,4 +169,42 @@ export async function deleteUserSessions(
     [userId, only, except],
   );
   return rows.map((row) => row.id);
+}
+
+/**
+ * Steps 1-4 of SPEC-001 E15 on the caller's transaction (`READ COMMITTED`), in SPEC-060 §4.6's
+ * order: user row, password row, sessions. Every statement is parameterised and selects named
+ * columns, so no hash or token is ever in SQL text; the hash is only compared, never logged.
+ */
+async function signInInTransaction(
+  client: Pick<pg.PoolClient, 'query'>,
+  session: NewSession,
+  verified: VerifiedPassword,
+  replaces: string | undefined,
+): Promise<CreatedSession | undefined> {
+  // 1. Waits for any writer of the user's row (deactivation, role, profile, issueLink, a reset).
+  const locked = await client.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [
+    verified.userId,
+  ]);
+  if (locked.rows.length === 0) return undefined;
+  // 2. A new statement, so it takes a new snapshot after step 1's wait. FOR SHARE is the weakest
+  // row lock that conflicts with a reset's `INSERT … ON CONFLICT DO UPDATE` (FOR NO KEY UPDATE) and
+  // with `user.changePassword`'s `FOR UPDATE` and `UPDATE`; FOR KEY SHARE would not. After a wait
+  // it returns the newest committed row. Two sign-ins share it, and step 1 already serialises them.
+  const stored = await client.query<{ password_hash: string }>(
+    'SELECT password_hash FROM user_credentials WHERE user_id = $1 FOR SHARE',
+    [verified.userId],
+  );
+  // 3. Fresh reads under both locks.
+  const user = await client.query<{ email: string; active: boolean }>(
+    'SELECT email, active FROM users WHERE id = $1',
+    [verified.userId],
+  );
+  const row = user.rows[0];
+  if (row === undefined || !row.active || row.email !== verified.email) return undefined;
+  if (stored.rows[0]?.password_hash !== verified.passwordHash) return undefined;
+  // 4. The insert, then the swap of Q11, so both commit or neither does.
+  const created = await createSession(client, session);
+  if (replaces !== undefined) await client.query('DELETE FROM sessions WHERE id = $1', [replaces]);
+  return created;
 }

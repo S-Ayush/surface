@@ -118,6 +118,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   // Sliding expiry: the database moved `expires_at`; the browser's cookies must move too, or it
   // drops them 30 days after sign-in however active the user is (S3 review M1).
   app.addHook('onSend', async (request, reply, payload) => {
+    // Never on sign-in, whatever the status (SPEC-001 E15): a success sets its own cookies, and a
+    // refusal after the locks must look like a wrong password, which never looks the session up,
+    // so it must not send the old cookies again. Matched on the registered route, not the raw URL,
+    // which may carry a query string.
+    if (request.routeOptions.url === LOGIN_PATH) return payload;
     const extended = deps.auth.extended(request);
     if (extended === undefined) return payload;
     const set = [reply.getHeader('set-cookie') ?? []].flat().map(String);
@@ -135,6 +140,27 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     }
     return payload;
   });
+
+  // One response for a wrong password and for a sign-in refused after the locks: the reserved
+  // attempt stays, as the failure. E15 lists what can still differ, such as timing.
+  const failedLogin = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    userId: string | undefined,
+  ) => {
+    audit(
+      request.log,
+      'auth.login_failed',
+      {
+        method: 'password',
+        reason: 'incorrect',
+        ...(userId === undefined ? {} : { userId }),
+        ip: request.ip,
+      },
+      'sign-in failed',
+    );
+    return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', INCORRECT));
+  };
 
   app.post(LOGIN_PATH, async (request, reply) => {
     if (!deps.lifecycle.everReady) return unavailable(request, reply);
@@ -185,31 +211,37 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       body.data.password,
     );
     if (credentials === undefined || !matches) {
-      // The reserved attempt stays, as the failure.
-      audit(
-        request.log,
-        'auth.login_failed',
-        {
-          method: 'password',
-          reason: 'incorrect',
-          ...(credentials ? { userId: credentials.userId } : {}),
-          ip: request.ip,
-        },
-        'sign-in failed',
-      );
-      return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', INCORRECT));
+      return failedLogin(request, reply, credentials?.userId);
     }
 
-    await deps.attempts.succeeded(reservation.attempt, accountKey(email));
-    // The session this browser had ends: it would otherwise linger in the sessions list (§3.5),
-    // and its sockets would go on as whoever signed in before.
+    // Resolved before the transaction: it may touch the session on a pool connection, and no lock
+    // may be held while waiting for one.
     const previous = await deps.auth.session(request);
+    // Locks the user and password rows and checks them again; the password was verified without
+    // any lock, so a reset or change may have committed since (SPEC-001 E15).
+    const session = await deps.store.createVerifiedSession(
+      {
+        userId: credentials.userId,
+        userAgent: request.headers['user-agent'],
+        ip: request.ip,
+        now: at,
+      },
+      { userId: credentials.userId, email, passwordHash: credentials.passwordHash },
+      previous?.id,
+    );
+    if (session === undefined) return failedLogin(request, reply, credentials.userId);
+    // Committed: only now do the side effects run. A failure to clear the attempts must not fail a
+    // sign-in that already exists; they then stay as failures, which only errs towards the lockout.
+    try {
+      await deps.attempts.succeeded(reservation.attempt, accountKey(email));
+    } catch (error) {
+      request.log.error({ err: error }, 'could not clear the sign-in attempts');
+    }
     if (previous !== undefined) {
-      await deps.store.deleteSession(previous.id);
-      // Its sockets close once this response is on its way (Q11). The browser's other tabs
-      // recheck `GET /auth/session` on `4001`; before then they would still send the old cookie.
-      // 'close' fires whether the response finished or the connection dropped; if it dropped
-      // already (during the password check), it fired before we could listen, so close now.
+      // Its row went in the transaction; its sockets close once this response is on its way (Q11).
+      // The browser's other tabs recheck `GET /auth/session` on `4001`; before then they would
+      // still send the old cookie. 'close' fires whether the response finished or the connection
+      // dropped; if it dropped already (during the password check), close now.
       const closeSessions = deps.closeSessions;
       if (closeSessions) {
         const close = () => {
@@ -224,12 +256,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         else reply.raw.once('close', close);
       }
     }
-    const session = await deps.store.createSession({
-      userId: credentials.userId,
-      userAgent: request.headers['user-agent'],
-      ip: request.ip,
-      now: at,
-    });
     audit(
       request.log,
       'auth.login',

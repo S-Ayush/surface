@@ -105,7 +105,8 @@ export async function startServer(
   if (unhandled.length > 0) {
     throw new StartupError(`No handler is registered for: ${unhandled.join(', ')}.`);
   }
-  const authStore = pgAuthStore(pool);
+  const withTransaction = transactionRunner(pool);
+  const authStore = pgAuthStore(pool, withTransaction);
   const sessions = new SessionAuth(authStore, { log: logger });
   const resolveActor = options.resolveActor ?? sessions.resolveActor;
   const sync = serverSyncRegistry(options);
@@ -176,7 +177,7 @@ export async function startServer(
       attempts,
       closeSessions,
       email,
-      withTransaction: transactionRunner(pool),
+      withTransaction,
     },
     ops: {
       registry,

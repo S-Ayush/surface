@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Membership } from '@surface/domain';
 import { LOCKOUT, longestLock, type AttemptStore, type Reservation } from '../src/auth/attempts.js';
 import { SESSION_TTL_MS, type NewSession } from '../src/auth/session.js';
-import type { AuthStore, SessionRecord } from '../src/auth/store.js';
+import type { AuthStore, SessionRecord, VerifiedPassword } from '../src/auth/store.js';
 
 export const WORKSPACE = 'ws-00000-0000-0000-000000000001';
 
@@ -42,6 +42,37 @@ export class FakeAuthStore implements AuthStore {
     });
     return Promise.resolve({ id, token, expiresAt });
   };
+
+  /**
+   * Stands for the locked transaction: refuses unless the user is still stored under the email
+   * with exactly the verified hash, else inserts and ends `replaces`, together. It can't show that
+   * real locks block each other; `auth-store.test.ts` checks the SQL, Postgres tests the locking.
+   */
+  createVerifiedSession = async (
+    session: NewSession,
+    verified: VerifiedPassword,
+    replaces?: string,
+  ) => {
+    this.verifiedCalls.push({ verified, replaces });
+    const stored = this.users.get(verified.email);
+    if (
+      stored === undefined ||
+      stored.userId !== verified.userId ||
+      stored.passwordHash !== verified.passwordHash
+    ) {
+      return undefined;
+    }
+    if (this.failNextCreate) {
+      this.failNextCreate = false;
+      throw new Error('insert failed');
+    }
+    const created = await this.createSession(session);
+    if (replaces !== undefined) await this.deleteSession(replaces);
+    return created;
+  };
+  readonly verifiedCalls: { verified: VerifiedPassword; replaces: string | undefined }[] = [];
+  /** Makes the next verified create fail after its checks, as a failed insert or commit would. */
+  failNextCreate = false;
 
   session = (tokenHash: string, now: Date): Promise<SessionRecord | undefined> => {
     const s = this.sessions.get(tokenHash);
