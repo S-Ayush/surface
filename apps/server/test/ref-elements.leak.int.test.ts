@@ -166,7 +166,10 @@ describe('element references on real SQL', () => {
           expect(queries).toBeLessThanOrEqual(9);
           const client = await h.pool.connect();
           try {
-            let expected: string = 'ok';
+            // The same exact comparison as the unit property: plan order (issue, status,
+            // assignee), whole rows on success, and code, message and path on failure.
+            const rows: Record<string, unknown> = {};
+            let expected: { code: string; message: string; path: unknown } | undefined;
             try {
               const scope = await lookup('IssueRef', issue, {
                 db: client,
@@ -174,25 +177,40 @@ describe('element references on real SQL', () => {
                 path: ['issue'],
                 allowInactive: false,
               });
+              rows['issue'] = scope;
               const team = { id: scope['teamId'] as string, key: scope['teamKey'] as string };
-              await lookup('UserRef', assignee, {
-                db: client,
-                actor: viewer,
-                path: ['assignee'],
-                allowInactive: false,
-              });
-              await lookup('StatusRef', status, {
+              rows['status'] = await lookup('StatusRef', status, {
                 db: client,
                 actor: viewer,
                 path: ['status'],
                 scopeTeam: team,
                 allowInactive: false,
               });
+              rows['assignee'] = await lookup('UserRef', assignee, {
+                db: client,
+                actor: viewer,
+                path: ['assignee'],
+                allowInactive: false,
+              });
             } catch (error) {
-              expected = (error as Error).message;
+              const e = error as {
+                code: string;
+                message: string;
+                details?: { issues?: { path: unknown }[] };
+              };
+              expected = { code: e.code, message: e.message, path: e.details?.issues?.[0]?.path };
             }
             const got = list[0];
-            expect(got === undefined || got.ok ? 'ok' : got.error.message).toBe(expected);
+            if (expected === undefined) {
+              expect(got?.ok).toBe(true);
+              expect(got?.ok ? got.refs : undefined).toEqual(rows);
+            } else {
+              expect(got?.ok === false ? got.error : undefined).toMatchObject({
+                code: expected.code,
+                message: expected.message,
+                path: expected.path ?? [],
+              });
+            }
           } finally {
             client.release();
           }
