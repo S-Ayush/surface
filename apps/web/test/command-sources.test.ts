@@ -1,4 +1,4 @@
-import { parsePrefillParams, userActor } from '@surface/domain';
+import { parsePrefillParams, userActor, type DocNodeJSON } from '@surface/domain';
 import { createRegistry, defineOperation, type OperationUi } from '@surface/operations';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -19,7 +19,7 @@ import {
   copyDescription,
   CREATE_URL_DESCRIPTION_NOT_LOADED,
   loadedDescriptionMarkdown,
-  pageDescription,
+  pageDescriptionReader,
   planCreateUrlCopy,
   prefillStore,
 } from '../src/features/issues/prefill.js';
@@ -437,29 +437,47 @@ describe('Copy pre-filled create issue URL', () => {
         rows: description === undefined ? {} : { IssueContent: [row(description) as never] },
       });
       const nothing = content('loading', EMPTY, false);
+      const reader = (
+        answered: Parameters<typeof pageDescriptionReader>[0],
+        state: string,
+        d?: unknown,
+      ) => pageDescriptionReader(answered, server(state, d));
 
       it('has nothing before the server answers, or when the read failed', () => {
         for (const state of ['loading', 'offline', 'failed']) {
-          expect(pageDescription(undefined, server(state, doc('x')))).toBeUndefined();
+          expect(reader(undefined, state, doc('x'))()).toBeUndefined();
         }
-        expect(pageDescription(undefined, undefined)).toBeUndefined();
+        expect(pageDescriptionReader(undefined, undefined)()).toBeUndefined();
         expect(copyDescription(nothing, ISSUE, undefined, ORIGIN)).toBeUndefined();
+        expect(
+          copyDescription(nothing, ISSUE, reader(undefined, 'failed'), ORIGIN),
+        ).toBeUndefined();
       });
 
       it('an empty answer is loaded and empty, not missing', () => {
-        expect(pageDescription(undefined, server('ready'))).toBeNull();
-        expect(pageDescription(undefined, server('ready', EMPTY))).toEqual(EMPTY);
-        expect(copyDescription(nothing, ISSUE, null, ORIGIN)).toBeNull();
-        expect(copyDescription(nothing, ISSUE, EMPTY, ORIGIN)).toBe('');
+        expect(reader(undefined, 'ready')()).toBeNull();
+        expect(reader(undefined, 'ready', EMPTY)()).toEqual(EMPTY);
+        expect(copyDescription(nothing, ISSUE, reader(undefined, 'ready'), ORIGIN)).toBeNull();
+        expect(copyDescription(nothing, ISSUE, reader(EMPTY, 'loading'), ORIGIN)).toBe('');
       });
 
-      it('a description in the answer is copied, and an unreadable row is an error', () => {
-        expect(pageDescription(doc('Answered'), undefined)).toEqual(doc('Answered'));
-        expect(pageDescription(undefined, server('ready', doc('From rows')))).toEqual(
-          doc('From rows'),
+      it('a description in the answer is copied', () => {
+        expect(reader(doc('Answered'), 'loading')()).toEqual(doc('Answered'));
+        expect(reader(undefined, 'ready', doc('From rows'))()).toEqual(doc('From rows'));
+        expect(copyDescription(nothing, ISSUE, reader(doc('Answered'), 'loading'), ORIGIN)).toBe(
+          'Answered',
         );
-        expect(copyDescription(nothing, ISSUE, doc('Answered'), ORIGIN)).toBe('Answered');
-        expect(() => pageDescription(undefined, server('ready', 'garbage'))).toThrow();
+      });
+
+      it('the page answer wins when the replica says ready with no row for an issue it left', () => {
+        // `content.state` stays `ready` for a parent the replica no longer holds, with no rows.
+        const left = content('ready', EMPTY, false);
+        expect(read(left)).toBeNull();
+        expect(copyDescription(left, ISSUE, reader(doc('Seen on the page'), 'ready'), ORIGIN)).toBe(
+          'Seen on the page',
+        );
+        // With no page answer (a live page, a list row) the replica is what is read.
+        expect(copyDescription(left, ISSUE, undefined, ORIGIN)).toBeNull();
       });
 
       it('a live page that is not ready has no description, even when rows are held', () => {
@@ -469,6 +487,21 @@ describe('Copy pre-filled create issue URL', () => {
         expect(copyDescription(content('ready', doc('Held')), ISSUE, undefined, ORIGIN)).toBe(
           'Held',
         );
+      });
+
+      // A row that can't be read must not break the other commands: every command builds the
+      // subject (`when`, `editable`, the reasons), so building it parses nothing and can't throw.
+      // Only the copy command's own call reads the row, inside its `try`, and shows the error.
+      it('an unreadable row throws only when the copy command reads it, never when the subject is built', () => {
+        const bad = server('ready', 'not a document');
+        let built: () => DocNodeJSON | null | undefined = () => undefined;
+        expect(() => {
+          built = pageDescriptionReader(undefined, bad);
+        }).not.toThrow();
+        const subject = { id: ISSUE, title: 'T', description: null, pageDescription: built };
+        // What the other commands do with the subject: read plain fields, many times.
+        for (let i = 0; i < 3; i++) expect([subject.id, subject.title]).toEqual([ISSUE, 'T']);
+        expect(() => copyDescription(nothing, ISSUE, subject.pageDescription, ORIGIN)).toThrow();
       });
     });
 

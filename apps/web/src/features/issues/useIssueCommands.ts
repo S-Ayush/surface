@@ -37,12 +37,13 @@ export interface IssueSubject {
   /** For "Copy issue as Markdown": the page has it once PLAN-012 S4b mounts the description. */
   readonly description?: DocNodeJSON | null;
   /**
-   * For "Copy pre-filled create issue URL": what the page itself holds of the description, apart
-   * from the replica. Undefined: nothing loaded (a list row, or a read-only page without an answer);
-   * null: loaded and empty; else the document. A live page leaves it out: its content is read from
-   * the replica, and only when ready.
+   * For "Copy pre-filled create issue URL": a reader of what the page itself holds of the
+   * description, apart from the replica. It is called only when that command runs, inside its
+   * `try`, never while the subject is built (every command builds it, so it must not parse a row).
+   * It gives undefined for no answer yet, null for loaded and empty, else the document. A live page
+   * and a list row leave it out: their content is read from the replica, and only when ready.
    */
-  readonly pageDescription?: DocNodeJSON | null;
+  readonly pageDescription?: () => DocNodeJSON | null | undefined;
 }
 
 export interface IssueCommandOptions {

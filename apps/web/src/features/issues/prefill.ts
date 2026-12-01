@@ -76,7 +76,7 @@ function plainDoc(text: string): DocNodeJSON {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
 }
 
-/** `/files/<uuid>` anywhere in text, in any case: what a plain-text fallback must not keep. */
+/** `/files/<uuid>` at the end of a buffer, in any case: what `removeFileReferences` checks after each character. */
 const FILE_AT_END = /\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_REFERENCE_LENGTH = '/files/'.length + 36;
 
@@ -351,35 +351,43 @@ export interface PageContent {
 }
 
 /**
- * The description a **page** holds for the copy command, apart from the replica: `undefined` when
- * it has no answer yet (loading, offline or a failed read), `null` when the server answered and the
- * description is empty, else the document. The read-only page uses it; a live page holds none (the
- * replica is read, and only when ready). Throws when the answer's row can't be read.
+ * A reader for the description a **page** holds for the copy command, apart from the replica. It
+ * does nothing until called, and the copy command calls it inside its `try`: building the subject
+ * of every command (`when`, `editable`, the reasons) must never parse a row or throw. The reader
+ * gives `undefined` when the page has no answer yet (loading, offline or a failed read), `null`
+ * when the server answered and the description is empty, else the document; it throws when the
+ * answer's row can't be read. Only the read-only page has one; a live page reads the replica.
  */
-export function pageDescription(
+export function pageDescriptionReader(
   answered: DocNodeJSON | undefined,
   server: PageContent | undefined,
-): DocNodeJSON | null | undefined {
-  if (answered !== undefined) return answered;
-  if (server?.state !== 'ready') return undefined;
-  const rows = server.rows['IssueContent'];
-  if (rows === undefined || rows.length === 0) return null;
-  const doc = descriptionOf(rows)?.doc;
-  if (doc === undefined) throw new Error('The description row is unreadable.');
-  return doc;
+): () => DocNodeJSON | null | undefined {
+  return () => {
+    if (answered !== undefined) return answered;
+    if (server?.state !== 'ready') return undefined;
+    const rows = server.rows['IssueContent'];
+    if (rows === undefined || rows.length === 0) return null;
+    const doc = descriptionOf(rows)?.doc;
+    if (doc === undefined) throw new Error('The description row is unreadable.');
+    return doc;
+  };
 }
 
 /**
- * The description for "Copy pre-filled create issue URL": the replica's when its content is ready,
- * else the page's own answer; undefined when neither has it (not loaded), null when loaded and empty.
+ * The description for "Copy pre-filled create issue URL": undefined when it isn't loaded on this
+ * device, null when loaded and empty. A read-only page's own answer comes first: it is what the
+ * person sees, and the replica can say `ready` with no row for such an issue (it was once opened
+ * live, or its content was paged in, and has left the replica since: `content.state` stays
+ * `ready` for a parent it no longer holds), which would leave the description out with no message.
+ * Without a page answer (a live page, a list row) the replica's content is read, only when `ready`.
  */
 export function copyDescription(
   content: Pick<ContentAccess, 'state' | 'rows'>,
   issueId: string,
-  fromPage: DocNodeJSON | null | undefined,
+  readPage: (() => DocNodeJSON | null | undefined) | undefined,
   origin: string,
 ): string | null | undefined {
-  const replica = loadedDescriptionMarkdown(content, issueId, origin);
-  if (replica !== undefined || fromPage === undefined) return replica;
-  return fromPage === null ? null : markdownOfLoaded(fromPage, origin);
+  const page = readPage?.();
+  if (page !== undefined) return page === null ? null : markdownOfLoaded(page, origin);
+  return loadedDescriptionMarkdown(content, issueId, origin);
 }

@@ -70,7 +70,7 @@ import { issueViewFromPool, type IssueView } from './issue-view.js';
 import type { PickerKind } from './issue-pickers.js';
 import { usePanelMode } from './panel-layout.js';
 import { openPicker } from './pickers/picker-request.js';
-import { pageDescription } from './prefill.js';
+import { pageDescriptionReader } from './prefill.js';
 import { PropertiesPanel } from './PropertiesPanel.js';
 import { LiveDescription, ReadOnlyDescription } from './IssueDescription.js';
 import {
@@ -492,7 +492,7 @@ function IssueBody({
       editable,
       description: description(),
       // Read-only page: undefined until the server answers, null for an empty answer (§3.9 item 6).
-      ...(readOnly ? { pageDescription: pageDescription(view.description, server) } : {}),
+      ...(readOnly ? { pageDescription: pageDescriptionReader(view.description, server) } : {}),
     }),
     {
       // The properties panel's pill; with the panel closed (the drawer), the page itself.
