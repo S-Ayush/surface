@@ -176,8 +176,28 @@ describe('J and K on the members page', () => {
     dialog.setAttribute('role', 'dialog');
     document.body.append(dialog);
     await open(new DirectoryApp(PEOPLE, [], []));
-    expect(document.activeElement?.getAttribute('role')).not.toBe('row');
-    expect(document.querySelector('[data-focused]')).toBeNull();
+    // No row has DOM focus. The first row is still the list's current one (`data-focused`, the
+    // tab stop and where J starts), as when the filter has focus: that is not DOM focus.
+    expect(document.activeElement).toBe(document.body);
+    expect(document.querySelector('[role="row"]:focus')).toBeNull();
+    expect(document.querySelectorAll('[data-focused]')).toHaveLength(1);
+    expect(document.querySelector('[data-focused]')?.textContent).toContain('Ada');
+  });
+
+  it('takes focus once the dialog that was open at load closes, and J and K work then', async () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.append(dialog);
+    await open(new DirectoryApp(PEOPLE, [], []));
+    expect(document.activeElement).toBe(document.body);
+    await inAct(() => {
+      dialog.remove();
+    });
+    expect(focusedName()).toBe('Ada');
+    await press(J);
+    expect(focusedName()).toBe('Viola');
+    await press(K);
+    expect(focusedName()).toBe('Ada');
   });
 
   it('does not move rows while typing in the filter, and keeps focus there', async () => {

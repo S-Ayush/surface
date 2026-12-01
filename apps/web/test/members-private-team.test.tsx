@@ -16,6 +16,7 @@ import {
   type FakeTeam,
   type Mounted,
 } from './directory-harness.js';
+import { markupWithStableIds } from './stable-ids.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class NoResize {
@@ -53,8 +54,22 @@ const secretMemberships = [
   { teamId: 't-sec', userId: 'u-bob' },
 ];
 
-// React's generated ids differ between mounts.
-const markup = () => document.body.innerHTML.replace(/_r_\d+_/g, 'id');
+// React's generated ids differ between mounts (one counter per module), so they are normalised;
+// anything else that differs, hidden text and attributes included, fails the comparison. Names and
+// keys of the fixtures stay as they are if they ever show up in an id.
+const RESERVED = [
+  'SECRET',
+  'ENG',
+  'Viola',
+  'Ada',
+  'Bob',
+  't-sec',
+  't-eng',
+  'u-ada',
+  'u-bob',
+  VIEWER,
+];
+const markup = () => markupWithStableIds(document.body, RESERVED);
 const settle = (change: () => void) =>
   act(async () => {
     change();

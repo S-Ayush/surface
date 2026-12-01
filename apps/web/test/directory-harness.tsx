@@ -27,9 +27,12 @@ import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
 
-// jsdom has no matchMedia: a wide screen, which never changes.
+// jsdom has no matchMedia: a wide screen, which never changes. `writable` and `configurable` so a
+// test can swap in `fakeViewport` (a plain `Reflect.set` on a read-only property fails silently).
 if (typeof Reflect.get(window, 'matchMedia') !== 'function') {
   Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
     value: (query: string) => ({
       matches: false,
       media: query,
@@ -37,6 +40,60 @@ if (typeof Reflect.get(window, 'matchMedia') !== 'function') {
       removeEventListener: () => undefined,
     }),
   });
+}
+
+/** Whether a media query of `(max-width: Npx)` / `(min-width: Npx)` terms holds at `width`. */
+export function widthQueryMatches(query: string, width: number): boolean {
+  const terms = [...query.matchAll(/\(\s*(max|min)-width\s*:\s*([\d.]+)px\s*\)/g)];
+  if (terms.length === 0) throw new Error(`The fake viewport does not understand "${query}".`);
+  return terms.every(([, kind, value]) => {
+    const limit = Number(value);
+    return kind === 'max' ? width <= limit : width >= limit;
+  });
+}
+
+/**
+ * Replaces `window.matchMedia` with one that answers width queries for a window `width` px wide
+ * and tells listeners when `setWidth` changes it. Call `restore` when done.
+ */
+export function fakeViewport(initial: number): {
+  setWidth: (width: number) => void;
+  restore: () => void;
+} {
+  const before: unknown = Reflect.get(window, 'matchMedia');
+  let width = initial;
+  const listeners = new Set<() => void>();
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      get matches() {
+        return widthQueryMatches(query, width);
+      },
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+    }),
+  });
+  return {
+    setWidth: (next) => {
+      width = next;
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+    restore: () => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: before,
+      });
+    },
+  };
 }
 
 export const VIEWER = 'u-viewer';

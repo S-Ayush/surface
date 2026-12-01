@@ -16,6 +16,7 @@ import {
 } from '../src/features/directory/model.js';
 import {
   DirectoryApp,
+  fakeViewport,
   mountDirectory,
   VIEWER,
   type FakeUser,
@@ -187,13 +188,7 @@ describe('the members page', () => {
   });
 
   it('shows avatar, name and team chips only below 768 px, by width and not by density', async () => {
-    const before: unknown = Reflect.get(window, 'matchMedia');
-    Reflect.set(window, 'matchMedia', (query: string) => ({
-      matches: query.includes('max-width: 767.98px'),
-      media: query,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
+    const viewport = fakeViewport(767);
     try {
       mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
       const ada = rowFor('Ada');
@@ -206,7 +201,21 @@ describe('the members page', () => {
       expect(ada?.textContent).not.toContain('@ada');
       expect(ada?.textContent).not.toContain('ada@example.com');
     } finally {
-      Reflect.set(window, 'matchMedia', before);
+      viewport.restore();
+    }
+  });
+
+  it.each([768, 769, 1280])('shows the full row at %i px', async (width) => {
+    const viewport = fakeViewport(width);
+    try {
+      mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
+      const ada = rowFor('Ada');
+      expect(ada?.hasAttribute('data-compact')).toBe(false);
+      expect(ada?.textContent).toContain('@ada');
+      expect(ada?.textContent).toContain('ada@example.com');
+      expect(ada?.textContent).toContain('Admin');
+    } finally {
+      viewport.restore();
     }
   });
 
@@ -229,29 +238,12 @@ describe('the members page', () => {
   });
 
   it('keeps the focused row, and switches to compact rows, when the window crosses 768 px', async () => {
-    const before: unknown = Reflect.get(window, 'matchMedia');
-    let narrow = false;
-    const listeners = new Set<() => void>();
-    Reflect.set(window, 'matchMedia', (query: string) => ({
-      get matches() {
-        return narrow && query.includes('max-width: 767.98px');
-      },
-      media: query,
-      addEventListener: (_type: string, listener: () => void) => {
-        listeners.add(listener);
-      },
-      removeEventListener: (_type: string, listener: () => void) => {
-        listeners.delete(listener);
-      },
-    }));
+    const viewport = fakeViewport(768);
     try {
       mounted = await mountDirectory(new DirectoryApp(USERS, TEAMS, MEMBERSHIPS));
       expect(document.activeElement?.textContent).toContain('ada@example.com');
       await act(async () => {
-        narrow = true;
-        listeners.forEach((listener) => {
-          listener();
-        });
+        viewport.setWidth(767);
         await Promise.resolve();
       });
       const row = document.activeElement;
@@ -260,16 +252,13 @@ describe('the members page', () => {
       expect(row?.hasAttribute('data-compact')).toBe(true);
       expect(row?.textContent).not.toContain('ada@example.com');
       await act(async () => {
-        narrow = false;
-        listeners.forEach((listener) => {
-          listener();
-        });
+        viewport.setWidth(768);
         await Promise.resolve();
       });
       expect(document.activeElement?.textContent).toContain('Ada');
       expect(document.activeElement?.textContent).toContain('ada@example.com');
     } finally {
-      Reflect.set(window, 'matchMedia', before);
+      viewport.restore();
     }
   });
 });
