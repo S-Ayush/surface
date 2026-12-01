@@ -637,8 +637,10 @@ function findLabelGroup(id: string, ctx: Ctx): LookupLabel | undefined {
  * Two label groups the view combines into one set of columns are one choice, so a sub-grouping that
  * is one of them reads as None, whichever is the grouping (SPEC-020 §3.3 "except the current
  * grouping", §4.1 "a value equal to it reads as none"; a clarification, not a user decision). Both
- * directions are tried, so the answer doesn't depend on which one the person saved first. A team's
- * own page combines nothing.
+ * directions are tried, so the answer doesn't depend on which one the person saved first. The same on a
+ * team's own page, where the groups are the team's and the workspace's. OPEN QUESTION (asked of the
+ * user): a saved group visible in the lookups but outside the view's teams is combined here as the
+ * lookups hold it; the answer on whether it should go back to Status decides what this does for it.
  */
 function sameCombinedGroups(a: ViewGrouping, b: ViewGrouping, ctx: Ctx): boolean {
   if (typeof a !== 'object' || typeof b !== 'object') return false;

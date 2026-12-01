@@ -1,38 +1,54 @@
-// SPEC-020 AC-23 (user decision 2026-12-01): combined label groups. The oracle is written from the
-// spec's words (an issue is in the column of each label name it carries, an exclusive group gives at
-// most one, each original group on its own), not from the code: names are read straight off the
-// generated labels and no helper of `issue-groups.ts` is used.
+// SPEC-020 AC-23 (user decisions 2026-12-01): combined label groups, on views of several teams and
+// on a team's own page. The oracle is written from the spec's words (an issue is in the column of
+// each label name it carries, an exclusive group gives at most one, each original group on its own),
+// not from the code: names are read straight off the generated labels and no helper of
+// `issue-groups.ts` is used.
 import { propertyParameters } from '@surface/config/properties';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { NOW, issue, label, lookups, state, team } from '../test/support/display-fixtures.js';
+import {
+  NOW,
+  issue,
+  label,
+  lookups,
+  state,
+  status,
+  team,
+} from '../test/support/display-fixtures.js';
 import { groupIssues, type DisplayIssue, type LookupLabel } from './issue-groups.js';
 
+interface Spec {
+  readonly id: string;
+  readonly teamId: string | null;
+  readonly exclusive: boolean;
+  readonly names: readonly string[];
+}
+
 // Names are unique within one group, case included (SPEC-010 §4.2), so `Bug` and `bug` sit in
-// different groups. Every group below is called "Type" unless said otherwise.
-const SPECS = [
-  {
-    id: 'g-a',
-    teamId: 't1' as string | null,
-    exclusive: true,
-    names: ['Bug', 'Chore', 'Docs', 'Feature'],
-  },
-  {
-    id: 'g-b',
-    teamId: 't2' as string | null,
-    exclusive: false,
-    names: ['bug', 'Chore', 'Docs', 'Feature'],
-  },
-  { id: 'g-w', teamId: null as string | null, exclusive: true, names: ['Bug', 'Docs', 'Extra'] },
-] as const;
+// different groups, and no two groups of one scope are both called "Type". The workspace's group
+// is single choice or not, as generated, so that a team page sees exclusive with exclusive and
+// exclusive with multiple choice.
+const specs = (workspaceExclusive: boolean): readonly Spec[] => [
+  { id: 'g-a', teamId: 't1', exclusive: true, names: ['Bug', 'Chore', 'Docs', 'Feature'] },
+  { id: 'g-b', teamId: 't2', exclusive: false, names: ['bug', 'Chore', 'Docs', 'Feature'] },
+  { id: 'g-w', teamId: null, exclusive: workspaceExclusive, names: ['Bug', 'Docs', 'Extra'] },
+];
 /** A group of another name in ENG: never combined with the others. */
-const OTHER = { id: 'g-o', teamId: 't1', exclusive: false, names: ['Bug', 'Chore'] } as const;
+const OTHER: Spec = { id: 'g-o', teamId: 't1', exclusive: false, names: ['Bug', 'Chore'] };
 /** A group of a team outside the view, same name as the others. */
-const HIDDEN = { id: 'g-h', teamId: 't3', exclusive: false, names: ['Bug', 'Secret'] } as const;
+const HIDDEN: Spec = { id: 'g-h', teamId: 't3', exclusive: false, names: ['Bug', 'Secret'] };
 /** The order of names inside an exclusive group (the group's own order, D20): alphabetical. */
 const ORDER = ['Bug', 'bug', 'Chore', 'Docs', 'Extra', 'Feature', 'Secret'];
 
-type Spec = { id: string; teamId: string | null; exclusive: boolean; names: readonly string[] };
+/** Each team has its own status; an issue uses its own team's (INV-06). */
+const STATUS_OF: Readonly<Record<string, string>> = { t1: 's-todo', t2: 's2-todo', t3: 's3-todo' };
+const STATUSES = [
+  status('s-todo', 'Todo', 'unstarted', 'a0', 't1'),
+  status('s2-todo', 'Todo', 'unstarted', 'a0', 't2'),
+  status('s3-todo', 'Todo', 'unstarted', 'a0', 't3'),
+];
+const made = (id: string, teamId: string, labelIds: readonly string[]): DisplayIssue =>
+  issue(id, { teamId, statusId: STATUS_OF[teamId] ?? 's-todo', labelIds: [...labelIds] });
 
 const groupLabels = (
   spec: Spec,
@@ -49,18 +65,37 @@ const groupLabels = (
   ),
 ];
 
-const everyLabel = (archived: ReadonlySet<string>): LookupLabel[] => [
-  ...SPECS.flatMap((spec) => groupLabels(spec, archived)),
+const everyLabel = (archived: ReadonlySet<string>, workspaceExclusive: boolean): LookupLabel[] => [
+  ...specs(workspaceExclusive).flatMap((spec) => groupLabels(spec, archived)),
   ...groupLabels(OTHER, archived, 'Other'),
   ...groupLabels(HIDDEN, archived),
 ];
 
 const several = (labels: readonly LookupLabel[]) =>
-  lookups({ teamView: false, teams: [team('t1', 'ENG'), team('t2', 'DES')], labels: [...labels] });
+  lookups({
+    teamView: false,
+    statuses: STATUSES,
+    teams: [team('t1', 'ENG'), team('t2', 'DES')],
+    labels: [...labels],
+  });
+
+const page = (labels: readonly LookupLabel[]) =>
+  lookups({
+    teamView: true,
+    statuses: STATUSES,
+    teams: [team('t1', 'ENG')],
+    labels: [...labels],
+  });
 
 /** The labels an issue of this team may carry (INV-06): its team's and the workspace's. */
-const carryable = (teamId: string, archived: ReadonlySet<string>): LookupLabel[] =>
-  everyLabel(archived).filter((l) => !l.isGroup && (l.teamId === teamId || l.teamId === null));
+const carryable = (
+  teamId: string,
+  archived: ReadonlySet<string>,
+  workspaceExclusive: boolean,
+): LookupLabel[] =>
+  everyLabel(archived, workspaceExclusive).filter(
+    (l) => !l.isGroup && (l.teamId === teamId || l.teamId === null),
+  );
 
 const archivedSets = fc.uniqueArray(fc.constantFrom('g-a-1', 'g-b-2', 'g-w-2', 'g-a-3', 'g-o-0'), {
   maxLength: 3,
@@ -75,32 +110,63 @@ const issueRows = fc.array(
   { maxLength: 8 },
 );
 
+/** What the oracle says about the columns of an issue, from its labels alone. */
+function expectedKeys(
+  carriedLabels: readonly LookupLabel[],
+  groupsUsed: readonly Spec[],
+): string[] {
+  const expected = new Set<string>();
+  for (const spec of groupsUsed) {
+    const mine = carriedLabels.filter((l) => l.parentId === spec.id);
+    const kept = spec.exclusive
+      ? [...mine].sort((x, y) => ORDER.indexOf(x.name) - ORDER.indexOf(y.name)).slice(0, 1)
+      : mine;
+    for (const l of kept) expected.add(`label:${l.name}`);
+  }
+  if (expected.size === 0) expected.add('none');
+  return [...expected].sort();
+}
+
+function build(
+  rows: readonly { team: string; picks: readonly number[] }[],
+  archived: ReadonlySet<string>,
+  workspaceExclusive: boolean,
+) {
+  const list: DisplayIssue[] = [];
+  const carried = new Map<string, LookupLabel[]>();
+  rows.forEach((row, n) => {
+    const id = `i${n}`;
+    const pool = carryable(row.team, archived, workspaceExclusive);
+    const labelsOfIssue = [
+      ...new Set(row.picks.map((pick) => pool[pick % pool.length]).filter((l) => l !== undefined)),
+    ];
+    carried.set(id, labelsOfIssue);
+    list.push(
+      made(
+        id,
+        row.team,
+        labelsOfIssue.map((l) => l.id),
+      ),
+    );
+  });
+  return { list, carried };
+}
+
 describe('combined label groups (properties)', () => {
   it('puts an issue in the column of each label name it carries, group by group', () => {
     fc.assert(
       fc.property(
         issueRows,
         archivedSets,
+        fc.boolean(),
         fc.constantFrom('g-a', 'g-b', 'g-w'),
-        (rows, archivedIds, saved) => {
+        (rows, archivedIds, workspaceExclusive, saved) => {
           const archived = new Set(archivedIds);
-          const list: DisplayIssue[] = [];
-          const carried = new Map<string, LookupLabel[]>();
-          rows.forEach((row, n) => {
-            const id = `i${n}`;
-            const pool = carryable(row.team, archived);
-            const labelsOfIssue = [
-              ...new Set(
-                row.picks.map((pick) => pool[pick % pool.length]).filter((l) => l !== undefined),
-              ),
-            ];
-            carried.set(id, labelsOfIssue);
-            list.push(issue(id, { teamId: row.team, labelIds: labelsOfIssue.map((l) => l.id) }));
-          });
+          const { list, carried } = build(rows, archived, workspaceExclusive);
           const groups = groupIssues(
             list,
             state({ grouping: { labelGroup: saved } }),
-            several(everyLabel(archived)),
+            several(everyLabel(archived, workspaceExclusive)),
             NOW,
           );
           for (const i of list) {
@@ -109,18 +175,9 @@ describe('combined label groups (properties)', () => {
               expect(inColumns).toEqual([]); // outside the view: left out
               continue;
             }
-            // Expected columns, from the labels alone: for each "Type" group, its labels; an
-            // exclusive group keeps one (the first in the group's own name order).
-            const expected = new Set<string>();
-            for (const spec of SPECS) {
-              const mine = (carried.get(i.id) ?? []).filter((l) => l.parentId === spec.id);
-              const kept = spec.exclusive
-                ? mine.sort((x, y) => ORDER.indexOf(x.name) - ORDER.indexOf(y.name)).slice(0, 1)
-                : mine;
-              for (const l of kept) expected.add(`label:${l.name}`);
-            }
-            if (expected.size === 0) expected.add('none');
-            expect(inColumns.map((g) => g.key).sort()).toEqual([...expected].sort());
+            expect(inColumns.map((g) => g.key).sort()).toEqual(
+              expectedKeys(carried.get(i.id) ?? [], specs(workspaceExclusive)),
+            );
             // Once per column.
             for (const g of inColumns) {
               expect(g.issues.filter((x) => x.id === i.id)).toHaveLength(1);
@@ -137,46 +194,30 @@ describe('combined label groups (properties)', () => {
       fc.property(
         issueRows,
         archivedSets,
+        fc.boolean(),
         fc.constantFrom('g-a', 'g-w'),
-        (rows, archivedIds, saved) => {
+        (rows, archivedIds, workspaceExclusive, saved) => {
           const archived = new Set(archivedIds);
-          const list: DisplayIssue[] = [];
-          const carried = new Map<string, LookupLabel[]>();
-          rows.forEach((row, n) => {
-            const id = `i${n}`;
-            const pool = carryable(row.team, archived);
-            const labelsOfIssue = [
-              ...new Set(
-                row.picks.map((pick) => pool[pick % pool.length]).filter((l) => l !== undefined),
-              ),
-            ];
-            carried.set(id, labelsOfIssue);
-            list.push(issue(id, { teamId: row.team, labelIds: labelsOfIssue.map((l) => l.id) }));
-          });
-          const page = lookups({
-            teamView: true,
-            teams: [team('t1', 'ENG')],
-            labels: everyLabel(archived),
-          });
-          const groups = groupIssues(list, state({ grouping: { labelGroup: saved } }), page, NOW);
+          const { list, carried } = build(rows, archived, workspaceExclusive);
+          const groups = groupIssues(
+            list,
+            state({ grouping: { labelGroup: saved } }),
+            page(everyLabel(archived, workspaceExclusive)),
+            NOW,
+          );
+          // ENG's group and the workspace's; DES's group g-b is another team's and is never read.
+          const used = specs(workspaceExclusive).filter(
+            (x) => x.teamId === 't1' || x.teamId === null,
+          );
           for (const i of list) {
             const inColumns = groups.filter((g) => g.issues.some((x) => x.id === i.id));
             if (i.teamId !== 't1') {
               expect(inColumns).toEqual([]); // not a team of this page: left out
               continue;
             }
-            // ENG's group (single choice) and the workspace's (single choice too in SPECS); DES's
-            // group g-b is another team's and is never read.
-            const expected = new Set<string>();
-            for (const spec of SPECS.filter((x) => x.teamId === 't1' || x.teamId === null)) {
-              const mine = (carried.get(i.id) ?? []).filter((l) => l.parentId === spec.id);
-              const kept = spec.exclusive
-                ? mine.sort((x, y) => ORDER.indexOf(x.name) - ORDER.indexOf(y.name)).slice(0, 1)
-                : mine;
-              for (const l of kept) expected.add(`label:${l.name}`);
-            }
-            if (expected.size === 0) expected.add('none');
-            expect(inColumns.map((g) => g.key).sort()).toEqual([...expected].sort());
+            expect(inColumns.map((g) => g.key).sort()).toEqual(
+              expectedKeys(carried.get(i.id) ?? [], used),
+            );
           }
           // No column of the page is keyed by an id.
           expect(groups.some((g) => g.key.startsWith('id:'))).toBe(false);
@@ -189,16 +230,16 @@ describe('combined label groups (properties)', () => {
   it('is the same whichever combined group is saved', () => {
     fc.assert(
       fc.property(
-        fc.uniqueArray(fc.constantFrom(...carryable('t1', new Set()).map((l) => l.id)), {
+        fc.uniqueArray(fc.constantFrom(...carryable('t1', new Set(), true).map((l) => l.id)), {
           maxLength: 4,
         }),
         (labelIds) => {
-          const one = [issue('1', { teamId: 't1', labelIds })];
+          const one = [made('1', 't1', labelIds)];
           const run = (saved: string) =>
             groupIssues(
               one,
               state({ grouping: { labelGroup: saved } }),
-              several(everyLabel(new Set())),
+              several(everyLabel(new Set(), true)),
               NOW,
             ).map((g) => [g.key, g.issues.map((x) => x.id)]);
           expect(run('g-b')).toEqual(run('g-a'));
@@ -210,17 +251,17 @@ describe('combined label groups (properties)', () => {
   });
 
   it('keeps the keys of the columns an issue is in when another team adds a group of the same name', () => {
-    const onlyA = groupLabels(SPECS[0], new Set());
+    const onlyA = groupLabels(specs(true)[0] as Spec, new Set());
     fc.assert(
       fc.property(
         fc.uniqueArray(fc.constantFrom(...onlyA.filter((l) => !l.isGroup).map((l) => l.id)), {
           maxLength: 3,
         }),
         (labelIds) => {
-          const one = [issue('1', { teamId: 't1', labelIds })];
+          const one = [made('1', 't1', labelIds)];
           const saved = state({ grouping: { labelGroup: 'g-a' } });
           const alone = groupIssues(one, saved, several(onlyA), NOW).map((g) => g.key);
-          const joined = groupIssues(one, saved, several(everyLabel(new Set())), NOW).map(
+          const joined = groupIssues(one, saved, several(everyLabel(new Set(), true)), NOW).map(
             (g) => g.key,
           );
           expect(joined).toEqual(alone);
@@ -232,7 +273,7 @@ describe('combined label groups (properties)', () => {
 
   it('is not changed by groups and labels of a team outside the view', () => {
     const visible = [
-      ...SPECS.flatMap((spec) => groupLabels(spec, new Set())),
+      ...specs(true).flatMap((spec) => groupLabels(spec, new Set())),
       ...groupLabels(OTHER, new Set(), 'Other'),
     ];
     fc.assert(
@@ -241,16 +282,11 @@ describe('combined label groups (properties)', () => {
           fc.constantFrom(
             ...visible.filter((l) => !l.isGroup && l.teamId !== 't2').map((l) => l.id),
           ),
-          {
-            maxLength: 4,
-          },
+          { maxLength: 4 },
         ),
         fc.uniqueArray(fc.constantFrom('g-h-0', 'g-h-1'), { maxLength: 2 }),
         (labelIds, secret) => {
-          const list = [
-            issue('1', { teamId: 't1', labelIds }),
-            issue('2', { teamId: 't3', labelIds: secret }),
-          ];
+          const list = [made('1', 't1', labelIds), made('2', 't3', secret)];
           const saved = state({ grouping: { labelGroup: 'g-a' } });
           const without = groupIssues(list, saved, several(visible), NOW);
           const seen = groupIssues(
