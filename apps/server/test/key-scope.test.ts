@@ -653,7 +653,7 @@ describe('one row and a plan of rows give the same answer (PLAN-022 S4, M6 revie
             allowInactive: false,
             allowDetached: false,
           };
-          const single = refOutsideKeyTeams(actor, [location], { r: row as never }) !== undefined;
+          const single = refOutsideKeyTeams(actor, [location], { r: row }) !== undefined;
           const list =
             refOutsideKeyTeams(actor, [{ ...location, many: true }], { r: [row] as never }) !==
             undefined;
