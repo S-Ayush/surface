@@ -684,3 +684,34 @@ describe('a loaded acked entry that is answered forgotten while the replica is b
     expect(reloaded.rebuilds).toBeGreaterThan(rebuilds);
   });
 });
+
+describe('a request that reaches its real 30 s timeout', () => {
+  it('is aborted, sent again by the retry timer, and the replay settles the entry once', async () => {
+    const h = new Harness();
+    await h.start();
+    const input = bulk(false, true);
+    const call = h.dispatch(debugBulk, input);
+    await drain();
+    expect(h.server.requests.map((request) => request.state)).toEqual(['held']);
+    // The server processed it; the response never comes. Just under the timeout nothing happens.
+    h.live.timers.advance(29_999);
+    await drain();
+    expect(h.server.requests.map((request) => request.state)).toEqual(['held']);
+    h.live.timers.advance(1);
+    await drain();
+    expect(h.server.requests.map((request) => request.state)).toEqual(['lost']);
+    expect(call.outcomes).toEqual([]);
+    // The retry timer sends it again; the server answers from its stored result.
+    h.live.timers.runNext();
+    await drain();
+    expect(h.server.requests.map((request) => request.seqs)).toEqual([[1], [1]]);
+    h.server.requests[1]?.deliver();
+    await drain();
+    h.deliverAcks();
+    await drain();
+    expect(call.outcomes).toEqual([{ status: 'confirmed', skipped: skipsOf(input) }]);
+    expect(call.results).toHaveLength(1);
+    expect(h.server.appliedCount(SKIP_CLIENT, 1)).toBe(1);
+    expect(h.pendingOf()).toEqual([]);
+  });
+});
