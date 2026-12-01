@@ -40,6 +40,14 @@ import {
   type UpdateIssueInput,
 } from './core.js';
 import { issueWriteContext } from './access.js';
+import {
+  effectivePlacements,
+  lockPlan,
+  placeInRespace,
+  placeKeys,
+  planRespace,
+  type Placement,
+} from './order.js';
 
 /** The codes an element's own fault can take as a skip (see the header). */
 const SKIPPABLE: ReadonlySet<ErrorCode> = new Set(['NOT_FOUND', 'INVALID_INPUT', 'CONFLICT']);
@@ -119,6 +127,14 @@ export function bulkItems(
         dueDate: patch.dueDate,
         addLabelIds: resolvedIds(result.refs['addLabels'] ?? undefined),
         removeLabelIds: resolvedIds(result.refs['removeLabels'] ?? undefined),
+        // A neighbour that did not resolve is absent (`orAbsent`), whatever the cause.
+        position:
+          patch.position === undefined
+            ? undefined
+            : {
+                afterId: idOf(result.refs['position.after']),
+                beforeId: idOf(result.refs['position.before']),
+              },
       },
     });
   });
@@ -139,7 +155,20 @@ export default handler(issueBulkUpdate, async (ctx, input) => {
 });
 
 /**
- * Phases 1, 2 and 4 over the elements whose references resolved (S10 adds phase 3). It returns
+ * The placement of each element, in input order: its issue and the neighbours it named, as
+ * resolved ids (absent when a neighbour did not resolve). An element with no `position` is a
+ * placement with no neighbour, so a block move can still follow through it when it is skipped.
+ */
+function placementsOf(items: readonly BulkItem[]): Placement[] {
+  return items.map((item) => ({
+    id: item.issueId,
+    after: item.input.position?.afterId,
+    before: item.input.position?.beforeId,
+  }));
+}
+
+/**
+ * Phases 1 to 4 over the elements whose references resolved. It returns
  * what was updated and what was skipped; it adds nothing to `ctx.skips` itself, so a test runs it
  * over the in-memory access.
  */
@@ -155,8 +184,13 @@ export async function applyBulkUpdate(
   const skip = (index: number, error: SurfaceError) =>
     void skipped.push({ index, error, path: error.details.issues?.[0]?.path });
 
-  // Phase 1: locks. Plain team reads first (a plain read takes no lock, §4.8), then the key locks
-  // of every patch, then the chunk's issues in one ascending-id statement.
+  // Phase 1: locks. The order lock first, shared, when any patch moves an issue; exclusive in the
+  // re-space rerun (SPEC-011 §4.8, SPEC-020 §4.3 item 6).
+  const moves = items.some((i) => i.input.position !== undefined);
+  const respace = moves && wctx.order.respace;
+  if (moves) await access.lockOrder(respace);
+  // Plain team reads next (a plain read takes no lock, §4.8), then the key locks of every patch,
+  // then the chunk's issues in one ascending-id statement.
   const teams = new Map<string, IssueTeam>();
   for (const teamId of new Set(items.map((i) => i.teamId))) {
     const team = await access.readTeam(teamId);
@@ -168,6 +202,17 @@ export async function applyBulkUpdate(
     items.flatMap((i) => i.input.addLabelIds),
   );
   await addLabelGroups(access, keys.labels);
+  // Re-space rerun: the runs are planned with plain reads and locked together with the chunk's own
+  // issues in ONE ascending-id statement, so the plan's rows come before any issue lock. The
+  // chunk's issues are then read in the same statement as everywhere else; they are already held.
+  const plan = respace ? await planRespace(wctx, placementsOf(items)) : undefined;
+  if (plan !== undefined) {
+    await lockPlan(
+      wctx,
+      plan,
+      items.map((i) => i.issueId),
+    );
+  }
   const locked = new Map<string, LockedIssue>(
     (await access.lockIssues(items.map((i) => i.issueId))).map((row) => [row.id, row]),
   );
@@ -245,11 +290,32 @@ export async function applyBulkUpdate(
     }
   }
 
-  // Phase 4: writes, in input order, only for elements that passed. A no-op writes nothing.
+  // Phase 3: keys. Every placement of an element that passed, with the neighbours the skips leave
+  // it (a skipped element is never an anchor, SPEC-020 §4.3 item 2), computed in memory before any
+  // write: normal mode throws `RespaceNeeded` here, which nothing catches (the executor reruns the
+  // call once in re-space mode); the re-space rerun lays out the gaps and returns the keys.
+  const passed = new Set(planned.map((p) => p.item.index));
+  const chain = items.filter((i) => locked.has(i.issueId));
+  const applied = effectivePlacements(
+    placementsOf(chain),
+    new Set(chain.flatMap((item, at) => (passed.has(item.index) ? [] : [at]))),
+  );
+  const keysByIssue: ReadonlyMap<string, string> =
+    applied.length === 0
+      ? new Map()
+      : plan === undefined
+        ? await placeKeys(wctx, applied)
+        : await placeInRespace(wctx, plan, applied);
+
+  // Phase 4: writes, in input order, only for elements that passed. A no-op writes nothing; a
+  // position-only change writes the key alone, without `updatedAt`, history or event (§4.3 item 5).
   const updated: { id: string; identifier: string }[] = [];
   for (const { row, team, status, check } of planned) {
+    const sortOrder = keysByIssue.get(row.id);
     if (Object.keys(check.changes).length > 0) {
-      await writeUpdate(wctx, team, row, status, check, undefined);
+      await writeUpdate(wctx, team, row, status, check, sortOrder);
+    } else if (sortOrder !== undefined) {
+      await wctx.repo.updateWhere('Issue', [row.id], { sortOrder }, { touchUpdatedAt: false });
     }
     updated.push({
       id: row.id,
