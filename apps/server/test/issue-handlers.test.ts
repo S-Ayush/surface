@@ -195,13 +195,15 @@ describe('issue.create (AC-1, AC-3, AC-4)', () => {
     expect((await create(m, { estimate: null })).estimate).toBeNull();
   });
 
-  it('takes the team share lock, then the status and labels, then the counter (§4.8)', async () => {
+  it('takes the order lock, the team share lock, then the status and labels, then the counter (§4.8)', async () => {
     const m = memoryIssues();
     const a = m.addLabel({ name: 'A' });
     const b = m.addLabel({ name: 'B' });
     const [low, high] = [a, b].sort((x, y) => (x.id < y.id ? -1 : 1));
     await create(m, { labelIds: [high?.id ?? '', low?.id ?? ''] });
     expect(m.calls).toEqual([
+      // PLAN-020 S5: first in the order, before the team row.
+      'lockOrder',
       'shareTeam',
       'shareStatus:Backlog',
       `shareLabels:${low?.name},${high?.name}`,

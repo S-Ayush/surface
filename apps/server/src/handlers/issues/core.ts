@@ -81,6 +81,8 @@ export interface StoredContent {
 
 /** Reads and locks, in the order of §4.8. Every method runs in the operation's transaction. */
 export interface IssueAccess extends HistoryAccess {
+  /** The order lock, shared (SPEC-020 §4.3 item 3): first in the order, before every row lock. */
+  lockOrder(): Promise<void>;
   /** The team row `FOR SHARE` (create); undefined when it is gone. */
   shareTeam(teamId: string): Promise<IssueTeam | undefined>;
   /** The team row without a lock (update, before the issue lock); undefined when it is gone. */
@@ -296,6 +298,8 @@ export async function createIssue(
   input: CreateIssueInput,
 ): Promise<IssueRow> {
   const { access, repo, now } = ctx;
+  // SPEC-011 §4.8: the order lock comes before the team row, so a re-space never waits on a create.
+  await access.lockOrder();
   const team = await access.shareTeam(input.team.id);
   // Resolved and visible at step 7; gone only if deleted since, so it reads like an unknown team.
   if (team === undefined) throw refNotFound('TeamRef', input.teamRef, ['team']);

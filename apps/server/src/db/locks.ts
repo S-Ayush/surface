@@ -14,6 +14,12 @@ export const LOCKS = {
   migrations: key(1),
   /** Allocates commit-ordered sync ids (SPEC-002, PLAN-002 S2). */
   sync: key(2),
+  /**
+   * The manual order of issues (SPEC-020 §4.3 item 3, SPEC-011 §4.8): first in the lock order.
+   * Taken shared (`pg_advisory_xact_lock_shared`) by `issue.create` and by a move, exclusive by a
+   * re-space, always until the transaction ends.
+   */
+  issueOrder: key(3),
   /** Serialises CREATE DATABASE in the integration-test harness. */
   testDatabases: key(100),
 } as const;

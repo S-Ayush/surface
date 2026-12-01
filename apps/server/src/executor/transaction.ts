@@ -8,11 +8,14 @@
  *   write based on what they read, lock the rows they depend on (`SELECT … FOR UPDATE`).
  * - Serialization failures and deadlocks roll back and rerun `fn` from scratch, up to
  *   `retries` times with jitter, then become `CONFLICT`.
+ * - `RespaceNeeded` (SPEC-020 §4.3 item 6) rolls back and reruns `fn` once with `{respace: true}`:
+ *   no backoff, outside `retries`, and the mode stays on for every later attempt of the call. A
+ *   second one in re-space mode is a bug (`INTERNAL`).
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
 import type { Pool } from '../db/pool.js';
-import { SurfaceError } from './errors.js';
+import { RespaceNeeded, SurfaceError } from './errors.js';
 import type { RetryCause } from './metrics.js';
 
 export interface TransactionOptions {
@@ -36,15 +39,23 @@ export function jitterBackoff(attempt: number): number {
   return attempt * (10 + Math.floor(Math.random() * 40));
 }
 
+/** What an attempt is told: `respace` once the call has been rerun for `RespaceNeeded`. */
+export interface TransactionAttempt {
+  readonly respace: boolean;
+}
+
 export async function inTransaction<T>(
   pool: Pool,
   options: TransactionOptions,
-  fn: (client: PoolClient) => Promise<T>,
+  fn: (client: PoolClient, attempt: TransactionAttempt) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
+  // The call's state, not one attempt's: a 40001 after the re-space rerun reruns in it too.
+  let respace = false;
   try {
-    for (let attempt = 0; ; attempt++) {
+    let attempt = 0;
+    for (;;) {
       try {
         await client.query(
           options.readOnly
@@ -57,7 +68,7 @@ export async function inTransaction<T>(
         throw error;
       }
       try {
-        const result = await fn(client);
+        const result = await fn(client, { respace });
         await client.query('COMMIT');
         return result;
       } catch (error) {
@@ -69,6 +80,13 @@ export async function inTransaction<T>(
             rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
           throw error;
         }
+        if (error instanceof RespaceNeeded) {
+          if (respace) throw new Error('A call asked for a re-space twice.', { cause: error });
+          respace = true;
+          // Not a retry: no backoff, and `attempt` stays, so the 40001/40P01 budget is untouched.
+          countCause(options.onRetryCause, 'respace');
+          continue;
+        }
         if (!isRetryable(error)) throw error;
         countRetry(options.onRetryCause, error);
         if (attempt >= options.retries) {
@@ -77,7 +95,8 @@ export async function inTransaction<T>(
             'This changed at the same time as another update. Try again.',
           );
         }
-        await sleep(options.backoff(attempt + 1));
+        attempt += 1;
+        await sleep(options.backoff(attempt));
       }
     }
   } finally {
@@ -86,9 +105,13 @@ export async function inTransaction<T>(
 }
 
 function countRetry(onRetryCause: TransactionOptions['onRetryCause'], error: unknown): void {
+  countCause(onRetryCause, postgresCode(error) === '40P01' ? 'deadlock' : 'serialization');
+}
+
+function countCause(onRetryCause: TransactionOptions['onRetryCause'], cause: RetryCause): void {
   if (onRetryCause === undefined) return;
   try {
-    onRetryCause(postgresCode(error) === '40P01' ? 'deadlock' : 'serialization');
+    onRetryCause(cause);
   } catch {
     // A broken counter must not fail or repeat the operation.
   }

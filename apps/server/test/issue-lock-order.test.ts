@@ -9,11 +9,15 @@
 import { ISSUE_LIFECYCLE_RULES, issueLockModeOf, type RefType } from '@surface/domain';
 import type { OperationDomain } from '@surface/operations';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCKS } from '../src/db/locks.js';
+import type { HandlerContext } from '../src/executor/context.js';
 import { refPlan } from '../src/executor/refs/plan.js';
+import { issueAccess } from '../src/handlers/issues/access.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import type * as Lifecycle from '../src/issues/lifecycle.js';
 import { lockIssueForWrite } from '../src/issues/lifecycle.js';
 import { HANDLER_INPUTS, OWN_SQL_TEST, runHandler } from './support/issue-handler-sql.js';
+import { recordingDb } from './support/scripted-db.js';
 
 // The real lock, recorded: the SQL below shows what it did, the spy that the handler called it.
 vi.mock('../src/issues/lifecycle.js', async (importOriginal) => {
@@ -138,3 +142,15 @@ describe.each(writers.filter((h) => !OWN_SQL_TEST.has(h.op.name)).map((h) => h.o
     });
   },
 );
+
+describe('the order lock of issue.create (PLAN-020 S5, SPEC-011 §4.8)', () => {
+  it('is a shared advisory lock, transaction-scoped, and its key is its own', async () => {
+    const { db, statements } = recordingDb();
+    await issueAccess({ tx: db } as unknown as HandlerContext).lockOrder();
+    expect(statements).toHaveLength(1);
+    // `_xact` is released at COMMIT or ROLLBACK, never earlier: held until the transaction ends.
+    expect(statements[0]?.text).toMatch(/^SELECT pg_advisory_xact_lock_shared\(\$1::bigint\)$/);
+    const keys = Object.values(LOCKS);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

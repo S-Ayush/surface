@@ -13,8 +13,9 @@ import {
 } from '@surface/domain';
 import { docToMarkdown } from '@surface/editor/schema';
 import type { IssueOutputSchema } from '@surface/operations';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import { LOCKS } from '../../db/locks.js';
 import {
   issueContent,
   issueSearchText,
@@ -89,7 +90,12 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .where(eq(workflowStatuses.id, statusId));
       return row?.category;
     },
-    position: (teamId) => newIssuePosition(tx, teamId),
+    // The jitter comes from the executor (`ctx.order`), so tests can inject it (SPEC-020 §4.3).
+    position: (teamId) => newIssuePosition(tx, teamId, () => ctx.order.jitter()),
+    async lockOrder() {
+      // First in the lock order (SPEC-011 §4.8); shared, held until the transaction ends.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${LOCKS.issueOrder}::bigint)`);
+    },
     lockIssue: (issueId, mode) => lockIssueForWrite(tx, issueId, { actor: ctx.actor }, mode),
     async readContent(issueId) {
       const [row] = await tx

@@ -3,7 +3,7 @@
 // is read after that upsert, so the counter row's lock orders concurrent creates in one team and
 // two of them never compute a key from the same lowest key. The concurrent run against Postgres is
 // the sync property suite's (PLAN-011 S4).
-import { isFractionalKey, JITTER_LENGTH } from '@surface/domain';
+import { isFractionalKey, JITTER_LENGTH, jitterFrom, keyBefore } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import { firstSortKey, newIssuePosition, nextIssueNumber } from '../src/issues/numbering.js';
 import { recordingDb } from './support/scripted-db.js';
@@ -75,5 +75,27 @@ describe('newIssuePosition', () => {
       'insert into "team_issue_counters"',
       'select "sort_order" from',
     ]);
+  });
+});
+
+describe('the injected jitter (PLAN-020 S5, SPEC-020 §4.3 item 6)', () => {
+  it('takes the key suffix from the jitter it is given, the same key as before for the same number', async () => {
+    const jitter = () => jitterFrom(12_345);
+    expect(await firstSortKey(team(0, 'a0V001').db, ENG, jitter)).toBe(
+      keyBefore('a0V001', jitterFrom(12_345)),
+    );
+    expect(await firstSortKey(team(0, undefined).db, ENG, jitter)).toBe(
+      keyBefore(null, jitterFrom(12_345)),
+    );
+  });
+
+  it('passes it from newIssuePosition to the key, once per create', async () => {
+    let asked = 0;
+    const position = await newIssuePosition(team(6, 'a0V001').db, ENG, () => {
+      asked += 1;
+      return jitterFrom(7);
+    });
+    expect(asked).toBe(1);
+    expect(position.sortOrder).toBe(keyBefore('a0V001', jitterFrom(7)));
   });
 });

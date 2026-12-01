@@ -60,6 +60,18 @@ export interface OperationError extends ErrorDetails {
 /** Never shows internals: the details go to the log under the same correlation id (E4). */
 export const INTERNAL_MESSAGE = 'Something went wrong. The error has been logged.';
 
+/**
+ * A handler's request to run the call again in re-space mode (SPEC-020 §4.3 item 6, E35). Only
+ * `inTransaction` takes it. A plain `Error`, never a `SurfaceError`: it is not an operation
+ * outcome, so no client ever sees it and `executeSynced` never records it.
+ */
+export class RespaceNeeded extends Error {
+  override readonly name = 'RespaceNeeded';
+  constructor(message = 'The manual order needs re-spacing.') {
+    super(message);
+  }
+}
+
 /** An expected failure with a public message. Anything else thrown becomes `INTERNAL`. */
 export class SurfaceError extends Error {
   override readonly name = 'SurfaceError';

@@ -13,6 +13,14 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { issues, teamIssueCounters } from '../db/schema/index.js';
 
 /**
+ * Production's key jitter: `jitterFrom` of a `crypto` random integer. The executor's default
+ * `orderJitter` (`ctx.order.jitter()`); the default here is for seeds and helpers outside a call.
+ */
+export function cryptoJitter(): string {
+  return jitterFrom(randomInt(2 ** 47));
+}
+
+/**
  * The team's next issue number. One upsert, `team_issue_counters`'s documented form: a team
  * without a counter row gets one, and the row stays locked until the transaction ends (INV-08:
  * the counter never goes down, so a committed number is never reused).
@@ -35,7 +43,11 @@ export async function nextIssueNumber(tx: NodePgDatabase, teamId: string): Promi
  * reused), with random jitter: a new issue goes first (Q7). Call it only after
  * `nextIssueNumber` in the same transaction, which holds the team's counter lock.
  */
-export async function firstSortKey(tx: NodePgDatabase, teamId: string): Promise<string> {
+export async function firstSortKey(
+  tx: NodePgDatabase,
+  teamId: string,
+  jitter: () => string = cryptoJitter,
+): Promise<string> {
   const [lowest] = await tx
     .select({ sortOrder: issues.sortOrder })
     .from(issues)
@@ -43,7 +55,7 @@ export async function firstSortKey(tx: NodePgDatabase, teamId: string): Promise<
     // Byte order (the column is `COLLATE "C"`; said again so the order never depends on it).
     .orderBy(sql`${issues.sortOrder} COLLATE "C"`)
     .limit(1);
-  return keyBefore(lowest?.sortOrder ?? null, jitterFrom(randomInt(2 ** 47)));
+  return keyBefore(lowest?.sortOrder ?? null, jitter());
 }
 
 /**
@@ -54,8 +66,9 @@ export async function firstSortKey(tx: NodePgDatabase, teamId: string): Promise<
 export async function newIssuePosition(
   tx: NodePgDatabase,
   teamId: string,
+  jitter: () => string = cryptoJitter,
 ): Promise<{ readonly number: number; readonly sortOrder: string }> {
   const number = await nextIssueNumber(tx, teamId);
-  const sortOrder = await firstSortKey(tx, teamId);
+  const sortOrder = await firstSortKey(tx, teamId, jitter);
   return { number, sortOrder };
 }

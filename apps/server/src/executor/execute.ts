@@ -22,7 +22,7 @@
  * result, and a rejected mutation rolls back to a savepoint and is recorded as rejected, so the
  * client's queue moves on.
  */
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Actor } from '@surface/domain';
 import {
   mutationIssueSchema,
@@ -46,7 +46,13 @@ import type { Pool } from '../db/pool.js';
 import { eventOutbox } from '../db/schema/index.js';
 import { uuidv7 } from '../db/uuidv7.js';
 import { queryHelpers, type DomainEvent, type Handler, type HandlerContext } from './context.js';
-import { INTERNAL_MESSAGE, SurfaceError, type ErrorIssue, type OperationError } from './errors.js';
+import {
+  INTERNAL_MESSAGE,
+  RespaceNeeded,
+  SurfaceError,
+  type ErrorIssue,
+  type OperationError,
+} from './errors.js';
 import {
   checkClientMutationId,
   checkReplayable,
@@ -66,6 +72,7 @@ import {
   type SkipEntry,
 } from './skips.js';
 import { audit, type AuditLine } from '../auth/audit.js';
+import { cryptoJitter } from '../issues/numbering.js';
 import {
   noMetrics,
   noRetryMetrics,
@@ -161,6 +168,15 @@ export interface ExecutorDeps {
    * member teams, `memberGroups`).
    */
   readonly connectionGroups?: (userId: string, clientId: string) => readonly string[] | undefined;
+  /**
+   * The manual order's key limit (SPEC-020 §4.3 item 6): 128 unless a test injects a smaller one.
+   * Not configuration: no environment variable.
+   */
+  readonly orderKeyMaxLength?: number;
+  /** `ctx.order.jitter()`. Default: `jitterFrom` of a `crypto` random integer. */
+  readonly orderJitter?: () => string;
+  /** `ctx.order.random(bound)`, an integer in `[0, bound)`. Default: `crypto.randomInt`. */
+  readonly orderRandom?: (bound: number) => number;
 }
 
 interface TransactionOutcome {
@@ -281,13 +297,15 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   const email = deps.email ?? NO_EMAIL;
   const previews = deps.previews ?? NO_PREVIEWS;
   const blobs = deps.blobs ?? NO_BLOBS;
-  // SPEC-022 §6.2 item 5. PLAN-020 S5's respace rerun calls `retryCounter.count('respace')`.
+  // SPEC-022 §6.2 item 5. The respace rerun counts through `onRetryCause`.
   const retryCounter: RetryMetrics = deps.metrics ? retryMetrics(deps.metrics) : noRetryMetrics;
   const transactionOptions = {
     retries: deps.retries ?? 3,
     backoff: deps.backoff ?? jitterBackoff,
     onRetryCause: (cause: RetryCause) => retryCounter.count(cause),
   };
+  const orderJitter = deps.orderJitter ?? cryptoJitter;
+  const orderRandom = deps.orderRandom ?? ((bound: number) => randomInt(bound));
   let defaultModels: readonly string[] | undefined;
   const syncedModels = (): readonly string[] =>
     deps.syncedModels ??
@@ -359,6 +377,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     actor: Actor,
     origin: { readonly clientId?: string; readonly seq?: number },
     log: Logger,
+    respace: boolean,
   ): Promise<Applied> {
     const now = clock();
     const tx = drizzle({ client, casing: 'snake_case' });
@@ -415,6 +434,13 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       publicUrl: deps.publicUrl,
       attempts: deps.attempts ?? NO_ATTEMPT_STORE,
       skips,
+      // New for every attempt (SPEC-020 §4.3 item 6): `respace` is the call's mode, not a cache.
+      order: {
+        respace,
+        maxKeyLength: deps.orderKeyMaxLength ?? 128,
+        jitter: orderJitter,
+        random: orderRandom,
+      },
     };
     const returned = await handler.run(ctx, input);
     // SPEC-022 §6.2 item 4: the one checked list, used by the API answer and the sync result.
@@ -522,7 +548,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const outcome = await inTransaction(
       deps.pool,
       { ...transactionOptions, readOnly: def.kind === 'query' },
-      async (client): Promise<TransactionOutcome> => {
+      async (client, { respace }): Promise<TransactionOutcome> => {
         // 6. Idempotency, before anything is read: a replay doesn't look at the present.
         const tx = drizzle({ client, casing: 'snake_case' });
         if (owner !== undefined && clientMutationId !== undefined) {
@@ -532,7 +558,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             return { ...claimed.replay, replayed: true };
           }
         }
-        const applied = await apply(client, def, prepared, actor, {}, log);
+        const applied = await apply(client, def, prepared, actor, {}, log, respace);
         if (owner !== undefined && clientMutationId !== undefined) {
           await record(
             tx,
@@ -584,7 +610,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const done = await inTransaction(
       deps.pool,
       { ...transactionOptions, readOnly: false },
-      async (client): Promise<SyncedTransaction> => {
+      async (client, { respace }): Promise<SyncedTransaction> => {
         const claimed = await claimSeq(client, { clientId, userId, seq }, log);
         switch (claimed.kind) {
           case 'foreign':
@@ -619,7 +645,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             takeRate(def, actor);
             rated = true;
           });
-          applied = await apply(client, def, prepared, actor, origin, log);
+          applied = await apply(client, def, prepared, actor, origin, log, respace);
         } catch (error) {
           if (!recordable(error)) throw error;
           // The client row stays locked: only the mutation's own work is undone.
@@ -757,6 +783,8 @@ function syncedLabel(outcome: SyncedOutcome): string {
  * server (SQLSTATE classes 08, 53, 57, and 55P03 lock timeouts), which a later attempt can pass.
  */
 function recordable(error: unknown): boolean {
+  // SPEC-003 §6: the rerun belongs to `inTransaction`; stored here it would end as `INTERNAL`.
+  if (error instanceof RespaceNeeded) return false;
   if (error instanceof SurfaceError) return error.code !== 'RATE_LIMITED';
   if (isRetryable(error)) return false;
   const code = postgresCode(error);

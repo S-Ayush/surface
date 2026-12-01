@@ -141,6 +141,22 @@ export interface HandlerContext {
    * (PLAN-022 S9b). An operation that doesn't declare `skips` fails with `INTERNAL` if it adds.
    */
   readonly skips: SkipChannel;
+  /**
+   * The manual-order rules of SPEC-020 §4.3 item 6, new for every attempt. `respace` is true only
+   * in the rerun after `RespaceNeeded` (and in every later retry of that call). A handler takes
+   * its key limit, jitter and randomness from here, never from configuration or `crypto`.
+   */
+  readonly order: OrderContext;
+}
+
+export interface OrderContext {
+  readonly respace: boolean;
+  /** `orderKeyMaxLength`: 128 unless a test injects a smaller one. */
+  readonly maxKeyLength: number;
+  /** A key's random jitter suffix (`jitterFrom` of a random integer). */
+  jitter(): string;
+  /** An integer in `[0, bound)`. */
+  random(bound: number): number;
 }
 
 /**

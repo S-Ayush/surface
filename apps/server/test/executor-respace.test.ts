@@ -1,0 +1,347 @@
+// PLAN-020 S5, AC-15 (the executor half), E35, SPEC-003 §6 and E5: a handler that throws
+// `RespaceNeeded` is run again once in re-space mode, with `ctx.order.respace = true`, through
+// `execute` and `executeSynced` alike. No Postgres: `scriptedPool` (skip-fixtures.ts) rolls back its
+// own ledger and idempotency state on ROLLBACK, so a rerun is never mistaken for a replay. Not run
+// yet (tests are paused for M2).
+import { Registry } from 'prom-client';
+import { describe, expect, it } from 'vitest';
+import type { HandlerContext } from '../src/executor/context.js';
+import { RespaceNeeded, SurfaceError } from '../src/executor/errors.js';
+import type { RateLimiter } from '../src/executor/rate-limit.js';
+import { inTransaction } from '../src/executor/transaction.js';
+import type { Pool } from '../src/db/pool.js';
+import { ME, ORIGIN, scriptedPool, skipExecutor } from './skip-fixtures.js';
+
+const SENT = { issues: ['ENG-1', 'ENG-2', 'ENG-3'] };
+
+function pgError(code: string): Error {
+  return Object.assign(new Error('database error'), { code });
+}
+
+/** What a handler does on attempt `i`: throw the step, or finish when there is none. */
+type Step = Error | undefined;
+
+function script(steps: readonly Step[]) {
+  const modes: boolean[] = [];
+  const contexts: HandlerContext[] = [];
+  const orders: HandlerContext['order'][] = [];
+  const run = (ctx: HandlerContext) => {
+    const step = steps[modes.length];
+    modes.push(ctx.order.respace);
+    contexts.push(ctx);
+    orders.push(ctx.order);
+    return step === undefined ? Promise.resolve({ skipped: 7, other: 'x' }) : Promise.reject(step);
+  };
+  return { run, modes, contexts, orders };
+}
+
+/** The same outcome whichever entry point ran the call. */
+type Answer = { readonly status: 'ok' } | { readonly status: 'error'; readonly code: string };
+
+const ENTRY_POINTS = ['execute', 'executeSynced'] as const;
+
+async function call(
+  entry: (typeof ENTRY_POINTS)[number],
+  executor: ReturnType<typeof skipExecutor>,
+  operation = 'issue.plainSkippedFixture',
+  input: unknown = {},
+  options: { readonly clientMutationId?: string } = {},
+): Promise<Answer> {
+  if (entry === 'execute') {
+    const answer = await executor.execute(operation, input, ME, options);
+    return answer.ok ? { status: 'ok' } : { status: 'error', code: answer.error.code };
+  }
+  const outcome = await executor.executeSynced(operation, input, ME, ORIGIN);
+  if (outcome.kind === 'refused') return { status: 'error', code: outcome.error.code };
+  if (outcome.kind === 'gap') throw new Error('unexpected gap');
+  return outcome.result.status === 'ok'
+    ? { status: 'ok' }
+    : { status: 'error', code: outcome.result.error.code };
+}
+
+function count(log: readonly string[], word: string): number {
+  return log.filter((line) => line.startsWith(word)).length;
+}
+
+describe.each(ENTRY_POINTS)('the RespaceNeeded rerun through %s', (entry) => {
+  it('runs the handler again once with respace true, in a new transaction, and succeeds', async () => {
+    const steps = script([new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false, true]);
+    expect(count(scripted.log, 'BEGIN')).toBe(2);
+    expect(count(scripted.log, 'ROLLBACK')).toBe(1);
+    expect(count(scripted.log, 'COMMIT')).toBe(1);
+  });
+
+  it('waits for nothing: the backoff is never asked for', async () => {
+    const asked: number[] = [];
+    const executor = skipExecutor(
+      scriptedPool().pool,
+      { plain: script([new RespaceNeeded()]).run },
+      {
+        backoff: (attempt) => {
+          asked.push(attempt);
+          return 0;
+        },
+      },
+    );
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(asked).toEqual([]);
+  });
+
+  it('gives every attempt its own ctx, order and skip list; nothing carries over', async () => {
+    const steps = script([new RespaceNeeded()]);
+    const executor = skipExecutor(scriptedPool().pool, { plain: steps.run });
+    await call(entry, executor);
+    const [first, second] = steps.contexts;
+    expect(first).not.toBe(second);
+    expect(first?.skips).not.toBe(second?.skips);
+    expect(steps.orders[0]).not.toBe(steps.orders[1]);
+    expect(steps.orders.map((order) => order.respace)).toEqual([false, true]);
+  });
+
+  it('answers none of the skips a rolled-back attempt added', async () => {
+    const modes: boolean[] = [];
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, {
+      issues: (ctx) => {
+        modes.push(ctx.order.respace);
+        if (!ctx.order.respace) {
+          ctx.skips.add(0, new SurfaceError('NOT_FOUND', 'from the first attempt'));
+          return Promise.reject(new RespaceNeeded());
+        }
+        ctx.skips.add(2, new SurfaceError('NOT_FOUND', 'from the rerun'));
+        return Promise.resolve({ done: [] });
+      },
+    });
+    if (entry === 'execute') {
+      const answer = await executor.execute('issue.skipFixture', SENT, ME);
+      expect(answer).toMatchObject({
+        ok: true,
+        result: { skipped: [{ index: 2, message: 'from the rerun' }] },
+      });
+      expect(JSON.stringify(answer)).not.toContain('from the first attempt');
+    } else {
+      const outcome = await executor.executeSynced('issue.skipFixture', SENT, ME, ORIGIN);
+      expect(outcome).toMatchObject({
+        kind: 'result',
+        result: { status: 'ok', skipped: [{ index: 2, message: 'from the rerun' }] },
+      });
+      expect(JSON.stringify(scripted.recorded)).not.toContain('from the first attempt');
+    }
+    expect(modes).toEqual([false, true]);
+  });
+
+  it('takes one rate token for the call, not one more for the rerun', async () => {
+    let taken = 0;
+    const limiter: RateLimiter = {
+      take: () => {
+        taken += 1;
+        return { allowed: true };
+      },
+    };
+    const executor = skipExecutor(
+      scriptedPool().pool,
+      { plain: script([new RespaceNeeded()]).run },
+      { rateLimiter: limiter },
+    );
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(taken).toBe(1);
+  });
+
+  it('is outside the 40001 and 40P01 budget: a call that used its retries can still re-space', async () => {
+    // retries: 1. Attempt 1 fails 40001 (the whole budget), attempt 2 asks to re-space.
+    const steps = script([pgError('40001'), new RespaceNeeded()]);
+    const executor = skipExecutor(scriptedPool().pool, { plain: steps.run }, { retries: 1 });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false, false, true]);
+  });
+
+  it('is not a retry: a 40001 after the rerun still has the whole budget', async () => {
+    // retries: 1. The rerun must not use it up, or the 40001 after it would end as CONFLICT.
+    const steps = script([new RespaceNeeded(), pgError('40001')]);
+    const executor = skipExecutor(scriptedPool().pool, { plain: steps.run }, { retries: 1 });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false, true, true]);
+  });
+
+  it('keeps re-space mode on when the rerun then fails with 40001 or 40P01', async () => {
+    const steps = script([new RespaceNeeded(), pgError('40001'), pgError('40P01')]);
+    const executor = skipExecutor(scriptedPool().pool, { plain: steps.run });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    // A lost mode would show here as `false`, and the real handler would throw RespaceNeeded again.
+    expect(steps.modes).toEqual([false, true, true, true]);
+  });
+
+  it('keeps re-space mode on when the rerun fails at COMMIT with 40001', async () => {
+    const steps = script([new RespaceNeeded()]);
+    const executor = skipExecutor(scriptedPool({ failCommits: 1 }).pool, { plain: steps.run });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false, true, true]);
+  });
+
+  it('answers INTERNAL when re-space mode asks again, and keeps nothing', async () => {
+    const steps = script([new RespaceNeeded(), new RespaceNeeded()]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    expect(
+      await call(entry, executor, 'issue.plainSkippedFixture', {}, { clientMutationId: 'c1' }),
+    ).toEqual({
+      status: 'error',
+      code: 'INTERNAL',
+    });
+    expect(steps.modes).toEqual([false, true]);
+    // Nothing saved: no stored mutation result (not even an INTERNAL rejection), no idempotency row.
+    expect(scripted.recorded).toEqual([]);
+    expect(scripted.idempotencyStored).toEqual([]);
+    expect(count(scripted.log, 'COMMIT')).toBe(0);
+  });
+
+  it('never stores RespaceNeeded as a result: the one result is the rerun’s', async () => {
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: script([new RespaceNeeded()]).run });
+    expect(
+      await call(entry, executor, 'issue.plainSkippedFixture', {}, { clientMutationId: 'c2' }),
+    ).toEqual({ status: 'ok' });
+    if (entry === 'executeSynced') {
+      expect(scripted.recorded).toHaveLength(1);
+      expect(scripted.recorded[0]).toMatchObject({ seq: 1, status: 'ok' });
+    } else {
+      expect(scripted.idempotencyStored).toHaveLength(1);
+    }
+  });
+
+  it('counts the rerun once, with the cause respace', async () => {
+    const registry = new Registry();
+    const executor = skipExecutor(
+      scriptedPool().pool,
+      { plain: script([new RespaceNeeded(), pgError('40P01')]).run },
+      { metrics: registry },
+    );
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    const text = await registry.metrics();
+    expect(text).toContain('surface_executor_retries_total{cause="respace"} 1');
+    expect(text).toContain('surface_executor_retries_total{cause="deadlock"} 1');
+    expect(text).toContain('surface_executor_retries_total{cause="serialization"} 0');
+  });
+
+  it('does not count the second RespaceNeeded as another rerun', async () => {
+    const registry = new Registry();
+    const executor = skipExecutor(
+      scriptedPool().pool,
+      { plain: script([new RespaceNeeded(), new RespaceNeeded()]).run },
+      { metrics: registry },
+    );
+    await call(entry, executor);
+    expect(await registry.metrics()).toContain('surface_executor_retries_total{cause="respace"} 1');
+  });
+
+  it('runs a handler that never asks exactly once, in normal mode', async () => {
+    const steps = script([]);
+    const scripted = scriptedPool();
+    const executor = skipExecutor(scripted.pool, { plain: steps.run });
+    expect(await call(entry, executor)).toEqual({ status: 'ok' });
+    expect(steps.modes).toEqual([false]);
+    expect(count(scripted.log, 'ROLLBACK')).toBe(0);
+  });
+});
+
+describe('ctx.order (PLAN-020 S5)', () => {
+  it('carries the injected key limit, jitter and random source; the limit defaults to 128', async () => {
+    const seen: { max: number; jitter: string; random: number }[] = [];
+    const run = (ctx: HandlerContext) => {
+      seen.push({
+        max: ctx.order.maxKeyLength,
+        jitter: ctx.order.jitter(),
+        random: ctx.order.random(10),
+      });
+      return Promise.resolve({ skipped: 7, other: 'x' });
+    };
+    await skipExecutor(
+      scriptedPool().pool,
+      { plain: run },
+      { orderKeyMaxLength: 12, orderJitter: () => 'JJJ', orderRandom: (bound) => bound - 1 },
+    ).execute('issue.plainSkippedFixture', {}, ME);
+    await skipExecutor(scriptedPool().pool, { plain: run }).execute(
+      'issue.plainSkippedFixture',
+      {},
+      ME,
+    );
+    expect(seen[0]).toEqual({ max: 12, jitter: 'JJJ', random: 9 });
+    expect(seen[1]?.max).toBe(128);
+    // Production sources: a valid jitter and an integer inside the bound.
+    expect(seen[1]?.jitter).toMatch(/^[0-9A-Za-z]+$/);
+    expect(Number.isInteger(seen[1]?.random)).toBe(true);
+    expect(seen[1]?.random).toBeGreaterThanOrEqual(0);
+    expect(seen[1]?.random).toBeLessThan(10);
+  });
+});
+
+describe('inTransaction and RespaceNeeded', () => {
+  function fakePool(): { pool: Pool; statements: string[] } {
+    const statements: string[] = [];
+    const client = {
+      query: (text: string) => {
+        statements.push(text.split(' ')[0] ?? '');
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      },
+      release() {},
+    };
+    return { pool: { connect: () => Promise.resolve(client) } as unknown as Pool, statements };
+  }
+  const options = { readOnly: false, retries: 3, backoff: () => 0 };
+
+  it('still reruns, once and with the mode on, when the counter throws', async () => {
+    const { pool, statements } = fakePool();
+    const modes: boolean[] = [];
+    const result = await inTransaction(
+      pool,
+      {
+        ...options,
+        onRetryCause: () => {
+          throw new Error('metrics broke');
+        },
+      },
+      (_client, { respace }) => {
+        modes.push(respace);
+        return respace ? Promise.resolve('done') : Promise.reject(new RespaceNeeded());
+      },
+    );
+    expect(result).toBe('done');
+    expect(modes).toEqual([false, true]);
+    expect(statements.filter((s) => s === 'ROLLBACK')).toHaveLength(1);
+  });
+
+  it('does not wait before the rerun', async () => {
+    const { pool } = fakePool();
+    let waits = 0;
+    await inTransaction(
+      pool,
+      {
+        ...options,
+        backoff: () => {
+          waits += 1;
+          return 0;
+        },
+      },
+      (_client, { respace }) =>
+        respace ? Promise.resolve('done') : Promise.reject(new RespaceNeeded()),
+    );
+    expect(waits).toBe(0);
+  });
+
+  it('throws a plain error, not RespaceNeeded, when re-space mode asks again', async () => {
+    const { pool } = fakePool();
+    const error = await inTransaction(pool, options, () =>
+      Promise.reject(new RespaceNeeded()),
+    ).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(RespaceNeeded);
+    expect(error).not.toBeInstanceOf(SurfaceError);
+  });
+});

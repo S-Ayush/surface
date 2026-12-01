@@ -182,6 +182,10 @@ export function memoryIssues(): MemoryIssues {
     issueIdentifier(teams.get(issue.teamId)?.key ?? 'ENG', issue.number ?? 0);
 
   const access: IssueAccess = {
+    lockOrder() {
+      calls.push('lockOrder');
+      return Promise.resolve();
+    },
     shareTeam(teamId) {
       calls.push('shareTeam');
       return Promise.resolve(teams.get(teamId));
