@@ -1,7 +1,7 @@
 // AC-9: the registry lint catches each SPEC-003 §11 rule, one failing fixture per rule.
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { IssueRef, orAbsent } from '@surface/domain';
+import { eachOrSkip, elementFail, IssueRef, LabelRef, orAbsent, StatusRef } from '@surface/domain';
 import { ALL_OPERATIONS, connectionOf, defineOperation, listInput } from '../src/index.js';
 import type { AnyOperation } from '../src/index.js';
 import {
@@ -461,6 +461,78 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 §4 and �
       'input refs[]',
       'input deep.inner.ref',
     ]);
+  });
+
+  describe('eachOrSkip and elementFail inside an array of objects (PLAN-022 S4), both ways', () => {
+    const bulk = lenient(
+      'team.bulk',
+      z.object({
+        updates: z.array(
+          z.object({
+            issue: eachOrSkip(IssueRef),
+            status: elementFail(StatusRef).optional(),
+            addLabels: z.array(elementFail(LabelRef)).optional(),
+          }),
+        ),
+        ids: z.array(eachOrSkip(IssueRef)).optional(),
+      }),
+    );
+    const all = [
+      { operation: 'team.bulk', path: 'updates[].issue', form: 'eachOrSkip' },
+      { operation: 'team.bulk', path: 'updates[].status', form: 'elementFail' },
+      { operation: 'team.bulk', path: 'updates[].addLabels[]', form: 'elementFail' },
+      { operation: 'team.bulk', path: 'ids[]', form: 'eachOrSkip' },
+    ] as const;
+
+    it('passes when every marker and every entry match', () => {
+      expect(lenientRefProblems([bulk], all)).toEqual([]);
+    });
+
+    it('fails each marker missing from the list, naming its path', () => {
+      const problems = lenientRefProblems([bulk], []);
+      expect(problems.map((p) => p.message.split(' is a')[0])).toEqual([
+        'input updates[].issue',
+        'input updates[].status',
+        'input updates[].addLabels[]',
+        'input ids[]',
+      ]);
+    });
+
+    it('fails an entry without a marker, a wrong path, a wrong form and a marker on an unlisted operation', () => {
+      const plain = lenient(
+        'team.bulk',
+        z.object({ updates: z.array(z.object({ issue: IssueRef })) }),
+      );
+      expect(lenientRefProblems([plain], [all[0]]).map((p) => p.message)).toEqual([
+        expect.stringContaining('has no x-surface-ref-mode there'),
+      ]);
+      const wrongPath = lenientRefProblems(
+        [bulk],
+        [{ ...all[0], path: 'updates.issue' }, all[1], all[2], all[3]],
+      );
+      expect(wrongPath).toHaveLength(2);
+      const wrongForm = lenientRefProblems(
+        [bulk],
+        [{ ...all[1], form: 'eachOrSkip' as const }, all[0], all[2], all[3]],
+      );
+      expect(wrongForm.map((p) => p.message)).toEqual([
+        expect.stringContaining(
+          'is elementFail, but LENIENT_REF_OPERATIONS lists it as eachOrSkip',
+        ),
+      ]);
+      expect(lenientRefProblems([bulk], all.slice(0, 3)).map((p) => p.message)).toEqual([
+        expect.stringContaining('input ids[]'),
+      ]);
+    });
+
+    it('still fails a plain reference inside an element: no marker means no entry is needed and none is allowed', () => {
+      const wholeFail = lenient(
+        'team.bulk',
+        z.object({ updates: z.array(z.object({ issue: IssueRef, status: StatusRef })) }),
+      );
+      expect(lenientRefProblems([wholeFail], [])).toEqual([]);
+      expect(lenientRefProblems([wholeFail], [all[1]]).map((p) => p.rule)).toEqual([9]);
+    });
   });
 
   it('leaves operations without the marker alone, and the real list matches the real registry', () => {
