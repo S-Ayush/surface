@@ -35,5 +35,6 @@
 | [0031](0031-search-partial-replica.md) | Search across a partial replica (supersedes 0008) |
 | [0032](0032-api-keys.md) | Personal API keys (server-only storage, permissions, session-only operations, locking) |
 | [0033](0033-mcp-transport.md) | MCP transport, complete results and safe retries |
+| [0034](0034-checked-label-group-ids.md) | Checked label group ids in view displays (exception to registry rule 4) |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.
