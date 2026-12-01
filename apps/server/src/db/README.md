@@ -54,8 +54,8 @@ A synced table holds **only the fields its model declares**, plus `sync_groups` 
 **A transaction that takes a team row `FOR SHARE` must do it before inserting any row whose `team_id` points to it** (PLAN-022 S1). The repo's `groupsOfTeam` (`readTeamForShare` in `sync/models.ts`) does, so the write handlers for views (PLAN-021 S7a, S7b, S8) lock the team row `FOR SHARE` first, then the view row; a plain read followed by the insert's own `FOR KEY SHARE` upgrade can deadlock with a `FOR NO KEY UPDATE` writer of the team.
 
 Writers take row locks in one global order (SPEC-011 §4.8): workspace, then team, then statuses,
-labels, issues, and a thread root last; PLAN-020's order lock comes before all of them once it
-lands. A team row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, unless the write changes a
+labels, issues, and a thread root last; PLAN-020's order lock (`LOCKS.issueOrder`) comes before all of them:
+`issue.create` takes it shared first (S5); moves come with S9 and re-spacing with S11. A team row is locked `FOR NO KEY UPDATE`, never `FOR UPDATE`, unless the write changes a
 unique key. The reason is the implicit locks (`†` in SPEC-022 §5): an issue edit's `IssueHistory`
 insert takes `FOR KEY SHARE` on the team row through its `team_id` foreign key (and on the status
 and the assignee user), and `FOR UPDATE` conflicts with that, which deadlocked an edit holding
