@@ -29,6 +29,7 @@ import {
   type CommentTarget,
   type CommentWriteContext,
 } from '../src/handlers/comments/core.js';
+import { applyBulkDelete, applyBulkRestore } from '../src/handlers/issues/bulk-lifecycle.js';
 import { applyBulkUpdate } from '../src/handlers/issues/bulk-update.js';
 import { updateDescription, updateIssue, type IssueRow } from '../src/handlers/issues/core.js';
 import { setReaction } from '../src/handlers/reactions/core.js';
@@ -267,6 +268,21 @@ const CASES: Readonly<Record<string, Case>> = {
     updateDescription(m.ctx, { issueId: issue.id, baseVersion: 1, description: commentBody }),
   'issue.delete': (m, issue, now) => deleteIssue(m.lifecycle({ now }), issue.id),
   'issue.restore': (m, issue, now) => restoreIssue(m.lifecycle({ now }), issue.id),
+  // PLAN-022 S11: the bulk forms over one element; a skipped element is the table's refusal.
+  'issue.bulkDelete': async (m, issue, now) => {
+    const done = await applyBulkDelete(m.lifecycle({ now }), [
+      { index: 0, sent: 'ENG-1', issueId: issue.id },
+    ]);
+    const refused = done.skipped[0];
+    if (refused !== undefined) throw refused.error;
+  },
+  'issue.bulkRestore': async (m, issue, now) => {
+    const done = await applyBulkRestore(m.lifecycle({ now }), [
+      { index: 0, sent: 'ENG-1', issueId: issue.id },
+    ]);
+    const refused = done.skipped[0];
+    if (refused !== undefined) throw refused.error;
+  },
   // PLAN-015 S2. The purge steps are `purge-steps.test.ts`'s; here, the issue's own rule.
   'issue.purge': (m, issue, now) => purgeIssue(m.purge({ now }), issue.id),
   // The job runs `issue.purge` for each issue it selects, as the system actor (§6.3); it selects
@@ -344,7 +360,7 @@ const NO_ISSUE_LOCK = new Set(['files-cleanup']);
  * and skip a refused element instead of throwing, so the case below rethrows the skip. The
  * table's `conflict` is the skip's CONFLICT, with the single form's words.
  */
-const BULK_ROWS = new Set(['issue.bulkUpdate']);
+const BULK_ROWS = new Set(['issue.bulkUpdate', 'issue.bulkDelete', 'issue.bulkRestore']);
 
 /** What happened, in the table's words. */
 function outcome(
@@ -425,7 +441,7 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
         // mode shows in the result below (an archived issue is `conflict` in `edit` mode).
         else if (BULK_ROWS.has(name)) {
           expect(m.calls.some((c) => c.startsWith('lockIssues:'))).toBe(true);
-          expect(rule.mode).toBe('edit');
+          expect(rule.mode).toBe(name === 'issue.bulkUpdate' ? 'edit' : 'lifecycle');
         } else expect(m.lockModes[0]).toBe(rule.mode);
         const firstWrite = m.calls.findIndex((c) => c.startsWith('write:'));
         const lockAt = m.calls.findIndex((c) => c === 'lockIssue' || c.startsWith('lockIssues:'));

@@ -37,6 +37,19 @@ export interface LifecycleAccess {
   /** `ENG-42`, for a refusal (a plain read; the transaction then rolls back). */
   identifier(issue: LockedIssue): Promise<string>;
   /**
+   * `lockIssuesForWrite` (PLAN-022 S9a): a chunk's issues in one ascending-id statement, as the
+   * actor sees them; a missing and an invisible issue are both absent. Never throws, no mode.
+   */
+  lockIssues(issueIds: readonly string[]): Promise<LockedIssue[]>;
+  /** `ENG-42` for each row in ONE plain read after the locks (the words and results of a bulk call). */
+  identifiersOf(
+    rows: readonly {
+      readonly id: string;
+      readonly teamId: string;
+      readonly number: number | null;
+    }[],
+  ): Promise<Map<string, string>>;
+  /**
    * The issue's rows of each eager child model a restore logs again (SPEC-015 §5.1), ascending
    * by id. Empty until PLAN-014 S4a registers Attachment.
    */

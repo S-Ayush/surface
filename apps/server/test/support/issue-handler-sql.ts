@@ -104,6 +104,10 @@ export const OWN_SQL_TEST = new Set([
   // Locks a chunk in one statement through `lockIssuesForWrite`, not `lockIssueForWrite`, and
   // reads `ctx.elementRefs`: `bulk-update-handler.test.ts` checks its SQL order (PLAN-022 S9b).
   'issue.bulkUpdate',
+  // The same for the bulk lifecycle operations, checked in `bulk-delete-restore.test.ts`
+  // (PLAN-022 S11).
+  'issue.bulkDelete',
+  'issue.bulkRestore',
 ]);
 
 const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);

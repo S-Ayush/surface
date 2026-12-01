@@ -2,7 +2,9 @@
 import type { HandlerContext } from '../../executor/context.js';
 import {
   identifierOf,
+  identifiersOf,
   lockIssueForWrite,
+  lockIssuesForWrite,
   RESTORE_RELOG_LIMIT,
   RESTORE_RELOG_STEPS,
   writeLifecycleHistory,
@@ -15,6 +17,8 @@ export function lifecycleContext(ctx: HandlerContext): LifecycleContext {
     access: {
       lockIssue: (issueId, mode) => lockIssueForWrite(tx, issueId, { actor: ctx.actor }, mode),
       identifier: (issue) => identifierOf(tx, issue),
+      lockIssues: (ids) => lockIssuesForWrite(tx, ids, { actor: ctx.actor }),
+      identifiersOf: (rows) => identifiersOf(tx, rows),
       async relogRows(issueId) {
         const rows = [];
         for (const step of RESTORE_RELOG_STEPS) {

@@ -44,7 +44,7 @@ import { issueWriteContext } from './access.js';
 /** The codes an element's own fault can take as a skip (see the header). */
 const SKIPPABLE: ReadonlySet<ErrorCode> = new Set(['NOT_FOUND', 'INVALID_INPUT', 'CONFLICT']);
 
-const errorCodeOf = (code: string): ErrorCode => {
+export const errorCodeOf = (code: string): ErrorCode => {
   const known = ERROR_CODES.find((c) => c === code);
   // The resolver only marks the three skippable codes; anything else is a fault, never a skip.
   if (known === undefined || !SKIPPABLE.has(known)) {

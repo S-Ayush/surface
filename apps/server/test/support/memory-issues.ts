@@ -632,6 +632,8 @@ export function memoryIssues(): MemoryIssues {
         access: {
           lockIssue: (issueId, mode) => access.lockIssue(issueId, mode),
           identifier: (issue) => Promise.resolve(identifierOf(issue)),
+          lockIssues: (ids) => access.lockIssues(ids),
+          identifiersOf: (rows) => access.identifiersOf(rows),
           relogRows(issueId) {
             const ids = attachments.get(issueId) ?? [];
             const model: ModelName = 'Attachment';
