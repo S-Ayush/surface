@@ -70,6 +70,8 @@ export interface RealServerOptions {
   /** A migrated template database to clone (`createTemplateDatabase`). */
   readonly template: string;
   readonly users: number;
+  /** A smaller issue order key limit than 128, to reach re-space mode (PLAN-020 S12). */
+  readonly orderKeyMaxLength?: number;
 }
 
 /** How long the real server may take over one step before the case fails. */
@@ -132,6 +134,9 @@ export async function startRealServer(options: RealServerOptions): Promise<RealS
     entry = await startTestServer({
       databaseUrl: database.url,
       users: options.users,
+      ...(options.orderKeyMaxLength === undefined
+        ? {}
+        : { orderKeyMaxLength: options.orderKeyMaxLength }),
       logger: errorLogger((summary) => problems.push(`logged an error: ${summary}`)),
     });
     // Every model the server syncs, the engine fixture included (SPEC-002 Q8).

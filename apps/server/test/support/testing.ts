@@ -61,6 +61,8 @@ export interface TestServerOptions {
   readonly users?: number;
   /** Defaults to a silent logger; `errorLogger` reports the server's errors to a harness. */
   readonly logger?: Logger;
+  /** A smaller issue order key limit than 128, to reach re-space mode (PLAN-020 S12). */
+  readonly orderKeyMaxLength?: number;
 }
 
 /** A signed-in user: send `cookie` with every request, and `csrfToken` with every POST. */
@@ -501,7 +503,13 @@ export async function startTestServer(options: TestServerOptions): Promise<TestS
   let url = '';
   const start = async (): Promise<void> => {
     if (stopped) throw new Error('This test server was stopped. Start a new one.');
-    const started = await startServer(config, { logger, syncFixtures: true });
+    const started = await startServer(config, {
+      logger,
+      syncFixtures: true,
+      ...(options.orderKeyMaxLength === undefined
+        ? {}
+        : { orderKeyMaxLength: options.orderKeyMaxLength }),
+    });
     server = started;
     await started.ready;
     const address = started.app.server.address();

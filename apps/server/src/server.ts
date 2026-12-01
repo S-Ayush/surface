@@ -57,6 +57,11 @@ export interface StartOptions {
    * models only, and a schema hash that counted the fixtures would refuse it (SPEC-002 Q8).
    */
   syncFixtures?: boolean;
+  /**
+   * Tests only, no environment variable: a smaller issue order key limit than 128, to reach
+   * re-space mode with few moves (SPEC-020 §4.3 item 6; PLAN-020 S12).
+   */
+  orderKeyMaxLength?: number;
 }
 
 export interface RunningServer {
@@ -215,6 +220,9 @@ export async function startServer(
           mcpAvailable: config.mcpEnabled,
           attempts,
           syncedModels: sync.models.map((model) => model.name),
+          ...(options.orderKeyMaxLength === undefined
+            ? {}
+            : { orderKeyMaxLength: options.orderKeyMaxLength }),
           ...(hub
             ? { connectionGroups: (userId, clientId) => hub.connectionGroups(userId, clientId) }
             : {}),
