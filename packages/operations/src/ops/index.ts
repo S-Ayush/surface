@@ -82,7 +82,7 @@ import {
   attachmentSetPreview,
   attachmentUpdate,
 } from './attachment.js';
-import { viewCreate, viewGet, viewList, viewUpdate } from './view.js';
+import { viewCreate, viewGet, viewList, viewSetDefaultDisplay, viewUpdate } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 
 export * from './debug.js';
@@ -225,6 +225,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   viewList,
   viewCreate,
   viewUpdate,
+  viewSetDefaultDisplay,
   viewPreferenceSet,
   viewPreferenceReset,
 ];

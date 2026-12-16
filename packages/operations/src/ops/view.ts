@@ -21,7 +21,16 @@ import {
   type PermissionPredicates,
   type ResolvedRefs,
 } from '@surface/domain';
-import { customViewGroups, VIEW_MODELS, VIEW_SCOPES } from '@surface/domain/model';
+import {
+  customViewGroups,
+  placeholderPreferenceId,
+  preferenceColumns,
+  VIEW_MODELS,
+  VIEW_SCOPES,
+  VIEW_TABS,
+  viewDefaultGroups,
+  type PreferenceKey,
+} from '@surface/domain/model';
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { connectionOf, listInput } from '../list.js';
@@ -372,5 +381,109 @@ export const viewUpdate = defineOperation({
     // Nothing differs: the server writes nothing, so no `updatedAt` either.
     if (Object.keys(patch).length === 0) return;
     store.patch('CustomView', id, { ...patch, updatedAt: store.now.toISOString() });
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// The default display (PLAN-021 S8)
+
+/** One object with optional fields, not a union: references resolve only in object properties. */
+const DefaultTargetSchema = z
+  .strictObject({
+    team: TeamRef.optional(),
+    /** With `team`: `all`, `active` or `backlog`. */
+    tab: z.enum(VIEW_TABS).optional(),
+    view: ViewRef.optional(),
+  })
+  .superRefine((target, ctx) => {
+    if ((target.team === undefined) === (target.view === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Name one target: {team, tab} or {view}. For example {team: "ENG", tab: "all"}.',
+      });
+    } else if (target.team !== undefined && target.tab === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tab'],
+        message: 'A team target needs tab: all, active or backlog.',
+      });
+    } else if (target.view !== undefined && target.tab !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tab'],
+        message: 'Only a team target has a tab. Remove it, or name a team.',
+      });
+    }
+  });
+
+export const viewSetDefaultDisplay = defineOperation({
+  name: 'view.setDefaultDisplay',
+  kind: 'mutation',
+  domain: 'view',
+  summary: 'Set the default display options of a view for everyone',
+  description:
+    'Saves display (layout, grouping, ordering, properties, hidden columns) as the default of a team tab ({team, tab}) or as the display of a custom view ({view}), for everyone who sees it and has no display of their own. Also removes the caller’s own display for that target. A personal view only its owner; a key limited to some teams can set only its teams’ tabs and views.',
+  keywords: ['set default display', 'save for everyone', 'team default view', 'default layout'],
+  input: z.object({ target: DefaultTargetSchema, display: ViewStateSchema }),
+  output: z.object({ display: ViewStateSchema }),
+  permission: (p, refs) => {
+    const view = refs['target.view'];
+    if (view === undefined) return p.any();
+    if (!('id' in view)) return false;
+    if (view['scope'] === 'personal') {
+      return p.owner(view, 'ownerId') && p.allTeamsKey('use personal views');
+    }
+    if (view['scope'] === 'workspace') return p.any() && p.allTeamsKey('change workspace views');
+    return p.any();
+  },
+  destructive: false,
+  examples: [{ target: { team: 'ENG', tab: 'all' }, display: DEFAULT_VIEW_STATE }],
+  optimistic: (store, input) => {
+    const me = text(store.get('User', 'me'), 'id');
+    if (me === undefined) return;
+    const at = store.now.toISOString();
+    const { target } = input;
+    let key: PreferenceKey;
+    if (target.view !== undefined) {
+      const row = findView(store, target.view);
+      const id = text(row, 'id');
+      if (row === undefined || id === undefined) return;
+      if (canonicalJson(row['display']) !== canonicalJson(input.display)) {
+        store.patch('CustomView', id, { display: input.display, updatedAt: at });
+      }
+      key = { target: 'view', viewId: id };
+    } else {
+      const team = target.team === undefined ? undefined : store.get('Team', target.team);
+      const teamId = text(team, 'id');
+      const tab = target.tab;
+      if (team === undefined || teamId === undefined || tab === undefined) return;
+      const existing = store.find('ViewDefault', { teamId, tab })[0];
+      const id = text(existing, 'id');
+      if (existing === undefined || id === undefined) {
+        store.insert('ViewDefault', {
+          // A stand-in until the server's row arrives; the same for the same team and tab.
+          id: placeholderPreferenceId(teamId, { target: 'team', teamId, tab }),
+          teamId,
+          tab,
+          display: input.display,
+          updatedById: me,
+          groups: viewDefaultGroups({ teamId }, { id: teamId, private: team['private'] === true }),
+          createdAt: at,
+          updatedAt: at,
+        });
+      } else if (canonicalJson(existing['display']) !== canonicalJson(input.display)) {
+        store.patch('ViewDefault', id, {
+          display: input.display,
+          updatedById: me,
+          updatedAt: at,
+        });
+      }
+      key = { target: 'team', teamId, tab };
+    }
+    const own = text(
+      store.find('ViewPreference', { userId: me, ...preferenceColumns(key) })[0],
+      'id',
+    );
+    if (own !== undefined) store.remove('ViewPreference', own);
   },
 });

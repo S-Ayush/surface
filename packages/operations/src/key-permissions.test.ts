@@ -164,6 +164,7 @@ describe('the permission of every public operation that is not session-only (SPE
     // SPEC-021 §6 (PLAN-021 S7a): Write; a limited key still can't touch workspace or personal views.
     'view.create': 'write',
     'view.update': 'write',
+    'view.setDefaultDisplay': 'write',
     // SPEC-021 §5.2: a key writes only the user's own display rows; PLAN-021 S5.
     'viewPreference.reset': 'write',
     'viewPreference.set': 'write',
