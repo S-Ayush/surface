@@ -31,6 +31,7 @@ import {
   type Move,
 } from './bar-focus.js';
 import { announcementFor, type FilterBarState } from './filter-state.js';
+import { FilterBuilder } from './FilterBuilder.js';
 import { FilterMenuBody } from './FilterMenu.js';
 import type { ExtraMenuItem, MenuContext } from './filter-menu-model.js';
 import {
@@ -65,7 +66,8 @@ export interface FilterControlsOptions {
 type Menu =
   | { readonly kind: 'closed' }
   | { readonly kind: 'add' }
-  | { readonly kind: 'edit'; readonly index: number };
+  | { readonly kind: 'edit'; readonly index: number }
+  | { readonly kind: 'builder' };
 
 export interface FilterControls {
   /** The Filter button, with the menu anchored to it. */
@@ -77,17 +79,33 @@ export interface FilterControls {
 }
 
 export function useFilterControls(options: FilterControlsOptions): FilterControls {
-  const { bar, lookups, teamIds, count, narrow, extras, onOpenAdvanced, onClear, trailing } =
-    options;
+  const { bar, lookups, teamIds, count, narrow, extras, onClear, trailing } = options;
   const [menu, setMenu] = useState<Menu>({ kind: 'closed' });
+  const openBuilder = useCallback(() => {
+    // After the filter menu has closed itself, which would otherwise close the builder too.
+    window.setTimeout(() => {
+      setMenu({ kind: 'builder' });
+    }, 0);
+  }, []);
+  // §7.3: below 768 px the chips are read-only and the builder isn't offered.
+  const onOpenAdvanced = narrow ? options.onOpenAdvanced : (options.onOpenAdvanced ?? openBuilder);
   const barRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => {
     setMenu({ kind: 'closed' });
   }, []);
   const ctx = useMemo<MenuContext>(
-    () => ({ lookups, teamIds, ...(extras === undefined ? {} : { extras }) }),
-    [lookups, teamIds, extras],
+    () => ({
+      lookups,
+      teamIds,
+      extras: [
+        ...(extras ?? []),
+        ...(narrow
+          ? []
+          : [{ id: 'advanced', label: 'Advanced filter', keywords: 'adv', onSelect: openBuilder }]),
+      ],
+    }),
+    [lookups, teamIds, extras, narrow, openBuilder],
   );
 
   // ---- Commands: one handler each, for the shortcut, Mod+K and the button ----
@@ -158,10 +176,10 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
     settled();
   }, [change, intent, count, settled]);
 
-  // ---- The Filter button ----
+  // ---- The Filter button, and the builder that opens from it ----
   const button = (
     <Popover
-      open={menu.kind === 'add'}
+      open={menu.kind === 'add' || menu.kind === 'builder'}
       onOpenChange={(next) => {
         setMenu(next ? { kind: 'add' } : { kind: 'closed' });
       }}
@@ -179,15 +197,29 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
           Filter
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Filter" align="start">
-        <FilterMenuBody
-          ctx={ctx}
-          onChip={(chip) => {
-            bar.add(chip);
-          }}
-          onClose={closeMenu}
-        />
-      </PopoverContent>
+      {menu.kind === 'builder' ? (
+        <PopoverContent aria-label="Advanced filter" align="start">
+          <FilterBuilder
+            chips={bar.chips}
+            ctx={ctx}
+            onApply={(chips) => {
+              bar.setChips(chips);
+              closeMenu();
+            }}
+            onCancel={closeMenu}
+          />
+        </PopoverContent>
+      ) : (
+        <PopoverContent aria-label="Filter" align="start">
+          <FilterMenuBody
+            ctx={ctx}
+            onChip={(chip) => {
+              bar.add(chip);
+            }}
+            onClose={closeMenu}
+          />
+        </PopoverContent>
+      )}
     </Popover>
   );
 

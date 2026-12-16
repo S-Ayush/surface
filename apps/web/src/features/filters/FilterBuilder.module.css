@@ -1,0 +1,67 @@
+/* SPEC-021 §3.11 item 1: the builder's popover content. */
+.builder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: min(calc(var(--space-16) * 35), 90vw);
+  max-height: calc(var(--space-16) * 30);
+  overflow-y: auto;
+  padding: var(--space-8);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.condition {
+  min-width: 0;
+}
+
+.actions,
+.footer {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.footer {
+  justify-content: flex-end;
+}
+
+.hint,
+.error {
+  margin: 0;
+  font-size: var(--text-sm-size);
+}
+
+.hint {
+  color: var(--text-secondary);
+}
+
+.error {
+  color: var(--danger);
+}
