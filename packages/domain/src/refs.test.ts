@@ -17,6 +17,7 @@ import {
   parseTeamRef,
   parseUserRef,
   SessionRef,
+  ApiKeyRef,
   scopedTo,
   StatusRef,
   SURFACE_REF_KEY,
@@ -90,6 +91,10 @@ describe('parsing reference formats (SPEC-003 §4)', () => {
     expect(SessionRef.safeParse(ID).success).toBe(true);
     expect(SessionRef.safeParse('laptop').error?.issues[0]?.message).toBe(
       'Use a session id from session.list',
+    );
+    expect(ApiKeyRef.safeParse(ID).success).toBe(true);
+    expect(ApiKeyRef.safeParse('Deploy script').error?.issues[0]?.message).toBe(
+      'Use an API key id from apiKey.list',
     );
     expect(FileRef.safeParse(ID).success).toBe(true);
     expect(FileRef.safeParse('avatar.png').error?.issues[0]?.message).toBe(

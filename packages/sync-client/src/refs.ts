@@ -107,6 +107,9 @@ export function createClientRefResolver(
         // Sessions are server-side only (`session.list`), so the server resolves them (PLAN-001 S6).
         case 'SessionRef':
           return NOT_FOUND;
+        // API keys are server-only too (SPEC-060 §5.1): the server resolves them.
+        case 'ApiKeyRef':
+          return NOT_FOUND;
         // Their models arrive with later milestones; until then nothing matches. Files are
         // server-only (SPEC-014 D15): the server resolves them.
         case 'FileRef':

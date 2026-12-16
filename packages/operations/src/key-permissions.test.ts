@@ -31,8 +31,12 @@ const byName = (name: string): AnyOperation => {
 const names = (ops: readonly AnyOperation[]): string[] => ops.map((op) => op.name).sort();
 
 describe('session-only operations (SPEC-060 §5.2, AC-6)', () => {
-  // `apiKey.*` and `apiSettings.update` join this list in PLAN-060 S3b, when they exist.
   const SESSION_ONLY = [
+    'apiKey.create',
+    'apiKey.list',
+    'apiKey.listWorkspace',
+    'apiKey.revoke',
+    'apiSettings.update',
     'invite.create',
     'session.list',
     'session.revoke',
@@ -63,7 +67,7 @@ describe('session-only operations (SPEC-060 §5.2, AC-6)', () => {
 
   it('include every operation with a secret output', () => {
     const secret = ALL_OPERATIONS.filter((op) => op.secretOutput !== undefined);
-    expect(names(secret)).toEqual(['invite.create', 'user.createResetLink']);
+    expect(names(secret)).toEqual(['apiKey.create', 'invite.create', 'user.createResetLink']);
     for (const op of secret) expect(op.sessionOnly, op.name).toBe(true);
   });
 
@@ -95,6 +99,8 @@ describe('the permission of every public operation that is not session-only (SPE
   // `write+create_issues` means Write, or the one Create permission that names this operation.
   const PINNED: Readonly<Record<string, string>> = {
     // Queries: Read
+    // SPEC-060 §6.1: a key that can read may read the API settings (not session-only).
+    'apiSettings.get': 'read',
     'comment.list': 'read',
     'issue.count': 'read',
     'issue.get': 'read',

@@ -24,14 +24,23 @@
 // is blocked on a lock (`pg_stat_activity.wait_event_type = 'Lock'`), polling to a deadline.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
+import type { Actor } from '@surface/domain';
+import { ALL_OPERATIONS, createRegistry } from '@surface/operations';
+import { sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { pino } from 'pino';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashApiKeyToken, newApiKeyToken } from '../src/auth/api-keys.js';
+import { hashPassword } from '../src/auth/password.js';
+import { createExecutor, type PostHandlerCheck } from '../src/executor/execute.js';
 import { PG_ACCOUNT_STORE } from '../src/handlers/account/routes.js';
 import { resetPassword } from '../src/handlers/account/reset.js';
+import { HANDLERS } from '../src/handlers/index.js';
 import { issueLink } from '../src/mail/link-tokens.js';
+import { FakeAttempts } from './auth-fakes.js';
 import { createTestDatabase, type TestDatabase } from './db.js';
-import { seedFixture, type SeedFixture } from './seed.js';
+import { actorFor, captureLogs } from './helpers.js';
+import { SEED_CURRENT_SESSION_ID, SEED_PASSWORD, seedFixture, type SeedFixture } from './seed.js';
 
 const NOW = new Date('2026-11-30T10:00:00Z');
 const WAIT_DEADLINE_MS = 10_000;
@@ -310,4 +319,317 @@ describe('a key made under the user row lock, and a reset (SPEC-060 E13, S3a hal
     expect(outcome?.revokedKeys).toEqual([]);
     expect(await revoked(old)).toEqual({ revoked_at: when, revoked_by_id: me });
   });
+});
+
+// =============================================================================================
+// PLAN-060 S3b: the real `apiKey.*` and `apiSettings.update` against the locks (AC-21).
+// Run on 2026-12-16 on Postgres 17: all passed. With `lockUserRow` removed from `apiKey.create`,
+// the E13 test fails (the create waits on the password row instead).
+//
+// Every test forces its order. One transaction holds a lock, and the test goes on only when
+// Postgres reports that the operations under test are waiting **for that backend**
+// (`pg_blocking_pids`, in this database only), running the statement the test names.
+//
+// The S3a tests above reset `me`'s password to made-up hashes and end all their sessions, so
+// `beforeEach` puts back the passwords, the sessions, the roles and the setting.
+// =============================================================================================
+
+const IRIS_SESSION_ID = '01930000-0000-7000-8000-000000000603';
+
+/** One connection in a transaction of its own, for the side that holds a lock. */
+async function holder() {
+  const client = await db.pool.connect();
+  open.push(client);
+  await client.query('BEGIN');
+  const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+  return { client, pid: rows[0]?.pid ?? 0 };
+}
+
+/**
+ * Waits until `count` backends of this database wait for `pid`, directly or behind another waiter
+ * (a second waiter for a row queues behind the first), and returns the statements they are
+ * running. Another test file's backends are in other databases and are never counted.
+ */
+async function waitUntilBlockedBy(pid: number, count = 1): Promise<string[]> {
+  const deadline = Date.now() + WAIT_DEADLINE_MS;
+  for (;;) {
+    const { rows } = await db.pool.query<{ query: string }>(
+      `WITH RECURSIVE waiting(pid) AS (
+         SELECT a.pid FROM pg_stat_activity a
+          WHERE a.datname = current_database() AND $1::int = ANY (pg_blocking_pids(a.pid))
+         UNION
+         SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid = ANY (pg_blocking_pids(a.pid))
+          WHERE a.datname = current_database())
+       SELECT a.query FROM waiting JOIN pg_stat_activity a USING (pid)`,
+      [pid],
+    );
+    if (rows.length >= count) return rows.map((r) => r.query);
+    if (Date.now() > deadline) {
+      throw new Error(
+        `${String(rows.length)} of ${String(count)} backends waited for ${String(pid)}`,
+      );
+    }
+    await pause(10);
+  }
+}
+
+const USER_LOCK = /FROM users WHERE id = \$1 FOR NO KEY UPDATE/;
+
+describe('the real apiKey operations (SPEC-060 §4.6, AC-21)', () => {
+  let passwordHash: string;
+  let me: string;
+  let iris: string;
+  let irisActor: Actor;
+
+  beforeAll(async () => {
+    passwordHash = await hashPassword(SEED_PASSWORD);
+    me = seed.users.me;
+    iris = seed.users.iris;
+    irisActor = { ...actorFor({ id: iris, role: 'member' }), sessionId: IRIS_SESSION_ID };
+  });
+
+  beforeEach(async () => {
+    for (const [userId, sessionId] of [
+      [me, SEED_CURRENT_SESSION_ID],
+      [iris, IRIS_SESSION_ID],
+    ]) {
+      await db.pool.query(
+        `INSERT INTO user_credentials (user_id, password_hash) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET password_hash = excluded.password_hash`,
+        [userId, passwordHash],
+      );
+      await db.pool.query(
+        `INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
+         VALUES ($1, $2, $3, 'Race test', now() + interval '1 day')
+         ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at`,
+        [sessionId, userId, randomUUID()],
+      );
+    }
+    await restoreRolesAndSetting();
+  });
+
+  async function restoreRolesAndSetting(): Promise<void> {
+    await db.pool.query(
+      `UPDATE users SET role = CASE WHEN id = $1 THEN 'admin' ELSE 'member' END, active = true
+        WHERE id IN ($1, $2)`,
+      [me, iris],
+    );
+    await db.pool.query('UPDATE api_settings SET member_keys_enabled = true WHERE id = 1');
+  }
+
+  /**
+   * For a `finally`: ends the holder's transaction first (harmless after its COMMIT), so a test
+   * that failed halfway doesn't wait on its own lock, then lets the operations finish.
+   */
+  async function release(
+    client: pg.PoolClient,
+    running: readonly (Promise<unknown> | undefined)[] = [],
+  ): Promise<void> {
+    await client.query('ROLLBACK').catch(() => undefined);
+    await Promise.allSettled(running.filter((p) => p !== undefined));
+  }
+
+  // Not `testExecutor`: its write-audit check needs the executor harness's fixture schema.
+  function run(checks: readonly PostHandlerCheck[] = []) {
+    const logs = captureLogs();
+    const executor = createExecutor({
+      pool: db.pool,
+      registry: createRegistry(ALL_OPERATIONS),
+      handlers: HANDLERS,
+      allowInternal: false,
+      log: pino({ level: 'info' }, logs.stream),
+      attempts: new FakeAttempts(),
+      backoff: () => 0,
+      publicUrl: 'https://surface.example.com',
+      checks,
+    });
+    return { executor, logs };
+  }
+
+  const createInput = (name = 'Race key') => ({ name, currentPassword: SEED_PASSWORD });
+  const activeKeys = async (userId: string) =>
+    Number(
+      (
+        await db.pool.query<{ n: string }>(
+          'SELECT count(*) AS n FROM api_keys WHERE user_id = $1 AND revoked_at IS NULL',
+          [userId],
+        )
+      ).rows[0]?.n,
+    );
+  const sessionExists = async (sessionId: string) =>
+    (await db.pool.query('SELECT 1 FROM sessions WHERE id = $1', [sessionId])).rowCount === 1;
+
+  it('E13: a create waits for a reset that holds the user row, then fails on its ended session', async () => {
+    const sessionId = randomUUID();
+    await db.pool.query(
+      `INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
+       VALUES ($1, $2, $3, 'E13 browser', now() + interval '1 day')`,
+      [sessionId, me, randomUUID()],
+    );
+    const token = await issueResetLink(me);
+    const newHash = await hashPassword('the password the reset sets');
+    const h = await holder();
+    let create: Promise<unknown> | undefined;
+    try {
+      // The reset has run and not committed: it holds the user row, and its deletes are unseen.
+      const outcome = await resetPassword(PG_ACCOUNT_STORE, h.client, {
+        token,
+        passwordHash: newHash,
+        at: NOW,
+      });
+      expect(outcome?.ended).toContain(sessionId);
+      expect(await sessionExists(sessionId)).toBe(true);
+
+      const running = tracked(
+        run().executor.execute('apiKey.create', createInput(), { ...seed.actor, sessionId }),
+      );
+      create = running.done;
+      const waiting = await waitUntilBlockedBy(h.pid);
+      // The user row and nothing later: without the create's lock it would wait on the password.
+      expect(waiting).toEqual([expect.stringMatching(USER_LOCK)]);
+      expect(running.settled()).toBe(false);
+
+      await h.client.query('COMMIT');
+      expect(await running.done).toMatchObject({ ok: false, error: { code: 'UNAUTHENTICATED' } });
+      expect(await sessionExists(sessionId)).toBe(false);
+      expect(await activeKeys(me)).toBe(0);
+    } finally {
+      await release(h.client, [create]);
+    }
+  }, 30_000);
+
+  it('E12: a Member’s create waits for apiSettings.update and sees the value it commits', async () => {
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let reached: (pid: number) => void = () => undefined;
+    const holding = new Promise<number>((resolve) => {
+      reached = resolve;
+    });
+    // Runs after the handler and before the commit: the real update is parked with its row lock.
+    const pauseBeforeCommit: PostHandlerCheck = async ({ tx }) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      reached(rows[0]?.pid ?? 0);
+      await gate;
+    };
+    const update = tracked(
+      run([pauseBeforeCommit]).executor.execute(
+        'apiSettings.update',
+        { memberKeysEnabled: false },
+        seed.actor,
+      ),
+    );
+    let create: Promise<unknown> | undefined;
+    try {
+      const pid = await Promise.race([
+        holding,
+        update.done.then((result) => {
+          throw new Error(`apiSettings.update finished early: ${JSON.stringify(result)}`);
+        }),
+      ]);
+      const running = tracked(run().executor.execute('apiKey.create', createInput(), irisActor));
+      create = running.done;
+      const waiting = await waitUntilBlockedBy(pid);
+      expect(waiting).toEqual([expect.stringMatching(/FROM api_settings WHERE id = 1 FOR SHARE/)]);
+      expect(running.settled()).toBe(false);
+
+      openGate();
+      expect(await update.done).toMatchObject({ ok: true });
+      expect(await running.done).toMatchObject({
+        ok: false,
+        error: { code: 'FORBIDDEN', message: 'An Admin has turned off API keys for Members.' },
+      });
+      expect(await activeKeys(iris)).toBe(0);
+    } finally {
+      openGate();
+      await Promise.allSettled([update.done, create]);
+      await restoreRolesAndSetting();
+    }
+  }, 30_000);
+
+  it('E24: an Admin made a Member while a create waits is a Member when the create runs', async () => {
+    await db.pool.query('UPDATE api_settings SET member_keys_enabled = false WHERE id = 1');
+    const h = await holder();
+    let create: Promise<unknown> | undefined;
+    try {
+      await h.client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [me]);
+      await h.client.query(`UPDATE users SET role = 'member' WHERE id = $1`, [me]);
+      const running = tracked(run().executor.execute('apiKey.create', createInput(), seed.actor));
+      create = running.done;
+      expect(await waitUntilBlockedBy(h.pid)).toEqual([expect.stringMatching(USER_LOCK)]);
+      expect(running.settled()).toBe(false);
+
+      await h.client.query('COMMIT');
+      expect(await running.done).toMatchObject({
+        ok: false,
+        error: { code: 'FORBIDDEN', message: 'An Admin has turned off API keys for Members.' },
+      });
+    } finally {
+      await release(h.client, [create]);
+      await restoreRolesAndSetting();
+    }
+  }, 30_000);
+
+  it('the 50-key limit: two creates queued on the user row at the 49th key leave exactly 50', async () => {
+    for (let i = 0; i < 49; i += 1) await insertKey(db.pool, me);
+    const h = await holder();
+    const running: Promise<unknown>[] = [];
+    try {
+      // Held by the test, so both creates must park on it. The credentials lock would serialise
+      // them too, so this is what fails if `lockUserRow` is deleted: nobody would wait here.
+      await h.client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [me]);
+      const { executor } = run();
+      const creates = ['One', 'Two'].map((name) =>
+        tracked(executor.execute('apiKey.create', createInput(name), seed.actor)),
+      );
+      running.push(...creates.map((c) => c.done));
+      expect(await waitUntilBlockedBy(h.pid, 2)).toEqual([
+        expect.stringMatching(USER_LOCK),
+        expect.stringMatching(USER_LOCK),
+      ]);
+      expect(creates.map((c) => c.settled())).toEqual([false, false]);
+
+      await h.client.query('COMMIT');
+      const results = await Promise.all(creates.map((c) => c.done));
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(results.filter((r) => !r.ok)).toMatchObject([{ error: { code: 'CONFLICT' } }]);
+      expect(await activeKeys(me)).toBe(50);
+    } finally {
+      await release(h.client, running);
+    }
+  }, 30_000);
+
+  it('E8: two revokes queued on the key row record one event and one audit line, and both succeed', async () => {
+    const key = await insertKey(db.pool, me);
+    const h = await holder();
+    const running: Promise<unknown>[] = [];
+    try {
+      await h.client.query('SELECT 1 FROM api_keys WHERE id = $1 FOR NO KEY UPDATE', [key]);
+      const { executor, logs } = run();
+      const revokes = [1, 2].map(() =>
+        tracked(executor.execute('apiKey.revoke', { key }, seed.actor)),
+      );
+      running.push(...revokes.map((r) => r.done));
+      expect(await waitUntilBlockedBy(h.pid, 2)).toEqual([
+        expect.stringMatching(/^update "api_keys"/i),
+        expect.stringMatching(/^update "api_keys"/i),
+      ]);
+      expect(revokes.map((r) => r.settled())).toEqual([false, false]);
+
+      await h.client.query('COMMIT');
+      const results = await Promise.all(revokes.map((r) => r.done));
+      expect(results.map((r) => r.ok)).toEqual([true, true]);
+      const { rows } = await db.pool.query<{ n: string }>(
+        `SELECT count(*) AS n FROM event_outbox WHERE type = 'api_key.revoked' AND subject->>'id' = $1`,
+        [key],
+      );
+      expect(Number(rows[0]?.n)).toBe(1);
+      expect(logs.lines.filter((line) => line['event'] === 'api_key.revoked')).toEqual([
+        expect.objectContaining({ audit: true, apiKeyId: key, userId: me, actorId: me }),
+      ]);
+    } finally {
+      await release(h.client, running);
+    }
+  }, 30_000);
 });

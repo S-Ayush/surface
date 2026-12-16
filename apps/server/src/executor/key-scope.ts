@@ -87,6 +87,7 @@ export function teamIdOf(type: RefType, row: RefEntity): string | null {
     case 'UserRef':
     case 'InviteRef':
     case 'SessionRef':
+    case 'ApiKeyRef':
     case 'FileRef':
     case 'ProjectRef':
     case 'InitiativeRef':

@@ -48,6 +48,7 @@ export const REF_TYPES = [
   'ViewRef',
   'InviteRef',
   'SessionRef',
+  'ApiKeyRef',
   'FileRef',
   'CommentRef',
   'AttachmentRef',
@@ -71,6 +72,7 @@ export const AVAILABLE_REF_TYPES: ReadonlySet<RefType> = new Set([
   'IssueRef',
   'InviteRef',
   'SessionRef',
+  'ApiKeyRef',
   'FileRef',
   'CommentRef',
   'AttachmentRef',
@@ -90,6 +92,7 @@ export const REF_AVAILABLE_FROM: Readonly<Record<RefType, string>> = {
   ViewRef: 'M2',
   InviteRef: 'M0',
   SessionRef: 'M0',
+  ApiKeyRef: 'M6',
   FileRef: 'M0',
   CommentRef: 'M1',
   AttachmentRef: 'M1',
@@ -295,6 +298,18 @@ export const SessionRef = refString(
   'Session id, from session.list',
   parseIdRef,
   'Use a session id from session.list',
+);
+
+/**
+ * An API key, by id only (SPEC-060 §5.1, §6.1). It resolves the actor's own keys, and any key for an
+ * Admin; revoked keys resolve too, so revoking one again is a no-op. Anything else is NOT_FOUND,
+ * worded as for an unknown id. Server-only, like SessionRef.
+ */
+export const ApiKeyRef = refString(
+  'ApiKeyRef',
+  'API key id, from apiKey.list',
+  parseIdRef,
+  'Use an API key id from apiKey.list',
 );
 
 /**

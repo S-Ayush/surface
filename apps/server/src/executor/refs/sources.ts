@@ -27,7 +27,10 @@ import { fileReaderOf, reattachableFile, visibleFile } from '../../files/store.j
 import { SurfaceError, type ErrorCandidate } from '../errors.js';
 
 /** What resolution needs from the actor: `me`, the groups for visibility, and key narrowing. */
-export type ResolveActor = Pick<Actor, 'kind' | 'userId' | 'groups' | 'publicTeams' | 'apiKey'>;
+export type ResolveActor = Pick<
+  Actor,
+  'kind' | 'userId' | 'role' | 'groups' | 'publicTeams' | 'apiKey'
+>;
 
 export interface LookupContext {
   readonly db: Queryable;
@@ -61,6 +64,8 @@ export async function lookup(
       return lookupInvite(stringValue(value), ctx);
     case 'SessionRef':
       return lookupSession(stringValue(value), ctx);
+    case 'ApiKeyRef':
+      return lookupApiKey(stringValue(value), ctx);
     case 'FileRef':
       return lookupFile(stringValue(value), ctx);
     case 'IssueRef':
@@ -140,6 +145,9 @@ export function refNotFound(
         return `Invite "${value}" not found. Use an invite id from invite.list.`;
       case 'SessionRef':
         return `Session "${value}" not found. Use a session id from session.list.`;
+      case 'ApiKeyRef':
+        // One template for an unknown key and for another person's key (SPEC-060 §5.1).
+        return `API key "${value}" not found. Use an API key id from apiKey.list.`;
       case 'FileRef':
         // SPEC-014 §6.4: the same words for an unknown file and one `createFile` can't take.
         return `File "${value}" not found. ${ATTACHMENT_MESSAGES.fileNotFound}`;
@@ -342,6 +350,33 @@ async function lookupSession(value: string, ctx: LookupContext): Promise<RefEnti
       : { rows: [] };
   const row = rows[0];
   if (row === undefined) throw refNotFound('SessionRef', value, ctx.path);
+  return { id: row.id, userId: row.userId };
+}
+
+/**
+ * An API key by id (SPEC-060 §5.1): the actor's own keys, and any key for an Admin. Revoked keys
+ * resolve too, so revoking one again succeeds and changes nothing. Another person's key for a
+ * Member, and any key for an actor without a user (the system), is not found: nobody learns which
+ * key ids exist. Reads only the id and the owner: never the name, prefix, hash or teams.
+ */
+async function lookupApiKey(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseIdRef(value);
+  const userId = ctx.actor.userId;
+  // Only a signed-in Admin reaches other people's keys: a key actor never does, even its owner's
+  // Admin key (the operations that take this reference are session-only as well). A missing role
+  // is not Admin, and an actor that carries a key never is, whatever its kind says.
+  const admin =
+    ctx.actor.kind === 'user' && ctx.actor.role === 'admin' && ctx.actor.apiKey === undefined;
+  const { rows } =
+    ref?.by === 'id' && userId !== undefined
+      ? await ctx.db.query<{ id: string; userId: string }>(
+          `SELECT id, user_id AS "userId" FROM api_keys
+            WHERE id = $1 AND (user_id = $2 OR $3::boolean)`,
+          [ref.id, userId, admin],
+        )
+      : { rows: [] };
+  const row = rows[0];
+  if (row === undefined) throw refNotFound('ApiKeyRef', value, ctx.path);
   return { id: row.id, userId: row.userId };
 }
 

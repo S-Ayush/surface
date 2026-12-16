@@ -66,6 +66,16 @@ export const SEED_INVITE_ID = '01930000-0000-7000-8000-000000000501';
 export const SEED_SESSION_ID = '01930000-0000-7000-8000-000000000601';
 
 /**
+ * The session the seed actor is signed in with (`actor.sessionId`), which `apiKey.create`'s
+ * example needs: it checks that the session still exists. No example ends it
+ * (`session.revoke`'s ends `SEED_SESSION_ID`, and the others keep the actor's own).
+ */
+export const SEED_CURRENT_SESSION_ID = '01930000-0000-7000-8000-000000000602';
+
+/** The key `apiKey.revoke`'s example names (`packages/operations/src/ops/api-key.ts`), the actor's. */
+export const SEED_API_KEY_ID = '01930000-0000-7000-8000-000000000a01';
+
+/**
  * The comments the comment examples name (`packages/operations/src/ops/comment.ts`), on ENG-1.
  * Ids in creation order, so `comment.list` lists them in this order.
  */
@@ -372,6 +382,18 @@ async function seed(db: TestDatabase): Promise<SeedFixture> {
        VALUES ($1, $2, $3, 'Seed browser', now() + interval '30 days')`,
       [SEED_SESSION_ID, users.me, randomUUID()],
     );
+    // PLAN-060 S3b: the actor's own session, and a key of theirs for `apiKey.revoke`'s example.
+    // Server-only, so plain SQL. The key's hash is made up and matches no token.
+    await client.query(
+      `INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
+       VALUES ($1, $2, $3, 'Seed current browser', now() + interval '30 days')`,
+      [SEED_CURRENT_SESSION_ID, users.me, randomUUID()],
+    );
+    await client.query(
+      `INSERT INTO api_keys (id, user_id, name, prefix, key_hash, permissions, team_ids)
+       VALUES ($1, $2, 'Seed key', 'sfc_seed', $3, ARRAY['read'], NULL)`,
+      [SEED_API_KEY_ID, users.me, randomUUID()],
+    );
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -379,13 +401,16 @@ async function seed(db: TestDatabase): Promise<SeedFixture> {
   } finally {
     client.release();
   }
-  const actor = actorFor({
-    id: users.me,
-    role: 'admin',
-    memberships: [{ teamId: teams.eng, private: false }],
-    // ENG is public, as a real actor's `publicTeams` says (SPEC-011 §5.6): comments are in
-    // `team:<id>` only (SPEC-013 D12), so without it the actor would see none.
-    publicTeams: [teams.eng],
-  });
+  const actor: Actor = {
+    ...actorFor({
+      id: users.me,
+      role: 'admin',
+      memberships: [{ teamId: teams.eng, private: false }],
+      // ENG is public, as a real actor's `publicTeams` says (SPEC-011 §5.6): comments are in
+      // `team:<id>` only (SPEC-013 D12), so without it the actor would see none.
+      publicTeams: [teams.eng],
+    }),
+    sessionId: SEED_CURRENT_SESSION_ID,
+  };
   return { actor, users, teams };
 }

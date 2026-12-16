@@ -153,7 +153,7 @@ The page for choosing a new password after a reset says: "This also signs you ou
 
 ### 4.6 Locking
 
-> **Built in PLAN-060 S3a (see its note for test results):** rules 1, 3 and 4 for the password reset (`handlers/account/reset.ts`) and rule 1 for `user.changePassword` with `revokeApiKeys`. Rules 2, 5 and 6 (`apiKey.create`, `apiSettings.update`, `apiKey.revoke`) are S3b's. The race tests are in `apps/server/test/api-key-races.int.test.ts` and need migration `0019_api_keys`.
+> **Built in PLAN-060 S3a (see its note for test results):** rules 1, 3 and 4 for the password reset (`handlers/account/reset.ts`) and rule 1 for `user.changePassword` with `revokeApiKeys`. Rules 2, 5 and 6 (`apiKey.create`, `apiSettings.update`, `apiKey.revoke`) are built in S3b (2026-12-01, code and unit tests done, Postgres tests written and not run yet; see its note in PLAN-060). The race tests are in `apps/server/test/api-key-races.int.test.ts` and need migration `0019_api_keys`.
 
 Mutations run at `READ COMMITTED`. Before PLAN-060 S3a, a password reset didn't lock the user row. Without that lock, a create running at the same time could still see the session that the reset is ending, and add a key after the reset had revoked the rest. **That key would survive the reset.** So these rules are required:
 
@@ -192,7 +192,7 @@ No model is synced and no sync group changes. The settings pages need a connecti
 
 ### 5.2 Session-only operations
 
-> **Built 2026-11-30 (PLAN-060 S1):** `sessionOnly`, the step 3 check, the catalog and suggestion filter, the OpenAPI marker, lint rule 10, the sync refusal of `secretOutput`, and the pinned lists, for the eight operations below that exist today. `apiKey.*` and `apiSettings.update` are session-only from S3b. `user.setRole` and `team.leave` are `destructive`. The `no-store` header is S4.
+> **Built 2026-11-30 (PLAN-060 S1):** `sessionOnly`, the step 3 check, the catalog and suggestion filter, the OpenAPI marker, lint rule 10, the sync refusal of `secretOutput`, and the pinned lists, for the eight operations below that exist today. `apiKey.*` and `apiSettings.update` are session-only (built in S3b, 2026-12-01). `user.setRole` and `team.leave` are `destructive`. The `no-store` header is S4.
 
 Without this rule, an Admin's key that can make changes could call `user.createResetLink`, `invite.create` or `user.setRole`, even without `allowDestructive`, because none of the three is flagged `destructive`. Each one can turn a leaked key into an Admin account. `allowDestructive` is also the wrong protection: someone who wants a script to delete issues isn't agreeing to let it change roles.
 
@@ -295,14 +295,14 @@ The names are Linear's. **Linear's docs don't say what each one allows, so these
 
 | Operation | Kind | Permission | Input → output |
 |---|---|---|---|
-| `apiKey.create` | m | any. A Member only while Member API keys is on | `{ name, permissions?, allowDestructive?, teams?: TeamRef[], currentPassword }` → `{ key: ApiKey, secret }`. `permissions` is `"full"` or a list of §5.6's values, and defaults to `["read"]`. `allowDestructive` defaults to `false`. Omitting `teams` means all teams. `secretOutput`, with the replay message "This API key was already created, and it is shown only once. Revoke it and create a new one." |
-| `apiKey.list` | q | any | `listInput` → your active keys, newest first |
-| `apiKey.listWorkspace` | q | 🛡 | `listInput` → everyone's active keys, each with its owner `{ id, name }`. Filters: `userId`, `permissions`, `createdAt`, `lastUsedAt` |
+| `apiKey.create` | m | any. A Member only while Member API keys is on | `{ name, permissions?, allowDestructive?, teams?: TeamRef[], currentPassword }` → `{ key: ApiKey, secret }`. `permissions` is `"full"` or a list of §5.6's values, and defaults to `["read"]`. `allowDestructive` defaults to `false`. Omitting `teams` means all teams. `secretOutput`, with the replay message "This API key was already created, and it is shown only once. Revoke it and create a new one." A wrong or locked password logs `auth.login_failed` with `method: api_key_create` (SPEC-001 §10). Its `ui` and `optimistic` metadata come with the form in PLAN-060 S5. *Added in PLAN-060 S3b (implementation choices).* |
+| `apiKey.list` | q | any | `listInput` → your active keys, newest first. Filters: `permissions`, `createdAt`, `lastUsedAt`. Sorts: `createdAt` (default), `lastUsedAt` |
+| `apiKey.listWorkspace` | q | 🛡 | `listInput` → everyone's active keys, each with its owner `{ id, name }`. Filters: `userId`, `permissions`, `createdAt`, `lastUsedAt`. Sorts: `createdAt` (default), `lastUsedAt` |
 | `apiKey.revoke` | m | owner or 🛡 | `{ key: ApiKeyRef }` → `ApiKey`. `ApiKeyRef` also resolves revoked keys, so revoking one again succeeds, changes nothing and records nothing |
 | `apiSettings.get` | q | any | `{}` → `{ memberKeysEnabled }`. SPEC-061 adds `mcpEnabled` and `mcpAvailable`. A key that can read may call it |
 | `apiSettings.update` | m | 🛡 | `{ memberKeysEnabled? }` → the settings. SPEC-061 adds `mcpEnabled?`. No change records nothing |
 
-- `ApiKey` is `{ id, name, prefix, permissions, allowDestructive, teamAccess, teamIds, createdAt, lastUsedAt, revokedAt }`.
+- `ApiKey` is `{ id, name, prefix, permissions, allowDestructive, teamAccess, teamIds, createdAt, lastUsedAt, revokedAt }`. `permissions` is `"full"` or a list, and a key for all teams has `teamIds: []` (PLAN-060 S3b).
 - **Refusals by `apiKey.create`:** an empty `teams` list, an empty or repeated `permissions` list, or `allowDestructive` without full access, Write or Admin, is `INVALID_INPUT` naming the field. `admin` requested by a Member is `FORBIDDEN` "Only Admins can create keys with the Admin permission." A Member while the setting is off is `FORBIDDEN` "An Admin has turned off API keys for Members." Its locks are in §4.6, so a create can't slip past a change to the setting. A wrong password is `INVALID_INPUT` on `currentPassword`, and too many are `RATE_LIMITED`. It uses the same checks, lockout and logging as `user.changePassword`, through shared code. The 51st active key is `CONFLICT` "You have 50 API keys. Revoke one you don't use first." A team the caller can't see is `NOT_FOUND`.
 - `apiKey.create` and `apiKey.revoke` go over `POST /api/ops/:name`, as `invite.create` does, never the sync queue, which refuses `apiKey.create` (§5.2). The password is never stored, logged or hashed for replays (SPEC-061 §4.7). `apiKey.create` has `ui` (**Create API key…**) and an `optimistic` that predicts nothing (SPEC-001 D6).
 - `user.changePassword` gains `revokeApiKeys?: boolean`, default `false` (Q4). *Built in PLAN-060 S3a (see its note for test results); the web checkbox is S5.*
@@ -383,7 +383,7 @@ The names are Linear's. **Linear's docs don't say what each one allows, so these
 | AC-20 | Keyboard only: create, copy and revoke a key. Then a `curl` call with a key changes an issue, the change appears live in an open tab as "via API", and revoking the key makes the next call `401`. | e2e ⏸ (by hand) |
 | AC-21 | Concurrent cases E8, E12, E13, E18 and E24, and the 50-key limit, hold on real Postgres with two connections. | integration (`api-key-races.int.test.ts`, the exception in Q11) |
 | AC-22 | Every new operation passes `pnpm registry:lint`, and its examples follow the registry's example rules. | unit |
-| AC-23 | `apiKey.create` needs the current password. Wrong, locked-out and correct passwords behave and are logged as for `user.changePassword`. The password never appears in a log, event, stored result or input hash. | unit |
+| AC-23 | `apiKey.create` needs the current password. Wrong, locked-out and correct passwords behave and are logged as for `user.changePassword`, except that the audit line has `method: api_key_create` and says it was creating an API key. The password never appears in a log, event, stored result or input hash. | unit |
 | AC-24 | **Permissions (property test, all cases in every tier):** for any set of permissions, owner role and `allowDestructive`, a key can run exactly the operations §5.6 allows, and never more than its owner. Adding a permission never removes one, and full access is never narrower than a selection. The permission of every operation is pinned. *Needs M2's operations (§5.4).* | property, unit |
 | AC-25 | **Keys that can't read (property test):** over any stored data, results (replays included) contain only the listed fields, and there is no `lastSyncId`. Every error from step 7 onwards is the fixed one for its code, whatever the resolver or handler said. Cases include ambiguous and deactivated users, ambiguous labels, and archived and deleted issues. | property |
 | AC-26 | Operation logs include `apiKeyId`. OpenAPI marks session-only operations. The metric counts accepted and rejected keys, without labels for keys or people. Two `Authorization` headers behave as in E6. | unit |

@@ -175,6 +175,11 @@ describe('client reference resolvers', () => {
     expect(resolver.resolve('SessionRef', ENG).status).toBe('notFound');
   });
 
+  it('never resolves an API key on the client: keys are server-only (SPEC-060 §5.1)', () => {
+    const { resolver } = fixture();
+    expect(resolver.resolve('ApiKeyRef', ENG).status).toBe('notFound');
+  });
+
   it('resolves no file on the client until a File model syncs', () => {
     const { resolver } = fixture();
     expect(resolver.resolve('FileRef', ENG).status).toBe('notFound');

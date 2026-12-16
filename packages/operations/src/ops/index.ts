@@ -30,6 +30,14 @@ import { inviteCreate, inviteList, inviteRevoke } from './invite.js';
 import { userChangePassword, userMe, userUpdateProfile } from './profile.js';
 import { sessionList, sessionRevoke, sessionRevokeOthers } from './session.js';
 import {
+  apiKeyCreate,
+  apiKeyList,
+  apiKeyListWorkspace,
+  apiKeyRevoke,
+  apiSettingsGet,
+  apiSettingsUpdate,
+} from './api-key.js';
+import {
   labelArchive,
   labelCreate,
   labelDelete,
@@ -85,6 +93,7 @@ export * from './workspace.js';
 export * from './invite.js';
 export * from './profile.js';
 export * from './session.js';
+export * from './api-key.js';
 export * from './status.js';
 export * from './label.js';
 export * from './issue.js';
@@ -130,6 +139,15 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   inviteRevoke,
   userMe,
   userUpdateProfile,
+  // API keys (SPEC-060 §6.1): list, create, then revoke the seed's key, then the Admin's list and
+  // the settings. Before the password changes below: `apiKey.create`'s example needs the seed's
+  // password and the actor's seed session, which `session.revoke` and the password change end.
+  apiKeyList,
+  apiKeyCreate,
+  apiKeyRevoke,
+  apiKeyListWorkspace,
+  apiSettingsGet,
+  apiSettingsUpdate,
   // Revoke one, then the others, then change the password (which ends the others too): the
   // examples run in this order on one seed, and each needs the seed's second session first.
   sessionList,

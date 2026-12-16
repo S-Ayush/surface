@@ -177,6 +177,7 @@ describe('keyScopeProblem', () => {
 // two drift, `key-permissions.test.ts` fails first.
 describe('what a key may run (AC-24, property)', () => {
   const READ_ONLY = new Set([
+    'apiSettings.get',
     'comment.list',
     'issue.count',
     'issue.get',
@@ -200,6 +201,11 @@ describe('what a key may run (AC-24, property)', () => {
     'comment.create': 'create_comments',
   };
   const SESSION_ONLY = new Set([
+    'apiKey.create',
+    'apiKey.list',
+    'apiKey.listWorkspace',
+    'apiKey.revoke',
+    'apiSettings.update',
     'invite.create',
     'session.list',
     'session.revoke',

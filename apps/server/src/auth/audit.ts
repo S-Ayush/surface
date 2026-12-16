@@ -20,9 +20,12 @@ export type AuditEvent =
   | 'user.role_changed'
   // SPEC-015 §4.5 step 5: an issue purged for good, by an Admin or the `trash-purge` job.
   | 'issue.purged'
-  // SPEC-060 §6.2, PLAN-060 S3a: one line per key that a password reset or a password change
-  // revoked. `api_key.created` and `api_settings.updated` follow in S3b.
-  | 'api_key.revoked';
+  // SPEC-060 §6.2: a key made by `apiKey.create`; PLAN-060 S3a: one line per key that a password
+  // reset or a password change revoked, S3b: a key `apiKey.revoke` revoked.
+  | 'api_key.created'
+  | 'api_key.revoked'
+  // SPEC-060 §6.2, PLAN-060 S3b: `apiSettings.update` changed a value (audit only, no event).
+  | 'api_settings.updated';
 
 export interface AuditFields {
   /** The user the event is about: who signed in or failed to, who joined, whose role changed. */
@@ -35,9 +38,11 @@ export interface AuditFields {
   readonly sessionId?: string;
   /** Why it failed, or how it came about: `incorrect`, `locked`, `setup`, `invite`. */
   readonly reason?: string;
-  /** How someone signed in or tried to; `password_change` is a current password checked by
-   * `user.changePassword`, which counts against the same lockout. */
-  readonly method?: 'password' | 'magic_link' | 'password_change';
+  /**
+   * How someone signed in or tried to. `password_change` and `api_key_create` are a current
+   * password checked by `user.changePassword` and by `apiKey.create` (`auth.login_failed`).
+   */
+  readonly method?: 'password' | 'magic_link' | 'password_change' | 'api_key_create';
   /** Seconds until a locked-out sign-in may try again. */
   readonly retryAfter?: number;
   /** For `user.role_changed`. */
@@ -56,6 +61,11 @@ export interface AuditFields {
   /** For `api_key.revoked`: `'full'` for full access, otherwise the key's permissions. */
   readonly permissions?: readonly string[] | 'full';
   readonly allowDestructive?: boolean;
+  /**
+   * For `api_settings.updated` (SPEC-060 §6.2): each setting that changed, with its old and new
+   * value. Settings are on/off switches, never text.
+   */
+  readonly changes?: Readonly<Record<string, { readonly from: boolean; readonly to: boolean }>>;
 }
 
 /** One line, as an operation's handler records it for after the commit (`ctx.audit`). */
@@ -80,6 +90,37 @@ export function audit(
   const line = { audit: true, event, ...fields };
   if (FAILURES.has(event)) log.warn(line, message);
   else log.info(line, message);
+}
+
+/** The facts of a key an audit line may carry: never its name, prefix, hash or secret. */
+export interface AuditedApiKey {
+  readonly id: string;
+  readonly userId: string;
+  readonly permissions: readonly string[] | null;
+  readonly allowDestructive: boolean;
+}
+
+/**
+ * The `api_key.created` or `api_key.revoked` line for one key made or revoked by an operation
+ * (SPEC-060 §6.2): the key id, the owner, who did it, the permissions and `allowDestructive`.
+ * Hand it to `ctx.audit`, which the executor writes once the operation commits.
+ */
+export function apiKeyLine(
+  event: 'api_key.created' | 'api_key.revoked',
+  key: AuditedApiKey,
+  actorId: string,
+): AuditLine {
+  return {
+    event,
+    fields: {
+      apiKeyId: key.id,
+      userId: key.userId,
+      actorId,
+      permissions: key.permissions === null ? 'full' : key.permissions,
+      allowDestructive: key.allowDestructive,
+    },
+    message: event === 'api_key.created' ? 'api key created' : 'api key revoked',
+  };
 }
 
 /**

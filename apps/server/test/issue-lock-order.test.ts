@@ -49,6 +49,7 @@ const ISSUE_DOMAINS: ReadonlySet<OperationDomain> = new Set([
  * them in ascending id after the label row: the lifecycle table test checks that path.
  */
 const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
+  'platform',
   'workspace',
   'user',
   'invite',

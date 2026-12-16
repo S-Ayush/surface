@@ -15,55 +15,23 @@
 import { userChangePassword } from '@surface/operations';
 import { eq } from 'drizzle-orm';
 import { lockUserRow, revokeUserApiKeys, runOnTx } from '../../auth/api-keys.js';
-import { accountKey } from '../../auth/attempts.js';
-import { apiKeyRevokedLines, audit } from '../../auth/audit.js';
-import { hashPassword, verifyPassword } from '../../auth/password.js';
+import { apiKeyRevokedLines } from '../../auth/audit.js';
+import { hashPassword } from '../../auth/password.js';
 import { userCredentials } from '../../db/schema/index.js';
 import { handler } from '../../executor/context.js';
 import { cancelMagicLinks, cancelResetLinks } from '../../mail/link-tokens.js';
 import { SurfaceError } from '../../executor/errors.js';
+import { checkCurrentPassword, reservePasswordCheck } from './password-check.js';
 import { actorUserId } from './self.js';
 
-export const WRONG_CURRENT_PASSWORD = 'Your current password is not right. Check it and try again.';
+export { WRONG_CURRENT_PASSWORD } from './password-check.js';
 
 export default handler(userChangePassword, async (ctx, input) => {
   const userId = actorUserId(ctx);
   const user = await ctx.query.get('User', userId);
   if (user === undefined) throw new SurfaceError('NOT_FOUND', 'Your account no longer exists.');
-  // A wrong current password counts as a failed sign-in of the account (AC-6, S6 review), so a
-  // stolen session can't guess the password here once sign-in would lock. Reserved before the
-  // check, on its own connection: the refusal rolls this transaction back, the attempt stays.
-  // The input schema has already run, so a bad new password never counts as a guess.
-  // The reservation takes a second pool connection while this transaction holds one: as many
-  // checks at once as the pool has connections would wait on each other, unlikely at our size.
-  const key = accountKey(user.email);
-  const reservation = await ctx.attempts.reserve([key], ctx.now());
-  // A refusal rolls the operation back, and `ctx.audit` lines with it, so these are written at once
-  // (SPEC-001 §10; S9 security review L4): a stolen session's guesses leave a trace.
-  const refused = (reason: 'incorrect' | 'locked', retryAfter?: number) =>
-    audit(
-      ctx.log,
-      'auth.login_failed',
-      {
-        userId,
-        ...(ctx.actor.sessionId === undefined ? {} : { sessionId: ctx.actor.sessionId }),
-        method: 'password_change',
-        reason,
-        ...(retryAfter === undefined ? {} : { retryAfter }),
-      },
-      reason === 'locked'
-        ? 'password change refused: too many attempts'
-        : 'password change refused: wrong current password',
-    );
-  if (!reservation.ok) {
-    refused('locked', reservation.lockedForSeconds);
-    const minutes = Math.ceil(reservation.lockedForSeconds / 60);
-    throw new SurfaceError(
-      'RATE_LIMITED',
-      `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
-      { retryAfter: reservation.lockedForSeconds },
-    );
-  }
+  // The attempt is reserved before any lock (shared with `apiKey.create`, `password-check.ts`).
+  const check = await reservePasswordCheck(ctx, userId, user.email);
   // SPEC-060 §4.6 rule 1: when keys are revoked, the user's row is locked **first**, before the
   // password row, as a reset does. Then a key created under that lock is seen by the revoke below,
   // and one that waits for it is created after. Never taken when keys are left alone.
@@ -71,23 +39,7 @@ export default handler(userChangePassword, async (ctx, input) => {
   if (revokeKeys && !(await lockUserRow(runOnTx(ctx.tx), userId))) {
     throw new SurfaceError('NOT_FOUND', 'Your account no longer exists.');
   }
-  // Locked, so two changes at once can't each pass the check against the old password.
-  const [credentials] = await ctx.tx
-    .select({ passwordHash: userCredentials.passwordHash })
-    .from(userCredentials)
-    .where(eq(userCredentials.userId, userId))
-    .for('update');
-  if (
-    credentials === undefined ||
-    !(await verifyPassword(credentials.passwordHash, input.currentPassword))
-  ) {
-    refused('incorrect');
-    throw new SurfaceError('INVALID_INPUT', WRONG_CURRENT_PASSWORD, {
-      issues: [{ path: ['currentPassword'], message: WRONG_CURRENT_PASSWORD }],
-    });
-  }
-  // Like a successful sign-in: forgets this attempt and the account's earlier failures.
-  await ctx.attempts.succeeded(reservation.attempt, key);
+  await checkCurrentPassword(ctx, check, input.currentPassword);
   const passwordHash = await hashPassword(input.newPassword);
   await ctx.tx
     .update(userCredentials)

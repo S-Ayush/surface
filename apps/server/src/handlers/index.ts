@@ -77,6 +77,12 @@ import attachmentDelete from './attachment/delete.js';
 import attachmentSetPreview from './attachment/set-preview.js';
 import attachmentUpdate from './attachment/update.js';
 import labelUsage from './labels/usage.js';
+import apiKeyCreate from './api-keys/create.js';
+import apiKeyList from './api-keys/list.js';
+import apiKeyListWorkspace from './api-keys/list-workspace.js';
+import apiKeyRevoke from './api-keys/revoke.js';
+import apiSettingsGet from './api-settings/get.js';
+import apiSettingsUpdate from './api-settings/update.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
 
@@ -110,6 +116,12 @@ export const HANDLERS: readonly Handler[] = [
   userMe,
   userUpdateProfile,
   userChangePassword,
+  apiKeyList,
+  apiKeyCreate,
+  apiKeyRevoke,
+  apiKeyListWorkspace,
+  apiSettingsGet,
+  apiSettingsUpdate,
   sessionList,
   sessionRevoke,
   sessionRevokeOthers,
