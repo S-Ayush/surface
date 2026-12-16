@@ -1,0 +1,91 @@
+// The board's groups, read from the replica like the list's (PLAN-020 S18): the same scope, the
+// same filter passes and the same `groupIssues`, with each issue's row for its card.
+import { groupIssues, type ViewState } from '@surface/domain';
+import { Issue } from '@surface/domain/model';
+import { useCallback } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
+import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
+import { useCompletedWindowClock } from '../issues/completed-window-clock.js';
+import {
+  formatCreated,
+  selectIssues,
+  toRow,
+  type ListRow,
+  type ListScope,
+  type ListStatus,
+} from '../issues/list-model.js';
+import { readListLookups } from '../issues/useIssueRows.js';
+import { readGroupLookups } from '../issues/view-groups.js';
+import { buildBoard, type BoardModel } from './board-model.js';
+
+export interface BoardCardRow extends ListRow {
+  readonly updatedLabel: string;
+}
+
+export interface BoardRows {
+  readonly board: BoardModel<
+    Parameters<typeof groupIssues>[0][number] & { readonly card: BoardCardRow }
+  >;
+  readonly statuses: ReadonlyMap<string, ListStatus>;
+}
+
+export function useBoardRows(
+  scope: ListScope,
+  passes: FilterPasses | undefined,
+  state: ViewState,
+): BoardRows | null {
+  const app = useApp();
+  const now = useCompletedWindowClock(state.completedIssues !== 'all');
+  const read = useCallback((): BoardRows | null => {
+    const store = app.readyStore;
+    if (store === null) return null;
+    const { pool } = store;
+    const lookups = readListLookups(pool);
+    const statuses = new Map(lookups.statuses.map((status) => [status.id, status]));
+    let kept = pool.all(Issue);
+    if (scope.kind === 'team') kept = kept.filter((issue) => issue.teamId === scope.teamId);
+    if (passes !== undefined) {
+      const outcome = applyFilterPasses(kept, passes, (id) => statuses.get(id)?.category);
+      if (!outcome.ok) return null;
+      kept = outcome.rows;
+    }
+    const issues = kept.flatMap((i) => {
+      const fields = {
+        id: i.id,
+        teamId: i.teamId,
+        number: i.number,
+        title: i.title,
+        statusId: i.statusId,
+        priority: i.priority,
+        assigneeId: i.assigneeId,
+        creatorId: i.creatorId,
+        labelIds: i.labelIds,
+        estimate: i.estimate,
+        dueDate: i.dueDate,
+        archivedAt: i.archivedAt,
+        deletedAt: i.deletedAt,
+        createdAt: i.createdAt,
+        updatedAt: i.updatedAt,
+        sortOrder: i.sortOrder,
+        completedAt: i.completedAt,
+        canceledAt: i.canceledAt,
+      };
+      const row = toRow(fields, 'active', lookups, statuses);
+      if (row === undefined) return [];
+      return [
+        {
+          ...fields,
+          card: { ...row, updatedLabel: formatCreated(i.updatedAt, lookups.today) },
+        },
+      ];
+    });
+    const selected = selectIssues(scope, 'active', issues, lookups.statuses);
+    const groups = groupIssues(selected, state, readGroupLookups(pool, scope), now);
+    const key =
+      typeof state.grouping === 'string'
+        ? state.grouping
+        : `labelGroup:${state.grouping.labelGroup}`;
+    return { board: buildBoard(groups, state.hiddenColumns[key] ?? []), statuses };
+  }, [app, scope, passes, state, now]);
+  return useObserved(read);
+}

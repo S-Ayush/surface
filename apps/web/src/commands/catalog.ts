@@ -17,6 +17,8 @@ export const COMMANDS = {
   'nav:team-issues': { title: 'Go to team issues' },
   'nav:team-active': { title: 'Go to active issues' },
   'nav:team-backlog': { title: 'Go to backlog' },
+  'board:left': { title: 'Focus the previous column' },
+  'board:right': { title: 'Focus the next column' },
   'nav:my-issues': { title: 'Go to my issues' },
   'nav:drafts': { title: 'Go to drafts' },
   'nav:team-archive': { title: 'Go to team archive' },

@@ -381,6 +381,25 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M1',
   }),
+  // SPEC-020 §3.11: only a board registers these, so on a list the arrows keep their meaning.
+  shortcut({
+    id: 'board.left',
+    keys: 'ArrowLeft',
+    scope: 'list',
+    command: 'board:left',
+    group: 'Issue list',
+    milestone: 'M2',
+    quiet: true,
+  }),
+  shortcut({
+    id: 'board.right',
+    keys: 'ArrowRight',
+    scope: 'list',
+    command: 'board:right',
+    group: 'Issue list',
+    milestone: 'M2',
+    quiet: true,
+  }),
   shortcut({
     id: 'list.open',
     keys: 'Enter',

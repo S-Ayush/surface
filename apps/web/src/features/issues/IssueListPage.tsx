@@ -6,11 +6,13 @@ import { builtInFilter, type BuiltInTab } from '@surface/domain';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import type { FilterPasses } from '../filters/filter-eval.js';
 import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
+import { BoardView } from '../views/BoardView.js';
 import { TeamTabs } from '../views/TeamTabs.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import { useTabViewState } from '../views/use-tab-view-state.js';
-import { useViewState } from '../views/view-state-sender.js';
+import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
 import { isDefaultViewState } from './view-groups.js';
+import { useSyncStore } from '@surface/sync-react';
 import { useNavigate } from '@tanstack/react-router';
 import { CircleDot, CircleAlert, CloudOff, ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -84,6 +86,7 @@ export function IssueListPage({ teamKey, tab = 'all' }: { teamKey: string; tab?:
 
 function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   const app = useApp();
+  const sender = viewStateSenderFor(useSyncStore());
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team.id }), [team.id]);
   // The filter bar. With no chip the passes are `undefined` and the list is the M1 list.
   const lookups = useFilterLookups();
@@ -209,6 +212,21 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
       <div className={styles.empty}>
         <EmptyState icon={<CircleDot />} title={EMPTY_TAB[tab](team.key)} />
       </div>
+    );
+  } else if (viewState.layout === 'board' && !narrow && (rows.groups.length > 0 || count > 0)) {
+    content = (
+      <BoardView
+        key={`${team.key}:${tab}`}
+        scope={scope}
+        ariaLabel={`${team.name} board`}
+        viewKey={`board:${team.key.toUpperCase()}:${tab}`}
+        href={teamTabPath(team.key, tab)}
+        viewState={viewState}
+        setViewState={(next) => {
+          sender.setViewState({ team: team.id, tab }, next);
+        }}
+        passes={passes}
+      />
     );
   } else if (rows.groups.length === 0) {
     content = (

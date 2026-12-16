@@ -41,21 +41,23 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   const controls = displayControls(state, tab, groups, (next) => {
     sender.setViewState(target, next);
   });
+  // Below 768 px a saved board shows as a list and stays saved (SPEC-020 E16).
+  const layout = narrow ? 'list' : state.layout;
+  const onLayoutChange = (next: ViewState['layout']) => {
+    sender.setViewState(target, { ...state, layout: next });
+  };
   return (
     <ViewToolbar
-      layout="list"
-      // The board is PLAN-020 S18: until it exists there is one layout to show.
-      layoutToggle={false}
-      onLayoutChange={() => undefined}
+      layout={layout}
+      onLayoutChange={onLayoutChange}
       narrow={narrow}
       displayOpen={open}
       onDisplayOpenChange={setOpen}
       displayOptions={
         <DisplayOptions
           {...controls}
-          layout="list"
-          layoutToggle={false}
-          onLayoutChange={() => undefined}
+          layout={layout}
+          onLayoutChange={onLayoutChange}
           narrow={narrow}
           showReset={personal}
           onReset={() => {
