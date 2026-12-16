@@ -5,6 +5,7 @@
 // (optimistic); a refusal rolls back and says why. Readers of a public team see the team page
 // read-only with "Join the team to edit". The usage columns and the delete dialog's count come from
 // `label.usage` (SPEC-010 §5, D15), asked on open and on window focus; "—" offline.
+import { labelPath } from './label-page-model.js';
 import { uuidv7 } from '@surface/domain';
 import {
   labelArchive,
@@ -18,7 +19,7 @@ import {
 import { Button, Dialog, DialogClose, EmptyState, Input } from '@surface/ui';
 import { Tag } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { useApp, useObserved } from '../../app/context.js';
 import type { ScreenProps } from '../../app/screens.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
@@ -83,6 +84,7 @@ type NewRow = { readonly kind: 'label' | 'group'; readonly initialText?: string 
 
 function Labels({ scope }: { readonly scope: LabelsScope }) {
   const app = useApp();
+  const router = useRouter({ warn: false });
   const data = useLabels(scope);
   const showsRejection = useShowsRejection();
   const [filter, setFilter] = useState('');
@@ -314,6 +316,10 @@ function Labels({ scope }: { readonly scope: LabelsScope }) {
         />
       ) : (
         <LabelTable
+          onViewIssues={(label) => {
+            // Without a router (a screen rendered on its own in tests) there is nowhere to go.
+            void router?.navigate({ href: labelPath(label.id, null) });
+          }}
           ariaLabel={scope.kind === 'team' ? `${scope.teamKey} labels` : 'Workspace labels'}
           entries={entries}
           scope={scopeInfo(scope)}

@@ -8,6 +8,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
+  ListFilter,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -38,6 +39,8 @@ export type LabelRowProps = {
   readonly onEdit: () => void;
   readonly onAddToGroup?: () => void;
   readonly onMove: () => void;
+  /** "View labeled issues"; left out where the label has no page yet. */
+  readonly onViewIssues?: (() => void) | undefined;
   readonly onArchive: () => void;
   readonly onUnarchive: () => void;
   readonly onDelete: () => void;
@@ -59,6 +62,7 @@ export function LabelRow({
   onEdit,
   onAddToGroup,
   onMove,
+  onViewIssues,
   onArchive,
   onUnarchive,
   onDelete,
@@ -79,6 +83,16 @@ export function LabelRow({
     }
   };
   const items = [
+    ...(onViewIssues === undefined
+      ? []
+      : [
+          {
+            type: 'item' as const,
+            label: 'View labeled issues',
+            icon: <ListFilter size={16} />,
+            onSelect: onViewIssues,
+          },
+        ]),
     {
       type: 'item' as const,
       label: 'Edit label name',

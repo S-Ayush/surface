@@ -3,6 +3,7 @@
 // The guards themselves are app/guards.ts; they run in `beforeLoad` once auth has loaded, and
 // again whenever the session changes (followAuth, started by App.tsx).
 import { teamTabPath } from '../features/views/team-tab-paths.js';
+import { LabelPage } from '../features/labels/LabelPage.js';
 import { ViewPage } from '../features/views/ViewPage.js';
 import { ViewsPage } from '../features/views/ViewsPage.js';
 import {
@@ -301,6 +302,24 @@ const teamViewsRoute = createRoute({
   },
 });
 
+// A label's page (SPEC-021 §3.13; PLAN-021 S21).
+const teamLabelRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/label/$id',
+  component: function TeamLabel() {
+    const params = useRouteParams();
+    return <LabelPage labelId={params.id ?? ''} teamKey={params.key ?? ''} />;
+  },
+});
+
+const workspaceLabelRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'label/$id',
+  component: function WorkspaceLabel() {
+    return <LabelPage labelId={useRouteParams().id ?? ''} teamKey={null} />;
+  },
+});
+
 // The team archive page (SPEC-015 §3.3, §7; PLAN-015 S4): two tabs, each its own address. There is
 // no `/trash` page.
 const teamArchiveRoute = createRoute({
@@ -401,6 +420,8 @@ const routeTree = rootRoute.addChildren([
     viewRoute,
     viewsRoute,
     teamViewsRoute,
+    teamLabelRoute,
+    workspaceLabelRoute,
     teamArchiveRoute,
     teamRecentlyDeletedRoute,
     issueRoute,

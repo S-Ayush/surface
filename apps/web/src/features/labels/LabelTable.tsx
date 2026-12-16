@@ -30,6 +30,7 @@ export type LabelTableProps = {
   readonly onSave: (label: LabelItem, values: LabelFormValues) => Promise<string | undefined>;
   readonly onAddToGroup: (group: LabelItem) => void;
   readonly onMove: (label: LabelItem) => void;
+  readonly onViewIssues?: (label: LabelItem) => void;
   readonly onArchive: (label: LabelItem) => void;
   readonly onUnarchive: (label: LabelItem) => void;
   /** The collapsed "Archived" section at the end (§3.2). */
@@ -95,6 +96,11 @@ export function LabelTable(props: LabelTableProps) {
         onEdit={() => props.onEdit(label.id)}
         {...(label.isGroup ? { onAddToGroup: () => props.onAddToGroup(label) } : {})}
         onMove={() => props.onMove(label)}
+        onViewIssues={
+          props.onViewIssues === undefined || label.teamId === null
+            ? undefined
+            : () => props.onViewIssues?.(label)
+        }
         onArchive={() => props.onArchive(label)}
         onUnarchive={() => props.onUnarchive(label)}
         onDelete={() => props.onDelete(label)}

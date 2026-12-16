@@ -8,7 +8,7 @@ import { resolveViewState, type ResolvedViewState } from './view-state-resolver.
 import { viewStateTargetKey, type ViewStateTarget } from './view-state-sender.js';
 
 export function useStoredViewState(
-  target: Extract<ViewStateTarget, { team: string } | { view: string } | { myIssues: unknown }>,
+  target: ViewStateTarget,
 ): ResolvedViewState & { readonly personal: boolean } {
   const app = useApp();
   const key = viewStateTargetKey(target);
@@ -19,17 +19,19 @@ export function useStoredViewState(
       if (store === null) return 'null';
       const preferences = store.pool.all(ViewPreference);
       const preference =
-        'myIssues' in target
-          ? preferences.find((row) => row.target === 'myIssues' && row.tab === target.myIssues)
-          : 'view' in target
-            ? preferences.find((row) => row.target === 'view' && row.viewId === target.view)
-            : preferences.find(
-                (row) =>
-                  row.target === 'team' && row.teamId === target.team && row.tab === target.tab,
-              );
+        'label' in target
+          ? preferences.find((row) => row.target === 'label' && row.labelId === target.label)
+          : 'myIssues' in target
+            ? preferences.find((row) => row.target === 'myIssues' && row.tab === target.myIssues)
+            : 'view' in target
+              ? preferences.find((row) => row.target === 'view' && row.viewId === target.view)
+              : preferences.find(
+                  (row) =>
+                    row.target === 'team' && row.teamId === target.team && row.tab === target.tab,
+                );
       // My issues has no shared default: only the user's own display (SPEC-020 D18).
       const fallback =
-        'myIssues' in target
+        'myIssues' in target || 'label' in target
           ? undefined
           : 'view' in target
             ? store.pool.get(CustomView, target.view)
