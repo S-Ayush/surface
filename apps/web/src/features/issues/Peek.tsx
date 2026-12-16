@@ -1,7 +1,7 @@
 // Peek (SPEC-022 §3.8; PLAN-022 S27): `Space` shows the focused issue's title and description in
 // a card without leaving the list. It takes no focus, so `J` and `K` move on and it follows.
 import { docToText } from '@surface/editor/schema';
-import { IconButton } from '@surface/ui';
+import { IconButton, Skeleton } from '@surface/ui';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
@@ -53,7 +53,22 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
         <IconButton size="sm" icon={<X />} aria-label="Close peek" onClick={onClose} />
       </div>
       <h2 className={styles.title}>{subject.title}</h2>
-      {text !== '' ? <p className={styles.text}>{text}</p> : null}
+      {text !== '' ? (
+        <p className={styles.text}>{text}</p>
+      ) : description !== undefined || content.state === 'ready' ? (
+        <p className={styles.text}>No description</p>
+      ) : content.state === 'loading' ? (
+        <div aria-busy="true">
+          <Skeleton width="80%" />
+          <Skeleton width="60%" />
+        </div>
+      ) : (
+        <p className={styles.text}>
+          {content.state === 'offline'
+            ? "The description isn't available offline."
+            : "Couldn't load the description."}
+        </p>
+      )}
     </aside>
   );
 }
