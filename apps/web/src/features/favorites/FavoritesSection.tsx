@@ -1,6 +1,7 @@
 // The sidebar's Favorites (SPEC-021 §3.7; PLAN-021 S19), in the user's order, read from the
 // replica. Hidden with none. A favorite whose target isn't in the replica is not drawn.
 import { favoriteItems, type FavoriteItem } from './favorite-items.js';
+import { FavoriteRow } from './FavoriteRow.js';
 import { favoriteRemove } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
@@ -66,7 +67,7 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
         hidden={!open}
       >
         {items.map((item) => (
-          <li key={item.id} className={styles.team}>
+          <FavoriteRow key={item.id} id={item.id}>
             <Link to={item.href} activeOptions={{ exact: true }} className={styles.item}>
               {item.kind === 'issue' ? (
                 <CircleDot aria-hidden="true" />
@@ -91,7 +92,7 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
                 remove(item.id);
               }}
             />
-          </li>
+          </FavoriteRow>
         ))}
       </ul>
     </>
