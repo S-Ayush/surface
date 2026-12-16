@@ -381,6 +381,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M1',
   }),
+  shortcut({
+    id: 'list.peek',
+    keys: 'Space',
+    scope: 'list',
+    command: 'list:peek',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
   // SPEC-020 §3.11: registered by the display toolbar of a list or board page.
   shortcut({
     id: 'view.toggleLayout',
