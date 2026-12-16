@@ -79,6 +79,13 @@ function memory(seed: Stored[] = []) {
       if (r) r.at = clock++;
       return Promise.resolve(r);
     },
+    deleteWhere: (_m: string, _field: string, ids: readonly string[]) => {
+      for (const id of ids) {
+        calls.push(`purge:${id}`);
+        rows.delete(id);
+      }
+      return Promise.resolve([...ids]);
+    },
     purge: (_m: string, id: string) => {
       calls.push(`purge:${id}`);
       rows.delete(id);

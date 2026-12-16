@@ -43,7 +43,7 @@ export interface PreferenceAccess extends TargetLockAccess {
   beyond(userId: string, exceptId: string, keep: number): Promise<string[]>;
 }
 
-export type PreferenceRepo = Pick<Repo, 'insert' | 'update' | 'purge'>;
+export type PreferenceRepo = Pick<Repo, 'insert' | 'update' | 'purge' | 'deleteWhere'>;
 
 /**
  * The owner: the user the actor acts for. A session, an API key and an MCP client all act for a
@@ -99,9 +99,8 @@ export async function setPreference(
     display: input.display,
   });
   // The new row is one of the 500: keep 499 others, delete the rest, the oldest first.
-  for (const id of await access.beyond(userId, row.id, VIEW_PREFERENCE_LIMIT - 1)) {
-    await repo.purge('ViewPreference', id);
-  }
+  const oldest = await access.beyond(userId, row.id, VIEW_PREFERENCE_LIMIT - 1);
+  if (oldest.length > 0) await repo.deleteWhere('ViewPreference', 'id', oldest);
 }
 
 /**

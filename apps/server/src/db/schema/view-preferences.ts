@@ -44,11 +44,14 @@ export const viewPreferences = pgTable(
     // Exactly the columns of the target are set, and a tab is one the target names.
     check(
       'view_preferences_key_check',
-      sql`(${t.target} = 'team' AND ${t.teamId} IS NOT NULL AND ${oneOf(t.tab, TEAM_PREFERENCE_TABS)}
+      // `tab IS NOT NULL` is needed: `NULL IN (…)` is null, and a CHECK accepts null.
+      sql`(${t.target} = 'team' AND ${t.teamId} IS NOT NULL AND ${t.tab} IS NOT NULL
+          AND ${oneOf(t.tab, TEAM_PREFERENCE_TABS)}
           AND ${t.viewId} IS NULL AND ${t.labelId} IS NULL)
         OR (${t.target} = 'view' AND ${t.viewId} IS NOT NULL AND ${t.teamId} IS NULL
           AND ${t.labelId} IS NULL AND ${t.tab} IS NULL)
-        OR (${t.target} = 'myIssues' AND ${oneOf(t.tab, MY_ISSUES_TABS)} AND ${t.teamId} IS NULL
+        OR (${t.target} = 'myIssues' AND ${t.tab} IS NOT NULL AND ${oneOf(t.tab, MY_ISSUES_TABS)}
+          AND ${t.teamId} IS NULL
           AND ${t.viewId} IS NULL AND ${t.labelId} IS NULL)
         OR (${t.target} = 'label' AND ${t.labelId} IS NOT NULL AND ${t.teamId} IS NULL
           AND ${t.viewId} IS NULL AND ${t.tab} IS NULL)`,
@@ -68,10 +71,12 @@ export const viewPreferences = pgTable(
     // The cascades find a deleted view's or label's rows of every user by these.
     index('view_preferences_view_id_idx')
       .on(t.viewId)
-      .where(sql`${t.target} = 'view'`),
+      .where(sql`${t.viewId} IS NOT NULL`),
     index('view_preferences_label_id_idx')
       .on(t.labelId)
-      .where(sql`${t.target} = 'label'`),
+      .where(sql`${t.labelId} IS NOT NULL`),
+    // The cap finds a user's oldest rows.
+    index('view_preferences_user_updated_idx').on(t.userId, t.updatedAt, t.id),
     index('view_preferences_sync_groups_idx').using('gin', t.syncGroups),
   ],
 );
