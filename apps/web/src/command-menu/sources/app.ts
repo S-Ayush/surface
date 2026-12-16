@@ -30,6 +30,7 @@ const MENU_COMMANDS: readonly {
   { id: 'view:toggle-empty-groups', section: 'settings', keywords: ['empty columns', 'groups'] },
   // The issue commands of PLAN-012 S6. Their handlers come from the issue list or the issue page.
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
+  { id: 'issue:favorite', section: 'settings', keywords: ['star', 'unfavorite'], issue: true },
   { id: 'issue:copy-id', section: 'settings', keywords: ['identifier', 'clipboard'], issue: true },
   { id: 'issue:copy-url', section: 'settings', keywords: ['link', 'clipboard'], issue: true },
   {

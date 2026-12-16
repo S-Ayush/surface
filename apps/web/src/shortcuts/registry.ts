@@ -667,6 +667,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue',
     milestone: 'M1',
   }),
+  // SPEC-021 §3.7 item 2: registered by the issue page's star.
+  shortcut({
+    id: 'issue.favorite',
+    keys: 'Alt+F',
+    scope: 'issue',
+    command: 'issue:favorite',
+    group: 'Issue',
+    milestone: 'M2',
+  }),
   shortcut({
     id: 'issue.copyId',
     keys: 'Mod+.',

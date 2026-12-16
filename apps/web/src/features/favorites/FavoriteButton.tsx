@@ -8,6 +8,7 @@ import { IconButton, Tooltip, toast } from '@surface/ui';
 import { Star } from 'lucide-react';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 
 export type FavoritePageTarget =
   | { readonly view: string }
@@ -64,6 +65,8 @@ export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
       else failed();
     }
   };
+  // `Alt+F` and Mod+K act on the open issue only, so no other star registers the command.
+  useCommand('issue:favorite', toggle, { when: () => issueId !== null });
   const label = id === null ? 'Add to favorites' : 'Remove favorite';
   return (
     <Tooltip content={label}>
