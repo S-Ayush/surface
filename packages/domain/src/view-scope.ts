@@ -93,7 +93,6 @@ type FilterRefField = keyof typeof FILTER_REF_KIND;
 const isFilterRefField = (field: string): field is FilterRefField =>
   Object.hasOwn(FILTER_REF_KIND, field) && Object.hasOwn(ISSUE_FILTER_FIELDS, field);
 
-
 type Condition = Extract<Filter, { field: string }>;
 
 function isCondition(node: Filter): node is Condition {
