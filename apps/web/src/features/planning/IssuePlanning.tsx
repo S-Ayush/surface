@@ -1,7 +1,8 @@
 // Cycle, project, milestone, parent, sub-issues and relations on the issue page (SPEC-030 §7,
 // SPEC-032 §7, SPEC-033 §7). Reads the replica; every change is an operation through the store.
-import { Button, IconButton } from '@surface/ui';
+import { Button, Dialog, IconButton } from '@surface/ui';
 import {
+  issueBulkCreate,
   issueCreate,
   issueUpdate,
   relationCreate,
@@ -27,6 +28,7 @@ import {
   type Option,
   type RelationKind,
 } from './planning-data.js';
+import { pastedTitles } from './planning-helpers.js';
 import styles from './planning.module.css';
 
 const RELATION_LABELS: Readonly<Record<RelationKind, string>> = {
@@ -250,6 +252,17 @@ function SubIssues({
 }) {
   const app = useApp();
   const [title, setTitle] = useState('');
+  const [pasted, setPasted] = useState<readonly string[] | null>(null);
+  const createAll = () => {
+    const store = app.store;
+    if (store === null || pasted === null) return;
+    setPasted(null);
+    void submitMutation(store, issueBulkCreate, {
+      team: teamId,
+      parent: issueId,
+      titles: [...pasted],
+    }).then(toastIfFailed);
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const store = app.store;
@@ -280,6 +293,12 @@ function SubIssues({
           value={title}
           aria-label="New sub-issue title"
           placeholder="New sub-issue"
+          onPaste={(event) => {
+            const titles = pastedTitles(event.clipboardData.getData('text/plain'));
+            if (titles.length < 2) return;
+            event.preventDefault();
+            setPasted(titles);
+          }}
           onChange={(event) => {
             setTitle(event.target.value);
           }}
@@ -288,6 +307,34 @@ function SubIssues({
           Add sub-issue
         </Button>
       </form>
+      {pasted !== null && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPasted(null);
+          }}
+          title={`Create ${String(pasted.length)} sub-issues?`}
+        >
+          <ul className={styles.list}>
+            {pasted.map((line, index) => (
+              <li key={index} className={styles.name}>
+                {line}
+              </li>
+            ))}
+          </ul>
+          <div className={styles.row}>
+            <Button onClick={createAll}>Create sub-issues</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPasted(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

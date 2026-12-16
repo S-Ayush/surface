@@ -323,6 +323,42 @@ function withGroups(
 // ---------------------------------------------------------------------------------------------
 // Mutations
 
+export const issueBulkCreate = defineOperation({
+  name: 'issue.bulkCreate',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Create several issues at once',
+  description:
+    'Creates up to 50 issues in one team, in the order given and with consecutive numbers. parent makes them all sub-issues of one issue. All are created or none: an invalid title is refused with its line number.',
+  keywords: ['create issues', 'bulk create', 'create sub-issues', 'paste a list'],
+  input: z.object({
+    team: TeamRef,
+    parent: IssueRef.optional(),
+    titles: z
+      .array(z.string().max(10_000, 'Title must be 255 characters or fewer.'))
+      .min(1, 'Give at least one title.')
+      .max(50, 'Create up to 50 issues at a time.')
+      .superRefine((titles, ctx) => {
+        titles.forEach((title, index) => {
+          const problem = issueTitleProblem(title);
+          if (problem !== undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [index],
+              message: `Line ${index + 1}: ${problem}`,
+            });
+          }
+        });
+      }),
+  }),
+  output: z.object({ issues: z.array(z.object({ id: z.uuid(), identifier: z.string() })) }),
+  permission: (p) => p.any(),
+  destructive: false,
+  // The numbers and ids are the server's: the rows arrive with its answer.
+  optimistic: () => undefined,
+  examples: [{ team: 'ENG', titles: ['Write the changelog', 'Tag the release'] }],
+});
+
 export const issueCreate = defineOperation({
   name: 'issue.create',
   kind: 'mutation',

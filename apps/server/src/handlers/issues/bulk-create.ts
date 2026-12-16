@@ -1,0 +1,50 @@
+/**
+ * `issue.bulkCreate` (SPEC-030 §6): the single create, once per title, in one transaction. Titles
+ * are validated by the input schema, so a bad line refuses the batch before anything is written.
+ */
+import { issueBulkCreate } from '@surface/operations';
+import { uuidv7 } from '../../db/uuidv7.js';
+import { handler } from '../../executor/context.js';
+import { resolved } from '../teams/shared.js';
+import { issueOutput, issueWriteContext } from './access.js';
+import { createIssue } from './core.js';
+import { applyIssuePlan, planIssueWrite } from './planning.js';
+import { creatorOf, optionalId } from './shared.js';
+
+export default handler(issueBulkCreate, async (ctx, input) => {
+  const teamId = resolved(ctx.refs['team'], 'team').id;
+  const parentId = optionalId(ctx, 'parent');
+  const created: { id: string; identifier: string }[] = [];
+  for (const title of input.titles) {
+    const id = uuidv7();
+    const plan = await planIssueWrite(ctx, {
+      teamId,
+      newId: id,
+      statusId: undefined,
+      input: {
+        cycleId: undefined,
+        projectId: undefined,
+        milestoneId: undefined,
+        parentId,
+      },
+    });
+    const row = await createIssue(issueWriteContext(ctx), {
+      id,
+      team: { id: teamId },
+      teamRef: input.team,
+      title,
+      statusId: plan.statusId,
+      statusRef: undefined,
+      priority: undefined,
+      assigneeId: null,
+      labelIds: [],
+      estimate: null,
+      dueDate: null,
+      creatorId: creatorOf(ctx),
+      description: undefined,
+    });
+    const output = await issueOutput(ctx, await applyIssuePlan(ctx, plan, row, { created: true }));
+    created.push({ id: output.id, identifier: output.identifier });
+  }
+  return { issues: created };
+});

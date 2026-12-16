@@ -50,6 +50,7 @@ import {
 import { statusCreate, statusDelete, statusList, statusReorder, statusUpdate } from './status.js';
 import {
   issueCount,
+  issueBulkCreate,
   issueCreate,
   issueGet,
   issueGroupBy,
@@ -250,6 +251,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   issueGroupBy,
   issueGet,
   issueCreate,
+  issueBulkCreate,
   issueUpdate,
   relationList,
   relationCreate,

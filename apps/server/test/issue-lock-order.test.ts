@@ -85,6 +85,8 @@ const TWO_ISSUE_ROWS = new Set([
   'relation.delete',
   'issue.automate',
   'issue.moveTeam',
+  // Several creates, each with the parent's locks: run on Postgres by the registry examples.
+  'issue.bulkCreate',
 ]);
 
 const mutations = HANDLERS.filter((h) => h.op.kind === 'mutation');
