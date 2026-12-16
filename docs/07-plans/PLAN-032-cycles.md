@@ -1,0 +1,63 @@
+# PLAN-032: Cycles
+
+Implements: [SPEC-032](../06-specs/SPEC-032-cycles.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 28 ideal days
+
+Prerequisites on main: PLAN-020 (grouping), PLAN-021 (filters, views), PLAN-022 (bulk, undo). Independent of PLAN-030 and PLAN-033, so it can start first. The testing hold applies.
+
+## Slices
+
+### S1: Cycle calendar in the domain · M
+`nextCycleBounds`, state rules, progress maths. Property tests over IANA zones. Needs: nothing.
+
+### S2: Model, settings and property · L
+Migration (`cycles`, `issues.cycle_id`, team columns), Cycle sync model, `team.updateCycleSettings` with generate and disable, `cycle` on issue operations with the `FOR SHARE` rule, Backlog promotion, inverse, history. Needs: S1.
+
+### S3: The tick · L
+`cycles-tick` job: close, batched roll, finish, activate, generate. Fake-clock and fault-injection tests. Needs: S2.
+
+### S4: Auto-add and reopen · M
+Hooks into the status side-effect function. Needs: S2.
+
+### S5: Progress and snapshot · M
+`cycle.progress` from timestamps and history, snapshot write in the close step, `cycle.update`. Needs: S3.
+
+### S6: Filter, grouping, picker · M
+Filter field (client and SQL), cycle grouping, `Shift+C` picker, composer field, bulk bar entry, row display property. Needs: S2.
+
+### S7: Cycle pages and settings UI · L
+Routes, current / upcoming / past, progress header, settings screen, `G C`. Needs: S5, S6.
+
+### S8: Burn-up graph · M
+SVG graph with table fallback, live and frozen. Needs: S7.
+
+### S9: Leak, sim and MCP check · M
+Leak matrix, cycles in the sim generators, `cycle: "current"` through MCP. Needs: S3, S5.
+
+## Migration & rollback
+
+One table and additive columns; cycles are off for every team after the migration. Rolling back the image stops the tick and leaves the data.
+
+## Test plan
+
+| AC / E | Test |
+|---|---|
+| AC-1 | `cycle-settings.test.ts` |
+| AC-2, E-1, E-6 | `cycle-bounds.prop.test.ts` |
+| AC-3, E-5, E-8 | `cycles-tick.test.ts` |
+| AC-4, E-2, E-3 | `cycles-tick.prop.test.ts` |
+| AC-5, E-4, E-7 | `issue-cycle.test.ts`; race in ⏸ `cycle-close-races.int.test.ts` |
+| AC-6 | `cycle-auto-add.test.ts` |
+| AC-7 | `issue-cycle-undo.test.ts` |
+| AC-8 | `cycle-progress.test.ts` |
+| AC-9 | `cycle-update.test.ts` |
+| AC-10 | `cycle-disable.test.ts` |
+| AC-11 | `cycle-filter.prop.test.ts`; SQL side in the existing filter conformance run |
+| AC-12 | `cycle-leak.int.test.ts` |
+| AC-13 | `mcp-cycle.test.ts`; live demo ⏸ by hand |
+
+## Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| A large roll stalls sync for everyone | 500-issue batches, each its own transaction |
+| Clock or timezone bugs show up once a year | Bounds are a pure function with property tests on real DST transitions |

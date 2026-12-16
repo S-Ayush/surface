@@ -1,0 +1,63 @@
+# PLAN-033: Projects and milestones
+
+Implements: [SPEC-033](../06-specs/SPEC-033-projects-milestones.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 35 ideal days
+
+Prerequisites on main: PLAN-020, PLAN-021, PLAN-022. S8's graph reuses PLAN-032 S8; everything else is independent of cycles. The testing hold applies.
+
+## Slices
+
+### S1: Domain rules and models · M
+Field schemas, visibility kind function, transition rules, progress maths. Property tests. Needs: nothing.
+
+### S2: Project storage and operations · L
+Migration, Project / ProjectTeam / ProjectMember sync models with group builders, create, update, teams, members, `ProjectRef`. Leak tests for both kinds. Needs: S1.
+
+### S3: Project and milestone on issues · L
+Milestone model and operations, `issues.project_id` and `project_milestone_id`, issue operation fields with inverses, INV-12, INV-17, lock order, history. Needs: S2.
+
+### S4: Overview content · M
+`ProjectContent`, `/sync/content` project parents, `project.updateOverview`, client hydration. Needs: S2.
+
+### S5: Delete, restore, purge, archive · M
+Soft delete rules in reads and filters, purge step, auto-archive of closed projects. Needs: S3, S4.
+
+### S6: Filters, grouping, pickers · M
+Filter fields (client and SQL), project grouping, `Shift+P` picker with milestone step, composer and bulk bar. Needs: S3.
+
+### S7: Project page · L
+Route, header, properties panel, overview editor, Issues tab on the M2 view components, teams and members pickers, make-public dialog. Needs: S4, S6.
+
+### S8: Milestones UI, progress and graph · L
+`project.progress`, milestone list with drag order and progress, progress bar, graph. Needs: S5, S7, PLAN-032 S8.
+
+### S9: Leak and sim sweep · M
+Full permissions §5 checklist, projects and milestones in the sim generators. Needs: S5.
+
+## Migration & rollback
+
+New tables and two nullable columns on `issues`. The schema hash changes, so clients reload once.
+
+## Test plan
+
+| AC / E | Test |
+|---|---|
+| AC-1, E-3, E-4 | `project-ops.test.ts` |
+| AC-2 | `issue-project.test.ts` |
+| AC-3, E-8 | `project-teams.test.ts` |
+| AC-4 | `project-visibility.prop.test.ts` |
+| AC-5 | `project-make-public.test.ts` |
+| AC-6 | `project-leak.int.test.ts` |
+| AC-7, E-2 | `milestone-ops.test.ts`; race in ⏸ `milestone-races.int.test.ts` |
+| AC-8 | `project-progress.test.ts` |
+| AC-9, E-6 | `project-overview.test.ts`; `project-content-leak.int.test.ts` |
+| AC-10, E-1, E-7 | `project-lifecycle.test.ts` |
+| AC-11 | `issue-project-undo.test.ts` |
+| AC-12 | `project-filter.prop.test.ts` |
+| E-5 | Obligation recorded for the M7 plan; no test in M3 |
+
+## Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| A group builder reads team privacy after the issue lock | Project and team rows are locked before the issue row; asserted in S3's lock-order test |
+| Project history leaks a private project's name | History stores ids only; AC-6 asserts on seeded canary names |
