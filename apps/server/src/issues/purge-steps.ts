@@ -143,6 +143,16 @@ export const FAVORITE_PURGE_STEPS: readonly PurgeStep[] = [
   },
 ];
 
+/** SPEC-023 §4.5 (PLAN-023 S10): every user's recents of the issue, each `D` only to its owner. */
+export const RECENT_PURGE_STEPS: readonly PurgeStep[] = [
+  {
+    model: 'Recent',
+    step: async (_tx, repo, issueId) => {
+      await repo.deleteWhere('Recent', 'issueId', [issueId]);
+    },
+  },
+];
+
 /**
  * Every registered step, in the order the purge runs them (SPEC-015 §4.5): reactions and comments,
  * then attachments and the issue's `files` rows, then history and content. A step runs before the
@@ -151,6 +161,7 @@ export const FAVORITE_PURGE_STEPS: readonly PurgeStep[] = [
 export const PURGE_STEPS: readonly PurgeStep[] = [
   ...COMMENT_PURGE_STEPS,
   ...FAVORITE_PURGE_STEPS,
+  ...RECENT_PURGE_STEPS,
   ...ATTACHMENT_PURGE_STEPS,
   ...ISSUE_CONTENT_PURGE_STEPS,
 ];

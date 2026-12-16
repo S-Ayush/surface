@@ -92,6 +92,8 @@ import viewSetDefaultDisplay from './views/set-default-display.js';
 import viewPreferenceReset from './view-preferences/reset.js';
 import favoriteAdd from './favorites/add.js';
 import favoriteList from './favorites/list.js';
+import recentRecord from './recents/record.js';
+import recentRemove from './recents/remove.js';
 import favoriteRemove from './favorites/remove.js';
 import favoriteReorder from './favorites/reorder.js';
 import viewPreferenceSet from './view-preferences/set.js';
@@ -190,4 +192,6 @@ export const HANDLERS: readonly Handler[] = [
   favoriteRemove,
   favoriteReorder,
   favoriteList,
+  recentRecord,
+  recentRemove,
 ];

@@ -94,6 +94,7 @@ export function teamIdOf(type: RefType, row: RefEntity): string | null {
     case 'DocumentRef':
     case 'ViewRef':
     case 'FavoriteRef':
+    case 'RecentRef':
       // A favorite belongs to a user: its handlers narrow a limited key by the target.
       // Projects and documents span teams; their narrowing lands with those entities (M3).
       return null;

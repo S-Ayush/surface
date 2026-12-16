@@ -78,6 +78,8 @@ export async function lookup(
       return lookupView(stringValue(value), ctx);
     case 'FavoriteRef':
       return lookupFavorite(stringValue(value), ctx);
+    case 'RecentRef':
+      return lookupRecent(stringValue(value), ctx);
     case 'CycleRef':
     case 'ProjectRef':
     case 'InitiativeRef':
@@ -166,6 +168,9 @@ export function refNotFound(
       case 'FavoriteRef':
         // One template for an unknown favorite and for someone else's.
         return `Favorite "${value}" not found. Use a favorite id from favorite.list.`;
+      case 'RecentRef':
+        // One template for an unknown entry and for someone else's.
+        return `Recent entry "${value}" not found. Use the id of one of your recent entries.`;
       case 'CycleRef':
       case 'ProjectRef':
       case 'InitiativeRef':
@@ -585,6 +590,23 @@ async function lookupAttachment(value: string, ctx: LookupContext): Promise<Atta
 
 // ---------------------------------------------------------------------------------------------
 // Favorites (PLAN-021 S6, SPEC-021 §5.2): the caller's own rows, whatever their target.
+
+async function lookupRecent(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseIdRef(value);
+  const { rows } =
+    ref?.by === 'id'
+      ? await ctx.db.query<RefEntity>(
+          `SELECT r.id, r.user_id AS "userId"
+             FROM recents r
+            WHERE r.id = $1
+              AND ($2::text[] IS NULL OR (r.sync_groups && $2::text[] AND r.user_id = $3::uuid))`,
+          [ref.id, groupsFilter(ctx.actor), ctx.actor.userId ?? null],
+        )
+      : { rows: [] };
+  const [recent] = rows;
+  if (!recent) throw refNotFound('RecentRef', value, ctx.path);
+  return recent;
+}
 
 async function lookupFavorite(value: string, ctx: LookupContext): Promise<RefEntity> {
   const ref = parseIdRef(value);

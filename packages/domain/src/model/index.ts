@@ -10,3 +10,4 @@ export * from './attachment-models.js';
 export * from './view-models.js';
 export * from './view-preference.js';
 export * from './favorite.js';
+export * from './recent.js';

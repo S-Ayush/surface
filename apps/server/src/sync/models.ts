@@ -22,6 +22,7 @@ import {
   ViewDefault,
   ViewPreference,
   Favorite,
+  Recent,
   WorkflowStatus,
   Workspace,
   customViewGroups,
@@ -48,6 +49,7 @@ import {
   viewDefaults,
   viewPreferences,
   favorites,
+  recents,
   workflowStatuses,
   workspace,
 } from '../db/schema/index.js';
@@ -434,6 +436,18 @@ export const SYNCED_MODELS = {
   // nothing to anyone else (as `Draft`). No team column: a key limited to some teams is checked
   // against the target when the preference is written, never when it is read (nothing reads it).
   // PLAN-021 S6 (SPEC-021 §4.5, §5.1): only its owner sees a favorite, whatever its target.
+  // PLAN-023 S10 (SPEC-023 §4.5): only its owner sees a recent, whatever its target.
+  Recent: {
+    table: recents,
+    def: Recent,
+    fixture: false,
+    groupsOf: (row: AnyRow): readonly string[] => {
+      const userId = stringField(row, 'userId');
+      return userId === undefined ? [] : [userGroup(userId)];
+    },
+    groupFields: ['userId'],
+    teamColumn: null,
+  },
   Favorite: {
     table: favorites,
     def: Favorite,

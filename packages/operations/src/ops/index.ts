@@ -92,6 +92,7 @@ import {
 } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 import { favoriteAdd, favoriteList, favoriteRemove, favoriteReorder } from './favorite.js';
+import { recentRecord, recentRemove } from './recent.js';
 
 export * from './debug.js';
 export * from './preferences.js';
@@ -241,6 +242,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   favoriteRemove,
   favoriteReorder,
   favoriteList,
+  recentRecord,
+  recentRemove,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */
