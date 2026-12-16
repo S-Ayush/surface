@@ -35,7 +35,7 @@ export function routeTeamKey(pathname: string): string | undefined {
 function NthTeam({ n, command }: { n: number; command: CommandId }) {
   const app = useApp();
   const navigate = useNavigate();
-  const key = useObserved(useCallback(() => app.teams()[n - 1]?.key, [app, n]));
+  const key = useObserved(useCallback(() => app.sidebarTeams()[n - 1]?.key, [app, n]));
   useCommand(
     command,
     () => {

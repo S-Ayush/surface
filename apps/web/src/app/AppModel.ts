@@ -1,3 +1,4 @@
+import { sidebarTeams } from '@surface/domain';
 // What the router, the command menu and the shell share: auth, the client store once the shell
 // has opened it, and live read models over it. Everything reads MobX observables, so a reaction
 // (the command menu, E4) or an observing component updates when a delta lands.
@@ -147,6 +148,9 @@ export class AppModel {
     if (store === null || session === null) return [];
     return myTeams(store.pool.all(Team), store.pool.all(TeamMembership), session.userId);
   };
+
+  /** The user's teams in their sidebar order (SPEC-021 §3.12): also what `Ctrl+Shift+1…9` count. */
+  sidebarTeams = (): TeamSummary[] => sidebarTeams(this.teams(), this.preferences()?.teamOrder);
 
   team = (key: string) => {
     const store = this.#ready();

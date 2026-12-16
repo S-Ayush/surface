@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useObserved } from '../app/context.js';
 import { FavoritesSection } from '../features/favorites/FavoritesSection.js';
+import { TeamRow } from '../features/teams/TeamRow.js';
 import { useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
 import { AvatarMenu } from './AvatarMenu.js';
 import { useShell } from './ShellContext.js';
@@ -29,7 +30,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
   const commands = useCommandRegistry();
   const { workspace, logo, online, teams, expanded } = useObserved(
     useCallback(() => {
-      const teams = app.teams();
+      const teams = app.sidebarTeams();
       return {
         workspace: app.workspaceName(),
         logo: app.workspaceLogoSrc(),
@@ -108,7 +109,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
           const pagesId = `sidebar-team-${team.id}`;
           return (
             <li key={team.id}>
-              <div className={styles.team}>
+              <TeamRow teamId={team.id} teamIds={teams.map((other) => other.id)}>
                 <button
                   type="button"
                   className={styles.disclosure}
@@ -125,7 +126,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                   <span className={styles.key}>{team.key}</span>
                   {team.name}
                 </Link>
-              </div>
+              </TeamRow>
               {open && (
                 <ul id={pagesId} className={styles.pages}>
                   <li>
