@@ -6,15 +6,7 @@
  * before the owner's lock: a label deleted after it ran leaves a stale id that matches nothing,
  * which §4.4 item 4 already allows.
  *
- * **NOT BUILT: the loader.** `ViewScopeLookups` needs the rows PLAN-021 S7a's preload note lists
- * (ids lower-cased, names matched exactly, limited by what the actor sees and by
- * `keyTeamLimit(actor)`: a team; a status or label and its team; a user, deactivated too; a status
- * name with its category, or a label name, every visible match with its team, `null` for a
- * workspace label). S7a builds that loader in `handlers/views/scope-lookups.ts`. Until it exists
- * this branch must not save anything, so `loadScopeLookups` throws a plain `Error` (`INTERNAL`):
- * `viewPreference.set` fails here, before it locks or writes anything. To finish: replace the body of
- * `loadScopeLookups` with a call to S7a's loader, passing `ctx` and `viewScopeReferences(null,
- * display)` (the references this file lists). Nothing else in this slice changes.
+ * The lookups are S7a's (`views/scope-lookups.ts`): what the actor sees, cut by a key's teams.
  */
 import {
   viewScopeProblems,
@@ -23,21 +15,17 @@ import {
   type ViewScopeProblem,
   type ViewState,
 } from '@surface/domain';
+import type { HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
+import { loadScopeLookups } from '../views/scope-lookups.js';
 
 /** Loads what the references need, for the actor (`HandlerContext` carries both). */
 export type ScopeLookupsLoader = (display: ViewState) => Promise<ViewScopeLookups>;
 
-/**
- * The loader of this slice: there is none yet (see the file's note). It fails on purpose, so a
- * display that was never checked can't be stored. Never replace it with lookups that answer "found".
- */
-export const loadScopeLookups: ScopeLookupsLoader = () =>
-  Promise.reject(
-    new Error(
-      'viewPreference.set needs the scope check lookups from PLAN-021 S7a (handlers/views/scope-lookups.ts), which are not built yet.',
-    ),
-  );
+/** The loader of a call: the actor's own lookups, in the operation's transaction. */
+export function scopeLookupsLoader(ctx: Pick<HandlerContext, 'tx' | 'actor'>): ScopeLookupsLoader {
+  return (display) => loadScopeLookups(ctx.tx, ctx.actor, displayReferences(display));
+}
 
 /** `display.hiddenColumns.status[3]` as the error's path: `['display', 'hiddenColumns', 'status', 3]`. */
 export function pathParts(path: string): (string | number)[] {

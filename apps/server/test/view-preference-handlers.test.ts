@@ -21,7 +21,7 @@ import {
   type PreferenceRepo,
   type SetInput,
 } from '../src/handlers/view-preferences/core.js';
-import { checkDisplay, loadScopeLookups } from '../src/handlers/view-preferences/display-check.js';
+import { checkDisplay } from '../src/handlers/view-preferences/display-check.js';
 import { actorFor } from './helpers.js';
 
 const ME = randomUUID();
@@ -202,11 +202,14 @@ describe('the owner', () => {
   });
 });
 
-describe('item 1 of the scope check, until S7a’s loader exists', () => {
-  it('fails with a plain Error (INTERNAL), so nothing can be saved', async () => {
-    const err = await checkDisplay(loadScopeLookups, DEFAULT_VIEW_STATE).catch((e: unknown) => e);
+describe('item 1 of the scope check', () => {
+  it('passes on a failing loader, so nothing is saved unchecked', async () => {
+    const err = await checkDisplay(
+      () => Promise.reject(new Error('lookups failed')),
+      DEFAULT_VIEW_STATE,
+    ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toHaveProperty('code');
-    expect(String(err)).toContain('S7a');
+    expect(String(err)).toContain('lookups failed');
   });
 });

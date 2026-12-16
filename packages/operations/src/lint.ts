@@ -276,6 +276,7 @@ export type CheckedIds = Readonly<Record<string, readonly string[]>>;
 export const CHECKED_ID_OPERATIONS: CheckedIds = {
   'view.create': ['display.grouping.labelGroup', 'display.subGrouping.labelGroup'],
   'view.update': ['display.grouping.labelGroup', 'display.subGrouping.labelGroup'],
+  'viewPreference.set': ['display.grouping.labelGroup', 'display.subGrouping.labelGroup'],
 };
 
 /**

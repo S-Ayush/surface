@@ -4,7 +4,7 @@ import { uuidv7 } from '../../db/uuidv7.js';
 import { handler } from '../../executor/context.js';
 import { preferenceAccess } from './access.js';
 import { preferenceOwner, setPreference } from './core.js';
-import { checkDisplay, loadScopeLookups } from './display-check.js';
+import { checkDisplay, scopeLookupsLoader } from './display-check.js';
 import { resolveTarget } from './target.js';
 
 export default handler(viewPreferenceSet, async (ctx, input) => {
@@ -18,9 +18,8 @@ export default handler(viewPreferenceSet, async (ctx, input) => {
     notFound,
     display: input.display,
     newId: uuidv7(),
-    // Item 1 only, never item 2 (SPEC-021 §4.4 item 5). Until S7a's loader exists this throws, so
-    // nothing is saved (`display-check.ts`).
-    checkDisplay: () => checkDisplay(loadScopeLookups, input.display),
+    // Item 1 only, never item 2 (SPEC-021 §4.4 item 5).
+    checkDisplay: () => checkDisplay(scopeLookupsLoader(ctx), input.display),
   });
   // No answer carries a display (SPEC-021 §4.4 item 5): `{}`, for a new call and a replay alike.
   return {};
