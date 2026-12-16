@@ -368,7 +368,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
 
   /** Step 4. */
   function takeRate(def: AnyOperation, actor: Actor): void {
-    const rate = rateLimiter.take(actor, def.kind);
+    const rate = rateLimiter.take(actor, def.rateBucket ?? def.kind);
     if (!rate.allowed) {
       throw new SurfaceError(
         'RATE_LIMITED',
@@ -663,7 +663,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           });
           applied = await apply(client, def, prepared, actor, origin, log, respace);
         } catch (error) {
-          if (!recordable(error)) throw error;
+          if (!recordable(error) && !syncedRateOutcome(def, error)) throw error;
           // The client row stays locked: only the mutation's own work is undone.
           await client.query('ROLLBACK TO SAVEPOINT mutation');
           const refused = toOperationError(error, def?.name, correlationId);
@@ -801,6 +801,19 @@ function syncedLabel(outcome: SyncedOutcome): string {
  * serialization failure or deadlock (the transaction reruns), and faults of the connection or the
  * server (SQLSTATE classes 08, 53, 57, and 55P03 lock timeouts), which a later attempt can pass.
  */
+/**
+ * Whether a synced call's rate-limit refusal is stored as its own rejected result instead of
+ * stopping the batch: only for the `recent` bucket (SPEC-002 Q12; PLAN-023 S2).
+ */
+export function syncedRateOutcome(
+  def: Pick<AnyOperation, 'rateBucket'> | undefined,
+  error: unknown,
+): boolean {
+  return (
+    def?.rateBucket === 'recent' && error instanceof SurfaceError && error.code === 'RATE_LIMITED'
+  );
+}
+
 function recordable(error: unknown): boolean {
   // SPEC-003 §6: the rerun belongs to `inTransaction`; stored here it would end as `INTERNAL`.
   if (error instanceof RespaceNeeded) return false;

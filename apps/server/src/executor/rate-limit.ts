@@ -9,8 +9,11 @@ import type { OperationKind } from '@surface/operations';
 export type RateDecision =
   { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
 
+/** What a call draws from: its kind, or a bucket its definition names (SPEC-003 §3.1). */
+export type RateBucket = OperationKind | 'recent';
+
 export interface RateLimiter {
-  take(actor: Actor, kind: OperationKind): RateDecision;
+  take(actor: Actor, bucket: RateBucket): RateDecision;
 }
 
 export const unlimited: RateLimiter = { take: () => ({ allowed: true }) };
@@ -19,9 +22,24 @@ export const unlimited: RateLimiter = { take: () => ({ allowed: true }) };
 export interface RateLimits {
   readonly queriesPerMinute: number;
   readonly mutationsPerMinute: number;
+  /** Default 120. */
+  readonly recentsPerMinute?: number;
 }
 
 export const DEFAULT_RATE_LIMITS: RateLimits = { queriesPerMinute: 600, mutationsPerMinute: 120 };
+
+const DEFAULT_RECENTS_PER_MINUTE = 120;
+
+function capacityOf(limits: RateLimits, bucket: RateBucket): number {
+  switch (bucket) {
+    case 'query':
+      return limits.queriesPerMinute;
+    case 'mutation':
+      return limits.mutationsPerMinute;
+    case 'recent':
+      return limits.recentsPerMinute ?? DEFAULT_RECENTS_PER_MINUTE;
+  }
+}
 
 interface Bucket {
   tokens: number;
@@ -52,17 +70,17 @@ export function tokenBucket(
   };
 
   return {
-    take(actor, kind) {
+    take(actor, rateBucket) {
       if (actor.kind === 'system') return { allowed: true };
-      if (kind === 'query' && actor.kind === 'user') return { allowed: true };
-      const capacity = kind === 'query' ? limits.queriesPerMinute : limits.mutationsPerMinute;
+      if (rateBucket === 'query' && actor.kind === 'user') return { allowed: true };
+      const capacity = capacityOf(limits, rateBucket);
       const perMs = capacity / 60_000;
       const now = clock();
       sweep(now);
 
       // Keys limit per key, so one user's scripts don't starve their browser session.
       const who = actor.apiKey?.id ?? actor.userId ?? 'anonymous';
-      const key = `${kind}:${actor.kind}:${who}`;
+      const key = `${rateBucket}:${actor.kind}:${who}`;
       const bucket = buckets.get(key) ?? { tokens: capacity, updatedAt: now };
       bucket.tokens = Math.min(capacity, bucket.tokens + (now - bucket.updatedAt) * perMs);
       bucket.updatedAt = now;

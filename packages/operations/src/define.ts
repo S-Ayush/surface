@@ -65,6 +65,11 @@ export interface OperationDef<
   permission(p: PermissionPredicates, refs: ResolvedRefs, input: z.output<In>): boolean;
   /** `true` for deletes, purges, member removal, role changes and deactivation. */
   readonly destructive: boolean;
+  /**
+   * The rate bucket this operation draws from instead of its kind's (SPEC-003 §3.1; PLAN-023 S1).
+   * A synced call refused by the `recent` bucket is a final rejected result, so the queue goes on.
+   */
+  readonly rateBucket?: 'recent';
   /** At least one; each must validate against `input` and run against the seed fixture. */
   readonly examples: readonly z.input<In>[];
   /** Command-menu metadata, for mutations used in the UI. */
@@ -269,6 +274,10 @@ export function definitionChecks(def: AnyOperation): DefinitionCheck[] {
   }
   const skips: unknown = def.skips;
   if (skips !== undefined) skipsProblems(def, skips, kind, add);
+  const rateBucket: unknown = def.rateBucket;
+  if (rateBucket !== undefined && (rateBucket !== 'recent' || kind !== 'mutation')) {
+    add(7, 'rateBucket must be "recent" on a mutation, or left out');
+  }
   if (def.createKeyPermission !== undefined && kind !== 'mutation') {
     add(7, 'createKeyPermission is for mutations: it names the Create permission that allows one');
   }
