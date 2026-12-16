@@ -73,5 +73,6 @@ New tables and two nullable columns on `issues`. The schema hash changes, so cli
 Built on branch `m3-build`, 2026-12-16.
 
 - **Done:** storage, project and milestone operations, project list, project page with milestones and progress, project and milestone on the issue page, private-project leak tests.
-- **Not built:** overview editor UI and `/sync/content` for a project parent, the project purge step of `trash-purge`, project auto-archive, teams and members editing in the UI, project and milestone filters, undo inverses.
+- **Also done:** the overview on the project page (Markdown, online only), the project purge step and auto-archive in `trash-purge`, `project` and `milestone` filters by id (not in the filter menu).
+- **Not built:** `/sync/content` for a project parent, teams and members editing in the UI, project grouping, undo inverses.
 - **Deviations:** `MilestoneRef` takes an id only. Project pages use plain form controls, not Linear-style pickers.

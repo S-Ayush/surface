@@ -79,9 +79,9 @@ Additive columns and one new table. Rolling back the image leaves them unused.
 
 Built on branch `m3-build`, 2026-12-16.
 
-- **Done:** S1, S2, S4, S5 (including the Postgres leak tests), S6.
-- **Partly:** S3 (no `issue.bulkCreate`). S8 (issue page has parent, sub-issues and relations with plain selects and inputs; no paste flow, breadcrumb or delete-dialog count).
-- **Not built:** S7 (filters, "Show sub-issues"), S9 (shortcuts, context menu, blocked icon), sim generators of S10, bulk set parent, undo inverses.
+- **Done:** S1, S2, S3 (`issue.bulkCreate`), S4, S5 (including the Postgres leak tests), S6.
+- **Partly:** S7 (`parent` and `blocked` filters on client and SQL, lists honour "show sub-issues"; neither the filters nor the toggle are in a menu yet). S8 (issue page has parent, sub-issues with paste-to-create, and relations, with plain selects and inputs; no breadcrumb or delete-dialog count).
+- **Not built:** S9 (shortcuts, context menu, blocked icon), sim generators of S10, bulk set parent, undo inverses.
 - **Deviations:** `parentAutoComplete` completes the parent when one sub-issue at least is completed; `autoCloseParent` cancels it when all are closed and none is completed. Relation operations and `issue.automate` have their own locking and are excluded from the single-issue lock-order harness.
 
 **Open for the owner:** with the M3 columns, the average Issue replica row measures 748 bytes against SPEC-011 AC-14's 650-byte budget.
