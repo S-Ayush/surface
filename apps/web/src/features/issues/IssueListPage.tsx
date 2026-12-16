@@ -3,6 +3,7 @@
 // at once, offline too; a public team the user hasn't joined shows the states of §7.2 from the
 // load seam (`team-load.ts`).
 import { builtInFilter, filterFromChips, type BuiltInTab, type Filter } from '@surface/domain';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { CreateViewDialog } from '../views/CreateViewDialog.js';
 import { ViewActions } from '../views/ViewActions.js';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
@@ -176,6 +177,9 @@ function TeamIssueList({
         title={`${team.name} issues`}
         actions={
           <>
+            <FavoriteButton
+              target={viewId === null ? { teamView: { team: team.id, tab } } : { view: viewId }}
+            />
             {filter.button}
             {savedView !== null ? (
               <ViewActions

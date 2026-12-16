@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useObserved } from '../app/context.js';
+import { FavoritesSection } from '../features/favorites/FavoritesSection.js';
 import { useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
 import { AvatarMenu } from './AvatarMenu.js';
 import { useShell } from './ShellContext.js';
@@ -94,6 +95,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
           </Link>
         </li>
       </ul>
+      <FavoritesSection />
       <div className={styles.sectionRow}>
         <h2 className={styles.section} id="sidebar-teams">
           Your teams
