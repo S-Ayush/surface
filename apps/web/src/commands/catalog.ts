@@ -17,6 +17,8 @@ export const COMMANDS = {
   'nav:team-issues': { title: 'Go to team issues' },
   'nav:team-active': { title: 'Go to active issues' },
   'nav:team-backlog': { title: 'Go to backlog' },
+  'view:toggle-layout': { title: 'Switch between list and board layout' },
+  'view:display-options': { title: 'Show display options' },
   'board:left': { title: 'Focus the previous column' },
   'board:right': { title: 'Focus the next column' },
   'nav:my-issues': { title: 'Go to my issues' },

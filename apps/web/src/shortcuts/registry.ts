@@ -381,6 +381,25 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M1',
   }),
+  // SPEC-020 §3.11: registered by the display toolbar of a list or board page.
+  shortcut({
+    id: 'view.toggleLayout',
+    keys: 'Mod+B',
+    scope: 'list',
+    command: 'view:toggle-layout',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'view.displayOptions',
+    keys: 'Shift+V',
+    scope: 'list',
+    command: 'view:display-options',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
   // SPEC-020 §3.11: only a board registers these, so on a list the arrows keep their meaning.
   shortcut({
     id: 'board.left',
@@ -792,6 +811,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Editor',
     milestone: 'M1',
     native: true,
+    shadows: ['view.toggleLayout'],
   }),
   shortcut({
     id: 'editor.italic',

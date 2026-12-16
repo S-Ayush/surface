@@ -6,6 +6,7 @@ import { useSyncStore } from '@surface/sync-react';
 import { DisplayOptions, ViewToolbar } from '@surface/ui';
 import { useCallback, useMemo, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { displayControls, type LabelGroupChoice } from './display-options-model.js';
 import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
 
@@ -48,6 +49,16 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   const onLayoutChange = (next: ViewState['layout']) => {
     sender.setViewState(target, { ...state, layout: next });
   };
+  useCommand(
+    'view:toggle-layout',
+    () => {
+      onLayoutChange(state.layout === 'board' ? 'list' : 'board');
+    },
+    { when: () => !narrow },
+  );
+  useCommand('view:display-options', () => {
+    setOpen(true);
+  });
   return (
     <ViewToolbar
       layout={layout}
