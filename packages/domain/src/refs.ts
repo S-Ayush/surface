@@ -43,6 +43,7 @@ export const REF_TYPES = [
   'IssueRef',
   'CycleRef',
   'ProjectRef',
+  'MilestoneRef',
   'InitiativeRef',
   'DocumentRef',
   'ViewRef',
@@ -72,6 +73,9 @@ export const AVAILABLE_REF_TYPES: ReadonlySet<RefType> = new Set([
   'StatusRef',
   'LabelRef',
   'IssueRef',
+  'CycleRef',
+  'ProjectRef',
+  'MilestoneRef',
   'InviteRef',
   'SessionRef',
   'ApiKeyRef',
@@ -91,6 +95,7 @@ export const REF_AVAILABLE_FROM: Readonly<Record<RefType, string>> = {
   IssueRef: 'M1',
   CycleRef: 'M1',
   ProjectRef: 'M3',
+  MilestoneRef: 'M3',
   InitiativeRef: 'M3',
   DocumentRef: 'M3',
   ViewRef: 'M2',
@@ -407,6 +412,14 @@ function namedRef(type: RefType, noun: string) {
 }
 
 export const ProjectRef = namedRef('ProjectRef', 'project');
+
+/** A project milestone, by id only: milestone names repeat between projects (SPEC-033 §6). */
+export const MilestoneRef = refString(
+  'MilestoneRef',
+  'Milestone id, from project.get',
+  parseIdRef,
+  'Use a milestone id from project.get',
+);
 export const InitiativeRef = namedRef('InitiativeRef', 'initiative');
 export const DocumentRef = namedRef('DocumentRef', 'document');
 export const ViewRef = namedRef('ViewRef', 'view');

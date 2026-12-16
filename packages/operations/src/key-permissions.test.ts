@@ -159,6 +159,11 @@ describe('the permission of every public operation that is not session-only (SPE
     'team.setEstimates': 'write',
     'team.update': 'write',
     'team.updateAutomations': 'write',
+    'team.updateCycleSettings': 'write',
+    'cycle.list': 'read',
+    'cycle.get': 'read',
+    'cycle.progress': 'read',
+    'cycle.update': 'write',
     'user.updatePreferences': 'write',
     'user.updateProfile': 'write',
     // SPEC-021 §6 (PLAN-021 S7a): Write; a limited key still can't touch workspace or personal views.

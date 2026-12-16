@@ -39,4 +39,8 @@ export const LOCK_CLASSES = {
    * `blob_release` drain and the sweep (SPEC-014 §4.5, PLAN-014 S3, `files/bytes.ts`).
    */
   fileBytes: 0x5355_0003,
+  /** One team's cycle schedule at a time: the cycles job, settings and date edits (SPEC-032 §4.3). */
+  cycleSchedule: 0x5355_0004,
+  /** Parent changes, one at a time (SPEC-030 §4.1, INV-09). */
+  issueTree: 0x5355_0005,
 } as const;

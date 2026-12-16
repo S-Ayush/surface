@@ -195,13 +195,14 @@ describe('the operations that raise the team lock to FOR UPDATE are a known list
     });
   }
 
-  it('is team.update, team.updateAutomations, team.setEstimates and team.setDefaultStatus', () => {
+  it('is team.update, its settings operations and team.setDefaultStatus', () => {
     const root = path.resolve(import.meta.dirname, '../src/handlers');
     const found = callers(root)
       .map((file) => path.relative(root, file))
       .sort();
     // `statuses/core.ts` holds `setDefaultStatus`; the others hold their operation's rules.
     expect(found).toEqual([
+      'cycles/update-settings.ts',
       'statuses/core.ts',
       'teams/automations.ts',
       'teams/estimates.ts',

@@ -22,6 +22,7 @@ import { pruneSyncLog, SYNC_LOG_RETENTION_DAYS } from '../sync/repo.js';
 import { registerDailyJob } from './daily-batch.js';
 import { autoArchiveJob, autoArchiveMetrics, pgAutoArchiveDb } from './auto-archive.js';
 import { autoCloseJob, autoCloseMetrics, pgAutoCloseDb } from './auto-close.js';
+import { cyclesTick, cycleTeams } from './cycles-tick.js';
 import { fileJobs } from './files.js';
 import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
@@ -50,6 +51,8 @@ export const QUEUES = {
   autoArchive: { name: 'auto-archive', cron: '29 3 * * *', expireInSeconds: 2 * 60 * 60 },
   /** Closes stale issues in teams with auto-close on (SPEC-015 §6.3): daily, with catch-up. */
   autoClose: { name: 'auto-close', cron: '17 3 * * *', expireInSeconds: 2 * 60 * 60 },
+  /** Closes, rolls over, activates and generates cycles (SPEC-032 §4.3, ADR-0037). */
+  cyclesTick: { name: 'cycles-tick', cron: '*/5 * * * *', expireInSeconds: 30 * 60 },
 } as const;
 
 export interface Jobs {
@@ -203,6 +206,13 @@ export async function registerJobs(
     await boss.schedule(queue.name, queue.cron, null, { singletonKey: queue.name });
     await boss.work(queue.name, { pollingIntervalSeconds }, () => run(queue.name));
   }
+
+  const tick = QUEUES.cyclesTick;
+  await boss.createQueue(tick.name, { policy: 'exclusive', expireInSeconds: tick.expireInSeconds });
+  await boss.schedule(tick.name, tick.cron, null, { singletonKey: tick.name });
+  await boss.work(tick.name, { pollingIntervalSeconds }, async () => {
+    await cyclesTick({ teams: cycleTeams(pool), executor, log: jobLog });
+  });
 
   // SPEC-014 §4.4: one preview at a time per process (`batchSize` 1, pg-boss's one local worker),
   // its decode on the process's shared limiter.

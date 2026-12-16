@@ -19,7 +19,10 @@ import {
   descriptionInputBytes,
   DOC_MAX_BYTES,
   FilterSchema,
+  CycleRef,
   IssueRef,
+  MilestoneRef,
+  ProjectRef,
   issueEstimateProblem,
   issueLabelProblem,
   issueStatusProblem,
@@ -343,6 +346,12 @@ export const issueCreate = defineOperation({
       .optional(),
     estimate: Estimate.nullable().optional(),
     dueDate: DueDate.nullable().optional(),
+    /** A cycle of the team (SPEC-032 §6). */
+    cycle: scopedTo(CycleRef, 'team').optional(),
+    project: ProjectRef.optional(),
+    milestone: MilestoneRef.optional(),
+    /** Makes it a sub-issue (SPEC-030 §6). */
+    parent: IssueRef.optional(),
   }),
   output: IssueOutputSchema,
   permission: (p) => p.any(),
@@ -476,6 +485,10 @@ export const issueUpdate = defineOperation({
     assignee: UserRef.nullable().optional(),
     estimate: Estimate.nullable().optional(),
     dueDate: DueDate.nullable().optional(),
+    cycle: scopedTo(CycleRef, 'issue').nullable().optional(),
+    project: ProjectRef.nullable().optional(),
+    milestone: MilestoneRef.nullable().optional(),
+    parent: IssueRef.nullable().optional(),
     addLabels: z
       .array(scopedTo(LabelRef, 'issue'))
       .max(ISSUE_LABEL_LIMIT, `An issue can have up to ${ISSUE_LABEL_LIMIT} labels.`)
@@ -560,6 +573,22 @@ export const issueUpdate = defineOperation({
     }
     if (input.dueDate !== undefined) set('dueDate', input.dueDate);
     set('labelIds', merged.labelIds);
+    // M3 properties: predicted when named by id, which is what the pickers send.
+    const planned = [
+      ['cycleId', input.cycle, 'Cycle'],
+      ['projectId', input.project, 'Project'],
+      ['projectMilestoneId', input.milestone, 'ProjectMilestone'],
+      ['parentId', input.parent, 'Issue'],
+    ] as const;
+    for (const [field, value, model] of planned) {
+      if (value === undefined) continue;
+      if (value === null) set(field, null);
+      else if (typeof value === 'string') {
+        const target = text(store.get(model, value), 'id');
+        if (target !== undefined) set(field, target);
+      }
+    }
+    if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
     // A no-op writes nothing and moves no updatedAt (E12).
     if (Object.keys(changes).length === 0) return;
 

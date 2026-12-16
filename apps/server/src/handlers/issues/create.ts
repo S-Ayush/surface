@@ -4,18 +4,32 @@ import { handler } from '../../executor/context.js';
 import { resolved } from '../teams/shared.js';
 import { issueOutput, issueWriteContext } from './access.js';
 import { createIssue, descriptionDoc } from './core.js';
+import { applyIssuePlan, planIssueWrite } from './planning.js';
 import { creatorOf, optionalId, resolvedIds } from './shared.js';
 
 export default handler(issueCreate, async (ctx, input) => {
   // Converted and validated before any lock (§4.3, Q12); `EMPTY_DOC` when absent.
   const description =
     input.description === undefined ? undefined : descriptionDoc(input.description);
+  const id = input.id ?? uuidv7();
+  const teamId = resolved(ctx.refs['team'], 'team').id;
+  const plan = await planIssueWrite(ctx, {
+    teamId,
+    newId: id,
+    statusId: optionalId(ctx, 'status'),
+    input: {
+      cycleId: optionalId(ctx, 'cycle'),
+      projectId: optionalId(ctx, 'project'),
+      milestoneId: optionalId(ctx, 'milestone'),
+      parentId: optionalId(ctx, 'parent'),
+    },
+  });
   const row = await createIssue(issueWriteContext(ctx), {
-    id: input.id ?? uuidv7(),
-    team: { id: resolved(ctx.refs['team'], 'team').id },
+    id,
+    team: { id: teamId },
     teamRef: input.team,
     title: input.title,
-    statusId: optionalId(ctx, 'status'),
+    statusId: plan.statusId ?? optionalId(ctx, 'status'),
     statusRef: input.status,
     priority: input.priority,
     assigneeId: optionalId(ctx, 'assignee') ?? null,
@@ -25,5 +39,5 @@ export default handler(issueCreate, async (ctx, input) => {
     creatorId: creatorOf(ctx),
     description,
   });
-  return issueOutput(ctx, row);
+  return issueOutput(ctx, await applyIssuePlan(ctx, plan, row, { created: true }));
 });

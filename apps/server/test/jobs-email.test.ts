@@ -70,6 +70,7 @@ const PRUNES = [
   QUEUES.trashPurge.name,
   QUEUES.autoArchive.name,
   QUEUES.autoClose.name,
+  QUEUES.cyclesTick.name,
 ];
 
 describe('registerJobs', () => {

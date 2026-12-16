@@ -2,15 +2,30 @@ import { issueUpdate } from '@surface/operations';
 import { handler } from '../../executor/context.js';
 import { issueOutput, issueWriteContext } from './access.js';
 import { updateIssue } from './core.js';
+import { applyIssuePlan, planIssueWrite } from './planning.js';
 import { issueTeamOf, optionalId, resolvedIds } from './shared.js';
 
 export default handler(issueUpdate, async (ctx, input) => {
   const issue = issueTeamOf(ctx);
+  // `null` clears a property; the executor resolves only a present reference.
+  const nullable = (value: unknown, field: string) =>
+    value === null ? null : optionalId(ctx, field);
+  const plan = await planIssueWrite(ctx, {
+    teamId: issue.teamId,
+    issueId: issue.id,
+    statusId: optionalId(ctx, 'status'),
+    input: {
+      cycleId: nullable(input.cycle, 'cycle'),
+      projectId: nullable(input.project, 'project'),
+      milestoneId: nullable(input.milestone, 'milestone'),
+      parentId: nullable(input.parent, 'parent'),
+    },
+  });
   const { row } = await updateIssue(issueWriteContext(ctx), {
     issueId: issue.id,
     teamId: issue.teamId,
     title: input.title,
-    statusId: optionalId(ctx, 'status'),
+    statusId: plan.statusId ?? optionalId(ctx, 'status'),
     statusRef: input.status,
     priority: input.priority,
     // `null` clears the assignee; the executor resolves only a present one.
@@ -20,5 +35,5 @@ export default handler(issueUpdate, async (ctx, input) => {
     addLabelIds: resolvedIds(ctx.refs['addLabels']),
     removeLabelIds: resolvedIds(ctx.refs['removeLabels']),
   });
-  return issueOutput(ctx, row);
+  return issueOutput(ctx, await applyIssuePlan(ctx, plan, row, { created: false }));
 });

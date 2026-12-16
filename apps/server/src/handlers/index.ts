@@ -90,6 +90,12 @@ import viewUpdate from './views/update.js';
 import viewDelete from './views/delete.js';
 import viewSetDefaultDisplay from './views/set-default-display.js';
 import viewPreferenceReset from './view-preferences/reset.js';
+import cycleGet from './cycles/get.js';
+import cycleList from './cycles/list.js';
+import cycleProgress from './cycles/progress.js';
+import cycleTick from './cycles/tick.js';
+import cycleUpdate from './cycles/update.js';
+import teamUpdateCycleSettings from './cycles/update-settings.js';
 import favoriteAdd from './favorites/add.js';
 import favoriteList from './favorites/list.js';
 import recentRecord from './recents/record.js';
@@ -188,6 +194,12 @@ export const HANDLERS: readonly Handler[] = [
   viewSetDefaultDisplay,
   viewPreferenceSet,
   viewPreferenceReset,
+  teamUpdateCycleSettings,
+  cycleList,
+  cycleGet,
+  cycleProgress,
+  cycleUpdate,
+  cycleTick,
   favoriteAdd,
   favoriteRemove,
   favoriteReorder,

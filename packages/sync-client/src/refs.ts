@@ -24,6 +24,7 @@ import type {
   RefType,
 } from '@surface/domain';
 import {
+  parseCycleRef,
   parseIdRef,
   parseIssueRef,
   parseLabelRef,
@@ -46,6 +47,9 @@ export const REF_MODELS = {
   ViewRef: 'CustomView',
   FavoriteRef: 'Favorite',
   RecentRef: 'Recent',
+  CycleRef: 'Cycle',
+  ProjectRef: 'Project',
+  MilestoneRef: 'ProjectMilestone',
 } as const satisfies Partial<Record<RefType, string>>;
 
 const NOT_FOUND: RefLookup = { status: 'notFound' };
@@ -82,8 +86,15 @@ export function createClientRefResolver(
 
   return {
     resolve(type, value, options = {}) {
+      if (type === 'CycleRef') return found(cycle(value, options));
       if (typeof value !== 'string') return NOT_FOUND;
       switch (type) {
+        case 'ProjectRef':
+          return project(value);
+        case 'MilestoneRef': {
+          const ref = parseIdRef(value);
+          return found(ref?.by === 'id' ? byId(REF_MODELS.MilestoneRef, ref.id) : undefined);
+        }
         case 'TeamRef':
           return found(team(value));
         case 'UserRef':
@@ -126,8 +137,6 @@ export function createClientRefResolver(
         // Their models arrive with later milestones; until then nothing matches. Files are
         // server-only (SPEC-014 D15): the server resolves them.
         case 'FileRef':
-        case 'ProjectRef':
-        case 'CycleRef':
         case 'InitiativeRef':
         case 'DocumentRef':
           return NOT_FOUND;
@@ -152,6 +161,36 @@ export function createClientRefResolver(
     return matches.length === 1
       ? { status: 'found', entity: only }
       : { status: 'ambiguous', candidates: matches };
+  }
+
+  function cycle(value: unknown, options: RefLookupOptions): RefEntity | undefined {
+    if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+    const ref = parseCycleRef(String(value));
+    const cycles = rows(REF_MODELS.CycleRef);
+    if (ref?.by === 'id') return byId(REF_MODELS.CycleRef, ref.id);
+    const inTeam = cycles
+      .filter((row) => row.teamId === options.scopeTeamId)
+      .sort((a, b) => Number(a.number) - Number(b.number));
+    if (ref?.by === 'number') return inTeam.find((row) => row.number === ref.number);
+    if (ref?.by !== 'relative') return undefined;
+    if (ref.which === 'current') return inTeam.find((row) => row.state === 'active');
+    if (ref.which === 'next') return inTeam.find((row) => row.state === 'upcoming');
+    return inTeam.filter((row) => row.state === 'closing' || row.state === 'completed').at(-1);
+  }
+
+  function project(value: string): RefLookup {
+    const ref = parseNamedRef(value);
+    if (ref?.by === 'id') return found(byId(REF_MODELS.ProjectRef, ref.id));
+    if (ref?.by !== 'name') return NOT_FOUND;
+    const name = ref.name.toLowerCase();
+    const matches = rows(REF_MODELS.ProjectRef).filter(
+      (row) => typeof row.name === 'string' && row.name.toLowerCase() === name && row.deletedAt === null,
+    );
+    const exact = matches.filter((row) => row.name === ref.name);
+    const pool = exact.length > 0 ? exact : matches;
+    const [first] = pool;
+    if (pool.length > 1) return { status: 'ambiguous', candidates: pool };
+    return found(first);
   }
 
   function team(value: string): RefEntity | undefined {

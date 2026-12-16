@@ -9,6 +9,7 @@
  */
 import {
   ATTACHMENT_MESSAGES,
+  parseCycleRef,
   parseIdRef,
   parseIssueRef,
   parseLabelRef,
@@ -81,7 +82,11 @@ export async function lookup(
     case 'RecentRef':
       return lookupRecent(stringValue(value), ctx);
     case 'CycleRef':
+      return lookupCycle(value, ctx);
     case 'ProjectRef':
+      return lookupProject(stringValue(value), ctx);
+    case 'MilestoneRef':
+      return lookupMilestone(stringValue(value), ctx);
     case 'InitiativeRef':
     case 'DocumentRef':
       // A definition bug: no operation may use these before their entities exist.
@@ -172,7 +177,11 @@ export function refNotFound(
         // One template for an unknown entry and for someone else's.
         return `Recent entry "${value}" not found. Use the id of one of your recent entries.`;
       case 'CycleRef':
+        return `Cycle "${value}" not found in ${teamKey ?? 'the team'}. Use a cycle number, current, next, previous, or a cycle id.`;
       case 'ProjectRef':
+        return `Project "${value}" not found. Use a project name or a project id from project.list.`;
+      case 'MilestoneRef':
+        return `Milestone "${value}" not found. Use a milestone id from project.get.`;
       case 'InitiativeRef':
       case 'DocumentRef':
         return `${type.replace(/Ref$/, '')} "${value}" not found.`;
@@ -768,4 +777,100 @@ async function lookupLabel(value: string, ctx: LookupContext): Promise<LabelRow>
     );
   }
   return picked;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cycles (scoped to a team) and projects
+
+interface CycleRefRow extends RefEntity {
+  teamId: string;
+  number: number;
+  state: string;
+  syncGroups: string[];
+}
+
+async function lookupCycle(value: unknown, ctx: LookupContext): Promise<CycleRefRow> {
+  const team = ctx.scopeTeam;
+  const text = typeof value === 'number' ? String(value) : stringValue(value);
+  if (!team) throw invalid(ctx, `Cycle "${text}" needs a team. Set the team as well.`);
+  const ref = parseCycleRef(text);
+  const groups = groupsFilter(ctx.actor);
+  // SPEC-032 §4.2: previous is the newest cycle that has ended, next the first upcoming one.
+  const [condition, order, arg]: [string, string, unknown] =
+    ref?.by === 'id'
+      ? ['id = $3::uuid', 'number', ref.id]
+      : ref?.by === 'number'
+        ? ['number = $3::int', 'number', ref.number]
+        : ref?.by === 'relative' && ref.which === 'current'
+          ? ['state = $3', 'number', 'active']
+          : ref?.by === 'relative' && ref.which === 'next'
+            ? ['state = $3', 'number', 'upcoming']
+            : ["state IN ('closing', $3)", 'number DESC', 'completed'];
+  const { rows } = await ctx.db.query<CycleRefRow>(
+    `SELECT id, team_id AS "teamId", number, state, sync_groups AS "syncGroups"
+       FROM cycles
+      WHERE team_id = $1 AND ($2::text[] IS NULL OR sync_groups && $2::text[]) AND ${condition}
+      ORDER BY ${order}
+      LIMIT 1`,
+    [team.id, groups, arg],
+  );
+  const row = ref === undefined ? undefined : rows[0];
+  if (row === undefined) throw refNotFound('CycleRef', text, ctx.path, team);
+  return row;
+}
+
+interface ProjectRefRow extends RefEntity {
+  name: string;
+  leadTeamId: string | null;
+  syncGroups: string[];
+}
+
+async function lookupProject(value: string, ctx: LookupContext): Promise<ProjectRefRow> {
+  const ref = parseNamedRef(value);
+  const groups = groupsFilter(ctx.actor);
+  // A limited key reaches a project through one of its teams (ADR-0038).
+  const keyTeams = keyTeamLimit(ctx.actor);
+  const byId = ref?.by === 'id';
+  const { rows } =
+    ref?.by === 'id' || ref?.by === 'name'
+      ? await ctx.db.query<ProjectRefRow>(
+          `SELECT p.id, p.name, p.lead_team_id AS "leadTeamId", p.sync_groups AS "syncGroups"
+             FROM projects p
+            WHERE ${byId ? 'p.id = $1::uuid' : 'lower(p.name) = lower($1) AND p.deleted_at IS NULL'}
+              AND ($2::text[] IS NULL OR p.sync_groups && $2::text[])
+              AND ($3::uuid[] IS NULL OR EXISTS (
+                    SELECT 1 FROM project_teams pt WHERE pt.project_id = p.id AND pt.team_id = ANY($3::uuid[])))
+            ORDER BY p.name COLLATE "C", p.id`,
+          [ref.by === 'id' ? ref.id : ref.name, groups, keyTeams],
+        )
+      : { rows: [] };
+  const picked = pickByName(rows, (row) => row.name === value.trim());
+  if (picked === undefined) throw refNotFound('ProjectRef', value, ctx.path);
+  if (isAmbiguous(picked)) {
+    throw invalid(
+      ctx,
+      `${picked.ambiguous.length} projects match "${value}". Use the project id instead.`,
+      candidates(picked.ambiguous, (p) => p.name),
+    );
+  }
+  return picked;
+}
+
+async function lookupMilestone(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseIdRef(value);
+  const keyTeams = keyTeamLimit(ctx.actor);
+  const { rows } =
+    ref?.by === 'id'
+      ? await ctx.db.query<{ id: string; projectId: string; syncGroups: string[] }>(
+          `SELECT m.id, m.project_id AS "projectId", m.sync_groups AS "syncGroups"
+             FROM project_milestones m
+            WHERE m.id = $1 AND ($2::text[] IS NULL OR m.sync_groups && $2::text[])
+              AND ($3::uuid[] IS NULL OR EXISTS (
+                    SELECT 1 FROM project_teams pt WHERE pt.project_id = m.project_id AND pt.team_id = ANY($3::uuid[])))`,
+          [ref.id, groupsFilter(ctx.actor), keyTeams],
+        )
+      : { rows: [] };
+  const row = rows[0];
+  if (row === undefined) throw refNotFound('MilestoneRef', value, ctx.path);
+  return row;
 }

@@ -60,6 +60,9 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   'view',
   // PLAN-021 S5: `viewPreference.*` write the actor's own preference rows only.
   'personal',
+  // PLAN-032: cycle mutations write cycle rows, and the roll and the disable path lock the issue
+  // rows they move `FOR UPDATE` themselves, after the cycle rows.
+  'cycle',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */

@@ -91,6 +91,14 @@ import {
   viewUpdate,
 } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
+import {
+  cycleGet,
+  cycleList,
+  cycleProgress,
+  cycleTick,
+  cycleUpdate,
+  teamUpdateCycleSettings,
+} from './cycle.js';
 import { favoriteAdd, favoriteList, favoriteRemove, favoriteReorder } from './favorite.js';
 import { recentRecord, recentRemove } from './recent.js';
 
@@ -114,6 +122,7 @@ export * from './reaction.js';
 export * from './attachment.js';
 export * from './view.js';
 export * from './view-preference.js';
+export * from './cycle.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -186,6 +195,13 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   teamSetDefaultStatus,
   teamSetEstimates,
   teamUpdateAutomations,
+  // Turning cycles on creates the current and next cycles the examples after it name.
+  teamUpdateCycleSettings,
+  cycleList,
+  cycleGet,
+  cycleProgress,
+  cycleUpdate,
+  cycleTick,
   // Reads first, then create and update: the examples run in this order on one seed, which holds
   // ENG-1 to ENG-3 (SPEC-011 §6.1); `issue.update` edits ENG-1.
   issueList,
