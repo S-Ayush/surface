@@ -16,6 +16,8 @@ export type ViewToolbarProps = {
   /** The layout on screen, not the saved one (E16: a saved board shows as a list when narrow). */
   layout: DisplayLayout;
   onLayoutChange: (layout: DisplayLayout) => void;
+  /** False hides the List and Board buttons on a view that has no board. */
+  layoutToggle?: boolean;
   /** Below 768 px the board isn't offered, so the layout toggle is hidden (SPEC-020 §3.2). */
   narrow?: boolean;
   /** A `<DisplayOptions>` element: the popover's body. */
@@ -47,6 +49,7 @@ export function ViewToolbar({
   filter,
   layout,
   onLayoutChange,
+  layoutToggle = true,
   narrow = false,
   displayOptions,
   displayOpen,
@@ -59,7 +62,7 @@ export function ViewToolbar({
   return (
     <div role="group" aria-label="View options" className={cx(styles.root, className)}>
       {filter}
-      {!narrow && (
+      {!narrow && layoutToggle && (
         <div role="group" aria-label="Layout" className={styles.layout}>
           <Tooltip content="List layout" shortcut="Mod+B">
             <IconButton

@@ -5,6 +5,7 @@
 import { builtInFilter, type BuiltInTab } from '@surface/domain';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import type { FilterPasses } from '../filters/filter-eval.js';
+import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
 import { TeamTabs } from '../views/TeamTabs.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import { useTabViewState } from '../views/use-tab-view-state.js';
@@ -112,13 +113,14 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   const viewState = useViewState({ team: team.id, tab }, resolved.state);
   const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
+  const narrow = useNarrow();
   const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
   const filter = useFilterControls({
     bar: filterBar,
     lookups,
     teamIds,
     count,
-    narrow: useNarrow(),
+    narrow,
   });
 
   if (!rows.ready) return undefined;
@@ -130,6 +132,13 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
         actions={
           <>
             {filter.button}
+            <TeamDisplayToolbar
+              teamId={team.id}
+              tab={tab}
+              state={viewState}
+              personal={resolved.personal}
+              narrow={narrow}
+            />
             <span className={styles.count}>
               {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
             </span>

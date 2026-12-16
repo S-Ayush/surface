@@ -1,0 +1,74 @@
+// The Display button of a team tab (SPEC-020 §3.1; SPEC-021 §3.6; PLAN-021 S16, PLAN-020 S19):
+// every change goes to the view-state sender, and the footer resets or sets the team default.
+import type { BuiltInTab, ViewState } from '@surface/domain';
+import { Label } from '@surface/domain/model';
+import { useSyncStore } from '@surface/sync-react';
+import { DisplayOptions, ViewToolbar } from '@surface/ui';
+import { useCallback, useMemo, useState } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
+import { displayControls, type LabelGroupChoice } from './display-options-model.js';
+import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
+
+export interface TeamDisplayToolbarProps {
+  readonly teamId: string;
+  readonly tab: BuiltInTab;
+  readonly state: ViewState;
+  /** Whether the user has a display of their own for this tab: Reset is offered then. */
+  readonly personal: boolean;
+  readonly narrow: boolean;
+}
+
+export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
+  const { teamId, tab, state, personal, narrow } = props;
+  const app = useApp();
+  const sender = viewStateSenderFor(useSyncStore());
+  const [open, setOpen] = useState(false);
+  const stored = useObserved(
+    useCallback((): string => {
+      const store = app.readyStore;
+      if (store === null) return '[]';
+      return JSON.stringify(
+        store.pool
+          .all(Label)
+          .filter((label) => label.isGroup && (label.teamId === null || label.teamId === teamId))
+          .map((label) => ({ id: label.id, name: label.name }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'en')),
+      );
+    }, [app, teamId]),
+  );
+  const groups = useMemo(() => JSON.parse(stored) as LabelGroupChoice[], [stored]);
+  const target: ViewStateTarget = { team: teamId, tab };
+  const controls = displayControls(state, tab, groups, (next) => {
+    sender.setViewState(target, next);
+  });
+  return (
+    <ViewToolbar
+      layout="list"
+      // The board is PLAN-020 S18: until it exists there is one layout to show.
+      layoutToggle={false}
+      onLayoutChange={() => undefined}
+      narrow={narrow}
+      displayOpen={open}
+      onDisplayOpenChange={setOpen}
+      displayOptions={
+        <DisplayOptions
+          {...controls}
+          layout="list"
+          layoutToggle={false}
+          onLayoutChange={() => undefined}
+          narrow={narrow}
+          showReset={personal}
+          onReset={() => {
+            void sender.resetViewState(target);
+            setOpen(false);
+          }}
+          showSetDefault
+          onSetDefault={() => {
+            void sender.setViewStateDefault(target, state);
+            setOpen(false);
+          }}
+        />
+      }
+    />
+  );
+}

@@ -35,6 +35,8 @@ export type DisplayOptionsProps = {
    */
   layout: DisplayLayout;
   onLayoutChange: (layout: DisplayLayout) => void;
+  /** False hides Layout on a view that has no board. */
+  layoutToggle?: boolean;
   /** Below 768 px Layout and Display properties are hidden (SPEC-020 §7.3). */
   narrow?: boolean;
   /** Named "Grouping", or "Columns" on a board. */
@@ -106,6 +108,7 @@ function Select({ id, select }: { id: string; select: DisplaySelect }) {
 export function DisplayOptions({
   layout,
   onLayoutChange,
+  layoutToggle = true,
   narrow = false,
   grouping,
   subGrouping,
@@ -130,7 +133,7 @@ export function DisplayOptions({
   const hasFooter = showReset || showSetDefault || footer !== undefined;
   return (
     <div className={cx(styles.root, className)}>
-      {!narrow && (
+      {!narrow && layoutToggle && (
         <div className={styles.field}>
           <span className={styles.label}>Layout</span>
           <div className={styles.control}>

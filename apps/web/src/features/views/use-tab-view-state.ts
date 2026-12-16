@@ -6,7 +6,10 @@ import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { resolveViewState, type ResolvedViewState } from './view-state-resolver.js';
 
-export function useTabViewState(teamId: string, tab: BuiltInTab): ResolvedViewState {
+export function useTabViewState(
+  teamId: string,
+  tab: BuiltInTab,
+): ResolvedViewState & { readonly personal: boolean } {
   const app = useApp();
   // One string, so a replica change that leaves this tab's display alone doesn't re-render.
   const stored = useObserved(
@@ -32,7 +35,7 @@ export function useTabViewState(teamId: string, tab: BuiltInTab): ResolvedViewSt
       viewDefault: unknown;
       labels: [string, string | null][];
     } | null;
-    if (read === null) return resolveViewState(null, null, null);
+    if (read === null) return { ...resolveViewState(null, null, null), personal: false };
     const labels = new Map(read.labels.map(([id, team]) => [id.toLowerCase(), team]));
     // Only a label group in a grouping is looked up here; the other kinds are never reset.
     const lookups: ViewScopeLookups = {
@@ -46,6 +49,9 @@ export function useTabViewState(teamId: string, tab: BuiltInTab): ResolvedViewSt
       statusNameTeams: () => [],
       labelNameTeams: () => [],
     };
-    return resolveViewState(read.preference, read.viewDefault, lookups);
+    return {
+      ...resolveViewState(read.preference, read.viewDefault, lookups),
+      personal: read.preference !== null,
+    };
   }, [stored]);
 }
