@@ -6,8 +6,10 @@ Prerequisites on main: PLAN-020 (grouping), PLAN-021 (filters, views), PLAN-022 
 
 ## Slices
 
-### S1: Cycle calendar in the domain · M
+### S1: Cycle calendar in the domain · M · ✅ Done 2026-12-16
 `nextCycleBounds`, state rules, progress maths. Property tests over IANA zones. Needs: nothing.
+
+> **As built (2026-12-16).** `cycle-calendar.ts` (`firstCycleBounds` for enabling, `nextCycleBounds` after that), `cycle-rules.ts`, `progress.ts` (shared with projects). `endsAt` is exclusive. The table and `Cycle` model came with migration `0021_m3_planning` (see PLAN-030 S1), so S2 adds no migration. INV-15 (no overlap) has no database constraint: writers check it under the team row's lock.
 
 ### S2: Model, settings and property · L
 Migration (`cycles`, `issues.cycle_id`, team columns), Cycle sync model, `team.updateCycleSettings` with generate and disable, `cycle` on issue operations with the `FOR SHARE` rule, Backlog promotion, inverse, history. Needs: S1.

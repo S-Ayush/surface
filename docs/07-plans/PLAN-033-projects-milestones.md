@@ -6,8 +6,14 @@ Prerequisites on main: PLAN-020, PLAN-021, PLAN-022. S8's graph reuses PLAN-032 
 
 ## Slices
 
-### S1: Domain rules and models · M
+### S1: Domain rules and models · M · ✅ Done 2026-12-16
 Field schemas, visibility kind function, transition rules, progress maths. Property tests. Needs: nothing.
+
+> **As built (2026-12-16).** `project.ts` and `model/project-models.ts`; tables and group builders for all five models exist (migration `0021_m3_planning`, see PLAN-030 S1). Notes for later slices:
+> - Member, milestone and content rows take their groups from the project's lead team. After `leadTeamId` changes (make public, lead team removed), write each of them again with `repo.update`; `updateWhere` keeps stored groups.
+> - `Project.teamColumn` is the lead team, and member, milestone and content rows have none: `project.*` reads must apply SPEC-033 §5.4 for team-restricted keys themselves.
+> - `ProjectContent` is registered with parent `Project`. `/sync/content` and client hydration still serve Issue parents only (S4). Purge of its rows must be logged: ADR-0022 covers issue content only.
+> - Ids of ProjectTeam and ProjectMember rows: `projectTeamId`, `projectMemberId`.
 
 ### S2: Project storage and operations · L
 Migration, Project / ProjectTeam / ProjectMember sync models with group builders, create, update, teams, members, `ProjectRef`. Leak tests for both kinds. Needs: S1.

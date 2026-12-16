@@ -6,8 +6,17 @@ Prerequisites on main: M2 bulk operations and undo (PLAN-022), display options (
 
 ## Slices
 
-### S1: Domain rules · S
+### S1: Domain rules · S · ✅ Done 2026-12-16
 `packages/domain`: parent-cycle and depth check, relation normalisation, `isBlocked`, pasted-line parser. Unit and property tests. Needs: nothing.
+
+> **As built (2026-12-16).** `parent-tree.ts`, `issue-relation.ts`, `pasted-lines.ts`. Depth is the number of ancestors (a top-level issue is 0, the maximum is 10).
+>
+> The M3 foundation landed with it: **all** M3 storage is migration `0021_m3_planning` (PLAN-031 S2, PLAN-032 S2 and PLAN-033 S2–S4 add no migration; PLAN-034's favorites columns are not in it, its `custom_views.model` check is), and every M3 sync model is defined and registered. Notes for later slices:
+> - Purge already deletes an issue's relations on both sides (`RELATION_PURGE_STEPS`). `parent_id` and `deleted_with_id` are `ON DELETE SET NULL`: S4 must clear them with logged updates before a purge, or clients keep the old values.
+> - S5: a public team's relation rows are in `team:<id>`, not `workspace`, so **partial bootstrap must stream them** when a client subscribes to a team (server `bootstrap.ts` and sync-client `partial.ts`, `subscriptions.ts`, `partial-plan.ts` handle only Issue and issue children today). Not built here.
+> - S5: take both team rows `FOR SHARE` before the issue rows; maintain `sourceOpen` with `repo.updateWhere`. `IssueRelation.teamColumn` is the source team, so `relation.list` checks a key's teams on both sides itself.
+> - `issue.get` and `issue.list` output don't carry the new Issue fields yet; each operation slice adds its own. `activityLines` has placeholder lines for the four new history kinds.
+> - The six nullable Issue fields add 120 bytes to every row: the average is 748 bytes without `groups` (805 stored), and the even-split worst-case replica is 35 MiB, at the budget. SPEC-011 AC-14's 650 bytes is now asserted on the row without the M3 fields (`issue-size.test.ts`). **Needs a decision on AC-14** (raise it, or omit null fields on the wire).
 
 ### S2: Parent on the issue, server · L
 Migration (`parent_id`, `sub_issue_sort_order`, `deleted_with_id`, index on `parent_id`), `parent` on create / update / bulkUpdate with inverses, `issue-tree` lock, scope check, history. Schema hash bump. Needs: S1.
