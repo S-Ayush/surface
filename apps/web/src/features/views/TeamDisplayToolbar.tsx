@@ -59,6 +59,20 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   useCommand('view:display-options', () => {
     setOpen(true);
   });
+  useCommand(
+    'view:reverse-order',
+    () => {
+      controls.onReversedChange(!state.ordering.reversed);
+    },
+    { when: () => state.ordering.field !== 'manual' },
+  );
+  useCommand(
+    'view:toggle-empty-groups',
+    () => {
+      controls.showEmpty?.onCheckedChange(!state.showEmptyGroups[state.layout]);
+    },
+    { when: () => controls.showEmpty !== undefined },
+  );
   return (
     <ViewToolbar
       layout={layout}

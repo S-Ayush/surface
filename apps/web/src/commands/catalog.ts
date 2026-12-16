@@ -20,6 +20,8 @@ export const COMMANDS = {
   'list:peek': { title: 'Peek at the issue' },
   'view:toggle-layout': { title: 'Switch between list and board layout' },
   'view:display-options': { title: 'Show display options' },
+  'view:reverse-order': { title: 'Reverse order' },
+  'view:toggle-empty-groups': { title: 'Show or hide empty groups' },
   'board:left': { title: 'Focus the previous column' },
   'board:right': { title: 'Focus the next column' },
   'nav:my-issues': { title: 'Go to my issues' },

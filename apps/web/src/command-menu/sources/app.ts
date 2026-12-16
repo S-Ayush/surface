@@ -23,6 +23,11 @@ const MENU_COMMANDS: readonly {
   // The list context (PLAN-021 S13, SPEC-021 §3.10): offered while the filter bar's page is open.
   { id: 'filter:open', section: 'settings', keywords: ['filter', 'add filter', 'narrow'] },
   { id: 'filter:remove-all', section: 'settings', keywords: ['clear filters', 'reset filters'] },
+  // The display of a list or board page (PLAN-020 S22): offered while its toolbar is mounted.
+  { id: 'view:display-options', section: 'settings', keywords: ['display', 'view options'] },
+  { id: 'view:toggle-layout', section: 'settings', keywords: ['board', 'list', 'kanban'] },
+  { id: 'view:reverse-order', section: 'settings', keywords: ['order', 'sort', 'ascending'] },
+  { id: 'view:toggle-empty-groups', section: 'settings', keywords: ['empty columns', 'groups'] },
   // The issue commands of PLAN-012 S6. Their handlers come from the issue list or the issue page.
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
   { id: 'issue:copy-id', section: 'settings', keywords: ['identifier', 'clipboard'], issue: true },
