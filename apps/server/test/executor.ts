@@ -429,6 +429,40 @@ export function actors(teams: ExecutorHarness['teams']) {
   return { engMember, outsider, secMember };
 }
 
+/**
+ * User and membership rows for these callers. A replay reads them again (SPEC-061 §4.7), so a
+ * test that replays needs its caller to exist, as a signed-in one always does.
+ */
+export async function seedActors(pool: pg.Pool, people: readonly Actor[]): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
+    for (const { userId, role, memberOf } of people) {
+      if (userId === undefined || role === undefined) continue;
+      const name = `user-${userId}`;
+      await repo.insert('User', {
+        id: userId,
+        email: `${name}@example.com`,
+        name,
+        displayName: name,
+        role,
+        syncGroups: [],
+      });
+      for (const teamId of memberOf ?? []) {
+        await repo.insert('TeamMembership', { id: randomUUID(), teamId, userId, syncGroups: [] });
+      }
+    }
+    await repo.flush({});
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /** Seeds a debug item through the repo layer, the way handlers write. */
 export async function seedDebugItem(
   pool: pg.Pool,

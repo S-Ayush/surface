@@ -96,6 +96,8 @@ export interface Script {
   /** `failCommits`: how many COMMITs fail as serialization failures (the transaction reruns). */
   readonly failCommits?: number;
   readonly clientOwner?: string;
+  /** The caller's memberships as the database has them when a change has run (SPEC-061 §4.7). */
+  readonly memberships?: () => readonly { teamId: string; private: boolean }[];
 }
 
 /** What the scripted connection saw and stored. */
@@ -106,6 +108,18 @@ export interface Scripted {
   readonly recorded: unknown[];
   /** Every `record` (idempotency) argument, parsed. */
   readonly idempotencyStored: unknown[];
+  /** The idempotency row as stored, or `undefined` before any claim. */
+  idempotencyRow(): IdempotencyRow | undefined;
+  /** Makes the stored row look like one from before migration 0022. */
+  forgetAccess(): void;
+}
+
+interface IdempotencyRow {
+  readonly operation: string;
+  readonly result: unknown;
+  readonly input_hash: unknown;
+  readonly owner_role: unknown;
+  readonly visible_groups: unknown;
 }
 
 function textOf(query: unknown): string {
@@ -130,7 +144,7 @@ export function scriptedPool(script: Script = {}): Scripted {
   const idempotencyStored: unknown[] = [];
   const results = new Map<string, unknown>();
   let lastSeq = 0;
-  let idempotency: { operation: string; result: unknown } | undefined;
+  let idempotency: IdempotencyRow | undefined;
   let failures = script.failCommits ?? 0;
   // Like Postgres: a ROLLBACK undoes what the transaction wrote, a ROLLBACK TO what the savepoint
   // did, so a retried attempt (a failed COMMIT, then BEGIN again) sees the ledger as it was.
@@ -174,17 +188,40 @@ export function scriptedPool(script: Script = {}): Scripted {
       }
       if (text.startsWith('INSERT INTO api_idempotency')) {
         if (idempotency !== undefined) return Promise.resolve({ rows: [], rowCount: 0 });
-        idempotency = { operation: String(params[2]), result: null };
+        idempotency = {
+          operation: String(params[2]),
+          result: null,
+          input_hash: params[3] ?? null,
+          owner_role: null,
+          visible_groups: null,
+        };
         return Promise.resolve({ rows: [{ '?column?': 1 }], rowCount: 1 });
       }
-      if (text.startsWith('SELECT operation, result, last_sync_id FROM api_idempotency')) {
+      if (text.includes('FROM team_memberships m JOIN teams t')) {
+        // An active Admin, so in these tests the actor alone decides the role.
+        const row = {
+          role: 'admin',
+          active: true,
+          memberships: script.memberships?.() ?? [],
+          public_teams: [],
+        };
+        return Promise.resolve({ rows: [row], rowCount: 1 });
+      }
+      if (text.startsWith('SELECT operation, result, last_sync_id')) {
         const row = { ...idempotency, last_sync_id: null };
         return Promise.resolve({ rows: [row], rowCount: 1 });
       }
       if (text.startsWith('UPDATE api_idempotency')) {
         const stored: unknown = JSON.parse(String(params[0]));
         idempotencyStored.push(stored);
-        if (idempotency !== undefined) idempotency = { ...idempotency, result: stored };
+        if (idempotency !== undefined) {
+          idempotency = {
+            ...idempotency,
+            result: stored,
+            owner_role: params[2] ?? null,
+            visible_groups: params[3] ?? null,
+          };
+        }
         return Promise.resolve({ rows: [], rowCount: 1 });
       }
       if (text === 'COMMIT' && failures > 0) {
@@ -197,7 +234,18 @@ export function scriptedPool(script: Script = {}): Scripted {
   };
   // Only `connect`, `query` and `release` are used; pg's overloads are more than a stand-in can match.
   const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
-  return { pool, log, recorded, idempotencyStored };
+  return {
+    pool,
+    log,
+    recorded,
+    idempotencyStored,
+    idempotencyRow: () => idempotency,
+    forgetAccess: () => {
+      if (idempotency !== undefined) {
+        idempotency = { ...idempotency, input_hash: null, owner_role: null, visible_groups: null };
+      }
+    },
+  };
 }
 
 type Run<Out> = (ctx: HandlerContext, input: never) => Promise<Out>;

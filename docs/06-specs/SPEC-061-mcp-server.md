@@ -218,7 +218,7 @@ The fix is in the executor and covers the API too:
 
 The answer also leaves out `lastSyncId`, which was stored with the result. It keeps `replayed: true`, which the API sends as a header, as today.
 
-**What "access has shrunk" means:** each new entry stores the owner's role and **`visibleGroups(actor)` after key narrowing**. That includes public teams, which `actor.groups` alone doesn't. Access has shrunk if any stored group is missing now, or if the owner was an Admin and no longer is. New groups don't matter. Joining or leaving a team that stays visible doesn't matter either, because it hides nothing. So if a public team becomes private, a replay for someone outside it is caught.
+**What "access has shrunk" means:** each new entry stores the owner's role and **the owner's `visibleGroups` after key narrowing, from before and after the change, together**. *Changed 2026-12-01 (user's decision, "Save both"):* a change can give its caller access, like `team.create`, and groups from before the change alone wouldn't notice when that access is lost again. The groups after the change are read in the change's transaction, after it ran. The groups include public teams, which `actor.groups` alone doesn't. Access has shrunk if any stored group is missing now, or if the owner was an Admin and no longer is. New groups don't matter. Joining or leaving a team that stays visible doesn't matter either, because it hides nothing. So if a public team becomes private, a replay for someone outside it is caught.
 
 **Order of checks for a repeated id:**
 

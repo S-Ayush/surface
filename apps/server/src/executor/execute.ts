@@ -60,13 +60,22 @@ import {
   type OperationError,
 } from './errors.js';
 import {
+  accessToRecord,
   checkClientMutationId,
   checkReplayable,
   claim,
   idempotencyOwner,
   record,
+  replayAccess,
   storedOutput,
 } from './idempotency.js';
+import {
+  accessChangedAnswer,
+  decideRepeat,
+  inputHashOf,
+  inputReusedError,
+  type AccessChangedAnswer,
+} from './idempotency-rules.js';
 import { keyScopeProblem, narrowToKeyTeams, refOutsideKeyTeams } from './key-scope.js';
 import { loggableError } from './log-error.js';
 import { attachSkipped, restoreSkipped } from './skipped.js';
@@ -189,6 +198,8 @@ interface TransactionOutcome {
   readonly result: unknown;
   readonly lastSyncId: number | undefined;
   readonly replayed?: true;
+  /** A replay whose stored result must not be shown (SPEC-061 §4.7). `result` is empty. */
+  readonly accessChanged?: true;
   /** When the sync lock was taken, if it was: it is held until the commit. */
   readonly lockedAt?: number;
   /** Sessions the handler ended, whose sockets close once this commits. */
@@ -232,7 +243,10 @@ export type ExecuteResult =
       readonly deprecation?: { readonly replacedBy: string };
       /** The stored result of an earlier call with the same `clientMutationId`. */
       readonly replayed?: true;
+      readonly resultOmitted?: never;
     }
+  /** A replay after the caller's access has shrunk: nothing of the stored result. */
+  | AccessChangedAnswer
   | { readonly ok: false; readonly error: OperationError };
 
 export interface Executor {
@@ -586,6 +600,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const owner = def.kind === 'mutation' ? idempotencyOwner(actor) : undefined;
     const clientMutationId = owner === undefined ? undefined : options.clientMutationId;
     if (clientMutationId !== undefined) checkClientMutationId(clientMutationId);
+    // Of the validated input, so a retry that spells a default out is the same change.
+    const inputHash = clientMutationId === undefined ? undefined : inputHashOf(def, prepared.input);
 
     // 6–12
     const outcome = await inTransaction(
@@ -596,10 +612,21 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         // 6. Idempotency, before anything is read: a replay doesn't look at the present.
         const tx = drizzle({ client, casing: 'snake_case' });
         if (owner !== undefined && clientMutationId !== undefined) {
-          const claimed = await claim(tx, owner, clientMutationId, def.name);
+          const claimed = await claim(tx, owner, clientMutationId, def.name, inputHash);
           if ('replay' in claimed) {
+            // SPEC-061 §4.7's order: different input, then a secret output, then shrunk access.
+            const decision = decideRepeat({
+              def,
+              entry: claimed.entry,
+              inputHash,
+              access: await replayAccess(tx, actor),
+            });
+            if (decision.kind === 'different-input') throw inputReusedError();
             checkReplayable(def);
             stage.reachedStep7();
+            if (decision.kind === 'access-changed') {
+              return { result: null, lastSyncId: undefined, replayed: true, accessChanged: true };
+            }
             return { ...claimed.replay, replayed: true };
           }
         }
@@ -613,6 +640,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             clientMutationId,
             storedOutput(def, applied.output),
             applied.lastSyncId,
+            await accessToRecord(tx, actor),
           );
         }
         return { result: applied.output, lastSyncId: applied.lastSyncId, ...postCommit(applied) };
@@ -621,6 +649,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     afterCommit(outcome, def.name, log);
 
     // 13. Result
+    // Before the cut, `fields` and `skipped`: none of them may touch this answer.
+    if (outcome.accessChanged) return accessChangedAnswer(def);
     // Order: load, cut for a key that can't read (SPEC-060 §5.6), `fields`, then `skipped` last
     // (SPEC-022 §6.2 item 4). `restoreSkipped` copies from `cut`, never `outcome.result`: a key
     // that can't read has no `skipped` in `cut`, so the stored list can't reach its answer.

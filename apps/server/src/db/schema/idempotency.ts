@@ -18,6 +18,17 @@ export const apiIdempotency = pgTable(
      */
     result: json(),
     lastSyncId: bigint({ mode: 'number' }),
+    /**
+     * SHA-256 of the validated input (SPEC-061 §4.7). Null for session-only operations, whose
+     * input can hold a password, and for entries from before the column existed.
+     */
+    inputHash: text(),
+    /**
+     * The owner's role, and the groups they could see before and after the change (SPEC-061
+     * §4.7). Null for entries from before the columns existed: those count as access changed.
+     */
+    ownerRole: text(),
+    visibleGroups: text().array(),
     createdAt: timestamp({ withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [

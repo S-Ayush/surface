@@ -9,6 +9,7 @@ import {
   counterOf,
   executorHarness,
   outboxFor,
+  seedActors,
   seedDebugItem,
   testExecutor,
   type ExecutorHarness,
@@ -19,6 +20,7 @@ let who: ReturnType<typeof actors>;
 beforeAll(async () => {
   h = await executorHarness();
   who = actors(h.teams);
+  await seedActors(h.pool, Object.values(who));
 });
 afterAll(async () => {
   await h.close();

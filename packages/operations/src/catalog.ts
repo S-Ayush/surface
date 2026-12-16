@@ -190,10 +190,23 @@ function requestSchema(input: JsonSchema, mutation: boolean): JsonSchema {
 function successSchema(output: JsonSchema): JsonSchema {
   return {
     type: 'object',
-    required: ['ok', 'result'],
+    required: ['ok'],
+    // SPEC-003 §10, SPEC-061 §4.7: a success holds `result`, or `resultOmitted` instead of it.
+    anyOf: [{ required: ['result'] }, { required: ['resultOmitted'] }],
     properties: {
       ok: { const: true },
       result: output,
+      resultOmitted: {
+        type: 'object',
+        description:
+          'Replaces `result` when the answer leaves it out. `access_changed`: a repeat of a change whose caller has lost access since, so nothing of the stored result (or its skipped items) is shown. `too_large` is sent only by the MCP server, never by this API (SPEC-003 §10).',
+        required: ['reason', 'hint'],
+        properties: {
+          reason: { enum: ['too_large', 'access_changed'] },
+          hint: { type: 'string' },
+          sizeKb: { type: 'number' },
+        },
+      },
       lastSyncId: { type: 'integer' },
       deprecation: {
         type: 'object',

@@ -280,9 +280,16 @@ function scriptedPool(script: Script) {
                         : claimedOperation),
                     result: script.stored ?? null,
                     last_sync_id: script.storedSyncId ?? null,
+                    // Stored with no groups, so no caller here has lost access since (SPEC-061 §4.7).
+                    owner_role: 'member',
+                    visible_groups: [],
                   },
                 ];
         return Promise.resolve({ rows, rowCount: rows.length });
+      }
+      if (text.includes('SELECT u.role, u.active')) {
+        const row = { role: 'member', active: true, memberships: [], public_teams: [] };
+        return Promise.resolve({ rows: [row], rowCount: 1 });
       }
       if (text.includes('UPDATE api_idempotency')) {
         if (script.recordFails) return Promise.reject(script.recordFails);

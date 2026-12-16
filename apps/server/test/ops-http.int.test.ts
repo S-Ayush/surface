@@ -11,6 +11,7 @@ import { Lifecycle } from '../src/lifecycle.js';
 import {
   actors,
   executorHarness,
+  seedActors,
   seedDebugItem,
   TEST_OPERATIONS,
   testExecutor,
@@ -40,6 +41,7 @@ async function appFor(options: { allowInternal?: boolean; mutationsPerMinute?: n
       apiKey: { id: randomUUID(), permissions: null, teamIds: null, allowDestructive: false },
     },
   );
+  await seedActors(h.pool, [...Object.values(who), readKey, writeKey]);
   const life = new Lifecycle();
   const config = testConfig({ logLevel: 'info' });
   const built = await buildApp({

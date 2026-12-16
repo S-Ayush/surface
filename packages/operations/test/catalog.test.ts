@@ -114,6 +114,55 @@ describe('toOpenApi', () => {
     });
   });
 
+  it('allows a success without result when it has resultOmitted (SPEC-061 §4.7)', () => {
+    const path = (doc.paths as Record<string, { post: Record<string, unknown> }>)[
+      '/api/ops/team.update'
+    ];
+    expect(path?.post).toMatchObject({
+      responses: {
+        '200': {
+          content: {
+            'application/json': {
+              schema: {
+                required: ['ok'],
+                anyOf: [{ required: ['result'] }, { required: ['resultOmitted'] }],
+                properties: {
+                  result: { $ref: '#/components/schemas/team.update.output' },
+                  resultOmitted: {
+                    required: ['reason', 'hint'],
+                    properties: {
+                      reason: { enum: ['too_large', 'access_changed'] },
+                      sizeKb: { type: 'number' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    // Nothing of the operation's own output changes: only `resultOmitted` is new.
+    const at = (value: unknown, ...path: string[]): unknown =>
+      path.reduce<unknown>(
+        (node, key) =>
+          typeof node === 'object' && node !== null ? Reflect.get(node, key) : undefined,
+        value,
+      );
+    const properties = at(
+      path?.post,
+      'responses',
+      '200',
+      'content',
+      'application/json',
+      'schema',
+      'properties',
+    );
+    const keys =
+      typeof properties === 'object' && properties !== null ? Object.keys(properties) : [];
+    expect(keys).toEqual(['ok', 'result', 'resultOmitted', 'lastSyncId', 'deprecation']);
+  });
+
   it('offers clientMutationId on mutations only', () => {
     const list = (doc.paths as Record<string, { post: unknown }>)['/api/ops/team.list'];
     expect(JSON.stringify(list)).not.toContain('clientMutationId');

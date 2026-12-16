@@ -633,3 +633,106 @@ describe('the real apiKey operations (SPEC-060 §4.6, AC-21)', () => {
     }
   }, 30_000);
 });
+
+// =============================================================================================
+// PLAN-061 S1: two calls with one clientMutationId (SPEC-061 §4.7, E16, E17, AC-14). The claim is
+// a row in Postgres, so only real connections show that the second call waits for the first.
+// =============================================================================================
+describe('a reused clientMutationId (SPEC-061 §4.7, E16, E17)', () => {
+  function run(checks: readonly PostHandlerCheck[] = []) {
+    return createExecutor({
+      pool: db.pool,
+      registry: createRegistry(ALL_OPERATIONS),
+      handlers: HANDLERS,
+      allowInternal: false,
+      log: pino({ level: 'info' }, captureLogs().stream),
+      backoff: () => 0,
+      publicUrl: 'https://surface.example.com',
+      checks,
+    });
+  }
+  const rename = (name: string, id: string, checks: readonly PostHandlerCheck[] = []) =>
+    run(checks).execute('user.updateProfile', { name }, seed.actor, { clientMutationId: id });
+  const nameNow = async () =>
+    (await db.pool.query<{ name: string }>('SELECT name FROM users WHERE id = $1', [seed.users.me]))
+      .rows[0]?.name;
+  const reused = { ok: false, error: { code: 'INVALID_INPUT' } };
+
+  /** The first call, parked after its handler and before its commit, with its claim held. */
+  function parked(name: string, id: string, end: 'commit' | 'roll back') {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let reached: (pid: number) => void = () => undefined;
+    const holding = new Promise<number>((resolve) => {
+      reached = resolve;
+    });
+    const pause: PostHandlerCheck = async ({ tx }) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      reached(rows[0]?.pid ?? 0);
+      await gate;
+      if (end === 'roll back') throw new Error('rolled back on purpose');
+    };
+    const call = tracked(rename(name, id, [pause]));
+    return { call, holding, open: () => open() };
+  }
+
+  async function waitUntilSomeoneWaitsFor(pid: number): Promise<void> {
+    const deadline = Date.now() + WAIT_DEADLINE_MS;
+    for (;;) {
+      const { rowCount } = await db.pool.query(
+        `SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND $1::int = ANY (pg_blocking_pids(pid))`,
+        [pid],
+      );
+      if ((rowCount ?? 0) > 0) return;
+      if (Date.now() > deadline) throw new Error(`nothing waited for ${String(pid)}`);
+      await pause10();
+    }
+  }
+  const pause10 = () => pause(10);
+
+  it('E16: the second change with the same id is refused and changes nothing', async () => {
+    expect(await rename('First name', 'e16')).toMatchObject({ ok: true });
+    expect(await rename('Second name', 'e16')).toMatchObject(reused);
+    expect(await nameNow()).toBe('First name');
+  });
+
+  it('E17: a second call that arrives at once waits, and is refused when the first commits', async () => {
+    const first = parked('Commits', 'e17a', 'commit');
+    let second: Promise<unknown> | undefined;
+    try {
+      const pid = await first.holding;
+      const running = tracked(rename('Waits', 'e17a'));
+      second = running.done;
+      await waitUntilSomeoneWaitsFor(pid);
+      expect(running.settled()).toBe(false);
+      first.open();
+      expect(await first.call.done).toMatchObject({ ok: true });
+      expect(await running.done).toMatchObject(reused);
+      expect(await nameNow()).toBe('Commits');
+    } finally {
+      first.open();
+      await Promise.allSettled([first.call.done, second]);
+    }
+  }, 30_000);
+
+  it('E17: it runs when the first rolls back', async () => {
+    const first = parked('Never saved', 'e17b', 'roll back');
+    let second: Promise<unknown> | undefined;
+    try {
+      const pid = await first.holding;
+      const running = tracked(rename('Saved', 'e17b'));
+      second = running.done;
+      await waitUntilSomeoneWaitsFor(pid);
+      first.open();
+      expect(await first.call.done).toMatchObject({ ok: false });
+      expect(await running.done).toMatchObject({ ok: true });
+      expect(await nameNow()).toBe('Saved');
+    } finally {
+      first.open();
+      await Promise.allSettled([first.call.done, second]);
+    }
+  }, 30_000);
+});
