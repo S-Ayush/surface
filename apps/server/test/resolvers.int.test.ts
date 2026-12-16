@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   IssueRef,
   LabelRef,
-  ProjectRef,
+  InitiativeRef,
   StatusRef,
   TeamRef,
   UserRef,
@@ -532,9 +532,9 @@ describe('IssueRef', () => {
 
 describe('references not available yet', () => {
   it('fail as a bug, not as a user error', async () => {
-    const projectOp = op(z.object({ project: ProjectRef }));
-    await expect(resolve(projectOp, { project: 'Launch' })).rejects.toThrow(
-      'ProjectRef is not available until M3',
+    const initiativeOp = op(z.object({ initiative: InitiativeRef }));
+    await expect(resolve(initiativeOp, { initiative: 'Launch' })).rejects.toThrow(
+      /^InitiativeRef is not available until/,
     );
   });
 });

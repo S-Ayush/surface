@@ -31,7 +31,7 @@ export const issueMoveTeamPreview = defineOperation({
   output: MovePreviewSchema,
   permission: (p) => p.any(),
   destructive: false,
-  examples: [{ issue: 'ENG-3', team: 'DES' }],
+  examples: [{ issue: 'ENG-2', team: 'MP' }],
 });
 
 export const issueMoveTeam = defineOperation({
@@ -48,5 +48,5 @@ export const issueMoveTeam = defineOperation({
   destructive: false,
   // Nothing to predict: the number, status and dropped properties are the server's to decide.
   optimistic: () => undefined,
-  examples: [{ issue: 'ENG-3', team: 'DES' }],
+  examples: [{ issue: 'ENG-3', team: 'MP' }],
 });
