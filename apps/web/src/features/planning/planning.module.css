@@ -134,3 +134,14 @@
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
+
+.overview {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.editor {
+  min-height: 10rem;
+  resize: vertical;
+}

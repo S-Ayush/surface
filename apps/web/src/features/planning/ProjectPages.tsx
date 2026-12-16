@@ -21,6 +21,7 @@ import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { compareFractional } from './planning-helpers.js';
 import { usePlanningRows } from './planning-rows.js';
 import { ProgressPanel, useProgress, type Progress } from './ProgressPanel.js';
+import { ProjectOverview } from './ProjectOverview.js';
 import styles from './planning.module.css';
 
 const STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
@@ -367,6 +368,7 @@ function ProjectBody({
             />
           </label>
         </div>
+        <ProjectOverview projectId={projectId} />
         <ProgressPanel state={progress} />
         <section className={styles.section} aria-labelledby="project-milestones">
           <h2 className={styles.heading} id="project-milestones">
