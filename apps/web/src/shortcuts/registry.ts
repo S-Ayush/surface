@@ -541,6 +541,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M2',
   }),
+  // SPEC-021 §3.4: registered by a list page while its filter bar has a chip.
+  shortcut({
+    id: 'list.saveView',
+    keys: 'Alt+V',
+    scope: 'list',
+    command: 'view:save-as',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
   shortcut({
     id: 'filterBar.previous',
     keys: 'ArrowLeft',

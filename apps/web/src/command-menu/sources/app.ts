@@ -25,6 +25,7 @@ const MENU_COMMANDS: readonly {
   { id: 'filter:remove-all', section: 'settings', keywords: ['clear filters', 'reset filters'] },
   // The display of a list or board page (PLAN-020 S22): offered while its toolbar is mounted.
   { id: 'view:display-options', section: 'settings', keywords: ['display', 'view options'] },
+  { id: 'view:save-as', section: 'settings', keywords: ['create view', 'save filters'] },
   { id: 'view:toggle-layout', section: 'settings', keywords: ['board', 'list', 'kanban'] },
   { id: 'view:reverse-order', section: 'settings', keywords: ['order', 'sort', 'ascending'] },
   { id: 'view:toggle-empty-groups', section: 'settings', keywords: ['empty columns', 'groups'] },

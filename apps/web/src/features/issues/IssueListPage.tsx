@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useApp, useObserved } from '../../app/context.js';
 import { lostTeamMessage, observeTeam, type TeamView } from '../../app/workspace.js';
 import { useCommandContext } from '../../command-menu/context.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { GLOBAL_TARGET } from '../../command-menu/model.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { useFilterControls } from '../filters/FilterBarHost.js';
@@ -142,6 +143,13 @@ function TeamIssueList({
     lookups,
     teamIds,
   });
+  useCommand(
+    'view:save-as',
+    () => {
+      setSaving('save');
+    },
+    { when: () => filterBar.chips.length > 0 && filterBar.unreadable.size === 0 },
+  );
   const tooLongToShare = useFilterUrl(filterBar.chips, savedView?.filters);
   useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   // The tab's own filter runs first and is not a chip; the bar's passes follow (SPEC-021 §3.2).

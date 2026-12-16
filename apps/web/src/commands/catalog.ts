@@ -20,6 +20,7 @@ export const COMMANDS = {
   'list:peek': { title: 'Peek at the issue' },
   'view:toggle-layout': { title: 'Switch between list and board layout' },
   'issue:favorite': { title: 'Add or remove favorite' },
+  'view:save-as': { title: 'Save as view…' },
   'view:display-options': { title: 'Show display options' },
   'view:reverse-order': { title: 'Reverse order' },
   'view:toggle-empty-groups': { title: 'Show or hide empty groups' },
