@@ -306,7 +306,7 @@ Migrations and schema-hash bumps (030 S2, S5 · 031 S2 · 032 S2 · 033 S2, S3, 
 
 ### 9.3 Acceptance gate (before any M3 code)
 
-- The user decides the open questions: SPEC-030 Q1 (relations between two private teams), SPEC-031 Q1 (team moves and undo), SPEC-032 Q1 (capacity), SPEC-033 Q1 (private projects and one team).
+- ~~The user decides the open questions.~~ Decided 2026-12-16, as recommended: no relations between two private teams (SPEC-030 D3), team moves are not undoable (SPEC-031 D1), no capacity in M3 (SPEC-032 D1), a private project has one team (SPEC-033 D1).
 - Check the user-visible defaults against Linear (they are written from Linear's known behaviour and have not been checked in the app).
 - Write ADR-0034 (cross-team links under union sync groups), ADR-0035 (server-only identifier aliases), ADR-0036 (M3 job queues) and ADR-0037 (project visibility).
 - Apply each spec's §12, then set the specs to Accepted and the plans to Ready.

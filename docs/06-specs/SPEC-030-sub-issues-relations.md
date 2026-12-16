@@ -60,7 +60,7 @@ Sync groups are a union (`sync_groups && actorGroups`), so "members of both priv
 | T | T | `team:T` |
 | public A | public B | `team:A`, `team:B` |
 | private P | public B (or the reverse) | `team:P` only |
-| private P | private Q, P ≠ Q | **The relation is refused** (Q1) |
+| private P | private Q, P ≠ Q | **The relation is refused** (D3) |
 
 History for a relation is written only on issues whose entire audience can see the other issue: both sides for the first two rows, the private side only for the third.
 
@@ -127,7 +127,7 @@ Blocked indicators add < 5 ms to rendering a 10k-row list (index relations by ta
 
 ## 11. Open questions
 
-- **Q1** (user) Relations between two different private teams are refused, unlike Linear, because sync groups can't express the audience. Recommended: accept the limit for v1. The alternative is per-row intersection filtering in the sync engine.
+None. Resolved questions are in Decisions.
 
 ## 12. Changes to accepted docs on acceptance
 
@@ -145,3 +145,4 @@ Blocked indicators add < 5 ms to rendering a 10k-row list (index relations by ta
 |---|---|---|
 | D1 | 2026-12-16 | `sourceOpen` is denormalised on the relation row, not a counter on the issue: a counter would count private blockers |
 | D2 | 2026-12-16 | Status automations run in a job, not inline (lock order) |
+| D3 | 2026-12-16 | A relation between issues in two different private teams is refused in v1: union sync groups can't express "members of both" (was Q1, decided by the user) |

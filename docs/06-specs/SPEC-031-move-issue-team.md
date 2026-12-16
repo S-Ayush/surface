@@ -56,7 +56,7 @@ Children (IssueContent, IssueHistory, Comment, Reaction, Attachment, file rows) 
 - `issue.moveTeam { issue, team, expect }`. `expect` is the digest of the confirmation from `issue.moveTeamPreview`; if what would be dropped has changed, the answer is `CONFLICT` and the dialog refreshes.
 - `issue.bulkMoveTeam`: ≤ 250 issues, per-issue outcomes (ADR-0029 shape).
 - `IssueRef` resolution falls back to aliases; a miss and a hidden alias are the same `NOT_FOUND`.
-- Not on the undo stack (Q1).
+- Not on the undo stack (D1).
 
 ## 7. UI
 
@@ -90,7 +90,7 @@ Moving an issue with 500 comments holds the sync lock < 500 ms.
 
 ## 11. Open questions
 
-- **Q1** (user) A team move is not undoable with `Mod+Z`: undo would burn a second number and could not bring back a private audience's secrecy. Recommended: not undoable; moving back is the way back.
+None. Resolved questions are in Decisions.
 
 ## 12. Changes to accepted docs on acceptance
 
@@ -101,3 +101,9 @@ Moving an issue with 500 comments holds the sync lock < 500 ms.
 | SPEC-011 §5.1 | Name `repo.moveIssue` as the one writer of `teamId` | No |
 | SPEC-014 E6, SPEC-013 | Point to this spec for the child rewrite | No |
 | SPEC-022 §4.3 | `issue.moveTeam` declares no inverse, with the reason | No |
+
+## Decisions
+
+| # | Date | Decision |
+|---|---|---|
+| D1 | 2026-12-16 | A team move is not undoable with `Mod+Z`. Moving the issue back is the way back (was Q1, decided by the user) |

@@ -10,7 +10,7 @@ A team wants to plan two weeks of work, see how it is going, and have unfinished
 
 In: per-team cycle settings, automatic creation and numbering, rollover, cooldown, auto-add, the cycle property on issues with filter and grouping, current / upcoming / past cycle pages, the burn-up graph with a frozen snapshot, editing a future cycle's dates, `cycle: "current"` for API and MCP.
 
-Out: capacity estimate (FR-CYC-08, v2; see Q1), start a cycle early (FR-CYC-09, v2), ICS feed (Later), favorites and sidebar entries for cycles (SPEC-034).
+Out: capacity estimate (FR-CYC-08, v2; see D1), start a cycle early (FR-CYC-09, v2), ICS feed (Later), favorites and sidebar entries for cycles (SPEC-034).
 
 ## 3. User flows
 
@@ -109,7 +109,7 @@ Routes: `/team/:key/cycles` (Current, Upcoming, Past), `/team/:key/cycles/:numbe
 
 ## 11. Open questions
 
-- **Q1** (user) METHODOLOGY's M3 row lists "capacity", but the PRD tags capacity (FR-CYC-08) v2. Recommended: follow the PRD and leave it out.
+None. Resolved questions are in Decisions.
 
 ## 12. Changes to accepted docs on acceptance
 
@@ -119,4 +119,10 @@ Routes: `/team/:key/cycles` (Current, Upcoming, Past), `/team/:key/cycles/:numbe
 | ADR-0024 queue list | Add `cycles-tick` (and SPEC-030's `issue-automations`, SPEC-033's purge step) | Yes: ADR-0036, M3 job queues |
 | SPEC-011 §4.8 | Cycle row `FOR SHARE` before the issue row | No |
 | SPEC-020, 021, 022 | Cycle grouping, filter field, bulk field and inverse | No |
-| METHODOLOGY M3 row | Drop "capacity" if Q1 is accepted | No |
+| METHODOLOGY M3 row | Drop "capacity" | No |
+
+## Decisions
+
+| # | Date | Decision |
+|---|---|---|
+| D1 | 2026-12-16 | Capacity is not in M3. It stays v2, as the PRD has it (FR-CYC-08; was Q1, decided by the user) |

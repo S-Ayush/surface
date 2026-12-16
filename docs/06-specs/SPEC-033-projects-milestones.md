@@ -47,7 +47,7 @@ Rules:
 A project is one of two kinds, decided by its teams:
 
 - **Public project:** at least one public team. `leadTeamId` must be a public team. The Project, its content, milestones, members and public ProjectTeam rows are in `workspace`. The ProjectTeam row of a private team is in `team:<that team>` only, so non-members don't learn that the team takes part.
-- **Private project:** exactly one team, and it is private (Q1). Everything is in `team:<that team>`. Members must be members of the team.
+- **Private project:** exactly one team, and it is private (D1). Everything is in `team:<that team>`. Members must be members of the team.
 
 One private team at most for a private project, because with two, the Project row's `leadTeamId` and the other rows would tell each team's members about the other private team.
 
@@ -115,7 +115,7 @@ Route `/project/:id/:slug` with tabs Overview and Issues. Header: icon, name, st
 
 ## 11. Open questions
 
-- **Q1** (user) A project made only of private teams is limited to **one** private team. permissions §2 today allows a union of several, which would reveal each private team to the other's members. Recommended: accept the limit.
+None. Resolved questions are in Decisions.
 
 ## 12. Changes to accepted docs on acceptance
 
@@ -127,3 +127,9 @@ Route `/project/:id/:slug` with tabs Overview and Issues. Header: icon, name, st
 | SPEC-015 | Project purge step; archive of closed projects | No |
 | SPEC-020, 021, 022 | Project grouping, filter fields, bulk fields and inverses | No |
 | domain-model §4.12 | ProjectContent, `deletedById`, derived ids | No |
+
+## Decisions
+
+| # | Date | Decision |
+|---|---|---|
+| D1 | 2026-12-16 | A project made only of private teams has exactly one private team (was Q1, decided by the user) |
