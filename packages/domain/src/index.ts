@@ -50,3 +50,4 @@ export * from './issue-compare.js';
 export * from './drop-patch.js';
 export * from './issue-groups.js';
 export * from './prefill.js';
+export * from './view-source-plan.js';
