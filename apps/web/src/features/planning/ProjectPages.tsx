@@ -10,7 +10,7 @@ import {
   projectUpdate,
   type InputOf,
 } from '@surface/operations';
-import { Badge, Button, EmptyState, IconButton } from '@surface/ui';
+import { Badge, Button, Dialog, EmptyState, IconButton } from '@surface/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FolderKanban, X } from 'lucide-react';
 import { useCallback, useState, type FormEvent } from 'react';
@@ -221,6 +221,7 @@ function ProjectBody({
   const groups = usePlanningRows('projectId', projectId);
   const progress = useProgress(projectProgress, { project: projectId }, readProgress, version);
   const [milestone, setMilestone] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const update = async (change: Change) => {
     const store = app.store;
@@ -250,11 +251,38 @@ function ProjectBody({
         crumbs={['Projects', project.name]}
         title={project.name}
         actions={
-          <Button variant="ghost" onClick={remove}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setDeleting(true);
+            }}
+          >
             Delete project
           </Button>
         }
       />
+      {deleting && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(false);
+          }}
+          title={`Delete “${project.name}”?`}
+        >
+          <p className={styles.muted}>Its issues are kept and leave the project.</p>
+          <div className={styles.row}>
+            <Button onClick={remove}>Delete project</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDeleting(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </Dialog>
+      )}
       <div className={styles.page}>
         <div className={styles.fields}>
           <label className={styles.field}>

@@ -142,6 +142,7 @@ function Choice({
       {label}
       <select
         className={styles.control}
+        aria-label={label}
         value={value ?? ''}
         onChange={(event) => {
           onChange(event.target.value === '' ? null : event.target.value);
