@@ -10,6 +10,7 @@ export const COMMANDS = {
   'toggle:theme': { title: 'Toggle light and dark theme' },
   'ui:escape': { title: 'Close, or clear the selection' },
   'ui:focus-notifications': { title: 'Focus notifications' },
+  'nav:open-favorite': { title: 'Open favorite…' },
   'nav:open-team': { title: 'Open team…' },
   'ui:submit-dialog': { title: 'Submit the dialog' },
   // The M1 key map (SPEC-012 §3.6). A command with no handler yet is simply unavailable.

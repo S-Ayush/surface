@@ -8,7 +8,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../../app/context.js';
-import type { SavedViewRef } from '../issues/IssueListPage.js';
+import type { SavedViewRef } from './saved-view.js';
 import { copyText } from '../members/reset-link.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
 

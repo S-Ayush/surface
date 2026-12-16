@@ -2,9 +2,10 @@
 // (SPEC-012 §3.3; SPEC-021 §3.1). Member teams render from the replica
 // at once, offline too; a public team the user hasn't joined shows the states of §7.2 from the
 // load seam (`team-load.ts`).
-import { builtInFilter, filterFromChips, type BuiltInTab, type Filter } from '@surface/domain';
+import { builtInFilter, filterFromChips, type BuiltInTab } from '@surface/domain';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { CreateViewDialog } from '../views/CreateViewDialog.js';
+import type { SavedViewRef } from '../views/saved-view.js';
 import { ViewActions } from '../views/ViewActions.js';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import type { FilterPasses } from '../filters/filter-eval.js';
@@ -52,13 +53,6 @@ interface TeamRef {
 }
 
 /** A team's saved view, shown on the team page in place of a built-in tab. */
-export interface SavedViewRef {
-  readonly id: string;
-  readonly name: string;
-  readonly ownerId: string;
-  readonly filters: Filter;
-}
-
 const EMPTY_TAB: Readonly<Record<Exclude<BuiltInTab, 'all'>, (key: string) => string>> = {
   active: (key) => `No active issues in ${key}.`,
   backlog: (key) => `Nothing in the ${key} backlog.`,

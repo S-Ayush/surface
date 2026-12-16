@@ -7,7 +7,8 @@ import { Layers } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
-import { IssueListPage, type SavedViewRef } from '../issues/IssueListPage.js';
+import { IssueListPage } from '../issues/IssueListPage.js';
+import type { SavedViewRef } from './saved-view.js';
 import styles from '../issues/IssueList.module.css';
 
 export function ViewPage({ viewId }: { viewId: string }) {

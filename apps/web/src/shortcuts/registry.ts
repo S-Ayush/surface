@@ -166,6 +166,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M0',
   }),
   shortcut({
+    id: 'nav.openFavorite',
+    keys: ['O', 'F'],
+    scope: 'global',
+    command: 'nav:open-favorite',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
+  shortcut({
     id: 'nav.openTeam',
     keys: ['O', 'T'],
     scope: 'global',

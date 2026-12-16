@@ -3,6 +3,7 @@
 // The identifier fast path (command-menu §3.1, SPEC-011 §7): `eng-87` puts "Open ENG-87" first.
 import { teamArchivePath } from '../../features/archive/paths.js';
 import { typedIdentifier } from '../../features/issues/issue-url.js';
+import { favoriteItems } from '../../features/favorites/favorite-items.js';
 import { commandTitle } from '../../commands/catalog.js';
 import type { Command, CommandContext, CommandPage, CommandSource } from '../model.js';
 import { isOffered, type RankedSection } from '../ranking.js';
@@ -81,7 +82,33 @@ export const OPEN_TEAM: Command = {
   page: teamsPage,
 };
 
+const favoritesOf = (ctx: CommandContext) => {
+  const me = ctx.actor?.userId;
+  return ctx.store === null || me === undefined ? [] : favoriteItems(ctx.store.pool, me);
+};
+
+/** SPEC-021 §3.10: "Open favorite…", `O` `F`. */
+export const OPEN_FAVORITE: Command = {
+  id: 'nav:open-favorite',
+  title: commandTitle('nav:open-favorite'),
+  section: 'navigation',
+  keywords: ['favorites', 'starred'],
+  shortcuts: shortcutsFor('nav:open-favorite'),
+  when: (ctx) => canNavigate(ctx) && favoritesOf(ctx).length > 0,
+  page: (ctx) => ({
+    title: 'Open favorite',
+    empty: 'No favorites yet',
+    items: () =>
+      favoritesOf(ctx).map((favorite) => ({
+        id: favorite.id,
+        title: favorite.name,
+        run: () => ctx.navigate?.(favorite.href),
+      })),
+  }),
+};
+
 export const navigationSource: CommandSource = (ctx) => [
+  OPEN_FAVORITE,
   ...NAV_ROUTES.map((route): Command => ({
     id: route.id,
     title: route.title,

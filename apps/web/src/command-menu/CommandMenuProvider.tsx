@@ -27,7 +27,7 @@ import type {
 } from './model.js';
 import { appSource } from './sources/app.js';
 import { displaySource } from './sources/display.js';
-import { OPEN_TEAM, navigationSource, teamsPage } from './sources/navigation.js';
+import { OPEN_FAVORITE, OPEN_TEAM, navigationSource, teamsPage } from './sources/navigation.js';
 import { OPERATION_COMMANDS, PROPERTY_COMMANDS } from '../features/commands.js';
 import { pickerRequests, type PickerRequest } from '../features/issues/pickers/picker-request.js';
 import { operationSource, type OperationCommand } from './sources/operations.js';
@@ -75,7 +75,7 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
  * no longer waits for focus when the menu closes.
  */
 type OpenState =
-  | { readonly page?: 'teams'; readonly request?: undefined }
+  | { readonly page?: 'teams' | 'favorites'; readonly request?: undefined }
   | { readonly request: PickerRequest; readonly released: boolean }
   /** A command chosen in a context menu that opens a page: shown for that menu's target. */
   | {
@@ -187,6 +187,7 @@ function MenuHost({
     if (open === null) show({});
     else finish();
   });
+  useCommand('nav:open-favorite', () => show({ page: 'favorites' }));
   useCommand('nav:open-team', () => show({ page: 'teams' }), {
     when: () => navigate !== undefined,
   });
@@ -233,7 +234,12 @@ function MenuHost({
                 }
               : open?.page === 'teams'
                 ? (ctx) => ({ command: OPEN_TEAM, page: teamsPage(ctx) })
-                : undefined
+                : open?.page === 'favorites'
+                  ? (ctx) => {
+                      const page = OPEN_FAVORITE.page?.(ctx);
+                      return page === undefined ? undefined : { command: OPEN_FAVORITE, page };
+                    }
+                  : undefined
         }
       />
     </>
