@@ -415,6 +415,7 @@ UI in `packages/ui/src/components/FilterChip/` and `FilterBar/` (stories, axe) a
 > | `exists: false` | No due date | issues without one |
 >
 > Other date properties (instants, from now): `gt -P1D`, `-P3D`, `-P1W`, `-P2W`, `-P30D`, `-P90D`, `-P182D`, `-P365D` are "After 1 day ago", "After 3 days ago", "After 1 week ago", "After 2 weeks ago", "After 30 days ago", "After 90 days ago", "After 182 days ago", "After 365 days ago" (were "1 month ago" and so on); `lt` gives "Before …".
+> - **2026-12-16, last fixes before merging.** The Due date menu lists "No due date" first (SPEC-021 §3.2 item 4); it was missing. Label choice ids are percent-encoded so two labels can't share one. Typecheck, ESLint and Prettier ran; no tests have run. **Open for the user:** a custom "after" date on created, updated, started, completed or canceled starts at midnight, so it includes that day, while SPEC-021 says "After" is strict. Not changed.
 
 ### S14: Filters in the URL and relative dates · M
 > **Names of relative dates (S13, 2026-12-01):** a link holds only the operator and the value (`lt P1D`); the chip's words are worked out from those by `relativeDateName` ("Today or earlier"), so nothing about names goes in the URL and a reloaded link reads the same. SPEC-021 §3.2 item 4a.
