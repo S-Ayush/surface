@@ -1,7 +1,6 @@
 // A member's profile, `/profiles/:username` and `/profiles/:username/created` (SPEC-023 §3.7 items
 // 3 and 6; PLAN-023 S22). Both tabs read the replica with My issues' scopes, so one's own profile
-// lists what My issues lists. Another member's server-backed list (item 4) is not built yet, so
-// their tabs say that they show only the issues on this device.
+// lists what My issues lists. Another member's tabs add the server's rows (item 4).
 import { Team, TeamMembership, User } from '@surface/domain/model';
 import { Avatar, Badge, Button, EmptyState } from '@surface/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -13,8 +12,8 @@ import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { IssueList } from '../issues/IssueList.js';
 import listStyles from '../issues/IssueList.module.css';
 import { ListSkeleton } from '../issues/ListParts.js';
-import type { ListGroup, ListScope } from '../issues/list-model.js';
-import { useIssueRows } from '../issues/useIssueRows.js';
+import type { ListGroup } from '../issues/list-model.js';
+import { useMemberRows } from './use-member-rows.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import styles from './directory.module.css';
 import { directoryMembers, type DirectoryMember } from './model.js';
@@ -68,18 +67,10 @@ const count = (groups: readonly ListGroup[]) =>
 
 function Profile({ member, tab }: { member: DirectoryMember; tab: ProfileTab }) {
   const app = useApp();
-  const assignedScope = useMemo<ListScope>(
-    () => ({ kind: 'assigned', userId: member.id }),
-    [member.id],
-  );
-  const createdScope = useMemo<ListScope>(
-    () => ({ kind: 'created', userId: member.id }),
-    [member.id],
-  );
-  const assigned = useIssueRows(assignedScope);
-  const created = useIssueRows(createdScope);
+  const me = app.session?.userId === member.id;
+  const assigned = useMemberRows(member.id, 'assigned', me);
+  const created = useMemberRows(member.id, 'created', me);
   const rows = tab === 'assigned' ? assigned : created;
-  const own = app.session?.userId === member.id;
   const target = useMemo(() => ({ user: member.id }), [member.id]);
   return (
     <>
@@ -123,11 +114,11 @@ function Profile({ member, tab }: { member: DirectoryMember; tab: ProfileTab }) 
           );
         })}
       </nav>
-      {own ? null : (
+      {rows.ready && rows.note !== null ? (
         <p role="status" className={listStyles.filterNotice}>
-          Showing only issues on this device.
+          {rows.note}
         </p>
-      )}
+      ) : null}
       {!rows.ready ? (
         <ListSkeleton />
       ) : rows.groups.length === 0 ? (
