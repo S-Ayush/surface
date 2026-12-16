@@ -74,3 +74,14 @@ Additive columns and one new table. Rolling back the image leaves them unused.
 |---|---|
 | A new status-changing path forgets `sourceOpen` | One helper called from the status side-effect function and the lifecycle helper; AC-10 is a property over all paths |
 | The `issue-tree` lock taken after a row lock deadlocks | It is acquired in the executor before the handler's first row lock; a unit test asserts the order |
+
+## As built (2026-12-16)
+
+Built on branch `m3-build`, 2026-12-16.
+
+- **Done:** S1, S2, S4, S5 (including the Postgres leak tests), S6.
+- **Partly:** S3 (no `issue.bulkCreate`). S8 (issue page has parent, sub-issues and relations with plain selects and inputs; no paste flow, breadcrumb or delete-dialog count).
+- **Not built:** S7 (filters, "Show sub-issues"), S9 (shortcuts, context menu, blocked icon), sim generators of S10, bulk set parent, undo inverses.
+- **Deviations:** `parentAutoComplete` completes the parent when one sub-issue at least is completed; `autoCloseParent` cancels it when all are closed and none is completed. Relation operations and `issue.automate` have their own locking and are excluded from the single-issue lock-order harness.
+
+**Open for the owner:** with the M3 columns, the average Issue replica row measures 748 bytes against SPEC-011 AC-14's 650-byte budget.

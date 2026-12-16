@@ -63,3 +63,11 @@ One table and additive columns; cycles are off for every team after the migratio
 |---|---|
 | A large roll stalls sync for everyone | 500-issue batches, each its own transaction |
 | Clock or timezone bugs show up once a year | Bounds are a pure function with property tests on real DST transitions |
+
+## As built (2026-12-16)
+
+Built on branch `m3-build`, 2026-12-16.
+
+- **Done:** domain rules, storage, cycle operations, the `cycles-tick` job, team cycle settings, cycle list and cycle page, cycle on the issue page.
+- **Not built:** `Shift+C` and other shortcuts, cycle filter, cycle chips on rows and cards, bulk set cycle, undo inverses, sim generators.
+- **Not verified:** a rollover over a real cycle boundary on Postgres (the job's steps have unit coverage and one integration call).

@@ -50,3 +50,12 @@ One server-only table. Rolling back the image leaves aliases unresolved but lose
 |---|---|
 | A child table added later is missed by the rewrite | `repo.moveIssue` iterates the model registry for models whose parent is Issue; a test fails if one has no rewrite |
 | Private names survive in a json column | AC-6 searches every response body for seeded canary names, not only known fields |
+
+## As built (2026-12-16)
+
+Built on branch `m3-build`, 2026-12-16.
+
+- **Done:** S1, S2, S3 except `issue.bulkMoveTeam`.
+- **Partly:** S5 (picker and confirmation on the issue page; no `Mod+Shift+M`, command or context menu entry). S6 (leak tests for public to private and private to public; no sim generators).
+- **Not built:** S4 (URL replacement for an open issue, the queued-edit message).
+- **Deviations:** content rows are logged (`D`/`U`) when an issue moves. SPEC-031 §5 says they are not; an unlogged rewrite would be a third exception to CLAUDE.md rule 2 and needs an ADR first. `issue.moveTeam` has no property test against the domain function yet.

@@ -47,3 +47,7 @@ Two nullable columns on `favorites` and widened checks on view and favorite targ
 | Risk | Mitigation |
 |---|---|
 | M2 view code assumes every view is an issue view | S3 starts by making `model` a discriminant in the view types, so the compiler lists the call sites |
+
+## As built (2026-12-16)
+
+Not started as of 2026-12-16 (branch `m3-build`), apart from the sidebar links to Projects and a team's Cycles. Project views, project and cycle favorites, and the planning shortcuts remain.

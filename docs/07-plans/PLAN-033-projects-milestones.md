@@ -67,3 +67,11 @@ New tables and two nullable columns on `issues`. The schema hash changes, so cli
 |---|---|
 | A group builder reads team privacy after the issue lock | Project and team rows are locked before the issue row; asserted in S3's lock-order test |
 | Project history leaks a private project's name | History stores ids only; AC-6 asserts on seeded canary names |
+
+## As built (2026-12-16)
+
+Built on branch `m3-build`, 2026-12-16.
+
+- **Done:** storage, project and milestone operations, project list, project page with milestones and progress, project and milestone on the issue page, private-project leak tests.
+- **Not built:** overview editor UI and `/sync/content` for a project parent, the project purge step of `trash-purge`, project auto-archive, teams and members editing in the UI, project and milestone filters, undo inverses.
+- **Deviations:** `MilestoneRef` takes an id only. Project pages use plain form controls, not Linear-style pickers.
