@@ -1,6 +1,7 @@
 // The virtualised issue list that the team list and My issues share (SPEC-012 §3.3, §7.4): a
 // treegrid of group headers and rows, one roving focus, the `list` scope keys, the row menu frame
 // and focus memory. The page decides which groups it shows (`useIssueRows`) and what surrounds it.
+import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
 import { PeekHost } from './Peek.js';
 import { issuePath } from '@surface/domain';
 import { User } from '@surface/domain/model';
@@ -856,6 +857,9 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
                 }
           }
         />
+      )}
+      {archive === undefined && focusedRow !== undefined && (
+        <IssueFavoriteCommand issueId={focusedRow.issueId} />
       )}
       {focusedRow !== undefined && (
         <RowTarget id={focusedRow.issueId} label={focusedRow.identifier} />

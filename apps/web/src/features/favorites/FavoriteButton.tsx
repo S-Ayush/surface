@@ -17,7 +17,14 @@ export type FavoritePageTarget =
   | { readonly issue: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
-export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
+/** `Alt+F` on the focused row of an issue list: the command alone, without a star. */
+export function IssueFavoriteCommand({ issueId }: { issueId: string }) {
+  const { toggle } = useFavorite({ issue: issueId });
+  useCommand('issue:favorite', toggle);
+  return null;
+}
+
+function useFavorite(target: FavoritePageTarget) {
   const app = useApp();
   const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
@@ -65,8 +72,13 @@ export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
       else failed();
     }
   };
-  // `Alt+F` and Mod+K act on the open issue only, so no other star registers the command.
-  useCommand('issue:favorite', toggle, { when: () => issueId !== null });
+  return { id, toggle };
+}
+
+export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
+  const { id, toggle } = useFavorite(target);
+  // `Alt+F` and Mod+K act on one issue, so no other kind of star registers the command.
+  useCommand('issue:favorite', toggle, { when: () => 'issue' in target });
   const label = id === null ? 'Add to favorites' : 'Remove favorite';
   return (
     <Tooltip content={label}>
