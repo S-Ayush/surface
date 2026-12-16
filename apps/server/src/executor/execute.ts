@@ -115,6 +115,7 @@ import { nearestNames } from './suggest.js';
 import { inTransaction, isRetryable, jitterBackoff, postgresCode } from './transaction.js';
 import type { BlobStore } from '../files/blob-store.js';
 import { NO_EMAIL, type EmailOutbox } from '../jobs/email.js';
+import { NO_AUTOMATIONS, type AutomationOutbox } from '../jobs/automation-queue.js';
 import { NO_PREVIEWS, type PreviewOutbox } from '../jobs/preview-queue.js';
 import { handlerLinks } from '../mail/link-tokens.js';
 import { pgFileTx } from '../files/bytes.js';
@@ -154,6 +155,8 @@ export interface ExecutorDeps {
   readonly email?: EmailOutbox;
   /** Where `ctx.enqueuePreview` queues previews (SPEC-014 §4.4). Default: nothing is queued. */
   readonly previews?: PreviewOutbox;
+  /** Where `ctx.enqueueIssueAutomation` queues (SPEC-030 §4.3). Default: nothing is queued. */
+  readonly automations?: AutomationOutbox;
   /**
    * The uploads volume, for `ctx.blobs` (SPEC-014 §4.3's copy). Without it, a handler that
    * checks bytes fails (`INTERNAL`).
@@ -347,6 +350,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   const clock = deps.clock ?? (() => new Date());
   const email = deps.email ?? NO_EMAIL;
   const previews = deps.previews ?? NO_PREVIEWS;
+  const automations = deps.automations ?? NO_AUTOMATIONS;
   const blobs = deps.blobs ?? NO_BLOBS;
   // SPEC-022 §6.2 item 5. The respace rerun counts through `onRetryCause`.
   const retryCounter: RetryMetrics = deps.metrics ? retryMetrics(deps.metrics) : noRetryMetrics;
@@ -473,6 +477,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       files: pgFileTx(client),
       blobs,
       enqueuePreview: (fileId) => previews.enqueue(client, fileId),
+      enqueueIssueAutomation: (issueId) => automations.enqueue(client, issueId),
       query: queryHelpers(tx, client, viewer, now),
       emit: (event) => void events.push(event),
       audit: (event, fields, message) => void audits.push({ event, fields, message }),

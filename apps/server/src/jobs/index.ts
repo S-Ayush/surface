@@ -25,6 +25,8 @@ import { autoCloseJob, autoCloseMetrics, pgAutoCloseDb } from './auto-close.js';
 import { cyclesTick, cycleTeams } from './cycles-tick.js';
 import { fileJobs } from './files.js';
 import { pgPreviewDb, previewJobHandler } from './files-preview.js';
+import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
+import { issueAutomationsHandler } from './issue-automations.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
 import { pgTrashDb, trashPurgeJob, trashPurgeMetrics } from './trash-purge.js';
 
@@ -157,6 +159,7 @@ export async function registerJobs(
   const jobLog = log.child({ component: 'jobs' });
   // Every role queues previews (SPEC-014 §4.4), the `web` role too, so every role makes the queue.
   await createPreviewQueue(boss);
+  await createAutomationQueue(boss);
   if (!work) {
     // Every role that queues email needs the queue, the `web` role too.
     if (mail) await createEmailQueue(boss);
@@ -229,6 +232,13 @@ export async function registerJobs(
     { pollingIntervalSeconds: previewPollingIntervalSeconds, batchSize: 1 },
     // One job per call; the outcome is stored as the job's output.
     async ([job]) => (job === undefined ? undefined : preview(job.data)),
+  );
+
+  // SPEC-030 §4.3: queued by status changes, never scheduled.
+  await boss.work(
+    AUTOMATION_QUEUE.name,
+    { pollingIntervalSeconds: previewPollingIntervalSeconds },
+    issueAutomationsHandler({ executor, log: jobLog }),
   );
 
   // SPEC-015 §6.3: the daily issue jobs, one run at a time across replicas, caught up on start.

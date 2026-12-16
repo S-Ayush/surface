@@ -34,6 +34,9 @@ export default handler(teamUpdateAutomations, async (ctx, input) => {
       teamId: team.id,
       autoArchiveMonths: input.autoArchiveMonths,
       autoCloseMonths: input.autoCloseMonths,
+      parentAutoComplete: input.parentAutoComplete,
+      autoCloseParent: input.autoCloseParent,
+      autoCloseSubIssues: input.autoCloseSubIssues,
       statusId:
         ctx.refs['autoCloseStatus'] === undefined
           ? undefined

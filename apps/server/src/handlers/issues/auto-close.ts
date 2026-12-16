@@ -11,5 +11,6 @@ export default handler(issueAutoClose, async (ctx) => {
   const target = issueTeamOf(ctx);
   const row = await autoCloseIssue(autoContext(ctx), { issueId: target.id, teamId: target.teamId });
   await refreshSourceOpen(ctx, row.id);
+  await ctx.enqueueIssueAutomation(row.id);
   return issueOutput(ctx, row);
 });

@@ -1,3 +1,4 @@
+import { AUTOMATION_QUEUE } from '../src/jobs/automation-queue.js';
 // PLAN-001 S4 wiring (session E's handoff): which queues and workers each role runs, and the
 // outboxes that routes and handlers queue email and previews (PLAN-014 S4b) through. Against a recording pg-boss stand-in; the
 // real queue is covered by `jobs.int.test.ts` and E's checks by hand (PLAN-001 S4 As built).
@@ -77,7 +78,9 @@ describe('registerJobs', () => {
   it('lets the web role queue email and previews without sending, making or running anything', async () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, work: false, mail: MAIL });
-    expect(r.created.sort()).toEqual([EMAIL_QUEUE, PREVIEW_QUEUE.name].sort());
+    expect(r.created.sort()).toEqual(
+      [EMAIL_QUEUE, PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name].sort(),
+    );
     expect(r.workers).toEqual([]);
     expect(r.scheduled).toEqual([]);
   });
@@ -85,7 +88,7 @@ describe('registerJobs', () => {
   it('lets the web role queue previews without SMTP (SPEC-014 §4.4: every role produces)', async () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, work: false });
-    expect(r.created).toEqual([PREVIEW_QUEUE.name]);
+    expect(r.created).toEqual([PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name]);
     expect(r.workers).toEqual([]);
   });
 
@@ -93,7 +96,9 @@ describe('registerJobs', () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, mail: MAIL });
     expect(r.created).toContain(EMAIL_QUEUE);
-    expect(r.workers.sort()).toEqual([EMAIL_QUEUE, PREVIEW_QUEUE.name, ...PRUNES].sort());
+    expect(r.workers.sort()).toEqual(
+      [EMAIL_QUEUE, PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, ...PRUNES].sort(),
+    );
     expect(r.scheduled.sort()).toEqual([...PRUNES].sort());
   });
 
@@ -151,7 +156,7 @@ describe('registerJobs', () => {
     const r = recordingQueue();
     await registerJobs(r.queue, base);
     expect(r.created).not.toContain(EMAIL_QUEUE);
-    expect(r.workers.sort()).toEqual([PREVIEW_QUEUE.name, ...PRUNES].sort());
+    expect(r.workers.sort()).toEqual([PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, ...PRUNES].sort());
   });
 });
 

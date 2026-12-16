@@ -36,6 +36,9 @@ export default handler(issueUpdate, async (ctx, input) => {
     addLabelIds: resolvedIds(ctx.refs['addLabels']),
     removeLabelIds: resolvedIds(ctx.refs['removeLabels']),
   });
-  if (changes.statusId !== undefined) await refreshSourceOpen(ctx, issue.id);
+  if (changes.statusId !== undefined) {
+    await refreshSourceOpen(ctx, issue.id);
+    await ctx.enqueueIssueAutomation(issue.id);
+  }
   return issueOutput(ctx, await applyIssuePlan(ctx, plan, row, { created: false }));
 });

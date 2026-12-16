@@ -377,7 +377,8 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
     })
       .map((op) => op.name)
       // Two issue rows each, locked in edit mode: `relation-handlers.test.ts` (SPEC-030 §4.3).
-      .filter((name) => name !== 'relation.create' && name !== 'relation.delete');
+      // `issue.automate` locks a parent and its sub-issues together (SPEC-030 §4.3).
+      .filter((name) => !['relation.create', 'relation.delete', 'issue.automate'].includes(name));
     expect(named.length).toBeGreaterThan(0);
     for (const name of named) expect(ISSUE_LIFECYCLE_RULES[name], name).toBeDefined();
   });

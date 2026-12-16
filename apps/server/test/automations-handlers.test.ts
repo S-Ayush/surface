@@ -101,7 +101,7 @@ describe('team.updateAutomations input (AC-16)', () => {
   it('wants at least one setting', () => {
     const result = parse({ team: 'ENG' });
     expect(result.success).toBe(false);
-    expect(JSON.stringify(result.error?.issues)).toMatch(/Give at least one of/);
+    expect(JSON.stringify(result.error?.issues)).toMatch(/Give at least one automation setting/);
   });
 
   it('returns the settings in its output', () => {

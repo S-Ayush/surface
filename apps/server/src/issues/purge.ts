@@ -54,6 +54,11 @@ export interface PurgeContext {
   readonly audit: HandlerContext['audit'];
   /** The registry; tests pass their own. */
   readonly steps?: readonly PurgeStep[];
+  /**
+   * Runs under the issue lock, before the row goes: logged updates of the rows that name it
+   * through a `SET NULL` key, which the database would otherwise clear unlogged (SPEC-030 E-2).
+   */
+  readonly detach?: (issueId: string) => Promise<void>;
 }
 
 /** What was purged: the issue's id, team and number (never its title). */
@@ -91,6 +96,7 @@ export async function purgeIssue(ctx: PurgeContext, issueId: string): Promise<Pu
   for (const purge of ctx.steps ?? PURGE_STEPS) {
     await purge.step(ctx.tx, repo, issue.id, ctx.files);
   }
+  await ctx.detach?.(issue.id);
   await repo.purge('Issue', issue.id);
 
   const purged: PurgedIssue = { id: issue.id, teamId: issue.teamId, number: issue.number };

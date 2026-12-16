@@ -60,6 +60,7 @@ import {
 import {
   issueAutoArchive,
   issueAutoClose,
+  issueAutomate,
   issueDelete,
   issueListDeleted,
   issuePurge,
@@ -259,6 +260,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   // System only: the jobs call them (SPEC-015 §6.1); no seed example runs.
   issueAutoArchive,
   issueAutoClose,
+  issueAutomate,
   // The actor's own drafts (SPEC-012 §4.3): save, then discard what was saved.
   draftSave,
   draftDiscard,

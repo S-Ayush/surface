@@ -192,6 +192,22 @@ export const issueAutoArchive = defineOperation({
   examples: [{ issue: 'ENG-3' }],
 });
 
+export const issueAutomate = defineOperation({
+  name: 'issue.automate',
+  kind: 'mutation',
+  domain: 'issue',
+  summary: 'Apply the parent and sub-issue automations (the automations job)',
+  description:
+    'After an issue is closed, completes or cancels its parent, or closes its open sub-issues, when the team has those automations on. Only the automations job calls it. changed counts the issues it closed.',
+  keywords: ['parent auto complete', 'auto close sub-issues'],
+  input: z.object({ issue: IssueRef }),
+  output: z.object({ changed: z.number().int().nonnegative() }),
+  systemOnly: true,
+  permission: (p) => p.any(),
+  destructive: false,
+  examples: [{ issue: 'ENG-3' }],
+});
+
 export const issueAutoClose = defineOperation({
   name: 'issue.autoClose',
   kind: 'mutation',

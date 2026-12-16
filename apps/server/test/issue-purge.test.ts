@@ -320,6 +320,10 @@ describe('the issue.purge handler on SQL', () => {
           writes.push(`deleteWhere ${model} log=${String(options?.log ?? true)}`);
           return Promise.resolve([]);
         },
+        updateWhere: (model: string, _ids: string[], patch: object) => {
+          writes.push(`updateWhere ${model} ${Object.keys(patch).join(',')}`);
+          return Promise.resolve([]);
+        },
         purge: (model: string) => {
           writes.push(`purge ${model}`);
           return Promise.resolve();
@@ -337,10 +341,11 @@ describe('the issue.purge handler on SQL', () => {
     return { m, output, texts: statements.map((s) => s.text), writes, audits };
   }
 
-  it('locks the issue first, runs the steps, deletes the Issue, and never touches the team row', async () => {
+  it('locks the tree and the issue, runs the steps, detaches its sub-issues with logged updates, deletes the Issue, and never touches the team row', async () => {
     const { output, texts, writes, audits } = await run();
     expect(output).toEqual({ purged: true });
-    expect(texts[0]).toMatch(/^select .* from "issues" where .* for update$/);
+    expect(texts[0]).toMatch(/pg_advisory_xact_lock/);
+    expect(texts[1]).toMatch(/^select .* from "issues" where .* for update$/);
     // The team's counter lives on its row: a purge neither reads nor writes it (INV-08).
     expect(texts.some((t) => t.includes('"teams"') || /\bteams\b/.test(t))).toBe(false);
     expect(writes).toEqual([
@@ -352,6 +357,9 @@ describe('the issue.purge handler on SQL', () => {
       'deleteWhere Attachment log=true',
       'deleteWhere IssueHistory log=false',
       'deleteWhere IssueContent log=false',
+      // SPEC-030 E-2: the SET NULL keys are cleared by logged updates, before the row goes.
+      'updateWhere Issue parentId,subIssueSortOrder',
+      'updateWhere Issue deletedWithId',
       'purge Issue',
     ]);
     expect(audits).toEqual(['issue.purged']);

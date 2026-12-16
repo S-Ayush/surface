@@ -25,6 +25,7 @@ import { SessionAuth } from './auth/sessions.js';
 import { pgAuthStore } from './auth/store.js';
 import type { ActorResolver } from './http/ops.js';
 import { emailOutbox } from './jobs/email.js';
+import { automationOutbox } from './jobs/automation-queue.js';
 import { previewOutbox } from './jobs/preview-queue.js';
 import { startJobs, type Jobs } from './jobs/index.js';
 import { Lifecycle, startUnlessDraining } from './lifecycle.js';
@@ -144,6 +145,7 @@ export async function startServer(
   });
   // Previews are queued the same way, in every role (SPEC-014 §4.4).
   const previews = previewOutbox(() => jobs?.boss);
+  const automations = automationOutbox(() => jobs?.boss);
   // The uploads volume: the jobs read and write it; operations check bytes on it (§4.3).
   const blobs = localBlobStore(uploadsDir(config.dataDir));
   const setupStore = pgSetupStore(pool);
@@ -194,6 +196,7 @@ export async function startServer(
           rateLimiter: tokenBucket(),
           email,
           previews,
+          automations,
           blobs,
           closeSessions,
           publicUrl: config.publicUrl,

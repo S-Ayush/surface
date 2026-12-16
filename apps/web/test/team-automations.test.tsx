@@ -4,7 +4,8 @@
 // PLAN-015 S3, SPEC-015 §3.2, AC-16 (component half): the Automations page offers only 1, 3, 6, 9
 // and 12 months; auto-archive defaults to 6 and has no off switch; auto-close is off by default,
 // turns on at 6 months, and offers only the team's Canceled-category statuses; every change saves
-// at once as one `team.updateAutomations` with only that field; the M3 toggles are not shown; a
+// at once as one `team.updateAutomations` with only that field; the three parent and sub-issue
+// toggles (SPEC-030 §6) follow auto-close's; a
 // non-member sees the controls disabled with the reason.
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -93,16 +94,21 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
     expect(document.body.textContent).toContain(
       'Automatically archive closed issues (completed, canceled, or duplicate) after the selected period. Changes apply within a day.',
     );
-    // The only switch on the page is auto-close's.
-    expect(switches()).toHaveLength(1);
+    // Auto-close's switch and the three sub-issue ones: auto-archive has none.
+    expect(switches()).toHaveLength(4);
   });
 
-  it('shows auto-close off by default, with its selects hidden and no M3 toggles', async () => {
+  it('shows auto-close off by default, with its selects hidden and the sub-issue automations off', async () => {
     await mount(new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses }), page);
     expect(switches()[0]?.getAttribute('aria-checked')).toBe('false');
     expect(selectLabelled('Close after being stale for')).toBeUndefined();
     expect(selectLabelled('When closing stale issues, set status to')).toBeUndefined();
-    expect(document.body.textContent).not.toMatch(/parent issues|sub-issues/i);
+    expect(switches().map((s) => s.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
   it('turns auto-close on at 6 months with one team.updateAutomations', async () => {

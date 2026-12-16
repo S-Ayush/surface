@@ -508,14 +508,20 @@ export const teamUpdateAutomations = defineOperation({
       autoArchiveMonths: AutomationMonthsSchema.optional(),
       autoCloseMonths: AutomationMonthsSchema.nullable().optional(),
       autoCloseStatus: StatusRef.optional(),
+      parentAutoComplete: z.boolean().optional(),
+      autoCloseParent: z.boolean().optional(),
+      autoCloseSubIssues: z.boolean().optional(),
     })
     .refine(
       (v) =>
         v.autoArchiveMonths !== undefined ||
         v.autoCloseMonths !== undefined ||
-        v.autoCloseStatus !== undefined,
+        v.autoCloseStatus !== undefined ||
+        v.parentAutoComplete !== undefined ||
+        v.autoCloseParent !== undefined ||
+        v.autoCloseSubIssues !== undefined,
       {
-        message: 'Give at least one of autoArchiveMonths, autoCloseMonths and autoCloseStatus',
+        message: 'Give at least one automation setting to change',
         path: ['autoArchiveMonths'],
       },
     ),
@@ -531,6 +537,10 @@ export const teamUpdateAutomations = defineOperation({
     const teamId = idOf(team);
     if (team === undefined || teamId === undefined) return;
     const changes: Record<string, unknown> = {};
+    for (const flag of ['parentAutoComplete', 'autoCloseParent', 'autoCloseSubIssues'] as const) {
+      const value = input[flag];
+      if (value !== undefined && team[flag] !== value) changes[flag] = value;
+    }
     if (
       input.autoArchiveMonths !== undefined &&
       team['autoArchiveMonths'] !== input.autoArchiveMonths

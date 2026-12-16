@@ -88,6 +88,11 @@ export interface HandlerContext {
    * so it exists only if the operation commits. A job already queued for the file stands.
    */
   enqueuePreview(fileId: string): Promise<void>;
+  /**
+   * Queues the `issue-automations` job for `issueId` on this operation's transaction
+   * (SPEC-030 §4.3), so it runs only if the operation commits.
+   */
+  enqueueIssueAutomation(issueId: string): Promise<void>;
   readonly query: QueryHelpers;
   /** Buffers a domain event; the executor writes it to `event_outbox` before commit. */
   emit(event: DomainEvent): void;

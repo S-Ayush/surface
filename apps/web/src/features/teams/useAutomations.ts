@@ -10,6 +10,9 @@ export type CanceledStatus = { readonly id: string; readonly name: string };
 
 export type AutomationSettings = {
   readonly autoArchiveMonths: number;
+  readonly parentAutoComplete: boolean;
+  readonly autoCloseParent: boolean;
+  readonly autoCloseSubIssues: boolean;
   /** Null while auto-close is off. */
   readonly autoCloseMonths: number | null;
   readonly autoCloseStatusId: string | null;
@@ -32,6 +35,9 @@ export function useAutomations(teamId: string): AutomationSettings | null {
         .map((s) => ({ id: s.id, name: s.name }));
       return {
         autoArchiveMonths: team.autoArchiveMonths,
+        parentAutoComplete: team.parentAutoComplete,
+        autoCloseParent: team.autoCloseParent,
+        autoCloseSubIssues: team.autoCloseSubIssues,
         autoCloseMonths: team.autoCloseMonths,
         autoCloseStatusId: team.autoCloseStatusId,
         canceled,

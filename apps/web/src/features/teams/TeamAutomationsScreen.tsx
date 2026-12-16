@@ -2,7 +2,7 @@
 // stale ones. Each change saves at once through `team.updateAutomations` (optimistic: the control
 // follows the replica). Auto-archive has no off switch, and the selects offer only 1, 3, 6, 9 and
 // 12 months (D15). Auto-close is off by default; turning it on sets 6 months and the team's first
-// Canceled status. "Auto-close parent issues" and "sub-issues" arrive with M3 and are not shown.
+// Canceled status. The parent and sub-issue automations are SPEC-030's.
 // Readers of a public team see the page read-only.
 import { AUTOMATION_MONTHS, DEFAULT_AUTO_CLOSE_MONTHS } from '@surface/domain';
 import { teamUpdateAutomations, type InputOf } from '@surface/operations';
@@ -148,6 +148,25 @@ function Automations({ details }: { readonly details: TeamDetails }) {
             </SettingsRow>
           </>
         )}
+      </SettingsGroup>
+      <SettingsGroup title="Sub-issues">
+        {(
+          [
+            ['parentAutoComplete', 'Complete the parent when its sub-issues are done'],
+            ['autoCloseParent', 'Cancel the parent when all its sub-issues are canceled'],
+            ['autoCloseSubIssues', 'Close open sub-issues when their parent is closed'],
+          ] as const
+        ).map(([flag, label]) => (
+          <SettingsRow key={flag} id={`setting-${flag}`} controlId={`${flag}-switch`} label={label}>
+            <Switch
+              id={`${flag}-switch`}
+              aria-label={label}
+              checked={settings[flag]}
+              disabled={readOnly}
+              onCheckedChange={(on) => void save({ [flag]: on })}
+            />
+          </SettingsRow>
+        ))}
       </SettingsGroup>
       {!closeOn && settings.canceled.length === 0 && (
         <p className={styles.note}>

@@ -36,6 +36,10 @@ export interface AutomationsInput {
   readonly autoCloseMonths?: number | null | undefined;
   /** The resolved status id and the input's spelling of it, for messages. */
   readonly statusId?: string | undefined;
+  /** Parent and sub-issue automations (SPEC-030 §6). */
+  readonly parentAutoComplete?: boolean | undefined;
+  readonly autoCloseParent?: boolean | undefined;
+  readonly autoCloseSubIssues?: boolean | undefined;
 }
 
 function invalid(path: string, message: string): SurfaceError {
@@ -54,7 +58,15 @@ export async function updateAutomations(
   if (!team) throw refNotFound('TeamRef', input.teamRef, ['team']);
   const patch: ModelPatch<'Team'> = {};
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  const set = <K extends 'autoArchiveMonths' | 'autoCloseMonths' | 'autoCloseStatusId'>(
+  const set = <
+    K extends
+      | 'autoArchiveMonths'
+      | 'autoCloseMonths'
+      | 'autoCloseStatusId'
+      | 'parentAutoComplete'
+      | 'autoCloseParent'
+      | 'autoCloseSubIssues',
+  >(
     key: K,
     to: ModelRow<'Team'>[K],
   ) => {
@@ -65,6 +77,10 @@ export async function updateAutomations(
   };
 
   if (input.autoArchiveMonths !== undefined) set('autoArchiveMonths', input.autoArchiveMonths);
+  for (const flag of ['parentAutoComplete', 'autoCloseParent', 'autoCloseSubIssues'] as const) {
+    const value = input[flag];
+    if (value !== undefined) set(flag, value);
+  }
 
   if (input.autoCloseMonths === null) {
     if (input.statusId !== undefined) {
