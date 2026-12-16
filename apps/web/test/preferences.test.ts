@@ -56,6 +56,7 @@ const prefs = (changes: Partial<Preferences> = {}): Preferences => ({
   theme: 'system',
   fontSize: 'default',
   homeTeamId: null,
+  teamOrder: [],
   ...changes,
 });
 

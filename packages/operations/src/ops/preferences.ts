@@ -19,11 +19,18 @@ export type ThemePreferenceValue = (typeof THEME_PREFERENCES)[number];
 export const FONT_SIZES = ['small', 'default', 'large'] as const;
 export type FontSize = (typeof FONT_SIZES)[number];
 
+export const TEAM_ORDER_MAX = 500;
+
 export const PreferencesSchema = z.object({
   theme: z.enum(THEME_PREFERENCES),
   fontSize: z.enum(FONT_SIZES),
   /** The team `/` opens; null opens My issues (SPEC-005 §3). */
   homeTeamId: z.uuid().nullable(),
+  /** The user's own order of their teams (SPEC-021 §3.12); teams not listed come after, by name. */
+  teamOrder: z
+    .array(z.uuid())
+    .max(TEAM_ORDER_MAX)
+    .refine((ids) => new Set(ids).size === ids.length),
 });
 export type Preferences = z.infer<typeof PreferencesSchema>;
 
@@ -31,6 +38,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: 'system',
   fontSize: 'default',
   homeTeamId: null,
+  teamOrder: [],
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -56,10 +64,12 @@ export function readPreferences(values: unknown): Preferences {
   const { shape } = PreferencesSchema;
   const fontSize = shape.fontSize.safeParse(record['fontSize']);
   const homeTeamId = shape.homeTeamId.safeParse(record['homeTeamId']);
+  const teamOrder = shape.teamOrder.safeParse(record['teamOrder']);
   return {
     theme: readSavedTheme(values) ?? DEFAULT_PREFERENCES.theme,
     fontSize: fontSize.success ? fontSize.data : DEFAULT_PREFERENCES.fontSize,
     homeTeamId: homeTeamId.success ? homeTeamId.data : DEFAULT_PREFERENCES.homeTeamId,
+    teamOrder: teamOrder.success ? teamOrder.data : DEFAULT_PREFERENCES.teamOrder,
   };
 }
 
@@ -89,22 +99,35 @@ function predictedHome(
   return teamId === undefined ? {} : { homeTeamId: teamId };
 }
 
+/** The order the store can predict: left to the server when it doesn't know one of the teams. */
+function predictedOrder(
+  store: OptimisticStore,
+  teamOrder: readonly string[] | undefined,
+): Pick<Partial<Preferences>, 'teamOrder'> {
+  if (teamOrder === undefined) return {};
+  const ids = teamOrder.map((ref) => idOf(store.get('Team', ref)));
+  const known = ids.filter((id): id is string => id !== undefined);
+  return known.length === ids.length ? { teamOrder: [...new Set(known)] } : {};
+}
+
 export const userUpdatePreferences = defineOperation({
   name: 'user.updatePreferences',
   kind: 'mutation',
   domain: 'user',
   summary: 'Update your preferences',
   description:
-    'Changes your own theme (light, dark or system), font size (small, default or large) or home view: the team that opens first, by key like ENG or id, or null for My issues. Only the given preferences change.',
+    'Changes your own theme (light, dark or system), font size (small, default or large) or home view: the team that opens first, by key like ENG or id, or null for My issues. teamOrder is the order of your teams in the sidebar, as keys or ids of teams you are a member of. Only the given preferences change.',
   keywords: ['change theme', 'dark mode', 'light mode', 'font size', 'text size', 'home page'],
   input: z.object({
     theme: z.enum(THEME_PREFERENCES).optional(),
     fontSize: z.enum(FONT_SIZES).optional(),
     homeTeam: TeamRef.nullable().optional(),
+    teamOrder: z.array(TeamRef).max(TEAM_ORDER_MAX).optional(),
   }),
   output: PreferencesSchema,
   // Anyone signed in, for their own row only: the handler writes the actor's preferences.
-  permission: (p) => p.any(),
+  permission: (p, _refs, input) =>
+    p.any() && (input.teamOrder === undefined || p.allTeamsKey('reorder teams')),
   destructive: false,
   examples: [{ theme: 'dark' }, { fontSize: 'large', homeTeam: 'ENG' }, { homeTeam: null }],
   optimistic: (store, input) => {
@@ -114,6 +137,7 @@ export const userUpdatePreferences = defineOperation({
       ...(input.theme === undefined ? {} : { theme: input.theme }),
       ...(input.fontSize === undefined ? {} : { fontSize: input.fontSize }),
       ...predictedHome(store, input.homeTeam),
+      ...predictedOrder(store, input.teamOrder),
     };
     const now = store.now.toISOString();
     const row = store.get('UserPreferences', me);
