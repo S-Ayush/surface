@@ -80,9 +80,16 @@ describe('F', () => {
   });
 
   it('keeps the other F keys reserved', () => {
-    for (const keysOf of [['Alt+F'], ['Shift+F'], ['Alt+Shift+F']]) {
+    for (const keysOf of [['Shift+F'], ['Alt+Shift+F']]) {
       expect(LATER_RESERVED).toContainEqual(keysOf);
     }
+  });
+
+  // PLAN-021 S19 bound it, so it left the list.
+  it('binds Alt+F to the issue favorite command', () => {
+    expect(LATER_RESERVED).not.toContainEqual(['Alt+F']);
+    const binding = SHORTCUTS.find((entry) => entry.id === 'issue.favorite');
+    expect(binding).toMatchObject({ scope: 'issue', command: 'issue:favorite' });
   });
 });
 
