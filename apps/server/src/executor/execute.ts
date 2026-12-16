@@ -262,7 +262,7 @@ export interface Executor {
 
 /** Steps 3–5 passed: what the transaction runs. */
 /** What `logFields` reads once a call has ended: set as the call gets that far. */
-interface LogSeen {
+export interface LogSeen {
   parsed?: { readonly input: unknown };
   output?: unknown;
 }
@@ -270,7 +270,7 @@ interface LogSeen {
 const LOG_FIELD_KEYS = ['queryLength', 'resultCount'] as const;
 
 /** The definition's log fields, or undefined. A hook that throws is reported without its error. */
-function logFieldsOf(
+export function logFieldsOf(
   def: AnyOperation | undefined,
   seen: LogSeen,
   ok: boolean,
