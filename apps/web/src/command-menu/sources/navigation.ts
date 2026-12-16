@@ -40,6 +40,13 @@ export const NAV_ROUTES: readonly {
     path: '/settings',
     keywords: ['preferences', 'account', 'workspace'],
   },
+  // SPEC-033 §7.
+  {
+    id: 'nav:projects',
+    title: 'Go to projects',
+    path: '/projects',
+    keywords: ['roadmap', 'milestones'],
+  },
   // SPEC-023 §3.7 (PLAN-023 S21): the members directory, no sidebar item.
   {
     id: 'nav:members',
@@ -167,6 +174,16 @@ export const navigationSource: CommandSource = (ctx) => [
       run: (c) => c.navigate?.(`${teamPath(team.key)}/views`),
     },
   ]),
+  // SPEC-032 §7.
+  ...ctx.teams().map((team): Command => ({
+    id: `nav:team-cycles:${team.id}`,
+    title: `Go to ${team.key} cycles`,
+    section: 'navigation',
+    keywords: [team.name, 'cycles', 'sprint'],
+    when: canNavigate,
+    appliesTo: onTeam(team.id),
+    run: (c) => c.navigate?.(`${teamPath(team.key)}/cycles`),
+  })),
   // SPEC-015 §7 (PLAN-015 S4): the team archive page's two tabs, one pair per team. `G` `X` is
   // the route's team's (`nav:team-archive`).
   ...ctx.teams().flatMap((team): Command[] => [
