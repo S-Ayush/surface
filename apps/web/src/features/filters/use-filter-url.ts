@@ -34,12 +34,16 @@ export function useFilterUrl(chips: readonly Chip[], saved: Filter | undefined):
   const router = useRouter();
   const address = useLocation({ select: (location) => location.href });
   const filter = useMemo(() => urlFilterFor(chips, saved), [chips, saved]);
+  // The page stays mounted for a moment while a navigation away is under way: without this it
+  // would write its filter onto the next page's address. Team keys are case-insensitive.
+  const [own] = useState(() => router.history.location.pathname.toLowerCase());
   useEffect(() => {
-    const { pathname, search, hash } = router.history.location;
+    const { pathname, search, hash, state } = router.history.location;
+    if (pathname.toLowerCase() !== own) return;
     const next = writeFilterQuery(search, filter).search;
     if (next === search) return;
-    router.history.replace(`${pathname}${next}${hash}`);
-  }, [router, address, filter]);
+    router.history.replace(`${pathname}${next}${hash}`, state);
+  }, [router, own, address, filter]);
   return useMemo(() => writeFilterQuery('', filter).tooLong, [filter]);
 }
 
