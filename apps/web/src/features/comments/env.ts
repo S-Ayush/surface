@@ -25,6 +25,8 @@ export interface CommentsEnv {
   readonly now: Date;
   readonly actions: CommentActions;
   readonly userName: (id: string) => string;
+  /** The handle of a user the replica holds, for a link to their profile. */
+  readonly userHandle?: (id: string) => string | undefined;
   /** The comment a link scrolled to, highlighted for 2 s (§7). */
   readonly highlightId: string | undefined;
   readonly request: CommentRequest | undefined;

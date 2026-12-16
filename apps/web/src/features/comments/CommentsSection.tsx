@@ -105,7 +105,7 @@ export function CommentsSection({ issueId }: SlotProps) {
     document.getElementById(commentDomId(highlightId))?.scrollIntoView?.({ block: 'center' });
   }, [highlightId]);
 
-  const { store, me, isAdmin, userName, issue } = world;
+  const { store, me, isAdmin, userName, userHandle, issue } = world;
   // SPEC-011 §4.4: the actor's name from the replica; the system's own lines don't use it.
   const actorName = useCallback(
     (entry: HistoryRow) => (entry.actorId === null ? 'Surface' : userName(entry.actorId)),
@@ -174,6 +174,7 @@ export function CommentsSection({ issueId }: SlotProps) {
     now,
     actions,
     userName,
+    userHandle,
     highlightId,
     request,
     requestReply: (rootId) => {

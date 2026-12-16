@@ -17,11 +17,14 @@ import type { ReactNode } from 'react';
 import { agoText } from '../issues/issue-view.js';
 import { CommentDoc } from './editor-host.js';
 import { absoluteTime, agoLong, commentDomId } from './model.js';
+import { ProfileLink } from '../directory/ProfileLink.js';
 import styles from './comments.module.css';
 
 export interface CommentCardProps {
   readonly id: string;
   readonly authorName: string;
+  /** The author's handle: their name then opens their profile. Absent: plain text. */
+  readonly authorHandle?: string | undefined;
   /** `api` and `mcp` show as "via API" and "via MCP" (SPEC-013 D16). */
   readonly via: 'api' | 'mcp' | null;
   readonly createdAt: string;
@@ -56,6 +59,7 @@ export interface CommentCardProps {
 export function CommentCard({
   id,
   authorName,
+  authorHandle,
   via,
   createdAt,
   editedAt,
@@ -104,7 +108,13 @@ export function CommentCard({
     >
       <div className={styles.header}>
         <Avatar name={authorName} size={20} />
-        <span className={styles.author}>{authorName}</span>
+        {authorHandle === undefined ? (
+          <span className={styles.author}>{authorName}</span>
+        ) : (
+          <ProfileLink displayName={authorHandle} className={styles.author}>
+            {authorName}
+          </ProfileLink>
+        )}
         {via !== null && (
           <span className={styles.via}>{via === 'api' ? 'via API' : 'via MCP'}</span>
         )}

@@ -34,6 +34,7 @@ export interface CommentWorld {
   readonly me: string | null;
   readonly isAdmin: boolean;
   readonly userName: (id: string) => string;
+  readonly userHandle: (id: string) => string | undefined;
   /** The open issue as the replica holds it; undefined while it doesn't. */
   readonly issue:
     { readonly identifier: string | null; readonly lifecycle: IssueLifecycle } | undefined;
@@ -68,6 +69,7 @@ export function useCommentWorld(issueId: string): CommentWorld {
     me: app.session?.userId ?? null,
     isAdmin,
     userName: useCallback((id: string) => names[id] ?? 'Someone', [names]),
+    userHandle: useCallback((id: string) => names[id], [names]),
     issue,
   };
 }

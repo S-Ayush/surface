@@ -187,6 +187,7 @@ function CommentItem({
       <CommentCard
         id={comment.id}
         authorName={env.userName(comment.userId)}
+        authorHandle={env.userHandle?.(comment.userId)}
         via={comment.actorKind === 'user' ? null : comment.actorKind}
         createdAt={comment.createdAt}
         editedAt={comment.editedAt}

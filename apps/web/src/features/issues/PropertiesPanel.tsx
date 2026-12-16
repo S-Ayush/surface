@@ -14,6 +14,7 @@ import {
 } from '@surface/ui';
 import type { PickerKind } from './issue-pickers.js';
 import { agoText, estimateRow, shortDate, type IssueView } from './issue-view.js';
+import { ProfileLink } from '../directory/ProfileLink.js';
 import styles from './issue-page.module.css';
 
 function todayYmd(now: Date): string {
@@ -27,7 +28,10 @@ export function PropertiesPanel({
   now,
   onPick,
   stacked = false,
+  creatorHandle,
 }: {
+  /** The creator's handle, when the replica holds them: the name then opens their profile. */
+  creatorHandle?: string | undefined;
   view: IssueView;
   now: Date;
   /** Opens the picker for a property, anchored to its pill. Absent: the pills are read-only. */
@@ -159,7 +163,18 @@ export function PropertiesPanel({
         </div>
       </dl>
       <p className={styles.meta}>
-        {`Created${view.creatorName === null ? '' : ` by ${view.creatorName}`} · ${shortDate(new Date(view.createdAt), now)}`}
+        Created
+        {view.creatorName === null ? null : (
+          <>
+            {' by '}
+            {creatorHandle === undefined ? (
+              view.creatorName
+            ) : (
+              <ProfileLink displayName={creatorHandle}>{view.creatorName}</ProfileLink>
+            )}
+          </>
+        )}
+        {` · ${shortDate(new Date(view.createdAt), now)}`}
       </p>
       <p className={styles.meta}>{`Updated ${agoText(view.updatedAt, now)}`}</p>
     </section>

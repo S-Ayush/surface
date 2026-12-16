@@ -34,7 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { parseIssueRef, type DocNodeJSON } from '@surface/domain';
 import type { ContentPeek } from '@surface/sync-client';
 import { SyncStoreProvider, usePrefetchContent } from '@surface/sync-react';
-import { User } from '@surface/domain/model';
+import { Issue, User } from '@surface/domain/model';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { askDelete } from './delete-flow.js';
@@ -432,6 +432,14 @@ function IssueBody({
     }, [app]),
   );
 
+  const creatorHandle = useObserved(
+    useCallback(() => {
+      const pool = app.readyStore?.pool;
+      const creatorId = pool?.get(Issue, view.id)?.creatorId;
+      return creatorId === undefined ? undefined : pool?.get(User, creatorId)?.displayName;
+    }, [app, view.id]),
+  );
+
   const step = useCallback(
     (direction: Direction) => {
       // Read again at each press (E11): the ids in router state are the list's current ones.
@@ -640,6 +648,7 @@ function IssueBody({
     <PropertiesPanel
       view={view}
       now={now}
+      creatorHandle={creatorHandle}
       stacked={mode === 'stacked'}
       {...(editable
         ? {
