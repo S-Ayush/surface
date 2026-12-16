@@ -7,12 +7,18 @@
  * - Issuing a link turns off the user's earlier unused ones of that kind: only the newest works
  *   (E9). The user's row is locked first, so two requests at once can't both stay valid.
  * - Using a link is one `UPDATE … WHERE used_at IS NULL`: two uses at once, one wins.
+ * - A password reset or change cancels the user's unused magic links (`cancelMagicLinks`), and
+ *   using a magic link locks the user's row and then the password row first, so a link can't make
+ *   a session that the reset or change misses (SPEC-001 §3.2, E16). Password reset links are not
+ *   cancelled by a change: they only end by use, by a newer link or by expiry, as before.
  *
  * Server-only tables, so plain SQL on the caller's transaction; the repo layer is for synced
  * tables only (CLAUDE.md rule 2).
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import type pg from 'pg';
+import type { RunSql } from '../auth/api-keys.js';
 import { uuidv7 } from '../db/uuidv7.js';
 import { inviteUrl, passwordResetUrl } from './links.js';
 
@@ -142,6 +148,28 @@ export async function linkUser(
     [hashLinkToken(token), now],
   );
   return rows[0]?.user_id;
+}
+
+/**
+ * Locks the user's password row `FOR SHARE`: the second lock of using a magic link (SPEC-001 E16),
+ * taken in a statement of its own after `lockUser`, so it reads a fresh snapshot after any wait.
+ * It is the weakest lock that waits for a reset's `INSERT … ON CONFLICT DO UPDATE` and for
+ * `user.changePassword`'s `FOR UPDATE`, which is the only lock a change takes when it leaves API
+ * keys alone. Not an error when the user has no password row: there is then nothing to wait for.
+ */
+export async function lockCredentials(db: LinkDb, userId: string): Promise<void> {
+  await db.query('SELECT 1 AS locked FROM user_credentials WHERE user_id = $1 FOR SHARE', [userId]);
+}
+
+/**
+ * Deletes the user's unused magic links: a successful password reset or change cancels them
+ * (SPEC-001 E16). Deleted, as `issueLink` does, so the request cooldown doesn't count them and a
+ * new link can be requested at once. Call it only after the reset's or change's own locks and
+ * checks, in the same transaction. A statement for `RunSql`, so a handler's Drizzle transaction
+ * and a route's `pg` client send the same text. Other users' links and used rows are untouched.
+ */
+export async function cancelMagicLinks(run: RunSql, userId: string): Promise<void> {
+  await run(sql`DELETE FROM magic_link_tokens WHERE user_id = ${userId} AND used_at IS NULL`);
 }
 
 /** The active user with this (normalised) email. */

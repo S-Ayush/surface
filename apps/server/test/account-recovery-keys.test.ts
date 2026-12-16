@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { revokeUserApiKeys, type RunSql } from '../src/auth/api-keys.js';
 import { lockUserRow } from '../src/auth/api-keys.js';
+import { cancelMagicLinks } from '../src/mail/link-tokens.js';
 import type { AttemptStore } from '../src/auth/attempts.js';
 import { csrfToken } from '../src/auth/csrf.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
@@ -126,6 +127,10 @@ class Tables {
       this.whileWaitingForLock?.();
       return Promise.resolve(this.users.has(String(params[0])) ? [{ locked: 1 }] : []);
     }
+    if (flat === 'DELETE FROM magic_link_tokens WHERE user_id = $1 AND used_at IS NULL') {
+      this.steps.push('cancel magic links');
+      return Promise.resolve([]);
+    }
     if (flat.startsWith('UPDATE api_keys SET revoked_at = $1, revoked_by_id = $2 WHERE id IN')) {
       const [at, revokedById, userId] = params as [Date, string | null, string];
       this.steps.push(`revoke keys of ${userId}`);
@@ -210,6 +215,9 @@ class Tables {
       return Promise.resolve(this.usableLink(kind, token)?.userId);
     },
     lockUser: (_db, userId) => lockUserRow(this.run, userId),
+    // The real locks and cancel of E16 are pinned in account-magic-link-race.test.ts.
+    lockCredentials: () => Promise.resolve(),
+    cancelMagicLinks: (_db, userId) => cancelMagicLinks(this.run, userId),
     useLink: (_db, kind, token) => {
       this.steps.push('use link');
       const link = this.usableLink(kind, token);
@@ -382,6 +390,7 @@ describe('POST /auth/reset revokes API keys (SPEC-060 §4.5, Q4; AC-14)', () => 
       'use link',
       'set password',
       'end sessions all',
+      'cancel magic links',
       `revoke keys of ${ADA}`,
       'revoked 1',
       'create session',
@@ -958,6 +967,8 @@ describe('user.changePassword and revokeApiKeys (SPEC-060 §4.5, §4.6 rule 1, Q
       'clear attempts',
       'write password',
       'close sessions',
+      // SPEC-001 E16: after the password row's lock and the check, before the keys.
+      'cancel magic links',
       `revoke keys of ${ADA}`,
     ]);
     // Revoked by the owner (§4.1). Ben's key is not touched.
@@ -1006,8 +1017,12 @@ describe('user.changePassword and revokeApiKeys (SPEC-060 §4.5, §4.6 rule 1, Q
       'clear attempts',
       'write password',
       'close sessions',
+      'cancel magic links',
     ]);
-    expect(tables.statements).toEqual([]);
+    // The cancel is the only statement it sends through the raw SQL path: no user lock, no keys.
+    expect(tables.statements.map((s) => s.text.replace(/\s+/g, ' ').trim())).toEqual([
+      'DELETE FROM magic_link_tokens WHERE user_id = $1 AND used_at IS NULL',
+    ]);
     expect(tables.keys[0]?.revokedAt).toBeNull();
     expect(audits.map((a) => a.event)).toEqual(['auth.password_changed']);
   });

@@ -102,6 +102,8 @@ class FakeAccounts {
         this.links.find((l) => l.kind === kind && l.token === token && !l.used)?.userId,
       ),
     lockUser: () => Promise.resolve(true),
+    lockCredentials: () => Promise.resolve(),
+    cancelMagicLinks: () => Promise.resolve(),
     revokeApiKeys: () => Promise.resolve([]),
     setPasswordHash: (_db, userId, hash) => {
       this.passwords.set(userId, hash);

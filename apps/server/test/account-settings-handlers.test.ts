@@ -117,6 +117,16 @@ function fakeCtx(options: FakeOptions = {}) {
     return builder;
   };
   const tx = {
+    // `cancelMagicLinks` (SPEC-001 E16): the one raw statement a change sends when keys are left alone.
+    execute: (statement: SQL) => {
+      const { sql: text, params } = DIALECT.sqlToQuery(statement);
+      expect(text.replace(/\s+/g, ' ').trim()).toBe(
+        'DELETE FROM magic_link_tokens WHERE user_id = $1 AND used_at IS NULL',
+      );
+      expect(params).toEqual([ADA]);
+      steps.push('cancel magic links');
+      return Promise.resolve({ rows: [] });
+    },
     select: () => ({
       from: (table: PgTable) => chain(`select ${getTableName(table)}`, () => rowsOf(table)),
     }),
@@ -354,6 +364,7 @@ describe('user.changePassword (SPEC-001 §3.5, E10)', () => {
       'clear attempts',
       'write password',
       'close sessions',
+      'cancel magic links',
     ]);
   });
 

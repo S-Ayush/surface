@@ -7,7 +7,10 @@
  *   answer is sent, so neither the body nor the timing tells whether an account exists (AC-5).
  *   An address the email schema refuses never gets this far: it fails the same format check for
  *   everyone (`emailProblem`).
- * - `POST /auth/magic {token}` uses a magic link and signs in. The emailed link opens a page
+ * - `POST /auth/magic {token}` uses a magic link and signs in. One transaction, in SPEC-001 E16's
+ *   order: read the link's user without a lock, lock that user's row (`FOR NO KEY UPDATE`), lock
+ *   the password row (`FOR SHARE`, a new statement), use the link (which checks it again), insert
+ *   the session, and **last** end the browser's previous session. The emailed link opens a page
  *   that asks first, so a mail scanner opening it uses nothing, and another site can't sign the
  *   browser into someone else's account (login CSRF; like sign-in, another `Origin` is refused).
  * - `POST /auth/reset {token, password}` sets the password, ends every session of the user
@@ -41,10 +44,12 @@ import type { EmailOutbox } from '../../jobs/email.js';
 import type { Lifecycle } from '../../lifecycle.js';
 import {
   activeUserByEmail,
+  cancelMagicLinks,
   issueLink,
   LINK_REQUEST_COOLDOWN_MS,
   LINK_TOKEN_MAX_LENGTH,
   linkUser,
+  lockCredentials,
   setPasswordHash,
   useLink,
   workspaceName,
@@ -53,6 +58,7 @@ import {
 } from '../../mail/link-tokens.js';
 import { magicLinkUrl, passwordResetUrl } from '../../mail/links.js';
 import type { AttemptStore } from '../../auth/attempts.js';
+import { useMagicLink, type MagicLinkStore } from './magic.js';
 import { resetPassword, type ResetStore } from './reset.js';
 import { registerInviteRoutes } from '../invites/routes.js';
 import type { InviteStore } from '../invites/store.js';
@@ -64,7 +70,7 @@ export const FORGOT_PATH = '/auth/forgot';
 export const RESET_PATH = '/auth/reset';
 
 /** What the routes read and write, on the route's transaction. Tests pass a fake. */
-export interface AccountStore extends ResetStore {
+export interface AccountStore extends ResetStore, MagicLinkStore {
   activeUserByEmail(db: LinkDb, email: string): Promise<{ id: string; email: string } | undefined>;
   workspaceName(db: LinkDb): Promise<string>;
   issueLink: typeof issueLink;
@@ -77,6 +83,8 @@ export const PG_ACCOUNT_STORE: AccountStore = {
   issueLink,
   useLink,
   linkUser,
+  lockCredentials,
+  cancelMagicLinks: (db, userId) => cancelMagicLinks(runOnClient(db), userId),
   lockUser: (db, userId) => lockUserRow(runOnClient(db), userId),
   revokeApiKeys: (db, userId, options) => revokeUserApiKeys(runOnClient(db), userId, options),
   setPasswordHash,
@@ -207,14 +215,15 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     const at = now();
     const previous = await deps.auth.session(request);
     const signedIn = await deps.withTransaction(async (client) => {
-      const userId = await store.useLink(client, 'magicLink', body.data.token, at);
+      // The locked part (SPEC-001 E16): link's user, user lock, password lock, use the link.
+      const userId = await useMagicLink(store, client, { token: body.data.token, at });
       if (userId === undefined) return undefined;
-      // The session this browser had ends, as on sign-in (SPEC-001 Q11).
+      const session = await store.createSession(client, newSession(request, userId, at));
+      // Last, as password sign-in does: the session this browser had ends (SPEC-001 Q11).
       const ended =
         previous === undefined
           ? []
           : await store.endSessions(client, previous.userId, { only: previous.id });
-      const session = await store.createSession(client, newSession(request, userId, at));
       return { userId, session, ended };
     });
     if (signedIn === undefined) {

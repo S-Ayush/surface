@@ -10,8 +10,10 @@
  *     this lock too, so it waits here or we wait for it.
  *  3. `useLink`: **checks the link again** (`UPDATE … WHERE used_at IS NULL AND expires_at > now`)
  *     and uses it. A link used, replaced or expired while we waited fails here.
- *  4. The password, every session, then every API key of the user. The revoke is a new statement
- *     after the lock, so it sees every key that committed under the lock before ours.
+ *  4. The password, every session, the user's unused magic links (SPEC-001 E16), then every API
+ *     key of the user. The revoke is a new statement after the lock, so it sees every key that
+ *     committed under the lock before ours. A magic link in use holds the same user lock, so it
+ *     either finished first (its session is ended by the statement above) or finds its link gone.
  *
  * `issueLink` locks the user and then deletes the user's links, so this order (user, then link)
  * is the same and the two can't deadlock. Using the link first would reverse it (E18).
@@ -33,6 +35,8 @@ export interface ResetStore {
   /** Locks the user's row `FOR NO KEY UPDATE`; false when it is gone (SPEC-060 §4.6 rule 1). */
   lockUser(db: LinkDb, userId: string): Promise<boolean>;
   useLink: typeof useLink;
+  /** Deletes the user's unused magic links (SPEC-001 E16). Call it only while holding the lock. */
+  cancelMagicLinks(db: LinkDb, userId: string): Promise<void>;
   setPasswordHash: typeof setPasswordHash;
   /** Deletes sessions and returns their ids, for closing their sockets after the commit. */
   endSessions(db: LinkDb, userId: string, which: SessionSelection): Promise<string[]>;
@@ -75,6 +79,9 @@ export async function resetPassword(
   await store.setPasswordHash(db, userId, passwordHash, at);
   // Every session of the user ends, wherever it is (SPEC-001 E10).
   const ended = await store.endSessions(db, userId, { all: true });
+  // A login link asked for before the reset must not sign in after it (SPEC-001 E16). Reset links
+  // are not touched.
+  await store.cancelMagicLinks(db, userId);
   // A key made by whoever had the account must not survive its recovery (SPEC-060 Q4). No
   // `revokedById`: nobody signed in did this.
   const revokedKeys = await store.revokeApiKeys(db, userId, { at, revokedById: null });
