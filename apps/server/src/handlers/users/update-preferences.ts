@@ -28,6 +28,7 @@ export default handler(userUpdatePreferences, async (ctx, input) => {
   const changes: Partial<Preferences> = {
     ...(input.theme === undefined ? {} : { theme: input.theme }),
     ...(input.fontSize === undefined ? {} : { fontSize: input.fontSize }),
+    ...(input.home === undefined ? {} : { home: input.home }),
     // Resolved and visibility-checked by the executor (a hidden team is NOT_FOUND).
     ...(input.homeTeam === undefined
       ? {}

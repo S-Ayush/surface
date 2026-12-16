@@ -1,7 +1,13 @@
 // Settings → Account → Preferences (SPEC-005 §6; PLAN-005 S7): theme, font size and home view.
 // Each control saves at once with `user.updatePreferences`; the change shows optimistically and
 // syncs to the user's other tabs and devices (AC-10).
-import type { FontSize, ThemePreferenceValue } from '@surface/operations';
+import {
+  HOME_VIEWS,
+  homeViewOf,
+  type FontSize,
+  type HomeView,
+  type ThemePreferenceValue,
+} from '@surface/operations';
 import {
   Button,
   Menu,
@@ -32,27 +38,18 @@ const FONT_SIZES: readonly { value: FontSize; label: string }[] = [
   { value: 'large', label: 'Large' },
 ];
 
-export const MY_ISSUES = 'my-issues';
+const HOME_VIEW_OPTIONS: readonly { value: HomeView; label: string }[] = [
+  { value: 'my-issues', label: 'My issues' },
+  { value: 'all-issues', label: 'All issues' },
+  { value: 'active-issues', label: 'Active issues' },
+];
+
 const WAIT = 'Your workspace is still loading. Try again in a moment.';
 
 function save(app: AppModel, change: PreferenceChange): void {
   const store = app.readyStore;
   const problem = store === null ? WAIT : savePreferences(store, change);
   if (problem !== null) toast({ tone: 'danger', message: problem });
-}
-
-type TeamOption = { readonly id: string; readonly name: string };
-
-/**
- * The home view's choices: My issues, the user's teams in sidebar order, and the current home
- * team if it isn't one of them (a public team they left still opens: `homeTeamOf`).
- */
-export function homeOptions(teams: readonly TeamOption[], home: TeamOption | undefined) {
-  const listed = home === undefined || teams.some((team) => team.id === home.id);
-  return [
-    { value: MY_ISSUES, label: 'My issues' },
-    ...[...teams, ...(listed ? [] : [home])].map((team) => ({ value: team.id, label: team.name })),
-  ];
 }
 
 export function PreferencesScreen(_props: ScreenProps) {
@@ -68,9 +65,11 @@ export function PreferencesScreen(_props: ScreenProps) {
       </div>
     );
   }
-  const options = homeOptions(teams, homeTeam);
-  const home = homeTeam?.id ?? MY_ISSUES;
-  const homeLabel = options.find((option) => option.value === home)?.label ?? 'My issues';
+  const home = homeViewOf(preferences);
+  const homeLabel = HOME_VIEW_OPTIONS.find((option) => option.value === home)?.label ?? 'My issues';
+  // Only the user's own teams are listed, so a home team they left is never named (E27).
+  const chosen = teams.find((team) => team.id === homeTeam?.id);
+  const teamLabel = chosen?.name ?? 'Choose a team';
 
   return (
     <SettingsGroup title="Appearance">
@@ -108,14 +107,40 @@ export function PreferencesScreen(_props: ScreenProps) {
               type: 'radio',
               label: 'Home view',
               value: home,
-              options,
+              options: [...HOME_VIEW_OPTIONS],
               onValueChange: (value) => {
-                save(app, { homeTeam: value === MY_ISSUES ? null : value });
+                const next = HOME_VIEWS.find((view) => view === value);
+                if (next !== undefined) save(app, { home: next });
               },
             },
           ]}
         />
       </SettingsRow>
+      {home !== 'my-issues' && teams.length > 0 && (
+        <SettingsRow id="setting-home-team" label="Home team" hint="The team whose issues open.">
+          <Menu
+            align="end"
+            trigger={
+              <Button variant="secondary" aria-label={`Home team: ${teamLabel}`}>
+                {teamLabel}
+                <ChevronDown className={styles.chevron} aria-hidden="true" />
+              </Button>
+            }
+            items={[
+              {
+                type: 'radio',
+                label: 'Home team',
+                value: chosen?.id ?? '',
+                options: teams.map((team) => ({ value: team.id, label: team.name })),
+                onValueChange: (value) => {
+                  // The view is saved with it, so an older setting stays what the page shows.
+                  save(app, { home, homeTeam: value });
+                },
+              },
+            ]}
+          />
+        </SettingsRow>
+      )}
     </SettingsGroup>
   );
 }

@@ -21,10 +21,24 @@ export type FontSize = (typeof FONT_SIZES)[number];
 
 export const TEAM_ORDER_MAX = 500;
 
+/** What `/` opens (SPEC-023 §3.10). All and Active are pages of the home team. */
+export const HOME_VIEWS = ['my-issues', 'all-issues', 'active-issues'] as const;
+export type HomeView = (typeof HOME_VIEWS)[number];
+
+/** The saved home view; without one, a saved home team means All issues (D33). */
+export function homeViewOf(preferences: {
+  readonly home?: HomeView | undefined;
+  readonly homeTeamId: string | null;
+}): HomeView {
+  return preferences.home ?? (preferences.homeTeamId === null ? 'my-issues' : 'all-issues');
+}
+
 export const PreferencesSchema = z.object({
   theme: z.enum(THEME_PREFERENCES),
   fontSize: z.enum(FONT_SIZES),
-  /** The team `/` opens; null opens My issues (SPEC-005 §3). */
+  /** Unset until the user picks one: read it through `homeViewOf`. */
+  home: z.enum(HOME_VIEWS).optional(),
+  /** The team whose issues `/` opens when the home view is All or Active issues. */
   homeTeamId: z.uuid().nullable(),
   /** The user's own order of their teams (SPEC-021 §3.12); teams not listed come after, by name. */
   teamOrder: z
@@ -65,7 +79,9 @@ export function readPreferences(values: unknown): Preferences {
   const fontSize = shape.fontSize.safeParse(record['fontSize']);
   const homeTeamId = shape.homeTeamId.safeParse(record['homeTeamId']);
   const teamOrder = shape.teamOrder.safeParse(record['teamOrder']);
+  const home = shape.home.safeParse(record['home']);
   return {
+    ...(home.success && home.data !== undefined ? { home: home.data } : {}),
     theme: readSavedTheme(values) ?? DEFAULT_PREFERENCES.theme,
     fontSize: fontSize.success ? fontSize.data : DEFAULT_PREFERENCES.fontSize,
     homeTeamId: homeTeamId.success ? homeTeamId.data : DEFAULT_PREFERENCES.homeTeamId,
@@ -116,11 +132,12 @@ export const userUpdatePreferences = defineOperation({
   domain: 'user',
   summary: 'Update your preferences',
   description:
-    'Changes your own theme (light, dark or system), font size (small, default or large) or home view: the team that opens first, by key like ENG or id, or null for My issues. teamOrder is the order of your teams in the sidebar, as keys or ids of teams you are a member of. Only the given preferences change.',
+    'Changes your own theme (light, dark or system), font size (small, default or large) home view (my-issues, all-issues or active-issues) or home team: the team whose issues that view shows, by key like ENG or id. teamOrder is the order of your teams in the sidebar, as keys or ids of teams you are a member of. Only the given preferences change.',
   keywords: ['change theme', 'dark mode', 'light mode', 'font size', 'text size', 'home page'],
   input: z.object({
     theme: z.enum(THEME_PREFERENCES).optional(),
     fontSize: z.enum(FONT_SIZES).optional(),
+    home: z.enum(HOME_VIEWS).optional(),
     homeTeam: TeamRef.nullable().optional(),
     teamOrder: z.array(TeamRef).max(TEAM_ORDER_MAX).optional(),
   }),
@@ -136,6 +153,7 @@ export const userUpdatePreferences = defineOperation({
     const changes: Partial<Preferences> = {
       ...(input.theme === undefined ? {} : { theme: input.theme }),
       ...(input.fontSize === undefined ? {} : { fontSize: input.fontSize }),
+      ...(input.home === undefined ? {} : { home: input.home }),
       ...predictedHome(store, input.homeTeam),
       ...predictedOrder(store, input.teamOrder),
     };

@@ -3,6 +3,7 @@
 // (E7); changes are `user.updatePreferences`, or this device only without a ready store; `/`
 // opens the home view (SPEC-005 §3). AC-10 across tabs and devices is e2e (held).
 import {
+  homeViewOf,
   THEME_PREFERENCES as OP_THEMES,
   userUpdatePreferences,
   type Preferences,
@@ -19,7 +20,6 @@ import {
   type ColorSchemeQuery,
   type PreferenceSource,
 } from '../src/preferences/apply.js';
-import { homeOptions, MY_ISSUES } from '../src/preferences/PreferencesScreen.js';
 import {
   chooseTheme,
   savePreferences,
@@ -278,45 +278,44 @@ describe('Alt+Shift+T', () => {
   });
 });
 
-describe('home view (SPEC-005 §3)', () => {
-  // OPS is a public team the user can see but hasn't joined (review M1).
+describe('home view (SPEC-023 §3.10, AC-22)', () => {
+  // OPS is a public team the user can see but hasn't joined.
   const OPS = '0192f0c1-7e5a-7b3c-9d4e-0000000000a1';
+  const mine = [
+    { id: ENG, key: 'ENG' },
+    { id: DES, key: 'DES' },
+  ];
   const teams = [
     { id: ENG, key: 'ENG', name: 'Engineering', private: false },
-    { id: OPS, key: 'OPS', name: 'Operations', private: false },
     { id: DES, key: 'DES', name: 'Design', private: true, $archived: true },
   ];
 
-  it('opens the chosen team, or My issues by default', () => {
-    expect(homePath(ENG, teams)).toBe('/team/ENG');
-    expect(homePath(null, teams)).toBe('/my-issues');
+  it('opens My issues when that is the choice, whatever team is saved', () => {
+    expect(homePath('my-issues', ENG, mine)).toBe('/my-issues');
   });
 
-  it('opens a visible team the user isn’t a member of', () => {
-    expect(homePath(OPS, teams)).toBe('/team/OPS');
-    expect(homeTeamOf(OPS, teams)?.key).toBe('OPS');
+  it("opens the home team's All or Active issues", () => {
+    expect(homePath('all-issues', DES, mine)).toBe('/team/DES/all');
+    expect(homePath('active-issues', ENG, mine)).toBe('/team/ENG/active');
   });
 
-  it('opens My issues when the team is archived or no longer visible', () => {
-    expect(homePath(DES, teams)).toBe('/my-issues');
-    expect(homePath('0192f0c1-7e5a-7b3c-9d4e-0000000000ff', teams)).toBe('/my-issues');
+  it("opens the first of the user's teams when no home team was chosen", () => {
+    expect(homePath('all-issues', null, mine)).toBe('/team/ENG/all');
+    expect(homePath('all-issues', null, [])).toBe('/my-issues');
+  });
+
+  it('opens My issues when the home team is one the user left or cannot see (E27)', () => {
+    expect(homePath('all-issues', OPS, mine)).toBe('/my-issues');
+  });
+
+  it('reads an older saved home team as All issues', () => {
+    expect(homeViewOf({ homeTeamId: ENG })).toBe('all-issues');
+    expect(homeViewOf({ homeTeamId: null })).toBe('my-issues');
+    expect(homeViewOf({ home: 'active-issues', homeTeamId: ENG })).toBe('active-issues');
+  });
+
+  it('does not treat an archived team as a home team', () => {
     expect(homeTeamOf(DES, teams)).toBeUndefined();
-  });
-
-  it('offers My issues and the user’s teams, plus the home team when they aren’t in it', () => {
-    const mine = [{ id: ENG, name: 'Engineering' }];
-    expect(homeOptions(mine, undefined)).toEqual([
-      { value: MY_ISSUES, label: 'My issues' },
-      { value: ENG, label: 'Engineering' },
-    ]);
-    expect(homeOptions(mine, { id: ENG, name: 'Engineering' })).toEqual(
-      homeOptions(mine, undefined),
-    );
-    expect(homeOptions(mine, { id: OPS, name: 'Operations' })).toEqual([
-      { value: MY_ISSUES, label: 'My issues' },
-      { value: ENG, label: 'Engineering' },
-      { value: OPS, label: 'Operations' },
-    ]);
   });
 });
 

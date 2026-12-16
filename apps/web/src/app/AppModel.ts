@@ -5,6 +5,7 @@ import { sidebarTeams } from '@surface/domain';
 import type { Actor } from '@surface/domain';
 import { Team, TeamMembership, User, UserPreferences, Workspace } from '@surface/domain/model';
 import {
+  homeViewOf,
   readPreferences,
   readSavedTheme,
   type Preferences,
@@ -183,7 +184,7 @@ export class AppModel {
     const store = this.#ready();
     const preferences = this.preferences();
     if (store === null || preferences === undefined) return undefined;
-    return homePath(preferences.homeTeamId, store.pool.all(Team));
+    return homePath(homeViewOf(preferences), preferences.homeTeamId, this.sidebarTeams());
   };
 
   /** The home team while the user can see it (the Preferences screen shows it); else undefined. */

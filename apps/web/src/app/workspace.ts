@@ -80,10 +80,21 @@ export function homeTeamOf<T extends TeamRow>(
   return homeTeamId === null ? undefined : live(teams).find((row) => row.id === homeTeamId);
 }
 
-/** The home view's path: the home team's page, otherwise My issues. */
-export function homePath(homeTeamId: string | null, teams: readonly TeamRow[]): string {
-  const team = homeTeamOf(homeTeamId, teams);
-  return team === undefined ? '/my-issues' : `/team/${team.key}`;
+/**
+ * The home view's path (SPEC-023 §3.10, E27). All and Active open the home team's page, or the
+ * first of the user's teams when none was chosen. A home team they left or can't see means My
+ * issues, silently.
+ */
+export function homePath(
+  home: 'my-issues' | 'all-issues' | 'active-issues',
+  homeTeamId: string | null,
+  memberTeams: readonly { readonly id: string; readonly key: string }[],
+): string {
+  if (home === 'my-issues') return '/my-issues';
+  const team =
+    homeTeamId === null ? memberTeams[0] : memberTeams.find((row) => row.id === homeTeamId);
+  if (team === undefined) return '/my-issues';
+  return `/team/${team.key}/${home === 'active-issues' ? 'active' : 'all'}`;
 }
 
 /** What a team page has seen: the team (by key, upper case) and whether it was ever shown. */
