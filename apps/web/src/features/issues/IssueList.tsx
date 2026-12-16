@@ -70,6 +70,19 @@ import {
   type IssueListSource,
 } from './focus-model.js';
 import { openComposerWith } from './composer-request.js';
+import {
+  clear as clearSelection,
+  dropKeptSelection,
+  extendTo,
+  keepSelection,
+  retain,
+  selectAll,
+  selectGroup,
+  takeSelection,
+  toggle,
+  type SelectableRow,
+  type Selection,
+} from './selection.js';
 import { readIssueFacts, type PickerKind } from './issue-pickers.js';
 import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
@@ -331,8 +344,26 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     [collapse, persist],
   );
 
+  const rowsOf = (list: readonly ListGroup[]): SelectableRow[] =>
+    allGroups(list).flatMap((group) =>
+      group.rows.map((row, index) => ({
+        rowKey: group.rowKeys?.[index] ?? row.issueId,
+        issueId: row.issueId,
+      })),
+    );
+  const allRows = useMemo(() => rowsOf(groups), [groups]);
+  const [selection, setSelection] = useState(() => ({
+    value: takeSelection(listKey),
+    rows: allRows,
+  }));
+  if (selection.rows !== allRows) {
+    setSelection({ value: retain(selection.value, allRows), rows: allRows });
+  }
+  const selected = selection.value;
+  const selectedIds = useMemo(() => new Set(selected.ids), [selected]);
   const open = useCallback(
     (row: ListRow, editTitle = false) => {
+      keepSelection(listKey, selected);
       const source: IssueListSource = {
         href,
         routeKey: listKey,
@@ -348,7 +379,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
         }),
       });
     },
-    [groups, href, listKey, navigate],
+    [groups, href, listKey, navigate, selected],
   );
 
   const move = (delta: 1 | -1) => {
@@ -359,6 +390,102 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
   };
 
   const focusedItem: ListItem | undefined = items[focusedIndex];
+
+  // ---- Selection (SPEC-022 §3.1; PLAN-022 S13). Not on the archive page yet. ----
+  const visibleRows = useMemo(
+    () =>
+      items.flatMap((item) =>
+        item.kind === 'row' ? [{ rowKey: item.id, issueId: item.row.issueId }] : [],
+      ),
+    [items],
+  );
+  const select = (next: Selection) => {
+    setSelection({ value: next, rows: allRows });
+    if (next.ids.length === 0) announce('Selection cleared');
+    else
+      announce(
+        next.ids.length === 1 ? '1 issue selected' : `${String(next.ids.length)} issues selected`,
+      );
+  };
+  useEffect(() => {
+    // Taken on mount: any other way back into this list starts with no selection.
+    dropKeptSelection(listKey);
+  }, [listKey]);
+  const focusedSelectable =
+    focusedItem?.kind === 'row'
+      ? { rowKey: focusedItem.id, issueId: focusedItem.row.issueId }
+      : undefined;
+  const selectable = !flat;
+  useCommand(
+    'list:select',
+    () => {
+      if (focusedSelectable !== undefined) select(toggle(selected, allRows, focusedSelectable));
+    },
+    { when: () => selectable },
+  );
+  useCommand(
+    'list:select-range',
+    () => {
+      if (focusedSelectable === undefined) return;
+      const { rowKey } = focusedSelectable;
+      select(extendTo(selected, allRows, visibleRows, rowKey, rowKey));
+    },
+    { when: () => selectable },
+  );
+  const extendBy = (delta: 1 | -1) => {
+    // Headers are skipped: the next issue row in that direction takes focus.
+    let index = focusedIndex + delta;
+    while (items[index]?.kind === 'header') index += delta;
+    const target = items[index];
+    if (target?.kind !== 'row') return;
+    hasFocus.current = true;
+    setFocus({ id: target.id, order: ids });
+    select(
+      extendTo(selected, allRows, visibleRows, target.id, focusedSelectable?.rowKey ?? target.id),
+    );
+  };
+  useCommand(
+    'list:select-next',
+    () => {
+      extendBy(1);
+    },
+    { when: () => selectable },
+  );
+  useCommand(
+    'list:select-previous',
+    () => {
+      extendBy(-1);
+    },
+    { when: () => selectable },
+  );
+  useCommand(
+    'list:select-all',
+    () => {
+      select(selectAll(selected, allRows));
+    },
+    { when: () => selectable },
+  );
+  useCommand(
+    'list:select-group',
+    () => {
+      if (focusedItem === undefined) return;
+      const group =
+        focusedItem.kind === 'header'
+          ? focusedItem.group
+          : allGroups(groups).find((g) =>
+              g.rows.some((r, index) => (g.rowKeys?.[index] ?? r.issueId) === focusedItem.id),
+            );
+      if (group !== undefined) select(selectGroup(selected, allRows, rowsOf([group])));
+    },
+    { when: () => selectable },
+  );
+  useCommand(
+    'ui:escape',
+    () => {
+      select(clearSelection());
+    },
+    { when: () => selected.ids.length > 0 },
+  );
 
   // The issue commands (SPEC-012 §3.6, PLAN-012 S6) act on the focused row.
   const subjectOf = (row: ListRow): IssueSubject => {
@@ -626,6 +753,21 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
             hover.enter(row.issueId);
           }}
           onPointerLeave={hover.leave}
+          onClickCapture={(event) => {
+            if (!selectable) return;
+            if (event.shiftKey) {
+              // Shift-click selects from the anchor to this row and doesn't open it.
+              event.preventDefault();
+              event.stopPropagation();
+              setFocus({ id: item.id, order: ids });
+              select(extendTo(selected, allRows, visibleRows, item.id, item.id));
+            } else if ((event.metaKey || event.ctrlKey) && !row.pending) {
+              // D6, E31: a new tab; selection and focus stay as they are.
+              event.preventDefault();
+              event.stopPropagation();
+              window.open(issuePath(row.identifier, row.title), '_blank', 'noopener');
+            }
+          }}
         >
           <IssueRow
             rowIndex={index + 1}
@@ -642,6 +784,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
             {...(columns === undefined ? {} : { columns })}
             pending={row.pending}
             focused={focused}
+            {...(selectable ? { selected: selectedIds.has(row.issueId) } : {})}
             showFocus={showFocus}
             tabIndex={tabIndex}
             style={{ height: '100%' }}

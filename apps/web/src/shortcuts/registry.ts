@@ -389,6 +389,75 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M1',
   }),
+  // PLAN-022 S13, SPEC-022 §3.1.
+  shortcut({
+    id: 'list.select',
+    keys: 'X',
+    scope: 'list',
+    command: 'list:select',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectRange',
+    keys: 'Shift+X',
+    scope: 'list',
+    command: 'list:select-range',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectNextArrow',
+    keys: 'Shift+ArrowDown',
+    scope: 'list',
+    command: 'list:select-next',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectNextJ',
+    keys: 'Shift+J',
+    scope: 'list',
+    command: 'list:select-next',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectPreviousArrow',
+    keys: 'Shift+ArrowUp',
+    scope: 'list',
+    command: 'list:select-previous',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectPreviousK',
+    keys: 'Shift+K',
+    scope: 'list',
+    command: 'list:select-previous',
+    group: 'Issue list',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'list.selectAll',
+    keys: 'Mod+A',
+    scope: 'list',
+    command: 'list:select-all',
+    group: 'Issue list',
+    milestone: 'M2',
+    // Mod+A edits text: in a field it stays the field's.
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.selectGroup',
+    keys: 'Mod+Alt+A',
+    scope: 'list',
+    command: 'list:select-group',
+    group: 'Issue list',
+    milestone: 'M2',
+    // Mod+A edits text: in a field it stays the field's.
+    whileTyping: false,
+  }),
   // PLAN-021 S13, SPEC-021 §3.9: `F` opens the filter menu; the `filter-bar` keys act only while
   // focus is inside the bar's toolbar, so they never reach the list. M2 bindings stay out of the
   // build until BUILD_MILESTONE reaches M2.
