@@ -158,6 +158,11 @@ export interface FilterBarOptions {
    * follows `saved`, the chips the user added stay); S13's team page has no saved view.
    */
   readonly saved?: Filter | undefined;
+  /**
+   * The filter of the link the page was opened with (S14). While present it replaces the saved
+   * filter's chips, and the two are never ANDed (§3.3 item 4). Read once, like `saved`.
+   */
+  readonly initial?: Filter | undefined;
   readonly me: string | null;
   readonly lookups: FilterLookups;
   /** The teams the page shows: estimate names follow their scales (SPEC-021 §3.2 item 4). */
@@ -187,8 +192,10 @@ export interface FilterBarState {
 }
 
 export function useFilterBar(options: FilterBarOptions): FilterBarState {
-  const { builtIn, saved, me, lookups, teamIds } = options;
-  const [chips, setChipList] = useState<readonly Chip[]>(() => settleChips(chipsFromFilter(saved)));
+  const { builtIn, saved, initial, me, lookups, teamIds } = options;
+  const [chips, setChipList] = useState<readonly Chip[]>(() =>
+    settleChips(chipsFromFilter(initial ?? saved)),
+  );
   const [now, setNow] = useState(() => Date.now());
   const [change, setChange] = useState<FilterChange | undefined>(undefined);
   const [focus, setFocus] = useState<FocusIntent | undefined>(undefined);

@@ -17,6 +17,15 @@ describe('redactUrl', () => {
     ['/api/invite/inv_9f8e7d/accept', `/api/invite/${REDACTED}/accept`],
     // SPEC-023 §5.3 item 9, E47: an app route is logged as its path only.
     ['/team/ENG/issues?filter=open', '/team/ENG/issues'],
+    ['/team/ENG/all?filter=eyJhbmQiOltdfQ', '/team/ENG/all'],
+    [
+      '/view/0197a3c2-0000-7000-8000-000000000001/bugs?filter=eyJhbmQiOltdfQ',
+      '/view/0197a3c2-0000-7000-8000-000000000001/bugs',
+    ],
+    [
+      '/label/0197a3c2-0000-7000-8000-000000000001?filter=eyJhbmQiOltdfQ',
+      '/label/0197a3c2-0000-7000-8000-000000000001',
+    ],
     ['/search?q=salary', '/search'],
     ['/new?title=x&description=y', '/new'],
     ['/team/ENG/new?title=x', '/team/ENG/new'],

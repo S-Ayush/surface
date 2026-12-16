@@ -84,3 +84,11 @@
     padding: var(--space-16) var(--space-12);
   }
 }
+
+/* SPEC-021 E15: under the filter bar. */
+.filterNotice {
+  margin: 0;
+  padding: var(--space-4) var(--space-16);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+}

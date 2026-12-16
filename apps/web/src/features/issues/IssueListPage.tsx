@@ -13,6 +13,12 @@ import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { useFilterControls } from '../filters/FilterBarHost.js';
 import { useFilterBar } from '../filters/filter-state.js';
 import { useFilterLookups } from '../filters/use-filter-lookups.js';
+import {
+  TOO_LONG_MESSAGE,
+  useFilterUrl,
+  useLinkFilter,
+  useRelativeClock,
+} from '../filters/use-filter-url.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
@@ -68,7 +74,15 @@ function TeamIssueList({ team }: { team: TeamRef }) {
   // The filter bar. With no chip the passes are `undefined` and the list is the M1 list.
   const lookups = useFilterLookups();
   const teamIds = useMemo(() => [team.id], [team.id]);
-  const filterBar = useFilterBar({ me: app.session?.userId ?? null, lookups, teamIds });
+  const linked = useLinkFilter();
+  const filterBar = useFilterBar({
+    me: app.session?.userId ?? null,
+    initial: linked,
+    lookups,
+    teamIds,
+  });
+  const tooLongToShare = useFilterUrl(filterBar.chips, undefined);
+  useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   const rows = useIssueRows(scope, 'active', filterBar.passes);
   const load = useTeamLoadState(team.id);
   const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
@@ -177,6 +191,11 @@ function TeamIssueList({ team }: { team: TeamRef }) {
       {header}
       <div className={styles.area}>
         {filter.bar}
+        {tooLongToShare ? (
+          <p role="status" className={styles.filterNotice}>
+            {TOO_LONG_MESSAGE}
+          </p>
+        ) : null}
         {content}
         {/* SPEC-015 §3.3: the way to the team's archive page (PLAN-015 S4). The empty page of M1
             shows it too, so "No issues match" does (SPEC-021 is silent). */}
