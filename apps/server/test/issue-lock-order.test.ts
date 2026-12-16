@@ -80,7 +80,12 @@ const NO_ISSUE_ROW = new Set(['issue.create']);
  * Writers that lock two issue rows, so the one-lock harness here doesn't fit them:
  * `relation-handlers.test.ts` checks their locks (SPEC-030 §4.3).
  */
-const TWO_ISSUE_ROWS = new Set(['relation.create', 'relation.delete', 'issue.automate']);
+const TWO_ISSUE_ROWS = new Set([
+  'relation.create',
+  'relation.delete',
+  'issue.automate',
+  'issue.moveTeam',
+]);
 
 const mutations = HANDLERS.filter((h) => h.op.kind === 'mutation');
 const writers = mutations.filter(

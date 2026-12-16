@@ -395,6 +395,7 @@ export function memoryIssues(): MemoryIssues {
       return Promise.resolve();
     },
     // A purge step's delete (PLAN-015 S2): recorded, with the model, field and `log` option.
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere(model, field, ids, options) {
       writes.push({
         action: 'deleteWhere',

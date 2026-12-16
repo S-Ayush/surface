@@ -151,6 +151,7 @@ describe('the content steps (PLAN-015 S2)', () => {
       purge: refuse,
       updateWhere: refuse,
       updateEach: refuse,
+      moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
       deleteWhere(model, field, ids, options) {
         calls.push(`${model}.${field} in [${ids.join(',')}] log=${String(options?.log ?? true)}`);
         return Promise.resolve([]);

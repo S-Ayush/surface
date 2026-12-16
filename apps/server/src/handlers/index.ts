@@ -33,6 +33,7 @@ import teamUpdateAutomations from './teams/update-automations.js';
 import issueAutoArchive from './issues/auto-archive.js';
 import issueAutoClose from './issues/auto-close.js';
 import issueAutomate from './issues/automate.js';
+import { MOVE_HANDLERS } from './issues/move-team.js';
 import userCreateResetLink from './account/create-reset-link.js';
 import userGet from './members/get.js';
 import userList from './members/list.js';
@@ -174,6 +175,7 @@ export const HANDLERS: readonly Handler[] = [
   issueAutoArchive,
   issueAutoClose,
   issueAutomate,
+  ...MOVE_HANDLERS,
   draftSave,
   draftDiscard,
   commentList,

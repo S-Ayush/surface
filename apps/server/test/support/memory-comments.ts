@@ -234,6 +234,7 @@ export function memoryComments(): MemoryComments {
       log('D', model, id);
       return Promise.resolve();
     },
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere(model, field, ids, options = {}) {
       if (model !== 'Reaction' || field !== 'commentId') {
         throw new Error(`unexpected deleteWhere(${model}, ${field})`);

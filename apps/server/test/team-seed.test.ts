@@ -23,6 +23,7 @@ function recordingRepo() {
     purge: fail,
     updateWhere: fail,
     updateEach: fail,
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere: fail,
     changes: () => [],
   };

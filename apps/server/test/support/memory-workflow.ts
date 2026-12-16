@@ -127,6 +127,7 @@ export function memoryWorkflow(): MemoryWorkflow {
     },
     updateWhere: () => Promise.reject(new Error('statuses are not bulk-updated')),
     updateEach: () => Promise.reject(new Error('statuses are not bulk-updated')),
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere: () => Promise.reject(new Error('statuses are not bulk-deleted')),
     changes: (): readonly RowChange[] => [],
   };

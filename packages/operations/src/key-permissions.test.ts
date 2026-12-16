@@ -137,6 +137,8 @@ describe('the permission of every public operation that is not session-only (SPE
     'draft.save': 'write',
     'issue.create': 'write+create_issues',
     'issue.delete': 'write',
+    'issue.moveTeam': 'write',
+    'issue.moveTeamPreview': 'read',
     'issue.restore': 'write',
     'issue.update': 'write',
     'issue.updateDescription': 'write',

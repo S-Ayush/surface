@@ -175,6 +175,7 @@ export function memoryLabels(): MemoryLabels {
     },
     updateWhere: () => Promise.reject(new Error('labels are not bulk-updated here')),
     updateEach: () => Promise.reject(new Error('labels are not bulk-updated here')),
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere: () => Promise.reject(new Error('labels are not bulk-deleted here')),
     changes: (): readonly RowChange[] => [],
   };

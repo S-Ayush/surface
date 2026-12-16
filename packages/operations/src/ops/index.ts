@@ -66,6 +66,7 @@ import {
   issuePurge,
   issueRestore,
 } from './issue-lifecycle.js';
+import { issueMoveTeam, issueMoveTeamPreview } from './issue-move.js';
 import { draftDiscard, draftSave } from './draft.js';
 import {
   commentCreate,
@@ -135,6 +136,7 @@ export * from './status.js';
 export * from './label.js';
 export * from './issue.js';
 export * from './issue-lifecycle.js';
+export { issueMoveTeam, issueMoveTeamPreview };
 export * from './draft.js';
 export * from './comment.js';
 export * from './reaction.js';
@@ -261,6 +263,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   issueAutoArchive,
   issueAutoClose,
   issueAutomate,
+  issueMoveTeam,
+  issueMoveTeamPreview,
   // The actor's own drafts (SPEC-012 §4.3): save, then discard what was saved.
   draftSave,
   draftDiscard,

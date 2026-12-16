@@ -102,7 +102,7 @@ describe('Issue groups (SPEC-011 §4.8, D5)', () => {
 
   it('a team move (M3) reads the new team and logs D then U with its groups', async () => {
     const { repo, statements } = world();
-    await repo.update('Issue', ISSUE, { teamId: SEC });
+    await repo.moveIssue(ISSUE, { teamId: SEC });
     expect(teamReads(statements).map(({ text }) => text)).toEqual([
       'select "id", "private" from "teams" where "teams"."id" = $1 for share',
     ]);
@@ -110,6 +110,15 @@ describe('Issue groups (SPEC-011 §4.8, D5)', () => {
       { action: 'D', model: 'Issue', groups: ENG_ISSUE_GROUPS },
       { action: 'U', model: 'Issue', groups: [teamGroup(SEC)] },
     ]);
+  });
+
+  it('only moveIssue changes an issue’s team (SPEC-031 AC-9)', async () => {
+    const { repo } = world();
+    await expect(repo.update('Issue', ISSUE, { teamId: SEC })).rejects.toThrow(/repo\.moveIssue/);
+    await expect(
+      repo.updateWhere('Issue', [ISSUE], { teamId: SEC }, { touchUpdatedAt: false }),
+    ).rejects.toThrow();
+    expect(repo.changes()).toEqual([]);
   });
 
   it('an insert takes its team’s groups from the team row, read FOR SHARE', async () => {

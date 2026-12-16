@@ -507,9 +507,19 @@ async function lookupIssue(value: string, ctx: LookupContext): Promise<IssueRow>
   } else if (ref?.by === 'identifier' && isIssueNumberInRange(ref.number)) {
     // Team keys are unique and the number is unique per team, so at most one row. A number past
     // the `integer` column can't match, and Postgres would fail on it, so it isn't queried (E13).
+    // The second branch is an identifier from before a team move (SPEC-031 §4): it resolves only
+    // for an actor who can see the issue and the team it came from (ADR-0036). One statement, so
+    // a miss, a hidden issue and a hit cost the same query.
     ({ rows } = await ctx.db.query<IssueRow>(
-      `${select} WHERE t.key = $1 AND i.number = $4 AND ${visible}`,
-      [ref.key, groups, keyTeams, ref.number],
+      `${select} WHERE ${visible}
+         AND ((t.key = $1 AND i.number = $4)
+           OR i.id = (SELECT a.issue_id
+                        FROM issue_identifier_aliases a JOIN teams ft ON ft.id = a.from_team_id
+                       WHERE a.identifier = $5
+                         AND ($2::text[] IS NULL OR NOT ft.private
+                              OR ('team:' || ft.id::text) = ANY($2::text[]))
+                         AND ($3::uuid[] IS NULL OR ft.id = ANY($3::uuid[]))))`,
+      [ref.key, groups, keyTeams, ref.number, `${ref.key}-${String(ref.number)}`],
     ));
   }
   const [issue] = rows;

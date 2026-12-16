@@ -6,7 +6,8 @@
  * commit, so sync ids are gap-free and in commit order (sync-protocol §3). `flush` also
  * notifies the hub (`NOTIFY sync`), which Postgres delivers when the transaction commits.
  */
-import { eq, lt, sql } from 'drizzle-orm';
+import { teamGroup } from '@surface/domain';
+import { asc, eq, lt, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { LOCKS } from '../db/locks.js';
@@ -39,6 +40,16 @@ import {
   type ModelPatch,
   type ModelRow,
 } from './models.js';
+
+/** Every model whose rows carry their issue's team (SPEC-011 §5.1), in the order a move logs them. */
+const ISSUE_CHILD_MODELS = [
+  'IssueContent',
+  'IssueHistory',
+  'Comment',
+  'Reaction',
+  'Attachment',
+] as const;
+type IssueChildModel = (typeof ISSUE_CHILD_MODELS)[number];
 
 export { SYNC_LOG_CHUNK } from './bulk.js';
 export type { UnloggedDelete } from './bulk.js';
@@ -74,6 +85,16 @@ export interface Repo {
   insert<M extends ModelName>(model: M, row: ModelInsert<M>): Promise<ModelRow<M>>;
   /** Applies a patch, sets `updatedAt`, and returns the full row. A missing row is `NOT_FOUND`. */
   update<M extends ModelName>(model: M, id: string, patch: ModelPatch<M>): Promise<ModelRow<M>>;
+  /**
+   * Moves an issue to another team (SPEC-031 §5): the only write that may change an Issue's
+   * `teamId`. The issue and every child row get the new team and its groups, each logged as `D`
+   * with the old groups, then `U` with the new ones. The caller holds both team rows and the
+   * issue row locked.
+   */
+  moveIssue(
+    id: string,
+    patch: ModelPatch<'Issue'> & { readonly teamId: string },
+  ): Promise<ModelRow<'Issue'>>;
   /** Sets `archivedAt` (and `updatedAt`). */
   archive<M extends ArchivableModel>(model: M, id: string): Promise<ModelRow<M>>;
   /** Clears `archivedAt` (and sets `updatedAt`). */
@@ -199,6 +220,7 @@ export function syncRepo(
     id: string,
     action: 'U' | 'A' | 'V',
     patch: Record<string, unknown>,
+    moving = false,
   ): Promise<ModelRow<M>> {
     const entry = SYNCED_MODELS[model];
     const { table, groupsOf } = entry;
@@ -232,6 +254,16 @@ export function syncRepo(
       .where(eq(table.id, id))
       .for('update');
     if (!before) throw new SurfaceError('NOT_FOUND', `${model} ${id} not found.`);
+    const newTeam = patch['teamId'];
+    if (
+      model === 'Issue' &&
+      !moving &&
+      newTeam !== undefined &&
+      'teamId' in before &&
+      newTeam !== before.teamId
+    ) {
+      throw new Error(`Issue ${id} can change its team only through repo.moveIssue (SPEC-031 §5).`);
+    }
 
     let [row] = await db
       .update(table)
@@ -272,7 +304,39 @@ export function syncRepo(
     return row;
   }
 
+  /** The issue's child rows of one model, moved to `teamId` and logged (SPEC-031 §4). */
+  async function moveChildren(model: IssueChildModel, issueId: string, teamId: string) {
+    const { table } = SYNCED_MODELS[model];
+    const before = await db
+      .select({ id: table.id, groups: table.syncGroups })
+      .from(table)
+      .where(eq(table.issueId, issueId))
+      .orderBy(asc(table.id))
+      .for('update');
+    if (before.length === 0) return;
+    const groups = [teamGroup(teamId)];
+    const rows = await db
+      .update(table)
+      .set({ teamId, syncGroups: groups })
+      .where(eq(table.issueId, issueId))
+      .returning();
+    const after = new Map(rows.map((row) => [row.id, row]));
+    for (const old of before) {
+      const row = after.get(old.id);
+      if (row === undefined) throw new Error(`${model} ${old.id} vanished during a team move`);
+      if (!sameSet(old.groups, groups))
+        push({ action: 'D', model, id: old.id, groups: old.groups });
+      push({ action: 'U', model, id: old.id, row: loggedRow(model, row), groups });
+    }
+  }
+
   return {
+    async moveIssue(id, patch) {
+      const row = await change('Issue', id, 'U', patch, true);
+      for (const model of ISSUE_CHILD_MODELS) await moveChildren(model, id, patch.teamId);
+      return row;
+    },
+
     async insert(model, values) {
       const { table, groupsOf } = SYNCED_MODELS[model];
       // SPEC-011 §5.1, D4: an issue child's `teamId` comes from its issue's row, never from input.

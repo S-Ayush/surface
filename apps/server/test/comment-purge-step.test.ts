@@ -29,6 +29,7 @@ function recordingRepo(log: string[]): Repo {
     purge: refuse,
     updateWhere: refuse,
     updateEach: refuse,
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere(model, field, ids, options) {
       const first = options?.childrenFirst === undefined ? '' : ` first=${options.childrenFirst}`;
       log.push(

@@ -14,6 +14,7 @@ import { X } from 'lucide-react';
 import { useCallback, useState, type FormEvent } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
+import { MoveToTeam } from './MoveToTeam.js';
 import {
   cycleOptions,
   findIssueId,
@@ -71,6 +72,10 @@ export function IssuePlanning({
         children,
         doneCount: children.filter((c) => done.has(pool.get(Issue, c.id)?.statusId ?? '')).length,
         relations: relationsOf(pool, issueId),
+        teams: app
+          .teams()
+          .filter((team) => team.id !== teamId)
+          .map((team) => ({ id: team.id, label: team.name })),
       };
     }, [app, issueId, teamId]),
   );
@@ -110,6 +115,7 @@ export function IssuePlanning({
             onChange={(milestone) => void update({ milestone })}
           />
         )}
+        <MoveToTeam issueId={issueId} teams={data.teams} />
       </div>
       <Parent parent={data.parent} onChange={(parent) => void update({ parent })} />
       <SubIssues issueId={issueId} teamId={teamId} items={data.children} done={data.doneCount} />

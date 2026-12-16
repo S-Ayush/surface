@@ -177,6 +177,15 @@ describe('keyScopeProblem', () => {
 // two drift, `key-permissions.test.ts` fails first.
 describe('what a key may run (AC-24, property)', () => {
   const READ_ONLY = new Set([
+    'favorite.list',
+    'cycle.get',
+    'cycle.list',
+    'cycle.progress',
+    'issue.moveTeamPreview',
+    'project.get',
+    'project.list',
+    'project.progress',
+    'relation.list',
     'apiSettings.get',
     'comment.list',
     'issue.count',
@@ -216,6 +225,13 @@ describe('what a key may run (AC-24, property)', () => {
     'user.setRole',
   ]);
   const DESTRUCTIVE = new Set([
+    'view.delete',
+    'favorite.remove',
+    'milestone.delete',
+    'project.delete',
+    'project.removeMember',
+    'project.removeTeam',
+    'relation.delete',
     'attachment.delete',
     'comment.delete',
     'issue.delete',

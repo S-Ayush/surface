@@ -246,6 +246,7 @@ function fakeDatabase() {
     purge: () => Promise.reject(new Error('not used')),
     updateWhere: () => Promise.reject(new Error('not used')),
     updateEach: () => Promise.reject(new Error('not used')),
+    moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
     deleteWhere: () => Promise.reject(new Error('not used')),
     changes: () => [],
     unloggedDeletes: () => [],
