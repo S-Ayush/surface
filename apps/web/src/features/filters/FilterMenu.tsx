@@ -12,6 +12,7 @@ import {
   choicesFor,
   customDateValue,
   dateChoices,
+  dueDateChoices,
   isDateProperty,
   isRelativeDate,
   isSelected,
@@ -274,7 +275,10 @@ function DatePage({
   const choices = dateChoices(property);
   // `Custom date…` moves to the next page; the picker's own close must not close the menu then.
   const wentCustom = useRef(false);
+  // SPEC-021 §3.2 item 4: only Due date lists "No due date", first (an `exists: false` chip).
+  const noDate = property === 'dueDate' ? dueDateChoices()[0] : undefined;
   const options: PropertyPickerOption[] = [
+    ...(noDate === undefined ? [] : [{ id: noDate.id, label: noDate.label }]),
     ...choices.map((choice) => ({ id: choice.id, label: choice.label })),
     { id: CUSTOM_DATE, label: 'Custom date…' },
   ];
@@ -286,12 +290,21 @@ function DatePage({
       options={options}
       // The choice an edited chip is, by operator and value; a calendar day is "Custom date…".
       value={
-        previous?.kind === 'date' && previous.field === property
-          ? (selectedDateChoice(property, previous) ??
-            (isRelativeDate(previous.value) ? null : CUSTOM_DATE))
-          : null
+        noDate !== undefined && isSelected(previous, noDate)
+          ? noDate.id
+          : previous?.kind === 'date' && previous.field === property
+            ? (selectedDateChoice(property, previous) ??
+              (isRelativeDate(previous.value) ? null : CUSTOM_DATE))
+            : null
       }
       onSelect={(id) => {
+        if (noDate !== undefined && id === noDate.id) {
+          // A new chip, or the edited one with its operator ("is not No due date" stays): nothing
+          // of a date choice is carried over (`keptValues` only reads values chips).
+          const chip = chipFromChoices('dueDate', [noDate], dueDateChoices(), previous);
+          if (chip !== undefined) onChip(chip);
+          return;
+        }
         if (id === CUSTOM_DATE) {
           wentCustom.current = true;
           onCustom();

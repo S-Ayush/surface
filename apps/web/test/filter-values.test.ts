@@ -216,6 +216,50 @@ describe('editing keeps what the user did not touch', () => {
   });
 });
 
+describe('label choice ids', () => {
+  const label = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    teamId: ENG,
+    name,
+    color: 'gray',
+    parentId: null,
+    isGroup: false,
+    archived: false,
+    ...extra,
+  });
+
+  it('never repeat for group "a:b" with "c" and group "a" with "b:c"', () => {
+    const lookups = {
+      ...LOOKUPS,
+      labels: [
+        label('g1', 'a:b', { isGroup: true }),
+        label('l1', 'c', { parentId: 'g1' }),
+        label('g2', 'a', { isGroup: true }),
+        label('l2', 'b:c', { parentId: 'g2' }),
+      ],
+    } as unknown as FilterLookups;
+    const choices = labelChoices(lookups, [ENG]);
+    const ids = choices.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const first = choices.find((c) => c.label === 'c');
+    const second = choices.find((c) => c.label === 'b:c');
+    expect(first?.values).toEqual(['l1']);
+    expect(second?.values).toEqual(['l2']);
+    expect(first?.id).not.toBe(second?.id);
+  });
+
+  it('are safe as DOM ids and as aria-activedescendant values', () => {
+    const lookups = {
+      ...LOOKUPS,
+      labels: [label('g1', 'a b:c', { isGroup: true }), label('l1', 'd/e?f#g', { parentId: 'g1' })],
+    } as unknown as FilterLookups;
+    for (const choice of labelChoices(lookups, [ENG])) {
+      expect(choice.id).not.toMatch(/\s/);
+      expect(choice.id.includes('\u0000')).toBe(false);
+    }
+  });
+});
+
 describe('custom dates', () => {
   it('a due date keeps the day', () => {
     expect(customDateValue('dueDate', '2026-12-24')).toBe('2026-12-24');

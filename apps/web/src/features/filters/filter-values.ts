@@ -191,13 +191,16 @@ export function labelChoices(lookups: FilterLookups, teamIds: readonly string[])
   return [
     { id: 'labels:none', label: 'No labels', values: [], noValue: true },
     ...named.map((entry) => ({
-      id: `label:${entry.group ?? ''}:${entry.name}`,
+      // Percent-encoded, so ":" in a group or a label name can't make two ids alike (group "a:b"
+      // with "c" against group "a" with "b:c"). Ids are DOM ids and `aria-activedescendant`
+      // values (a NUL, as the grouping key uses, isn't safe there) and are never split.
+      id: `label:${encodeURIComponent(entry.group ?? '')}:${encodeURIComponent(entry.name)}`,
       label: entry.name,
       values: entry.ids,
       ...(entry.group === undefined ? {} : { group: entry.group }),
     })),
     ...[...groupIds].map(([name, ids]) => ({
-      id: `label-group:${name}`,
+      id: `label-group:${encodeURIComponent(name)}`,
       label: `${name} (all labels)`,
       values: ids,
       group: 'Label groups',

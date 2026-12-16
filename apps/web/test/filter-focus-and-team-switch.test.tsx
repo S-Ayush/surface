@@ -281,7 +281,8 @@ describe('the bar stays one element while the page below it changes', () => {
 });
 
 describe('another team never shows the old team’s filter', () => {
-  it('starts the new team with no chips and its whole list, at every commit', async () => {
+  // What each commit showed is in `filter-team-switch-commits.test.tsx`; this is the settled page.
+  it('starts the new team with no chips and its whole list', async () => {
     const app = new IssueApp([
       issue({ priority: 2 }),
       issue({ priority: 0, teamId: DES, statusId: DES_TODO }),
@@ -290,23 +291,11 @@ describe('another team never shows the old team’s filter', () => {
     await mount(app);
     await addQuick('high', 'Priority is High');
     expect(chipEls()).toHaveLength(1);
-
-    const seen: boolean[] = [];
-    const host = mounted?.host;
-    if (host === undefined) throw new Error('not mounted');
-    const observer = new MutationObserver(() => {
-      seen.push(host.querySelector('[role="toolbar"]') !== null);
-    });
-    observer.observe(host, { childList: true, subtree: true });
     await mounted?.navigate('/team/DES/issues');
     await settle();
-    observer.disconnect();
-
-    expect(host.querySelector('[role="toolbar"]')).toBeNull();
-    expect(host.textContent).toContain('2 issues');
-    // No commit after the move showed the old team's chip bar, not even one.
-    expect(seen).not.toContain(true);
-    expect(host.textContent).not.toContain('No issues match these filters.');
+    expect(toolbar()).toBeNull();
+    expect(mounted?.host.textContent).toContain('2 issues');
+    expect(mounted?.host.textContent).not.toContain('No issues match these filters.');
   });
 
   it('keeps the chips while the same team re-renders', async () => {
