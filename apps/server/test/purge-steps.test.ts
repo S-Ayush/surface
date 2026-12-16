@@ -73,6 +73,8 @@ function tableOf(step: PurgeStep): string {
 const UNKEYED_ISSUE_COLUMNS: Readonly<Record<string, string>> = {
   // On purpose: a draft must not block a purge, nor tell whether an issue exists (SPEC-012 §4.3).
   drafts: 'SPEC-012 §4.3',
+  // No key on purpose; the `Favorite` purge step deletes them (SPEC-021 §4.5).
+  favorites: 'SPEC-021 §4.5',
 };
 
 describe('the purge-step registry (SPEC-015 §4.5)', () => {

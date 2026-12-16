@@ -3,6 +3,7 @@
  * their order. Synced only in its owner's `user:<id>` group, so it is user-scoped and declares no
  * `groups` and no refs, like `ViewPreference`: the row never resolves its target into anything.
  */
+import { keyBetween } from '../order-key.js';
 import { defineModel } from './define-model.js';
 import { enumOf, str, timestamp, uuid } from './fields.js';
 import { VIEW_TABS, type ViewTab } from './view-models.js';
@@ -66,4 +67,37 @@ export function favoriteColumns(key: FavoriteKey): {
     targetUserId: key.target === 'user' ? key.targetUserId : null,
     tab: key.target === 'teamView' ? key.tab : null,
   };
+}
+
+/** A favorite as far as its place in the list goes. */
+export interface FavoritePlace {
+  readonly id: string;
+  readonly sortOrder: string;
+}
+
+const byPlace = (a: FavoritePlace, b: FavoritePlace): number =>
+  a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : a.id < b.id ? -1 : 1;
+
+/**
+ * The key that puts a favorite just after `after`, else just before `before`, else at the end
+ * (SPEC-021 §6). `rows` are all of the owner's favorites and `movedId` the one being moved
+ * (undefined for a new one). One function for the server and the client's `optimistic`. A
+ * neighbour that is not among the rows counts as not given. Throws when the two neighbours share
+ * a key, as `keyBetween` does.
+ */
+export function favoriteKeyBetween(
+  rows: readonly FavoritePlace[],
+  movedId: string | undefined,
+  to: { readonly after?: string | null | undefined; readonly before?: string | null | undefined },
+  jitter: string,
+): string {
+  const others = rows.filter((row) => row.id !== movedId).sort(byPlace);
+  const find = (id: string | null | undefined) =>
+    id === null || id === undefined
+      ? -1
+      : others.findIndex((row) => row.id.toLowerCase() === id.toLowerCase());
+  const after = find(to.after);
+  const before = find(to.before);
+  const index = after >= 0 ? after + 1 : before >= 0 ? before : others.length;
+  return keyBetween(others[index - 1]?.sortOrder ?? null, others[index]?.sortOrder ?? null, jitter);
 }

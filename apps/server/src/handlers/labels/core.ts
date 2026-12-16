@@ -259,6 +259,10 @@ export async function deleteLabel(
   if (problem) throw refuse(problem);
   const rewritten = await access.removeFromIssues(label.id);
   const removedFromIssues = rewritten.length === 0 ? 0 : await access.visibleIssueCount(rewritten);
+  // SPEC-021 §4.5: every user's favorite and label-page display of it, each `D` to its owner. The
+  // label row is held `FOR UPDATE`, so none can be added meanwhile (`personal/lock-target.ts`).
+  await repo.deleteWhere('Favorite', 'labelId', [label.id]);
+  await repo.deleteWhere('ViewPreference', 'labelId', [label.id]);
   await repo.purge('Label', label.id);
   return { label, removedFromIssues };
 }

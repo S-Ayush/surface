@@ -42,6 +42,7 @@ function memory(seed: Stored[] = []) {
   const access: PreferenceAccess = {
     lockOwner: (id) => (calls.push(`owner:${id}`), Promise.resolve()),
     lockView: () => Promise.resolve(undefined),
+    lockIssue: () => Promise.resolve(undefined),
     lockLabel: () => Promise.resolve(undefined),
     find: (userId, key) => {
       calls.push('find');

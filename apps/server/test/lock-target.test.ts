@@ -45,6 +45,7 @@ function recording(v?: LockedView, l?: LockedLabel) {
   const access: TargetLockAccess = {
     lockOwner: (id) => (calls.push(`owner:${id}`), Promise.resolve()),
     lockView: (id) => (calls.push(`view:${id}`), Promise.resolve(v)),
+    lockIssue: () => Promise.resolve(undefined),
     lockLabel: (id) => (calls.push(`label:${id}`), Promise.resolve(l)),
   };
   return { access, calls };

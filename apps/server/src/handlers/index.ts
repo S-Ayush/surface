@@ -89,6 +89,10 @@ import viewList from './views/list.js';
 import viewUpdate from './views/update.js';
 import viewSetDefaultDisplay from './views/set-default-display.js';
 import viewPreferenceReset from './view-preferences/reset.js';
+import favoriteAdd from './favorites/add.js';
+import favoriteList from './favorites/list.js';
+import favoriteRemove from './favorites/remove.js';
+import favoriteReorder from './favorites/reorder.js';
 import viewPreferenceSet from './view-preferences/set.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
@@ -180,4 +184,8 @@ export const HANDLERS: readonly Handler[] = [
   viewSetDefaultDisplay,
   viewPreferenceSet,
   viewPreferenceReset,
+  favoriteAdd,
+  favoriteRemove,
+  favoriteReorder,
+  favoriteList,
 ];

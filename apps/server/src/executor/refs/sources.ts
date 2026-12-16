@@ -76,6 +76,8 @@ export async function lookup(
       return lookupAttachment(stringValue(value), ctx);
     case 'ViewRef':
       return lookupView(stringValue(value), ctx);
+    case 'FavoriteRef':
+      return lookupFavorite(stringValue(value), ctx);
     case 'CycleRef':
     case 'ProjectRef':
     case 'InitiativeRef':
@@ -161,6 +163,9 @@ export function refNotFound(
         // One template for every view the actor can't get: unknown, hidden, someone else's
         // personal view, another team's view for a limited key (SPEC-021 §5.2, §5.3 item 1).
         return `View "${value}" not found. Use a view name or a view id from view.list.`;
+      case 'FavoriteRef':
+        // One template for an unknown favorite and for someone else's.
+        return `Favorite "${value}" not found. Use a favorite id from favorite.list.`;
       case 'CycleRef':
       case 'ProjectRef':
       case 'InitiativeRef':
@@ -576,6 +581,26 @@ async function lookupAttachment(value: string, ctx: LookupContext): Promise<Atta
   const [attachment] = rows;
   if (!attachment) throw refNotFound('AttachmentRef', value, ctx.path);
   return attachment;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Favorites (PLAN-021 S6, SPEC-021 §5.2): the caller's own rows, whatever their target.
+
+async function lookupFavorite(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseIdRef(value);
+  const { rows } =
+    ref?.by === 'id'
+      ? await ctx.db.query<RefEntity>(
+          `SELECT f.id, f.user_id AS "userId"
+             FROM favorites f
+            WHERE f.id = $1
+              AND ($2::text[] IS NULL OR (f.sync_groups && $2::text[] AND f.user_id = $3::uuid))`,
+          [ref.id, groupsFilter(ctx.actor), ctx.actor.userId ?? null],
+        )
+      : { rows: [] };
+  const [favorite] = rows;
+  if (!favorite) throw refNotFound('FavoriteRef', value, ctx.path);
+  return favorite;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -23,7 +23,7 @@
  */
 import { canSeeGroups, keyTeamLimit, type Actor } from '@surface/domain';
 import { eq } from 'drizzle-orm';
-import { customViews, labels, users } from '../../db/schema/index.js';
+import { customViews, issues, labels, users } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 
 /** A view row as the guard reads it, locked. */
@@ -42,6 +42,13 @@ export interface LockedLabel {
   readonly syncGroups: readonly string[];
 }
 
+/** An issue row as the guard reads it, locked. */
+export interface LockedIssue {
+  readonly id: string;
+  readonly teamId: string;
+  readonly syncGroups: readonly string[];
+}
+
 /** The lock calls, over the operation's Postgres transaction (`targetLockAccess`). */
 export interface TargetLockAccess {
   /** The owner's `users` row, `FOR NO KEY UPDATE`. */
@@ -50,13 +57,17 @@ export interface TargetLockAccess {
   lockView(viewId: string): Promise<LockedView | undefined>;
   /** The label row `FOR KEY SHARE`, as it is now; undefined when it is gone. */
   lockLabel(labelId: string): Promise<LockedLabel | undefined>;
+  /** The issue row `FOR KEY SHARE` (a purge holds it `FOR UPDATE`); undefined when it is gone. */
+  lockIssue(issueId: string): Promise<LockedIssue | undefined>;
 }
 
 /** What the guard locks: a row that can be deleted, or one that never is in M2 (no lock). */
 export type LockTarget =
   | { readonly kind: 'view'; readonly id: string }
   | { readonly kind: 'label'; readonly id: string }
+  | { readonly kind: 'issue'; readonly id: string }
   | { readonly kind: 'team'; readonly id: string }
+  | { readonly kind: 'user' }
   | { readonly kind: 'myIssues' };
 
 /**
@@ -117,7 +128,20 @@ export async function lockOwnerAndTarget(
       if (label === undefined || !labelVisibleTo(label, actor)) throw notFound();
       return;
     }
+    case 'issue': {
+      const issue = await access.lockIssue(target.id);
+      const limit = keyTeamLimit(actor);
+      if (
+        issue === undefined ||
+        !canSeeGroups(actor, issue.syncGroups) ||
+        (limit !== null && !limit.includes(issue.teamId))
+      ) {
+        throw notFound();
+      }
+      return;
+    }
     case 'team':
+    case 'user':
     case 'myIssues':
       // Never deleted in M2 (no `team.delete`): nothing to wait for.
       return;
@@ -145,6 +169,14 @@ export function targetLockAccess(ctx: Pick<HandlerContext, 'tx'>): TargetLockAcc
         })
         .from(customViews)
         .where(eq(customViews.id, viewId))
+        .for('key share');
+      return row;
+    },
+    async lockIssue(issueId) {
+      const [row] = await tx
+        .select({ id: issues.id, teamId: issues.teamId, syncGroups: issues.syncGroups })
+        .from(issues)
+        .where(eq(issues.id, issueId))
         .for('key share');
       return row;
     },

@@ -131,12 +131,26 @@ export const ATTACHMENT_PURGE_STEPS: readonly PurgeStep[] = [
 ];
 
 /**
+ * SPEC-021 §4.5 (PLAN-021 S6): every user's favorites of the issue. Eager rows of their owners,
+ * so each gets a logged `D`, only in its owner's group.
+ */
+export const FAVORITE_PURGE_STEPS: readonly PurgeStep[] = [
+  {
+    model: 'Favorite',
+    step: async (_tx, repo, issueId) => {
+      await repo.deleteWhere('Favorite', 'issueId', [issueId]);
+    },
+  },
+];
+
+/**
  * Every registered step, in the order the purge runs them (SPEC-015 §4.5): reactions and comments,
  * then attachments and the issue's `files` rows, then history and content. A step runs before the
  * step of any table it references (`purge-steps.test.ts`).
  */
 export const PURGE_STEPS: readonly PurgeStep[] = [
   ...COMMENT_PURGE_STEPS,
+  ...FAVORITE_PURGE_STEPS,
   ...ATTACHMENT_PURGE_STEPS,
   ...ISSUE_CONTENT_PURGE_STEPS,
 ];

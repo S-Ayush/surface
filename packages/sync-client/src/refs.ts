@@ -44,6 +44,7 @@ export const REF_MODELS = {
   CommentRef: 'Comment',
   AttachmentRef: 'Attachment',
   ViewRef: 'CustomView',
+  FavoriteRef: 'Favorite',
 } as const satisfies Partial<Record<RefType, string>>;
 
 const NOT_FOUND: RefLookup = { status: 'notFound' };
@@ -101,6 +102,11 @@ export function createClientRefResolver(
         case 'AttachmentRef': {
           const ref = parseIdRef(value);
           return found(ref?.by === 'id' ? byId(REF_MODELS.AttachmentRef, ref.id) : undefined);
+        }
+        // By id only, among the user's own favorites (PLAN-021 S6).
+        case 'FavoriteRef': {
+          const ref = parseIdRef(value);
+          return found(ref?.by === 'id' ? byId(REF_MODELS.FavoriteRef, ref.id) : undefined);
         }
         // Invites are never in the replica: the server resolves them (PLAN-001 S5).
         case 'InviteRef':

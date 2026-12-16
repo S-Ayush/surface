@@ -52,6 +52,7 @@ export const REF_TYPES = [
   'FileRef',
   'CommentRef',
   'AttachmentRef',
+  'FavoriteRef',
 ] as const;
 
 export type RefType = (typeof REF_TYPES)[number];
@@ -76,6 +77,7 @@ export const AVAILABLE_REF_TYPES: ReadonlySet<RefType> = new Set([
   'FileRef',
   'CommentRef',
   'AttachmentRef',
+  'FavoriteRef',
 ]);
 
 /** First milestone where an unavailable reference type can be resolved. */
@@ -96,6 +98,7 @@ export const REF_AVAILABLE_FROM: Readonly<Record<RefType, string>> = {
   FileRef: 'M0',
   CommentRef: 'M1',
   AttachmentRef: 'M1',
+  FavoriteRef: 'M2',
 };
 
 /**
@@ -356,6 +359,17 @@ export const AttachmentRef = refString(
   'Attachment id, from issue.get',
   parseIdRef,
   'Use an attachment id from issue.get',
+);
+
+/**
+ * A favorite, by id only (SPEC-021 §6, PLAN-021 S6): resolved to one of the caller's own
+ * favorites; anything else is NOT_FOUND.
+ */
+export const FavoriteRef = refString(
+  'FavoriteRef',
+  'Favorite id, from favorite.list',
+  parseIdRef,
+  'Use a favorite id from favorite.list',
 );
 
 export const CycleRef = z

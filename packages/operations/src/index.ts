@@ -13,3 +13,4 @@ export * from './skipped.js';
 export * from './suggest.js';
 export * from './ui.js';
 export * from './ops/index.js';
+export * from './ops/favorite.js';

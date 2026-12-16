@@ -168,6 +168,11 @@ describe('the permission of every public operation that is not session-only (SPE
     // SPEC-021 §5.2: a key writes only the user's own display rows; PLAN-021 S5.
     'viewPreference.reset': 'write',
     'viewPreference.set': 'write',
+    // SPEC-021 §6 (PLAN-021 S6): the user's own favorites.
+    'favorite.add': 'write',
+    'favorite.list': 'read',
+    'favorite.remove': 'write',
+    'favorite.reorder': 'write',
   };
 
   const actual = (op: AnyOperation): string => {
