@@ -20,6 +20,9 @@ export interface RejectionReportDeps {
 
 /** Shows one toast for `rejection`, or none when a comment's draft took its text back. */
 export function reportRejection(rejection: Rejection, deps: RejectionReportDeps): void {
+  // Recent history is recorded in the background: by operation name, so one sent again after a
+  // reload is silent too (SPEC-023 AC-11).
+  if (rejection.op === 'recent.record' || rejection.op === 'recent.remove') return;
   if (deps.queuedComment(rejection)) return;
   // SPEC-015 E1 (PLAN-015 S4): a description save refused because the issue was deleted or
   // archived meanwhile offers **Copy text**.

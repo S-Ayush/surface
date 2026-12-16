@@ -14,6 +14,7 @@ import listStyles from '../issues/IssueList.module.css';
 import { ListSkeleton } from '../issues/ListParts.js';
 import type { ListGroup } from '../issues/list-model.js';
 import { useMemberRows } from './use-member-rows.js';
+import { useRecordOpened } from '../recents/use-record-opened.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import styles from './directory.module.css';
 import { directoryMembers, type DirectoryMember } from './model.js';
@@ -71,6 +72,7 @@ function Profile({ member, tab }: { member: DirectoryMember; tab: ProfileTab }) 
   const assigned = useMemberRows(member.id, 'assigned', me);
   const created = useMemberRows(member.id, 'created', me);
   const rows = tab === 'assigned' ? assigned : created;
+  useRecordOpened('user', member.id);
   const target = useMemo(() => ({ user: member.id }), [member.id]);
   return (
     <>

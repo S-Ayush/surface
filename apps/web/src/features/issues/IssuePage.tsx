@@ -36,6 +36,7 @@ import type { ContentPeek } from '@surface/sync-client';
 import { SyncStoreProvider, usePrefetchContent } from '@surface/sync-react';
 import { Issue, User } from '@surface/domain/model';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
+import { useRecordOpened } from '../recents/use-record-opened.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { askDelete } from './delete-flow.js';
@@ -433,6 +434,8 @@ function IssueBody({
     }, [app]),
   );
 
+  // Archived and deleted issues are not recorded (SPEC-023 E40, PLAN-023 S20).
+  useRecordOpened('issue', view.lifecycle === 'live' ? view.id : null);
   const creatorHandle = useObserved(
     useCallback(() => {
       const pool = app.readyStore?.pool;
