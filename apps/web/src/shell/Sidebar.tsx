@@ -9,6 +9,7 @@ import {
   CircleDot,
   FilePen,
   House,
+  Layers,
   Plus,
   Search,
   Settings,
@@ -95,6 +96,12 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
             Drafts
           </Link>
         </li>
+        <li>
+          <Link to="/views" className={styles.item}>
+            <Layers aria-hidden="true" />
+            Views
+          </Link>
+        </li>
       </ul>
       <FavoritesSection />
       <div className={styles.sectionRow}>
@@ -131,6 +138,17 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                 <ul id={pagesId} className={styles.pages}>
                   <li>
                     <TeamIssuesLink teamKey={team.key} name={team.name} />
+                  </li>
+                  <li>
+                    <Link
+                      to="/team/$key/views"
+                      params={{ key: team.key }}
+                      className={styles.item}
+                      aria-label={`${team.name} views`}
+                    >
+                      <Layers aria-hidden="true" />
+                      Views
+                    </Link>
                   </li>
                   <li>
                     <Link

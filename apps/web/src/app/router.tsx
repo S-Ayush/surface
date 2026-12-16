@@ -4,6 +4,7 @@
 // again whenever the session changes (followAuth, started by App.tsx).
 import { teamTabPath } from '../features/views/team-tab-paths.js';
 import { ViewPage } from '../features/views/ViewPage.js';
+import { ViewsPage } from '../features/views/ViewsPage.js';
 import {
   Outlet,
   createRootRouteWithContext,
@@ -284,6 +285,22 @@ const viewRoute = createRoute({
   },
 });
 
+const viewsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'views',
+  component: function Views() {
+    return <ViewsPage />;
+  },
+});
+
+const teamViewsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/views',
+  component: function TeamViews() {
+    return <ViewsPage teamKey={useRouteParams().key ?? ''} />;
+  },
+});
+
 // The team archive page (SPEC-015 §3.3, §7; PLAN-015 S4): two tabs, each its own address. There is
 // no `/trash` page.
 const teamArchiveRoute = createRoute({
@@ -382,6 +399,8 @@ const routeTree = rootRoute.addChildren([
     teamActiveRoute,
     teamBacklogRoute,
     viewRoute,
+    viewsRoute,
+    teamViewsRoute,
     teamArchiveRoute,
     teamRecentlyDeletedRoute,
     issueRoute,
