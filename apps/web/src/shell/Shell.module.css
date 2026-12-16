@@ -196,6 +196,11 @@
   list-style: none;
 }
 
+/* `display: flex` above would otherwise win over the attribute. */
+.nav[hidden] {
+  display: none;
+}
+
 .pages {
   padding-left: var(--space-24);
 }

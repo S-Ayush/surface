@@ -5,9 +5,10 @@ import { favoriteRemove } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { CircleDot, Layers, Tag, UserRound, Users, X } from 'lucide-react';
+import { ChevronRight, CircleDot, Layers, Tag, UserRound, Users, X } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useShell } from '../../shell/ShellContext.js';
 import styles from '../../shell/Shell.module.css';
 
 export function FavoritesSection() {
@@ -27,6 +28,8 @@ export function FavoritesSection() {
 
 function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
   const store = useSyncStore();
+  const shell = useShell();
+  const open = useObserved(useCallback(() => shell.favoritesExpanded, [shell]));
   const remove = (id: string) => {
     const failed = () => {
       toast({ tone: 'danger', message: 'The favorite could not be removed. Try again.' });
@@ -43,8 +46,25 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
         <h2 className={styles.section} id="sidebar-favorites">
           Favorites
         </h2>
+        <button
+          type="button"
+          className={styles.disclosure}
+          aria-expanded={open}
+          aria-controls="sidebar-favorites-list"
+          aria-label="Favorites list"
+          onClick={() => {
+            shell.toggleFavorites();
+          }}
+        >
+          <ChevronRight aria-hidden="true" />
+        </button>
       </div>
-      <ul className={styles.nav} aria-labelledby="sidebar-favorites">
+      <ul
+        id="sidebar-favorites-list"
+        className={styles.nav}
+        aria-labelledby="sidebar-favorites"
+        hidden={!open}
+      >
         {items.map((item) => (
           <li key={item.id} className={styles.team}>
             <Link to={item.href} activeOptions={{ exact: true }} className={styles.item}>

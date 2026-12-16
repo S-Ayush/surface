@@ -7,6 +7,9 @@ import { RESIZE_STEP, SIDEBAR_DEFAULT, clampSidebar, type LayoutMode } from './l
 
 export const SHELL_STORAGE_KEY = 'surface.shell';
 
+/** Not a team id, so it never collides with one in the stored set. */
+const FAVORITES_COLLAPSED = 'section:favorites-collapsed';
+
 const STORED = z.object({
   width: z.number().optional(),
   collapsed: z.boolean().optional(),
@@ -102,6 +105,18 @@ export class ShellStore {
     if (this.expanded.has(teamId)) this.expanded.delete(teamId);
     else this.expanded.add(teamId);
     this.#save();
+  }
+
+  /**
+   * The Favorites section collapses like a team section (SPEC-021 §3.7 item 3). It starts open, so
+   * what is stored with the expanded teams is that it was closed.
+   */
+  get favoritesExpanded(): boolean {
+    return !this.expanded.has(FAVORITES_COLLAPSED);
+  }
+
+  toggleFavorites(): void {
+    this.toggleTeam(FAVORITES_COLLAPSED);
   }
 
   /**
