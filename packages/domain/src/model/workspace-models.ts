@@ -17,6 +17,7 @@ import { Comment, Reaction } from './comment-models.js';
 import { Attachment } from './attachment-models.js';
 import { CustomView, ViewDefault } from './view-models.js';
 import { ViewPreference } from './view-preference.js';
+import { Favorite } from './favorite.js';
 
 const audit = { createdAt: timestamp(), updatedAt: timestamp() };
 
@@ -184,4 +185,5 @@ export const PRODUCTION_MODELS = [
   CustomView,
   ViewDefault,
   ViewPreference,
+  Favorite,
 ] as const;

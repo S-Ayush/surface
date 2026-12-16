@@ -14,3 +14,4 @@ export * from './attachments.js';
 export * from './views.js';
 export * from './api-keys.js';
 export * from './view-preferences.js';
+export * from './favorites.js';

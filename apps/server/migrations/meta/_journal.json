@@ -148,6 +148,13 @@
       "when": 1797410699982,
       "tag": "0020_view_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797411052780,
+      "tag": "0021_favorites",
+      "breakpoints": true
     }
   ]
 }
