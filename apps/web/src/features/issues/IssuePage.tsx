@@ -35,6 +35,7 @@ import { parseIssueRef, type DocNodeJSON } from '@surface/domain';
 import type { ContentPeek } from '@surface/sync-client';
 import { SyncStoreProvider, usePrefetchContent } from '@surface/sync-react';
 import { Issue, User } from '@surface/domain/model';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { askDelete } from './delete-flow.js';
@@ -705,6 +706,9 @@ function IssueBody({
                   }}
                 />
               </span>
+            )}
+            {view.lifecycle === 'live' && view.number !== null && (
+              <FavoriteButton target={{ issue: view.id }} />
             )}
             <IconButton
               round
