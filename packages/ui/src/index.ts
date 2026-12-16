@@ -193,3 +193,25 @@ export {
   wrapLines,
 } from './board-card-height.js';
 export type { CardHeightInput, ChipSpec } from './board-card-height.js';
+
+// Board grid and columns (PLAN-020 S16)
+export { VirtualGrid } from './components/VirtualGrid/VirtualGrid.js';
+export type {
+  VirtualCardProps,
+  VirtualGridHandle,
+  VirtualGridProps,
+} from './components/VirtualGrid/VirtualGrid.js';
+export type { CardPosition, GridLaneInput } from './components/VirtualGrid/grid-window.js';
+export {
+  BoardColumnHeader,
+  BoardEmptyColumn,
+  DropIndicator,
+  HiddenColumns,
+  SwimlaneHeader,
+} from './components/BoardColumn/BoardColumn.js';
+export type {
+  BoardColumnHeaderProps,
+  HiddenColumn,
+  HiddenColumnsProps,
+  SwimlaneHeaderProps,
+} from './components/BoardColumn/BoardColumn.js';

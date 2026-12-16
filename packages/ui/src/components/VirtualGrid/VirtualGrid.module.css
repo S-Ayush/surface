@@ -1,0 +1,41 @@
+.scroller {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.headers {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  gap: var(--space-8);
+  height: var(--lane-header-height);
+  background: var(--bg-app);
+}
+
+.header {
+  flex: none;
+  width: var(--board-column-width);
+}
+
+.body {
+  position: relative;
+}
+
+.lane {
+  position: absolute;
+  inset-inline: 0;
+  height: var(--lane-header-height);
+}
+
+.part {
+  position: absolute;
+  width: var(--board-column-width);
+}
+
+.card {
+  position: absolute;
+  inset-inline: 0;
+}
