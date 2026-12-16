@@ -10,6 +10,8 @@
 // Either way, a successful change deletes the user's unused magic links (SPEC-001 E16), after the
 // password row's `FOR UPDATE` and the password check. That lock is what makes a magic link in use
 // (which holds the row `FOR SHARE`) and this change wait for each other, so no user lock is needed.
+// It deletes the user's unused reset links too (E17); a reset takes the password row before its
+// link row, so the two can't deadlock.
 import { userChangePassword } from '@surface/operations';
 import { eq } from 'drizzle-orm';
 import { lockUserRow, revokeUserApiKeys, runOnTx } from '../../auth/api-keys.js';
@@ -18,7 +20,7 @@ import { apiKeyRevokedLines, audit } from '../../auth/audit.js';
 import { hashPassword, verifyPassword } from '../../auth/password.js';
 import { userCredentials } from '../../db/schema/index.js';
 import { handler } from '../../executor/context.js';
-import { cancelMagicLinks } from '../../mail/link-tokens.js';
+import { cancelMagicLinks, cancelResetLinks } from '../../mail/link-tokens.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { actorUserId } from './self.js';
 
@@ -102,6 +104,8 @@ export default handler(userChangePassword, async (ctx, input) => {
   // has finished and its session is ended by the statement before this one, or it is still waiting
   // and finds its link gone. No user lock is taken for this when keys are left alone.
   await cancelMagicLinks(runOnTx(ctx.tx), userId);
+  // SPEC-001 E17: and unused reset links, an Admin's included.
+  await cancelResetLinks(runOnTx(ctx.tx), userId);
   // SPEC-001 §10: ids only, never a password.
   ctx.audit('auth.password_changed', { userId }, 'password changed');
   if (revokeKeys) {

@@ -131,6 +131,10 @@ class Tables {
       this.steps.push('cancel magic links');
       return Promise.resolve([]);
     }
+    if (flat === 'DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL') {
+      this.steps.push('cancel reset links');
+      return Promise.resolve([]);
+    }
     if (flat.startsWith('UPDATE api_keys SET revoked_at = $1, revoked_by_id = $2 WHERE id IN')) {
       const [at, revokedById, userId] = params as [Date, string | null, string];
       this.steps.push(`revoke keys of ${userId}`);
@@ -217,6 +221,7 @@ class Tables {
     lockUser: (_db, userId) => lockUserRow(this.run, userId),
     // The real locks and cancel of E16 are pinned in account-magic-link-race.test.ts.
     lockCredentials: () => Promise.resolve(),
+    lockPasswordRow: () => Promise.resolve(),
     cancelMagicLinks: (_db, userId) => cancelMagicLinks(this.run, userId),
     useLink: (_db, kind, token) => {
       this.steps.push('use link');
@@ -969,6 +974,7 @@ describe('user.changePassword and revokeApiKeys (SPEC-060 §4.5, §4.6 rule 1, Q
       'close sessions',
       // SPEC-001 E16: after the password row's lock and the check, before the keys.
       'cancel magic links',
+      'cancel reset links',
       `revoke keys of ${ADA}`,
     ]);
     // Revoked by the owner (§4.1). Ben's key is not touched.
@@ -1018,10 +1024,12 @@ describe('user.changePassword and revokeApiKeys (SPEC-060 §4.5, §4.6 rule 1, Q
       'write password',
       'close sessions',
       'cancel magic links',
+      'cancel reset links',
     ]);
-    // The cancel is the only statement it sends through the raw SQL path: no user lock, no keys.
+    // The two link cancels are all it sends through the raw SQL path: no user lock, no keys.
     expect(tables.statements.map((s) => s.text.replace(/\s+/g, ' ').trim())).toEqual([
       'DELETE FROM magic_link_tokens WHERE user_id = $1 AND used_at IS NULL',
+      'DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL',
     ]);
     expect(tables.keys[0]?.revokedAt).toBeNull();
     expect(audits.map((a) => a.event)).toEqual(['auth.password_changed']);

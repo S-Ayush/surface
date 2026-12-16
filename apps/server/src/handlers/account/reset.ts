@@ -8,6 +8,8 @@
  *  2. `lockUser`: the user's row, `FOR NO KEY UPDATE`. Everything that can add a key for this
  *     user (`apiKey.create`, S3b), replace the link (`issueLink`) or change the password takes
  *     this lock too, so it waits here or we wait for it.
+ *     Then `lockPasswordRow`, a new statement: a password change holds that row while it deletes
+ *     the user's reset links, so it must come before the link row (SPEC-001 E17).
  *  3. `useLink`: **checks the link again** (`UPDATE … WHERE used_at IS NULL AND expires_at > now`)
  *     and uses it. A link used, replaced or expired while we waited fails here.
  *  4. The password, every session, the user's unused magic links (SPEC-001 E16), then every API
@@ -23,7 +25,13 @@
  */
 import type { RevokedApiKey } from '../../auth/api-keys.js';
 import type { SessionSelection } from '../../auth/store.js';
-import type { linkUser, LinkDb, setPasswordHash, useLink } from '../../mail/link-tokens.js';
+import type {
+  linkUser,
+  LinkDb,
+  lockPasswordRow,
+  setPasswordHash,
+  useLink,
+} from '../../mail/link-tokens.js';
 
 /** What a reset reads and writes. `AccountStore` extends it, and tests pass a fake. */
 export interface ResetStore {
@@ -34,6 +42,7 @@ export interface ResetStore {
   linkUser: typeof linkUser;
   /** Locks the user's row `FOR NO KEY UPDATE`; false when it is gone (SPEC-060 §4.6 rule 1). */
   lockUser(db: LinkDb, userId: string): Promise<boolean>;
+  lockPasswordRow: typeof lockPasswordRow;
   useLink: typeof useLink;
   /** Deletes the user's unused magic links (SPEC-001 E16). Call it only while holding the lock. */
   cancelMagicLinks(db: LinkDb, userId: string): Promise<void>;
@@ -71,6 +80,8 @@ export async function resetPassword(
   const linkOwner = await store.linkUser(db, 'passwordReset', token, at);
   if (linkOwner === undefined) return undefined; // unknown, used, expired: nothing locked
   if (!(await store.lockUser(db, linkOwner))) return undefined;
+  // Before the link row: a password change takes these two in this order (SPEC-001 E17).
+  await store.lockPasswordRow(db, linkOwner);
   const userId = await store.useLink(db, 'passwordReset', token, at);
   if (userId === undefined) return undefined; // used, replaced or expired while we waited
   // A link has one user. If it ever named another than the one we locked, the writes below would

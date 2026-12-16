@@ -117,14 +117,17 @@ function fakeCtx(options: FakeOptions = {}) {
     return builder;
   };
   const tx = {
-    // `cancelMagicLinks` (SPEC-001 E16): the one raw statement a change sends when keys are left alone.
+    // The two link cancels (SPEC-001 E16, E17): the only raw statements a change sends when keys
+    // are left alone.
     execute: (statement: SQL) => {
       const { sql: text, params } = DIALECT.sqlToQuery(statement);
-      expect(text.replace(/\s+/g, ' ').trim()).toBe(
-        'DELETE FROM magic_link_tokens WHERE user_id = $1 AND used_at IS NULL',
-      );
+      const found =
+        /^DELETE FROM (magic_link|password_reset)_tokens WHERE user_id = \$1 AND used_at IS NULL$/.exec(
+          text.replace(/\s+/g, ' ').trim(),
+        );
+      expect(found).not.toBeNull();
       expect(params).toEqual([ADA]);
-      steps.push('cancel magic links');
+      steps.push(found?.[1] === 'magic_link' ? 'cancel magic links' : 'cancel reset links');
       return Promise.resolve({ rows: [] });
     },
     select: () => ({
@@ -365,6 +368,7 @@ describe('user.changePassword (SPEC-001 §3.5, E10)', () => {
       'write password',
       'close sessions',
       'cancel magic links',
+      'cancel reset links',
     ]);
   });
 

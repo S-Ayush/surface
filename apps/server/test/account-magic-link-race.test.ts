@@ -30,7 +30,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect, type PgTable } from 'drizzle-orm/pg-core';
 import { getTableName } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { AttemptStore } from '../src/auth/attempts.js';
 import { csrfToken } from '../src/auth/csrf.js';
@@ -345,6 +345,10 @@ class FakePg {
       await tx.lock(`credentials:${String(params[0])}`, 'share');
       return tx.view().credentials.has(String(params[0])) ? [{ locked: 1 }] : [];
     }
+    if (flat === 'SELECT 1 AS locked FROM user_credentials WHERE user_id = $1 FOR NO KEY UPDATE') {
+      await tx.lock(`credentials:${String(params[0])}`, 'nokey');
+      return tx.view().credentials.has(String(params[0])) ? [{ locked: 1 }] : [];
+    }
     if (flat.startsWith('INSERT INTO user_credentials')) {
       const [userId, hash] = params as [string, string];
       await tx.lock(`credentials:${userId}`, 'nokey');
@@ -403,6 +407,18 @@ class FakePg {
           .map((l) => l.id),
       );
       tx.write((s) => void (s.magic = s.magic.filter((l) => !seen.has(l.id))));
+      return [];
+    }
+    // cancelResetLinks
+    if (flat === 'DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL') {
+      const userId = String(params[0]);
+      const seen = new Set(
+        tx
+          .view()
+          .reset.filter((l) => l.userId === userId && l.usedAt === null)
+          .map((l) => l.id),
+      );
+      tx.write((s) => void (s.reset = s.reset.filter((l) => !seen.has(l.id))));
       return [];
     }
     // issueLink
@@ -522,6 +538,10 @@ function nameOf(flat: string): string {
     return 'lock user (FOR NO KEY UPDATE)';
   if (flat.includes('FROM user_credentials WHERE user_id = $1 FOR SHARE'))
     return 'lock credentials (FOR SHARE)';
+  if (flat.includes('FROM user_credentials WHERE user_id = $1 FOR NO KEY UPDATE'))
+    return 'lock credentials (FOR NO KEY UPDATE)';
+  if (flat.startsWith('DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL'))
+    return 'cancel reset links';
   if (flat.startsWith('SELECT t.user_id FROM')) return 'read link user';
   if (flat.startsWith('UPDATE magic_link_tokens')) return 'use link';
   if (flat.startsWith('UPDATE password_reset_tokens')) return 'use link';
@@ -759,6 +779,11 @@ async function runChange(
 async function withOldPassword(t: Race) {
   t.pg.committed.credentials.set(ADA, await hashPassword(OLD_PASSWORD));
 }
+
+let otherHash = '';
+beforeAll(async () => {
+  otherHash = await hashPassword(NEW_PASSWORD);
+});
 
 const CHANGE_VARIANTS: [string, boolean | undefined][] = [
   ['revokeApiKeys true', true],
@@ -1039,6 +1064,7 @@ describe('a password change cancels the user’s unused magic links, after its c
       'set password',
       'delete sessions',
       'cancel magic links',
+      'cancel reset links',
       'revoke keys',
       'COMMIT',
     ]);
@@ -1048,6 +1074,7 @@ describe('a password change cancels the user’s unused magic links, after its c
       'set password',
       'delete sessions',
       'cancel magic links',
+      'cancel reset links',
       'COMMIT',
     ]);
     expect(leftOut).toEqual(without);
@@ -1240,6 +1267,118 @@ describe.each(CHANGE_VARIANTS.filter(([, revokeApiKeys]) => revokeApiKeys !== tr
       const used = await t.useLink(t.tokenOfEmail(t.queued[0]));
       expect(used.statusCode).toBe(200);
       expect(cookieNames(used)).toContain(SESSION_COOKIE);
+    });
+  },
+);
+
+describe('a password change cancels the user’s unused reset links (E17)', () => {
+  it.each(CHANGE_VARIANTS)(
+    'with %s: cancels Ada’s, not Ben’s or a used row, and the old link no longer resets',
+    async (_label, revokeApiKeys) => {
+      const t = await raceApp();
+      await withOldPassword(t);
+      t.pg.addLink('reset', RESET_TOKEN);
+      const ben = t.pg.addLink('reset', 'reset-token-ben', BEN);
+      const used = t.pg.addLink('reset', 'an-already-used-reset', ADA, { usedAt: new Date(0) });
+      const own = await browserOf(t, ADA);
+      expect((await runChange(t.pg, { revokeApiKeys, sessionId: own.id })).ok).toBe(true);
+      expect(t.pg.committed.reset.map((l) => l.id).sort()).toEqual([ben.id, used.id].sort());
+      const changed = t.pg.committed.credentials.get(ADA);
+      expect((await t.reset(RESET_TOKEN)).statusCode).not.toBe(200);
+      expect(t.pg.committed.credentials.get(ADA)).toBe(changed);
+      expect(t.pg.sessionIds(ADA)).toEqual([own.id]);
+    },
+  );
+
+  it.each(CHANGE_VARIANTS)(
+    'with %s: a wrong current password cancels nothing',
+    async (_label, revokeApiKeys) => {
+      const t = await raceApp();
+      await withOldPassword(t);
+      t.pg.addLink('reset', RESET_TOKEN);
+      const own = await browserOf(t, ADA);
+      const done = await runChange(t.pg, {
+        revokeApiKeys,
+        sessionId: own.id,
+        currentPassword: 'not it at all',
+      });
+      expect(done.ok).toBe(false);
+      expect(t.pg.committed.reset).toHaveLength(1);
+    },
+  );
+
+  it('cancels nothing when the change fails to commit its cancel', async () => {
+    const t = await raceApp();
+    await withOldPassword(t);
+    t.pg.addLink('reset', RESET_TOKEN);
+    const own = await browserOf(t, ADA);
+    t.pg.failOn = /^DELETE FROM password_reset_tokens/;
+    expect((await runChange(t.pg, { sessionId: own.id })).ok).toBe(false);
+    expect(t.pg.committed.reset).toHaveLength(1);
+  });
+
+  it('a new reset link issued after the change works', async () => {
+    const t = await raceApp();
+    await withOldPassword(t);
+    const own = await browserOf(t, ADA);
+    expect((await runChange(t.pg, { sessionId: own.id })).ok).toBe(true);
+    t.pg.addLink('reset', 'a-reset-link-made-later');
+    expect((await t.reset('a-reset-link-made-later')).statusCode).toBe(200);
+  });
+});
+
+describe.each(CHANGE_VARIANTS)(
+  'a password reset against a password change with %s, in both orders (E17)',
+  (_label, revokeApiKeys) => {
+    it('locks the user, then the password row, and only then uses its link', async () => {
+      const t = await raceApp();
+      t.pg.addLink('reset', RESET_TOKEN);
+      expect((await t.reset(RESET_TOKEN)).statusCode).toBe(200);
+      expect(t.pg.steps('reset').slice(0, 5)).toEqual([
+        'read link user',
+        'lock user (FOR NO KEY UPDATE)',
+        'lock credentials (FOR NO KEY UPDATE)',
+        'use link',
+        'set password',
+      ]);
+    });
+
+    it('change first: the reset waits without having touched its link, then finds it cancelled', async () => {
+      const t = await raceApp();
+      await withOldPassword(t);
+      t.pg.addLink('reset', RESET_TOKEN);
+      const own = await browserOf(t, ADA);
+      const commit = t.pg.hold(/^COMMIT$/, 'change');
+      const changing = runChange(t.pg, { revokeApiKeys, sessionId: own.id });
+      await t.pg.arrived(commit, 'the change reaches its commit');
+      const resetting = t.reset(RESET_TOKEN);
+      await t.pg.until(() => t.pg.isWaiting('reset'), 'the reset waits for a lock');
+      expect(t.pg.steps('reset')).not.toContain('use link');
+      commit.open();
+      expect((await changing).ok).toBe(true);
+      expect((await resetting).statusCode).not.toBe(200);
+      expect(t.pg.steps('reset')).not.toContain('set password');
+      expect(t.pg.sessionIds(ADA)).toEqual([own.id]);
+    });
+
+    it('reset first: the change waits, then refuses the old password', async () => {
+      const t = await raceApp();
+      await withOldPassword(t);
+      t.pg.addLink('reset', RESET_TOKEN);
+      const own = await browserOf(t, ADA);
+      const commit = t.pg.hold(/^COMMIT$/, 'reset');
+      const resetting = t.reset(RESET_TOKEN);
+      await t.pg.arrived(commit, 'the reset reaches its commit');
+      const changing = runChange(t.pg, { revokeApiKeys, sessionId: own.id });
+      await t.pg.until(() => t.pg.isWaiting('change'), 'the change waits for a lock');
+      // The reset's hash in the model is not an argon2 string, so make it one: of another password.
+      t.pg.txs
+        .find((x) => x.label === 'reset')
+        ?.write((s) => void s.credentials.set(ADA, otherHash));
+      commit.open();
+      expect((await resetting).statusCode).toBe(200);
+      expect((await changing).ok).toBe(false);
+      expect(t.pg.committed.credentials.get(ADA)).toBe(otherHash);
     });
   },
 );

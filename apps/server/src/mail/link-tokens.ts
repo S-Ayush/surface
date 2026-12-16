@@ -9,8 +9,9 @@
  * - Using a link is one `UPDATE … WHERE used_at IS NULL`: two uses at once, one wins.
  * - A password reset or change cancels the user's unused magic links (`cancelMagicLinks`), and
  *   using a magic link locks the user's row and then the password row first, so a link can't make
- *   a session that the reset or change misses (SPEC-001 §3.2, E16). Password reset links are not
- *   cancelled by a change: they only end by use, by a newer link or by expiry, as before.
+ *   a session that the reset or change misses (SPEC-001 §3.2, E16).
+ * - A password change also cancels the user's unused reset links (`cancelResetLinks`), so a reset
+ *   locks the password row before it touches its link (SPEC-001 E17).
  *
  * Server-only tables, so plain SQL on the caller's transaction; the repo layer is for synced
  * tables only (CLAUDE.md rule 2).
@@ -170,6 +171,28 @@ export async function lockCredentials(db: LinkDb, userId: string): Promise<void>
  */
 export async function cancelMagicLinks(run: RunSql, userId: string): Promise<void> {
   await run(sql`DELETE FROM magic_link_tokens WHERE user_id = ${userId} AND used_at IS NULL`);
+}
+
+/**
+ * Locks the user's password row for a reset, **before the reset touches its link row** (SPEC-001
+ * E17). A password change holds this row and then deletes the user's reset links, so a reset that
+ * used its link first and took this row second would deadlock with it. `FOR NO KEY UPDATE` is what
+ * `setPasswordHash`'s upsert takes anyway, only earlier. Call it after `lockUser`, as a statement
+ * of its own. Not an error when the user has no password row.
+ */
+export async function lockPasswordRow(db: LinkDb, userId: string): Promise<void> {
+  await db.query('SELECT 1 AS locked FROM user_credentials WHERE user_id = $1 FOR NO KEY UPDATE', [
+    userId,
+  ]);
+}
+
+/**
+ * Deletes the user's unused password reset links, an Admin's included: a successful password
+ * change cancels them (SPEC-001 E17). Call it only after the change's lock on the password row and
+ * its password check, in the same transaction. Other users' links and used rows are untouched.
+ */
+export async function cancelResetLinks(run: RunSql, userId: string): Promise<void> {
+  await run(sql`DELETE FROM password_reset_tokens WHERE user_id = ${userId} AND used_at IS NULL`);
 }
 
 /** The active user with this (normalised) email. */

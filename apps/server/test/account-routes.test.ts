@@ -103,6 +103,7 @@ class FakeAccounts {
       ),
     lockUser: () => Promise.resolve(true),
     lockCredentials: () => Promise.resolve(),
+    lockPasswordRow: () => Promise.resolve(),
     cancelMagicLinks: () => Promise.resolve(),
     revokeApiKeys: () => Promise.resolve([]),
     setPasswordHash: (_db, userId, hash) => {
