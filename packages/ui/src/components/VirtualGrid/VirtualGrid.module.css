@@ -39,3 +39,11 @@
   position: absolute;
   inset-inline: 0;
 }
+
+.dropTarget {
+  position: absolute;
+  width: var(--board-column-width);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  pointer-events: none;
+}

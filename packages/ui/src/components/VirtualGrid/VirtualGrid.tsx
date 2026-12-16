@@ -16,6 +16,8 @@ import {
 import { cx } from '../../internal/cx.js';
 import styles from './VirtualGrid.module.css';
 import {
+  COLUMN_WIDTH,
+  GRID_GAP,
   LANE_HEADER_HEIGHT,
   buildGridLayout,
   gridWindow,
@@ -27,6 +29,8 @@ import {
 
 export interface VirtualGridHandle {
   scrollToCard(card: CardPosition): void;
+  /** The lane and column under a viewport point, or null outside the cards' area. */
+  cellAt(clientX: number, clientY: number): { lane: number; column: number } | null;
 }
 
 export interface VirtualCardProps extends CardPosition {
@@ -51,6 +55,8 @@ export type VirtualGridProps = {
   /** What an empty part shows ("No issues"). */
   renderEmpty?: () => ReactNode;
   pinned?: CardPosition | null;
+  /** The cell to mark as the target of a drag. */
+  dropTarget?: { readonly lane: number; readonly column: number } | null;
   /** After the last column: the hidden columns list. */
   trailing?: ReactNode;
   /** Names the region ("Active board"). */
@@ -70,6 +76,7 @@ export function VirtualGrid({
   partLabel,
   renderEmpty,
   pinned = null,
+  dropTarget = null,
   trailing,
   'aria-label': ariaLabel,
   className,
@@ -122,6 +129,30 @@ export function VirtualGrid({
         element.scrollTop = next.scrollTop;
         element.scrollLeft = next.scrollLeft;
       },
+      cellAt(clientX: number, clientY: number) {
+        const element = scroller.current;
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        if (
+          clientX < box.left ||
+          clientX > box.right ||
+          clientY < box.top ||
+          clientY > box.bottom
+        ) {
+          return null;
+        }
+        const x = clientX - box.left + element.scrollLeft;
+        // The column headers are above the body, inside the same scroller.
+        const y = Math.max(0, clientY - box.top + element.scrollTop - LANE_HEADER_HEIGHT);
+        const column = Math.floor(x / (COLUMN_WIDTH + GRID_GAP));
+        if (column < 0 || column >= layout.columns) return null;
+        const lane = layout.lanes.findIndex((candidate) => y < candidate.top + candidate.height);
+        if (lane < 0) {
+          // Below the last card of the board still drops into the last lane.
+          return layout.lanes.length === 0 ? null : { lane: layout.lanes.length - 1, column };
+        }
+        return { lane, column };
+      },
     }),
     [layout],
   );
@@ -161,6 +192,21 @@ export function VirtualGrid({
               {renderLaneHeader?.(index)}
             </div>
           ),
+        )}
+        {dropTarget !== null && layout.lanes[dropTarget.lane] !== undefined && (
+          <div
+            aria-hidden="true"
+            className={styles.dropTarget}
+            style={{
+              left: dropTarget.column * (COLUMN_WIDTH + GRID_GAP),
+              top: layout.lanes[dropTarget.lane]?.bodyTop ?? 0,
+              height: Math.max(
+                (layout.lanes[dropTarget.lane]?.height ?? 0) -
+                  (layout.lanes[dropTarget.lane]?.key === null ? 0 : LANE_HEADER_HEIGHT),
+                LANE_HEADER_HEIGHT,
+              ),
+            }}
+          />
         )}
         {parts.map((part) => {
           const offsets = layout.lanes[part.lane]?.offsets[part.column];

@@ -45,6 +45,7 @@ import {
   resolveBoardFocus,
   type FocusLane,
 } from './board-focus-model.js';
+import { useBoardDrag } from './useBoardDrag.js';
 import { useBoardRows, type BoardCardRow } from './useBoardRows.js';
 
 export interface BoardViewProps {
@@ -250,6 +251,15 @@ export function BoardView(props: BoardViewProps) {
     { when: () => board?.lanes.some((lane) => lane.key !== null) === true },
   );
 
+  const cellAt = (lane: number, column: number) => {
+    const columnKey = board?.columns[column]?.key;
+    const found = board?.lanes[lane];
+    return columnKey === undefined || found === undefined
+      ? null
+      : { columnKey, laneKey: found.key };
+  };
+  const drag = useBoardDrag({ scope, state: viewState, grid, cellAt });
+
   const addAvailable = useObserved(
     useCallback(() => commands.isAvailable('issue:create'), [commands]),
   );
@@ -342,7 +352,15 @@ export function BoardView(props: BoardViewProps) {
     const row = key === undefined ? undefined : rowByKey.get(key);
     if (key === undefined || row === undefined) return null;
     return (
-      <div key={key} role="presentation" data-card-key={key} data-shortcut-scope="issue">
+      <div
+        key={key}
+        role="presentation"
+        data-card-key={key}
+        data-shortcut-scope="issue"
+        onPointerDown={(event) => {
+          drag.start(event, row, cellAt(card.lane, card.column));
+        }}
+      >
         <BoardCard
           {...cardProps(row, viewState)}
           role="option"
@@ -353,7 +371,7 @@ export function BoardView(props: BoardViewProps) {
           tabIndex={card.tabIndex}
           style={card.style}
           onOpen={() => {
-            open(row);
+            if (!drag.swallowClick()) open(row);
           }}
         />
       </div>
@@ -389,6 +407,7 @@ export function BoardView(props: BoardViewProps) {
         columns={board.columns.length}
         lanes={gridLanes}
         pinned={focusedAt}
+        dropTarget={drag.over}
         renderColumnHeader={renderHeader}
         renderLaneHeader={(index) => {
           const lane = board.lanes[index];
