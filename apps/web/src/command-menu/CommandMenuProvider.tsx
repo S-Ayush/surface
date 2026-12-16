@@ -26,6 +26,7 @@ import type {
   TeamSummary,
 } from './model.js';
 import { appSource } from './sources/app.js';
+import { displaySource } from './sources/display.js';
 import { OPEN_TEAM, navigationSource, teamsPage } from './sources/navigation.js';
 import { OPERATION_COMMANDS, PROPERTY_COMMANDS } from '../features/commands.js';
 import { pickerRequests, type PickerRequest } from '../features/issues/pickers/picker-request.js';
@@ -121,6 +122,7 @@ function MenuHost({
       propertySource(registry, properties),
       navigationSource,
       appSource(commands),
+      displaySource,
     ],
     [registry, commands, implementations, properties],
   );

@@ -4,7 +4,8 @@ import type { BuiltInTab, ViewState } from '@surface/domain';
 import { Label } from '@surface/domain/model';
 import { useSyncStore } from '@surface/sync-react';
 import { DisplayOptions, ViewToolbar } from '@surface/ui';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { registerDisplay } from './active-display.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { displayControls, type LabelGroupChoice } from './display-options-model.js';
@@ -44,6 +45,11 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   const controls = displayControls(state, tab, groups, (next) => {
     sender.setViewState(target, next);
   });
+  const latest = useRef(controls);
+  useEffect(() => {
+    latest.current = controls;
+  });
+  useEffect(() => registerDisplay(() => latest.current), []);
   // Below 768 px a saved board shows as a list and stays saved (SPEC-020 E16).
   const layout = narrow ? 'list' : state.layout;
   const onLayoutChange = (next: ViewState['layout']) => {
