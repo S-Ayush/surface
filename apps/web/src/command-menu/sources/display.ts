@@ -32,8 +32,29 @@ const ROWS: readonly {
   },
 ];
 
-export const displaySource: CommandSource = () =>
-  ROWS.map((row): Command => {
+/** "Show or hide property…": one row per property, saying what choosing it does. */
+const propertyCommand: Command = {
+  id: 'display:property',
+  title: 'Show or hide property…',
+  section: 'settings',
+  keywords: ['columns', 'display properties'],
+  when: () => activeDisplay() !== null,
+  page: () => ({
+    title: 'Show or hide property…',
+    items: () =>
+      (activeDisplay()?.properties ?? []).map((property) => ({
+        id: property.id,
+        title: `${property.shown ? 'Hide' : 'Show'} ${property.label}`,
+        run: () => {
+          activeDisplay()?.onPropertyToggle(property.id, !property.shown);
+        },
+      })),
+  }),
+};
+
+export const displaySource: CommandSource = () => [
+  propertyCommand,
+  ...ROWS.map((row): Command => {
     const control = () => {
       const controls = activeDisplay();
       return controls === null ? undefined : row.read(controls);
@@ -57,4 +78,5 @@ export const displaySource: CommandSource = () =>
           })),
       }),
     };
-  });
+  }),
+];

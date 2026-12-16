@@ -33,7 +33,12 @@ describe('display commands', () => {
     unregister = registerDisplay(() =>
       displayControls(DEFAULT_VIEW_STATE, 'active', [], () => undefined),
     );
-    expect(offered()).toEqual(['Group by…', 'Sub-group by…', 'Order by…']);
+    expect(offered()).toEqual([
+      'Show or hide property…',
+      'Group by…',
+      'Sub-group by…',
+      'Order by…',
+    ]);
   });
 
   it('change the view state when a choice is run', () => {
