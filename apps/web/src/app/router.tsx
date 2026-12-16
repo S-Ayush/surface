@@ -21,6 +21,8 @@ import {
 import { reaction } from 'mobx';
 import { useCallback, useEffect } from 'react';
 import { DirectoryPage } from '../features/directory/DirectoryPage.js';
+import { ProfilePage } from '../features/directory/ProfilePage.js';
+import { profilePath } from '../features/directory/profile-path.js';
 import { IssuePage } from '../features/issues/IssuePage.js';
 import { ArchiveScreen } from '../features/archive/ArchiveScreen.js';
 import { IssueListPage } from '../features/issues/IssueListPage.js';
@@ -396,12 +398,35 @@ function settingsScreen(section: SettingsSection) {
 const accountRoute = createRoute({ getParentRoute: () => settingsRoute, path: 'account' });
 const teamsRoute = createRoute({ getParentRoute: () => settingsRoute, path: 'teams' });
 
-// The members directory (SPEC-023 §3.7, PLAN-023 S21). Enter opens a profile once S22 supplies it.
+const profileRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'profiles/$username',
+  component: function Profile() {
+    return <ProfilePage username={useRouteParams().username ?? ''} tab="assigned" />;
+  },
+});
+
+const profileCreatedRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'profiles/$username/created',
+  component: function ProfileCreated() {
+    return <ProfilePage username={useRouteParams().username ?? ''} tab="created" />;
+  },
+});
+
+// The members directory (SPEC-023 §3.7, PLAN-023 S21). A row opens the member's profile.
 const membersRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'members',
   component: function Members() {
-    return <DirectoryPage />;
+    const navigate = useNavigate();
+    return (
+      <DirectoryPage
+        onOpen={(member) => {
+          void navigate({ href: profilePath(member.displayName) });
+        }}
+      />
+    );
   },
 });
 
@@ -427,6 +452,8 @@ const routeTree = rootRoute.addChildren([
     issueRoute,
     issueSlugRoute,
     membersRoute,
+    profileRoute,
+    profileCreatedRoute,
     newIssueRoute,
     teamNewIssueRoute,
     settingsRoute.addChildren([

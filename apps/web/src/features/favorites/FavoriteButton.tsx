@@ -12,6 +12,7 @@ import { useApp, useObserved } from '../../app/context.js';
 export type FavoritePageTarget =
   | { readonly view: string }
   | { readonly label: string }
+  | { readonly user: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
 export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
@@ -19,6 +20,7 @@ export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
   const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
   const labelId = 'label' in target ? target.label : null;
+  const userId = 'user' in target ? target.user : null;
   const teamId = 'teamView' in target ? target.teamView.team : null;
   const tab = 'teamView' in target ? target.teamView.tab : null;
   const id = useObserved(
@@ -33,12 +35,14 @@ export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
               ? favorite.target === 'view' && favorite.viewId === viewId
               : labelId !== null
                 ? favorite.target === 'label' && favorite.labelId === labelId
-                : favorite.target === 'teamView' &&
-                  favorite.teamId === teamId &&
-                  favorite.tab === tab),
+                : userId !== null
+                  ? favorite.target === 'user' && favorite.targetUserId === userId
+                  : favorite.target === 'teamView' &&
+                    favorite.teamId === teamId &&
+                    favorite.tab === tab),
         );
       return row?.id ?? null;
-    }, [app, viewId, labelId, teamId, tab]),
+    }, [app, viewId, labelId, userId, teamId, tab]),
   );
   const toggle = () => {
     const failed = () => {

@@ -1,13 +1,14 @@
 // The sidebar's Favorites (SPEC-021 §3.7; PLAN-021 S19), in the user's order, read from the
 // replica. Hidden with none. A favorite whose target isn't in the replica is not drawn.
 import { issuePath, issueIdentifier } from '@surface/domain';
-import { CustomView, Favorite, Issue, Label, Team } from '@surface/domain/model';
+import { CustomView, Favorite, Issue, Label, Team, User } from '@surface/domain/model';
+import { profilePath } from '../directory/profile-path.js';
 import { labelPath } from '../labels/label-page-model.js';
 import { favoriteRemove } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { CircleDot, Layers, Tag, Users, X } from 'lucide-react';
+import { CircleDot, Layers, Tag, UserRound, Users, X } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { teamTabPath, viewPath } from '../views/team-tab-paths.js';
@@ -17,7 +18,7 @@ interface Item {
   readonly id: string;
   readonly name: string;
   readonly href: string;
-  readonly kind: 'issue' | 'view' | 'team' | 'label';
+  readonly kind: 'issue' | 'view' | 'team' | 'label' | 'user';
   readonly icon: string | null;
   readonly color: string | null;
 }
@@ -79,6 +80,16 @@ export function FavoritesSection() {
               href: labelPath(label.id, owner.key),
             });
           }
+        } else if (row.target === 'user' && row.targetUserId !== null) {
+          const user = pool.get(User, row.targetUserId);
+          if (user !== undefined) {
+            items.push({
+              ...plain,
+              kind: 'user',
+              name: user.name,
+              href: profilePath(user.displayName),
+            });
+          }
         } else if (row.target === 'issue' && row.issueId !== null) {
           const issue = pool.get(Issue, row.issueId);
           if (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null)
@@ -129,6 +140,8 @@ function FavoriteList({ items }: { items: readonly Item[] }) {
                 <CircleDot aria-hidden="true" />
               ) : item.kind === 'label' ? (
                 <Tag aria-hidden="true" />
+              ) : item.kind === 'user' ? (
+                <UserRound aria-hidden="true" />
               ) : item.kind === 'team' ? (
                 <Users aria-hidden="true" />
               ) : item.icon === null ? (
