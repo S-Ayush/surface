@@ -428,3 +428,19 @@ export const projectRestore = defineOperation({
     if (id !== undefined) store.patch('Project', id, { deletedAt: null, deletedById: null });
   },
 });
+
+export const projectExpire = defineOperation({
+  name: 'project.expire',
+  kind: 'mutation',
+  domain: 'project',
+  summary: 'Purge or archive a project that is due (the trash-purge job)',
+  description:
+    'Deletes a project for good 30 days after it was deleted, clearing it from its issues, or archives a completed or canceled project after its lead team’s auto-archive period. Only the trash-purge job calls it. outcome is none when the project is not due.',
+  keywords: ['purge project', 'auto archive project'],
+  input: z.object({ project: ProjectRef }),
+  output: z.object({ outcome: z.enum(['purged', 'archived', 'none']) }),
+  systemOnly: true,
+  permission: (p) => p.any(),
+  destructive: true,
+  examples: [{ project: '01930000-0000-7000-8000-000000003301' }],
+});

@@ -12,6 +12,7 @@ import {
   projectTeamId,
   PROJECT_MESSAGES,
   removeProjectTeam,
+  RETENTION_HOURS,
   type ProgressSpan,
   type ProjectStatus,
 } from '@surface/domain';
@@ -20,8 +21,10 @@ import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
   issues,
   projectContent,
+  projectMembers,
   projectMilestones,
   projects,
+  projectTeams,
   teams,
   workflowStatuses,
 } from '../../db/schema/index.js';
@@ -299,6 +302,68 @@ const restore = handler(ops.projectRestore, async (ctx) => {
   return projectOutput(row);
 });
 
+// SPEC-033 §4, AC-10: the system's half of a project's life. Due is decided again under the lock.
+const expire = handler(ops.projectExpire, async (ctx) => {
+  const project = await lockProject(ctx, projectIdOf(ctx), { allowDeleted: true });
+  const now = ctx.now();
+  if (project.deletedAt !== null) {
+    if (project.deletedAt.getTime() + RETENTION_HOURS * 3_600_000 > now.getTime()) {
+      return { outcome: 'none' as const };
+    }
+    const idsOf = async (
+      table:
+        | typeof projectMilestones
+        | typeof projectMembers
+        | typeof projectTeams
+        | typeof projectContent,
+    ) =>
+      (
+        await ctx.tx
+          .select({ id: table.id })
+          .from(table)
+          .where(eq(table.projectId, project.id))
+          .orderBy(asc(table.id))
+      ).map((row) => row.id);
+    const teamRows = await idsOf(projectTeams);
+    const milestones = await idsOf(projectMilestones);
+    const held = await ctx.tx
+      .select({ id: issues.id })
+      .from(issues)
+      .where(eq(issues.projectId, project.id))
+      .orderBy(asc(issues.id))
+      .for('no key update');
+    if (held.length > 0) {
+      await ctx.repo.updateWhere(
+        'Issue',
+        held.map((row) => row.id),
+        { projectId: null, projectMilestoneId: null },
+        { touchUpdatedAt: false },
+      );
+    }
+    // Logged deletes: the foreign keys would cascade, but clients would never hear of it (rule 2).
+    await ctx.repo.deleteWhere('ProjectMilestone', 'id', milestones);
+    await ctx.repo.deleteWhere('ProjectMember', 'id', await idsOf(projectMembers));
+    await ctx.repo.deleteWhere('ProjectContent', 'id', await idsOf(projectContent));
+    await ctx.repo.deleteWhere('ProjectTeam', 'id', teamRows);
+    await ctx.repo.deleteWhere('Project', 'id', [project.id]);
+    emit(ctx, 'project.purged', project.id);
+    return { outcome: 'purged' as const };
+  }
+  const closedAt = project.completedAt ?? project.canceledAt;
+  if (project.archivedAt !== null || closedAt === null) return { outcome: 'none' as const };
+  const [team] = await ctx.tx
+    .select({ months: teams.autoArchiveMonths })
+    .from(teams)
+    .where(eq(teams.id, project.leadTeamId));
+  if (team === undefined) return { outcome: 'none' as const };
+  const due = new Date(Math.max(closedAt.getTime(), project.updatedAt.getTime()));
+  due.setUTCMonth(due.getUTCMonth() + team.months);
+  if (due.getTime() > now.getTime()) return { outcome: 'none' as const };
+  await ctx.repo.update('Project', project.id, { archivedAt: now });
+  emit(ctx, 'project.archived', project.id);
+  return { outcome: 'archived' as const };
+});
+
 const progress = handler(ops.projectProgress, async (ctx) => {
   const id = projectIdOf(ctx);
   const rows = await ctx.tx
@@ -456,4 +521,5 @@ export const PROJECT_HANDLERS = [
   deleteMilestone,
   remove,
   restore,
+  expire,
 ] as const;

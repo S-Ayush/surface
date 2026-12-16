@@ -164,6 +164,48 @@ describe('projects (SPEC-033 §5)', () => {
   });
 });
 
+describe('expiring a private project (SPEC-033 AC-10)', () => {
+  it('purges it with logged deletes that never reach an outsider, and clears its issues', async () => {
+    const doomed = uuidv7();
+    const held = uuidv7();
+    await ok('project.create', { id: doomed, team: 'SEC', name: 'Operation kingfisher' }, samInSec);
+    await ok('issue.create', { id: held, team: 'SEC', title: 'In it', project: doomed }, samInSec);
+    expect(await ok('project.expire', { project: doomed }, systemActor())).toEqual({
+      outcome: 'none',
+    });
+    await ok('project.delete', { project: doomed }, samInSec);
+    await h.pool.query(
+      "UPDATE projects SET deleted_at = now() - interval '31 days' WHERE id = $1",
+      [doomed],
+    );
+    expect(await ok('project.expire', { project: doomed }, systemActor())).toEqual({
+      outcome: 'purged',
+    });
+    expect(await issueColumn(held, 'project_id')).toBeNull();
+    const { rows } = await h.pool.query('SELECT 1 FROM projects WHERE id = $1', [doomed]);
+    expect(rows).toEqual([]);
+    const seen = await seenByAna();
+    expect(seen).not.toContain(doomed);
+    expect(seen).not.toContain('kingfisher');
+  });
+
+  it('archives a completed project once the lead team’s period has passed', async () => {
+    const done = uuidv7();
+    await ok('project.create', { id: done, team: 'SEC', name: 'Done long ago' }, samInSec);
+    await ok('project.update', { project: done, status: 'completed' }, samInSec);
+    expect(await ok('project.expire', { project: done }, systemActor())).toEqual({
+      outcome: 'none',
+    });
+    await h.pool.query(
+      "UPDATE projects SET completed_at = now() - interval '5 years', updated_at = now() - interval '5 years' WHERE id = $1",
+      [done],
+    );
+    expect(await ok('project.expire', { project: done }, systemActor())).toEqual({
+      outcome: 'archived',
+    });
+  });
+});
+
 describe('cycles (SPEC-032 §5)', () => {
   it('a private team’s cycles exist for members and not for outsiders', async () => {
     await ok('team.updateCycleSettings', { team: 'SEC', enabled: true }, samInSec);

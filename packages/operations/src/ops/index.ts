@@ -109,6 +109,7 @@ import {
   projectAddTeam,
   projectCreate,
   projectDelete,
+  projectExpire,
   projectGet,
   projectList,
   projectProgress,
@@ -241,6 +242,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   milestoneDelete,
   projectDelete,
   projectRestore,
+  projectExpire,
   // Reads first, then create and update: the examples run in this order on one seed, which holds
   // ENG-1 to ENG-3 (SPEC-011 §6.1); `issue.update` edits ENG-1.
   issueList,

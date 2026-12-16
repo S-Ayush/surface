@@ -28,6 +28,7 @@ import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
 import { issueAutomationsHandler } from './issue-automations.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
+import { expireProjects } from './project-expiry.js';
 import { pgTrashDb, trashPurgeJob, trashPurgeMetrics } from './trash-purge.js';
 
 export const JOB_SCHEMA = 'pgboss';
@@ -243,15 +244,24 @@ export async function registerJobs(
 
   // SPEC-015 §6.3: the daily issue jobs, one run at a time across replicas, caught up on start.
   const trashDb = pgTrashDb(pool);
+  const issueTrash = trashPurgeJob(QUEUES.trashPurge, {
+    db: trashDb,
+    executor,
+    clock,
+    log: jobLog,
+    ...(metrics ? { metrics: trashPurgeMetrics(metrics, trashDb, jobLog, clock) } : {}),
+  });
   await registerDailyJob(
     boss,
-    trashPurgeJob(QUEUES.trashPurge, {
-      db: trashDb,
-      executor,
-      clock,
-      log: jobLog,
-      ...(metrics ? { metrics: trashPurgeMetrics(metrics, trashDb, jobLog, clock) } : {}),
-    }),
+    {
+      ...issueTrash,
+      // SPEC-033 §6: the same daily run purges and archives the projects that are due.
+      run: async (signal) => {
+        const counts = await issueTrash.run(signal);
+        await expireProjects({ pool, executor, clock, log: jobLog, ...(signal ? { signal } : {}) });
+        return counts;
+      },
+    },
     { clock, log: jobLog, pollingIntervalSeconds },
   );
   await registerDailyJob(
