@@ -108,12 +108,13 @@ describe('content models', () => {
     return model;
   };
 
-  it('are the issue’s content, history, comments and reactions, outside the bootstrap, with parent Issue by issueId', () => {
+  it('are the issue’s content, history, comments and reactions, and the project’s overview, outside the bootstrap', () => {
     expect(registry.content.map((m) => [m.name, m.def.parent])).toEqual([
       ['IssueContent', { model: 'Issue', field: 'issueId' }],
       ['IssueHistory', { model: 'Issue', field: 'issueId' }],
       ['Comment', { model: 'Issue', field: 'issueId' }],
       ['Reaction', { model: 'Issue', field: 'issueId' }],
+      ['ProjectContent', { model: 'Project', field: 'projectId' }],
     ]);
     expect(registry.eager.map((m) => m.name)).not.toContain('IssueContent');
     expect(registry.models.filter((m) => m.def.load === 'content')).toEqual(registry.content);
@@ -152,8 +153,8 @@ describe('content models', () => {
       ...history,
       def: { ...history.def, parent: { model, field: 'issueId' } },
     });
-    expect(contentParentProblem([...registry.models, withParent('Project')])).toBe(
-      'Content model IssueHistory names parent Project, which is not a synced eager model.',
+    expect(contentParentProblem([...registry.models, withParent('Initiative')])).toBe(
+      'Content model IssueHistory names parent Initiative, which is not a synced eager model.',
     );
     expect(contentParentProblem([...registry.models, withParent('IssueContent')])).toBe(
       'Content model IssueHistory names parent IssueContent, which is not a synced eager model.',

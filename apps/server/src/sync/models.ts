@@ -3,11 +3,24 @@
  * (permissions.md §2). `sync/registry.ts` builds the sync registry (bootstrap, schema hash) from
  * it.
  */
-import { teamGroup, userGroup, WORKSPACE_GROUP } from '@surface/domain';
+import {
+  projectSyncGroups,
+  relationSyncGroups,
+  teamGroup,
+  userGroup,
+  WORKSPACE_GROUP,
+} from '@surface/domain';
 import {
   Attachment,
   Comment,
   CustomView,
+  Cycle,
+  IssueRelation,
+  Project,
+  ProjectContent,
+  ProjectMember,
+  ProjectMilestone,
+  ProjectTeam,
   DebugItem,
   Draft,
   Issue,
@@ -28,19 +41,26 @@ import {
   customViewGroups,
   type ModelDef,
 } from '@surface/domain/model';
-import { eq, type SQL } from 'drizzle-orm';
+import { asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   attachments,
   comments,
   customViews,
+  cycles,
   debugItems,
   issueContent,
   issueHistory,
+  issueRelations,
   drafts,
   issues,
   labels,
+  projectContent,
+  projectMembers,
+  projectMilestones,
+  projects,
+  projectTeams,
   reactions,
   teamMemberships,
   teams,
@@ -107,6 +127,57 @@ async function readTeamForShare(
     .where(eq(teams.id, teamId))
     .for('share');
   return team;
+}
+
+/**
+ * An IssueRelation's groups (SPEC-030 §5.1, ADR-0035), from both teams' privacy. Both team rows
+ * are read `FOR SHARE` in ascending id; a handler takes them itself first, before it locks the
+ * issue rows (SPEC-011 §4.8). A missing team, or two different private teams (refused, D3), gives
+ * no groups, so nobody sees the row. `sourceOpen` is maintained with `repo.updateWhere`, which
+ * keeps the stored groups and reads no team row.
+ */
+async function groupsOfRelation(row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> {
+  const sourceTeamId = stringField(row, 'sourceTeamId');
+  const targetTeamId = stringField(row, 'targetTeamId');
+  if (sourceTeamId === undefined || targetTeamId === undefined) return [];
+  const rows = await tx
+    .select({ id: teams.id, private: teams.private })
+    .from(teams)
+    .where(inArray(teams.id, [...new Set([sourceTeamId, targetTeamId])]))
+    .orderBy(asc(teams.id))
+    .for('share');
+  const source = rows.find((team) => team.id === sourceTeamId.toLowerCase());
+  const target = rows.find((team) => team.id === targetTeamId.toLowerCase());
+  if (source === undefined || target === undefined) return [];
+  return relationSyncGroups(source, target) ?? [];
+}
+
+/**
+ * A Project's groups (SPEC-033 §5.1, ADR-0038): those of its lead team, which is public in a
+ * public project and the one team of a private project.
+ */
+async function groupsOfProject(row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> {
+  const teamId = stringField(row, 'leadTeamId');
+  if (teamId === undefined) return [];
+  const team = await readTeamForShare(teamId, tx);
+  return team ? projectSyncGroups(team) : [];
+}
+
+/**
+ * The groups of a project's member, milestone and content rows: the project's own (§5.1). The
+ * project row is read `FOR SHARE`, which waits for a concurrent change of its lead team. When a
+ * project's `leadTeamId` changes, the handler must write each of these rows again with
+ * `repo.update`, which recomputes their groups; `updateWhere` keeps the stored ones.
+ */
+async function groupsOfProjectChild(row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> {
+  const projectId = stringField(row, 'projectId');
+  if (projectId === undefined) return [];
+  const [project] = await tx
+    .select({ leadTeamId: projects.leadTeamId })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .for('share');
+  return project ? groupsOfProject(project, tx) : [];
 }
 
 /**
@@ -468,6 +539,68 @@ export const SYNCED_MODELS = {
       return userId === undefined ? [] : [userGroup(userId)];
     },
     groupFields: ['userId'],
+    teamColumn: null,
+  },
+  // M3 foundation (PLAN-030, 032, 033). `teamColumn` is what a key limited to some teams is
+  // checked against by the generic reads. It is narrower than the specs for a relation (its source
+  // team; `relation.list` checks both sides) and for a project (its lead team; `project.*` reads
+  // widen it through ProjectTeam rows, SPEC-033 §5.4). Member, milestone and content rows have no
+  // team column: read them only behind their project's visibility check.
+  IssueRelation: {
+    table: issueRelations,
+    def: IssueRelation,
+    fixture: false,
+    groupsOf: groupsOfRelation,
+    groupFields: ['sourceTeamId', 'targetTeamId'],
+    teamColumn: issueRelations.sourceTeamId,
+  },
+  Cycle: {
+    table: cycles,
+    def: Cycle,
+    fixture: false,
+    groupsOf: groupsOfTeamRow,
+    groupFields: ['teamId'],
+    teamColumn: cycles.teamId,
+  },
+  Project: {
+    table: projects,
+    def: Project,
+    fixture: false,
+    groupsOf: groupsOfProject,
+    groupFields: ['leadTeamId'],
+    teamColumn: projects.leadTeamId,
+  },
+  // A private team's row in a public project is in that team's group only (§5.1).
+  ProjectTeam: {
+    table: projectTeams,
+    def: ProjectTeam,
+    fixture: false,
+    groupsOf: groupsOfTeamRow,
+    groupFields: ['teamId'],
+    teamColumn: projectTeams.teamId,
+  },
+  ProjectMember: {
+    table: projectMembers,
+    def: ProjectMember,
+    fixture: false,
+    groupsOf: groupsOfProjectChild,
+    groupFields: ['projectId'],
+    teamColumn: null,
+  },
+  ProjectMilestone: {
+    table: projectMilestones,
+    def: ProjectMilestone,
+    fixture: false,
+    groupsOf: groupsOfProjectChild,
+    groupFields: ['projectId'],
+    teamColumn: null,
+  },
+  ProjectContent: {
+    table: projectContent,
+    def: ProjectContent,
+    fixture: false,
+    groupsOf: groupsOfProjectChild,
+    groupFields: ['projectId'],
     teamColumn: null,
   },
 } as const satisfies Record<

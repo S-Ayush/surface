@@ -530,7 +530,10 @@ describe('a content answer’s byte budget (SPEC-011 §5.2, D16; PLAN-011 S6)', 
   it('measures each parent’s rows in SQL, with the groups and the visible parents only', async () => {
     const measured = await sizes();
     // One size query per content model, filtered like the rows it measures.
-    expect(measured).toHaveLength(registry.content.length);
+    // Only the models whose parent is Issue: ProjectContent is not served here yet (PLAN-033 S4).
+    expect(measured).toHaveLength(
+      registry.content.filter((m) => m.def.parent?.model === 'Issue').length,
+    );
     for (const statement of measured) {
       expect(statement.text).toMatch(/sync_groups && \$1::text\[\]/);
       expect(statement.values[1]).toEqual(requested);

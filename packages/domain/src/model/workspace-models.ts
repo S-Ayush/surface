@@ -19,6 +19,15 @@ import { CustomView, ViewDefault } from './view-models.js';
 import { ViewPreference } from './view-preference.js';
 import { Favorite } from './favorite.js';
 import { Recent } from './recent.js';
+import { IssueRelation } from './relation-models.js';
+import { Cycle } from './cycle-models.js';
+import {
+  Project,
+  ProjectContent,
+  ProjectMember,
+  ProjectMilestone,
+  ProjectTeam,
+} from './project-models.js';
 
 const audit = { createdAt: timestamp(), updatedAt: timestamp() };
 
@@ -99,6 +108,9 @@ export const Team = defineModel('Team', {
     /** The Canceled status auto-close moves stale issues to; set whenever auto-close is on. */
     autoCloseStatusId: uuid().nullable(),
     parentAutoComplete: bool(),
+    /** SPEC-030 §6: the other two parent / sub-issue automations. */
+    autoCloseParent: bool(),
+    autoCloseSubIssues: bool(),
     groups: array(str()),
     ...audit,
   },
@@ -188,4 +200,11 @@ export const PRODUCTION_MODELS = [
   ViewPreference,
   Favorite,
   Recent,
+  IssueRelation,
+  Cycle,
+  Project,
+  ProjectTeam,
+  ProjectMember,
+  ProjectMilestone,
+  ProjectContent,
 ] as const;

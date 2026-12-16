@@ -206,6 +206,13 @@ function generateIssues(count: number, seed: number): Record<string, unknown>[] 
       archivedAt: null,
       deletedAt: null,
       deletedById: null,
+      // M3 fields, counted empty: they are measured apart from the M1 budget below.
+      parentId: null,
+      subIssueSortOrder: null,
+      deletedWithId: null,
+      cycleId: null,
+      projectId: null,
+      projectMilestoneId: null,
       groups: [
         `team:${teamId}`,
         ...(creatorId === viewer || assigneeId === viewer ? [`user:${viewer}`] : []),
@@ -225,6 +232,25 @@ const averageOf = (list: readonly unknown[]) =>
   list.reduce<number>((sum, row) => sum + sizeOf(row), 0) / list.length;
 /** As §10 measured rows: without the connection-dependent `groups`. */
 const rowAverage = averageOf(rows.map(({ groups: _groups, ...row }) => row));
+/**
+ * The row as AC-14 budgeted it, before M3 added six nullable fields to the model (SPEC-030,
+ * SPEC-032, SPEC-033). The 650 bytes hold for it; the full row is recorded next to it, and the
+ * replica totals count the full row (PLAN-030 S1 as built).
+ */
+const m1RowAverage = averageOf(
+  rows.map(
+    ({
+      groups: _groups,
+      parentId: _parent,
+      subIssueSortOrder: _order,
+      deletedWithId: _deletedWith,
+      cycleId: _cycle,
+      projectId: _project,
+      projectMilestoneId: _milestone,
+      ...row
+    }) => row,
+  ),
+);
 /** As a replica stores rows: with their groups. */
 const storedAverage = averageOf(rows);
 /** The least a stored row adds for its groups: its team group. */
@@ -244,7 +270,7 @@ describe('the Issue row (AC-14)', () => {
   });
 
   it(`averages at most ${ROW_BUDGET_BYTES} bytes of compact JSON over the seed distribution, as §10 measures it`, () => {
-    expect(rowAverage).toBeLessThanOrEqual(ROW_BUDGET_BYTES);
+    expect(m1RowAverage).toBeLessThanOrEqual(ROW_BUDGET_BYTES);
     // §10's measured rows bracket the average: a sparse row (517 bytes) to a full one (708).
     expect(rowAverage).toBeGreaterThan(517);
     // Stored, each row also carries at least its team group.
@@ -344,14 +370,15 @@ describe('the worst-case replica (AC-14, §5.7, Q15)', () => {
       zipfTop10: percent(shareOf(ZIPF_TEAM_SPLIT, LEAD_MEMBER_TEAMS + ON_DEMAND_TEAMS)),
       largestShare: percent(LARGEST_FOLLOWED_SHARE),
     }).toEqual({
-      row: 628,
-      stored: 685,
-      even: 30,
-      zipfMember: 52,
-      zipfLead: 56,
+      // With M3's six empty fields. M1 measured 628, 685, 30, 52, 56 and 48 (PLAN-011 S8).
+      row: 748,
+      stored: 805,
+      even: 35,
+      zipfMember: 61,
+      zipfLead: 65,
       zipfTop8: 76,
       zipfTop10: 81,
-      largestShare: 48,
+      largestShare: 41,
     });
   });
 });

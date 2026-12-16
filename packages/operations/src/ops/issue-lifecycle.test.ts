@@ -23,6 +23,12 @@ function issueRow(fields: Partial<StoreRow> = {}): StoreRow {
     archivedAt: null,
     deletedAt: null,
     deletedById: null,
+    parentId: null,
+    subIssueSortOrder: null,
+    deletedWithId: null,
+    cycleId: null,
+    projectId: null,
+    projectMilestoneId: null,
     ...fields,
   };
 }

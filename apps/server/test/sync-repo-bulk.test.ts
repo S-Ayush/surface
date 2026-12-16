@@ -453,9 +453,13 @@ describe('the unlogged content delete (ADR-0022)', () => {
     // PLAN-013 S3 adds Comment and Reaction, content of their issue.
     const content = new Set(['IssueContent', 'IssueHistory', 'Comment', 'Reaction']);
     for (const model of Object.keys(SYNCED_MODELS)) {
-      expect(modelShape(model)).toEqual(
-        content.has(model) ? { load: 'content', parent } : { load: 'eager' },
-      );
+      const expected =
+        model === 'ProjectContent'
+          ? { load: 'content', parent: { model: 'Project', field: 'projectId' } }
+          : content.has(model)
+            ? { load: 'content', parent }
+            : { load: 'eager' };
+      expect(modelShape(model)).toEqual(expected);
     }
     expect(modelShape('Nope')).toBeUndefined();
   });

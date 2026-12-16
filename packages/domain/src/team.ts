@@ -35,6 +35,8 @@ export const NEW_TEAM_SETTINGS: {
   readonly autoCloseMonths: number | null;
   readonly autoCloseStatusId: string | null;
   readonly parentAutoComplete: boolean;
+  readonly autoCloseParent: boolean;
+  readonly autoCloseSubIssues: boolean;
 } = Object.freeze({
   color: 'gray',
   timezone: 'UTC',
@@ -55,6 +57,8 @@ export const NEW_TEAM_SETTINGS: {
   autoCloseMonths: null,
   autoCloseStatusId: null,
   parentAutoComplete: false,
+  autoCloseParent: false,
+  autoCloseSubIssues: false,
 });
 
 /**

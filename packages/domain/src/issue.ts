@@ -52,13 +52,20 @@ export function issueIdentifier(teamKey: string, number: number): string {
 export const HISTORY_ACTOR_KINDS = ['user', 'api', 'mcp', 'system'] as const;
 export type HistoryActorKind = (typeof HISTORY_ACTOR_KINDS)[number];
 
-/** The kinds of history entry in M1 (SPEC-011 §4.4). Later milestones add theirs. */
+/**
+ * The kinds of history entry: M1's (SPEC-011 §4.4), then M3's relations (SPEC-030 §6), rollover
+ * (SPEC-032 §6) and team move (SPEC-031 §4).
+ */
 export const ISSUE_HISTORY_KINDS = [
   'created',
   'updated',
   'deleted',
   'restored',
   'archived',
+  'relation_added',
+  'relation_removed',
+  'rolled_over',
+  'moved_team',
 ] as const;
 export type IssueHistoryKind = (typeof ISSUE_HISTORY_KINDS)[number];
 

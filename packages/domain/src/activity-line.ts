@@ -55,6 +55,15 @@ export function activityLines(entry: ActivityEntry, actorName: string): string[]
       return [`${who} restored the issue`];
     case 'archived':
       return [system ? 'Issue was automatically archived' : `${who} archived the issue`];
+    // M3 kinds, without the names their UI slices resolve when reading.
+    case 'relation_added':
+      return [`${who} added a relation`];
+    case 'relation_removed':
+      return [`${who} removed a relation`];
+    case 'rolled_over':
+      return ['Issue was moved to the next cycle'];
+    case 'moved_team':
+      return [`${who} moved the issue from another team`];
     case 'updated':
       break;
     default:

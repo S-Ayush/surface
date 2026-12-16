@@ -27,7 +27,10 @@ export const customViews = pgTable(
   'custom_views',
   {
     id: uuid().primaryKey(),
-    /** `issue` only in M2 (CHECK below); project views come in M3. */
+    /**
+     * The CHECK below already allows `project` (SPEC-034), so M3's project views need no
+     * migration; `VIEW_MODELS`, what the model and the operations accept, is still `issue` only.
+     */
     model: text().$type<ViewModel>().notNull(),
     name: text().notNull(),
     description: text().notNull().default(''),
@@ -49,7 +52,7 @@ export const customViews = pgTable(
     updatedAt: instant().notNull().defaultNow(),
   },
   (t) => [
-    check('custom_views_model_check', oneOf(t.model, VIEW_MODELS)),
+    check('custom_views_model_check', oneOf(t.model, [...VIEW_MODELS, 'project'])),
     check('custom_views_scope_check', oneOf(t.scope, VIEW_SCOPES)),
     // `scope` is NOT NULL, so both sides are plain booleans: a team view with no team, and any
     // other view with one, are both refused.

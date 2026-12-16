@@ -44,6 +44,13 @@ export const SYNCED_TABLES = [
   { identifier: 'viewDefaults', name: 'view_defaults' },
   { identifier: 'viewPreferences', name: 'view_preferences' },
   { identifier: 'favorites', name: 'favorites' },
+  { identifier: 'issueRelations', name: 'issue_relations' },
+  { identifier: 'cycles', name: 'cycles' },
+  { identifier: 'projects', name: 'projects' },
+  { identifier: 'projectTeams', name: 'project_teams' },
+  { identifier: 'projectMembers', name: 'project_members' },
+  { identifier: 'projectMilestones', name: 'project_milestones' },
+  { identifier: 'projectContent', name: 'project_content' },
   { identifier: 'syncLog', name: 'sync_log' },
   { identifier: 'syncState', name: 'sync_state' },
 ];

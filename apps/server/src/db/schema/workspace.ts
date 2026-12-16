@@ -283,6 +283,8 @@ export const teams = pgTable(
       onDelete: 'restrict',
     }),
     parentAutoComplete: boolean().notNull().default(false),
+    autoCloseParent: boolean().notNull().default(false),
+    autoCloseSubIssues: boolean().notNull().default(false),
     syncGroups: syncGroups(),
     ...audit(),
     archivedAt: instant(),

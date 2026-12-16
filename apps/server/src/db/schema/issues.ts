@@ -24,6 +24,7 @@ import {
   type IssueHistoryKind,
 } from '@surface/domain';
 import { sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   check,
   date,
@@ -37,6 +38,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { apiKeys } from './api-keys.js';
+import { cycles } from './cycles.js';
+import { projectMilestones, projects } from './projects.js';
 import { instant, oneOf, syncGroups, teams, users, workflowStatuses } from './workspace.js';
 
 const audit = () => ({
@@ -79,6 +82,16 @@ export const issues = pgTable(
     archivedAt: instant(),
     deletedAt: instant(),
     deletedById: uuid().references(() => users.id, { onDelete: 'restrict' }),
+    // M3. The `SET NULL` keys are the specs'; `issues` is synced, so the code that deletes a
+    // parent, cycle, project or milestone clears these with logged updates first (rule 2).
+    parentId: uuid().references((): AnyPgColumn => issues.id, { onDelete: 'set null' }),
+    /** Fractional key, set iff `parent_id` is. `COLLATE "C"` is set by hand in the migration. */
+    subIssueSortOrder: text(),
+    /** Server-maintained: the ancestor whose delete deleted this row (SPEC-030 §4.1). */
+    deletedWithId: uuid().references((): AnyPgColumn => issues.id, { onDelete: 'set null' }),
+    cycleId: uuid().references(() => cycles.id, { onDelete: 'set null' }),
+    projectId: uuid().references(() => projects.id, { onDelete: 'set null' }),
+    projectMilestoneId: uuid().references(() => projectMilestones.id, { onDelete: 'set null' }),
     syncGroups: syncGroups(),
     ...audit(),
   },
@@ -99,6 +112,22 @@ export const issues = pgTable(
     // it must not scan the team's issues (PLAN-011 S3 review).
     index('issues_team_sort_order_idx').on(t.teamId, sql`${t.sortOrder} COLLATE "C"`),
     index('issues_label_ids_idx').using('gin', t.labelIds),
+    index('issues_parent_id_idx')
+      .on(t.parentId)
+      .where(sql`${t.parentId} IS NOT NULL`),
+    index('issues_deleted_with_id_idx')
+      .on(t.deletedWithId)
+      .where(sql`${t.deletedWithId} IS NOT NULL`),
+    // The roll's batches and a cycle's page read by cycle.
+    index('issues_cycle_id_idx')
+      .on(t.cycleId)
+      .where(sql`${t.cycleId} IS NOT NULL`),
+    index('issues_project_id_idx')
+      .on(t.projectId)
+      .where(sql`${t.projectId} IS NOT NULL`),
+    index('issues_project_milestone_id_idx')
+      .on(t.projectMilestoneId)
+      .where(sql`${t.projectMilestoneId} IS NOT NULL`),
     // SPEC-015 §4.9: the purge job and the Recently deleted tab read only deleted issues.
     index('issues_deleted_at_idx')
       .on(t.deletedAt)
@@ -193,3 +222,22 @@ export const issueSearchText = pgTable('issue_search_text', {
     .references(() => issues.id, { onDelete: 'cascade' }),
   descriptionText: text().notNull(),
 });
+
+/**
+ * Identifiers an issue had before it moved to another team (SPEC-031 §4, ADR-0036). Server-only:
+ * never synced, because `SEC-12` alone reveals a private team's key. An alias resolves only for
+ * an actor who can see both the issue and `from_team_id`. Deleted with the issue at purge.
+ */
+export const issueIdentifierAliases = pgTable(
+  'issue_identifier_aliases',
+  {
+    identifier: text().primaryKey(),
+    issueId: uuid()
+      .notNull()
+      .references(() => issues.id, { onDelete: 'cascade' }),
+    fromTeamId: uuid()
+      .notNull()
+      .references(() => teams.id, { onDelete: 'restrict' }),
+  },
+  (t) => [index('issue_identifier_aliases_issue_id_idx').on(t.issueId)],
+);

@@ -33,6 +33,9 @@ export function teamOutput(row: ModelRow<'Team'>): TeamOutput {
     autoCloseStatusId: row.autoCloseStatusId,
     autoArchiveMonths: row.autoArchiveMonths,
     autoCloseMonths: row.autoCloseMonths,
+    parentAutoComplete: row.parentAutoComplete,
+    autoCloseParent: row.autoCloseParent,
+    autoCloseSubIssues: row.autoCloseSubIssues,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

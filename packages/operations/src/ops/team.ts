@@ -91,6 +91,10 @@ export const TeamSchema = z.object({
   autoArchiveMonths: z.number().int(),
   /** Null while auto-close is off. */
   autoCloseMonths: z.number().int().nullable(),
+  /** Parent and sub-issue automations (SPEC-030 §6), all off by default. */
+  parentAutoComplete: z.boolean(),
+  autoCloseParent: z.boolean(),
+  autoCloseSubIssues: z.boolean(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

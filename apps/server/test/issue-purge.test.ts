@@ -104,15 +104,25 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
     expect(deletes.map((w) => w.model)).toEqual([
       'Reaction',
       'Comment',
+      'IssueRelation',
+      'IssueRelation',
       'Attachment',
       'IssueHistory',
       'IssueContent',
     ]);
+    // An issue's relations are matched on both of its sides (SPEC-030).
+    const relations = deletes.filter((w) => w.model === 'IssueRelation');
+    expect(relations.map((w) => w.fields)).toEqual([['sourceId'], ['targetId']]);
     for (const write of deletes) {
-      // Content rows unlogged; Attachment rows are logged, one `D` each (PLAN-014 S4a), so the
+      // Content rows unlogged; Attachment and IssueRelation rows are logged, one `D` each, so the
       // client drops them even if it missed the Issue's.
-      const log = write.model === 'Attachment';
-      expect(write).toMatchObject({ ids: [issue.id], fields: ['issueId'], log });
+      const relation = write.model === 'IssueRelation';
+      const log = write.model === 'Attachment' || relation;
+      expect(write).toMatchObject({
+        ids: [issue.id],
+        ...(relation ? {} : { fields: ['issueId'] }),
+        log,
+      });
     }
     // The Issue's own delete comes last, and is the one logged write.
     expect(m.writes.at(-1)).toEqual({ action: 'purge', ids: [issue.id], fields: [] });
@@ -335,6 +345,8 @@ describe('the issue.purge handler on SQL', () => {
     expect(writes).toEqual([
       'deleteWhere Reaction log=false',
       'deleteWhere Comment log=false',
+      'deleteWhere IssueRelation log=true',
+      'deleteWhere IssueRelation log=true',
       'deleteWhere Attachment log=true',
       'deleteWhere IssueHistory log=false',
       'deleteWhere IssueContent log=false',

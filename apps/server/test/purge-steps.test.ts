@@ -97,10 +97,16 @@ describe('the purge-step registry (SPEC-015 §4.5)', () => {
     expect(missing, 'tables under issues with a non-cascading key and no purge step').toEqual([]);
   });
 
-  it('has RESTRICT keys to issues, except the server-only issue_search_text (D19)', () => {
+  it('has RESTRICT keys to issues, except server-only tables (D19, SPEC-031) and the self keys (SPEC-030)', () => {
+    const expected: Readonly<Record<string, string>> = {
+      issue_search_text: 'cascade',
+      issue_identifier_aliases: 'cascade',
+      // `parent_id` and `deleted_with_id`.
+      issues: 'set null',
+    };
     const toIssues = foreignKeys.filter((fk) => fk.to === 'issues');
     for (const fk of toIssues) {
-      expect(fk.onDelete, fk.from).toBe(fk.from === 'issue_search_text' ? 'cascade' : 'restrict');
+      expect(fk.onDelete, fk.from).toBe(expected[fk.from] ?? 'restrict');
     }
   });
 

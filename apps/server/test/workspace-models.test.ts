@@ -73,6 +73,7 @@ describe('the production model list', () => {
       'IssueHistory',
       'Comment',
       'Reaction',
+      'ProjectContent',
     ]);
   });
 });
@@ -104,7 +105,11 @@ describe.each(PRODUCTION_MODELS.map((def) => [def.name, def] as const))('%s', (n
   // A content row needs no groups on the client: it leaves the replica with its parent (SPEC-011
   // §5.3 step 4), and its parent carries the groups.
   it('carries its groups to the client exactly when it is an eager row of a team', () => {
-    expect(GROUPS_FIELD in def.fields).toBe(entry.teamColumn !== null && def.load === 'eager');
+    // A project's members and milestones have their groups from the project, not a team column.
+    const ofProject = name === 'ProjectMember' || name === 'ProjectMilestone';
+    expect(GROUPS_FIELD in def.fields).toBe(
+      ofProject || (entry.teamColumn !== null && def.load === 'eager'),
+    );
   });
 });
 

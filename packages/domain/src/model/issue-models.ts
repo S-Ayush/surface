@@ -36,6 +36,18 @@ export const Issue = defineModel('Issue', {
     archivedAt: timestamp().nullable(),
     deletedAt: timestamp().nullable(),
     deletedById: uuid().nullable(),
+    /** SPEC-030 §4.1: a parent in the issue's team or in a public team. */
+    parentId: uuid().nullable(),
+    /** Order under the parent: a fractional key, byte order. Set iff `parentId` is. */
+    subIssueSortOrder: str().nullable(),
+    /** Server-maintained: the ancestor whose delete deleted this issue; cleared on restore. */
+    deletedWithId: uuid().nullable(),
+    /** SPEC-032: a cycle of the issue's own team. */
+    cycleId: uuid().nullable(),
+    /** SPEC-033. A deleted project stays here and reads as "no project". */
+    projectId: uuid().nullable(),
+    /** A milestone of `projectId` (INV-12). */
+    projectMilestoneId: uuid().nullable(),
     groups: array(str()),
     createdAt: timestamp(),
     updatedAt: timestamp(),
@@ -46,8 +58,21 @@ export const Issue = defineModel('Issue', {
     assignee: ref('User', 'assigneeId'),
     creator: ref('User', 'creatorId'),
     deletedBy: ref('User', 'deletedById'),
+    parent: ref('Issue', 'parentId'),
+    deletedWith: ref('Issue', 'deletedWithId'),
+    // No refs for cycleId, projectId and projectMilestoneId: a pool needs every model a ref
+    // names, and stores hold Issue without the planning models. Look them up by id.
   },
-  indexes: ['teamId', 'statusId', 'assigneeId', 'number'],
+  indexes: [
+    'teamId',
+    'statusId',
+    'assigneeId',
+    'number',
+    'parentId',
+    'cycleId',
+    'projectId',
+    'projectMilestoneId',
+  ],
 });
 
 /**

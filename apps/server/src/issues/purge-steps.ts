@@ -154,6 +154,19 @@ export const RECENT_PURGE_STEPS: readonly PurgeStep[] = [
 ];
 
 /**
+ * SPEC-030 (M3): the issue's relations on either side, eager rows with a logged `D` each.
+ */
+export const RELATION_PURGE_STEPS: readonly PurgeStep[] = [
+  {
+    model: 'IssueRelation',
+    step: async (_tx, repo, issueId) => {
+      await repo.deleteWhere('IssueRelation', 'sourceId', [issueId]);
+      await repo.deleteWhere('IssueRelation', 'targetId', [issueId]);
+    },
+  },
+];
+
+/**
  * Every registered step, in the order the purge runs them (SPEC-015 §4.5): reactions and comments,
  * then attachments and the issue's `files` rows, then history and content. A step runs before the
  * step of any table it references (`purge-steps.test.ts`).
@@ -162,6 +175,7 @@ export const PURGE_STEPS: readonly PurgeStep[] = [
   ...COMMENT_PURGE_STEPS,
   ...FAVORITE_PURGE_STEPS,
   ...RECENT_PURGE_STEPS,
+  ...RELATION_PURGE_STEPS,
   ...ATTACHMENT_PURGE_STEPS,
   ...ISSUE_CONTENT_PURGE_STEPS,
 ];
