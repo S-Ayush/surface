@@ -87,6 +87,7 @@ import viewCreate from './views/create.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
 import viewUpdate from './views/update.js';
+import viewDelete from './views/delete.js';
 import viewSetDefaultDisplay from './views/set-default-display.js';
 import viewPreferenceReset from './view-preferences/reset.js';
 import favoriteAdd from './favorites/add.js';
@@ -181,6 +182,7 @@ export const HANDLERS: readonly Handler[] = [
   viewList,
   viewCreate,
   viewUpdate,
+  viewDelete,
   viewSetDefaultDisplay,
   viewPreferenceSet,
   viewPreferenceReset,

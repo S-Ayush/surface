@@ -487,3 +487,50 @@ export const viewSetDefaultDisplay = defineOperation({
     if (own !== undefined) store.remove('ViewPreference', own);
   },
 });
+
+// ---------------------------------------------------------------------------------------------
+// Delete (PLAN-021 S7b)
+
+/** SPEC-021 §3.4 item 8. */
+export const VIEW_DELETE_FORBIDDEN_MESSAGE = "Only the view's owner or an Admin can delete it.";
+
+export const viewDelete = defineOperation({
+  name: 'view.delete',
+  kind: 'mutation',
+  domain: 'view',
+  summary: 'Delete a custom view',
+  description:
+    'Deletes a view by id or exact name, for everyone, with every user’s favorites and display options of it. It cannot be undone. A shared view can be deleted by its owner or an Admin who can see it, a personal view by its owner. A key limited to some teams cannot delete workspace views.',
+  keywords: ['delete view', 'remove view', 'delete saved view'],
+  input: z.object({ view: ViewRef }),
+  output: z.object({ id: z.uuid() }),
+  permission: (p, refs) => {
+    const view = refs['view'];
+    if (view === undefined || !('id' in view)) return false;
+    if (view['scope'] === 'personal') {
+      return p.owner(view, 'ownerId') && p.allTeamsKey('use personal views');
+    }
+    if (view['scope'] === 'workspace' && !p.allTeamsKey('change workspace views')) return false;
+    return p.owner(view, 'ownerId') || p.admin();
+  },
+  destructive: true,
+  examples: [{ view: 'Open bugs' }],
+  optimistic: (store, input) => {
+    const row = findView(store, input.view);
+    const id = text(row, 'id');
+    const me = text(store.get('User', 'me'), 'id');
+    if (row === undefined || id === undefined || me === undefined) return;
+    const role = text(store.get('User', 'me'), 'role');
+    if (text(row, 'ownerId') !== me && role !== undefined && role !== 'admin') {
+      throw new OptimisticRefusal(VIEW_DELETE_FORBIDDEN_MESSAGE);
+    }
+    // Only the rows this replica holds: the user's own favorites and displays of the view.
+    for (const model of ['Favorite', 'ViewPreference']) {
+      for (const own of store.find(model, { viewId: id })) {
+        const ownId = text(own, 'id');
+        if (ownId !== undefined) store.remove(model, ownId);
+      }
+    }
+    store.remove('CustomView', id);
+  },
+});

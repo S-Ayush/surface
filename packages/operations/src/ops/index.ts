@@ -82,7 +82,14 @@ import {
   attachmentSetPreview,
   attachmentUpdate,
 } from './attachment.js';
-import { viewCreate, viewGet, viewList, viewSetDefaultDisplay, viewUpdate } from './view.js';
+import {
+  viewCreate,
+  viewGet,
+  viewList,
+  viewDelete,
+  viewSetDefaultDisplay,
+  viewUpdate,
+} from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 import { favoriteAdd, favoriteList, favoriteRemove, favoriteReorder } from './favorite.js';
 
@@ -227,6 +234,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   viewCreate,
   viewUpdate,
   viewSetDefaultDisplay,
+  viewDelete,
   viewPreferenceSet,
   viewPreferenceReset,
   favoriteAdd,
