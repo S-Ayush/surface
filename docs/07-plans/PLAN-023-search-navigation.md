@@ -245,6 +245,7 @@ Needs S7. Fills the part of `SearchHit` that S7 leaves empty. Snippets are text 
 - **Docs:** the dated SPEC-023 change (§3.3, E54, E57, AC-43) and, if option C, the new ADR and `adr/README.md`.
 
 ### S10: `Recent` model, operations, purge and leak tests · L · **migration: recents**
+> **Merged 2026-12-16.** The migration is `0023_recents` (generated, never applied to a database here).
 > **As built 2026-12-16 (PARTIAL, not Done: nothing run).** The model, table schema, `recent.record` and `recent.remove`, their handlers, `RecentRef`, the purge step and `recent-leak.int.test.ts` (written, not run, not mutation-checked). **Left:** the migration (after PLAN-061 S1's 0022), the other listed tests, the registry lint run, a purge leak case, and the docs.
 Needs S1 and S2 (the bucket and its final result). **This slice ships the model's sync groups, the operations' visibility rules and the leak test.**
 - **Domain** (`packages/domain/src/model/recent.ts`, exported from `model/index.ts`): `Recent` with `userId`, `target` (`issue | user | command`), `issueId?`, `targetUserId?`, `commandId?`, `openedAt`; eager; user-scoped (declares no `groups`, like `Draft`); `indexes: ['userId', 'issueId', 'targetUserId', 'commandId']`. The caps and the command-id pattern (`^[a-z][a-z0-9-]*(:[A-Za-z0-9.-]+)*$`, 1 to 200 characters) are constants in the model file (`RECENT_ITEM_LIMIT = 50`, `RECENT_COMMAND_LIMIT = 20`).
