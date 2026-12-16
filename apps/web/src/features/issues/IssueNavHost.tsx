@@ -76,6 +76,9 @@ export function IssueNavHost() {
   useCommand('nav:my-issues', () => {
     void navigate({ href: myIssuesPath(lastMyIssuesTab()) });
   });
+  useCommand('nav:views', () => {
+    void navigate({ href: '/views' });
+  });
   return (
     <>
       {NTH.map(({ n, command }) => (

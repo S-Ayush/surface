@@ -26,6 +26,7 @@ export const COMMANDS = {
   'board:left': { title: 'Focus the previous column' },
   'board:right': { title: 'Focus the next column' },
   'nav:my-issues': { title: 'Go to my issues' },
+  'nav:views': { title: 'Go to views' },
   'nav:drafts': { title: 'Go to drafts' },
   'nav:team-archive': { title: 'Go to team archive' },
   'nav:team-1': { title: 'Go to issues of team 1' },

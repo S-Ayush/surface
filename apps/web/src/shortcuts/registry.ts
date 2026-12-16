@@ -252,6 +252,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M1',
   }),
+  // SPEC-021 D7: the workspace Views page.
+  shortcut({
+    id: 'nav.views',
+    keys: ['G', 'U'],
+    scope: 'global',
+    command: 'nav:views',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
   shortcut({
     id: 'nav.drafts',
     keys: ['G', 'D'],

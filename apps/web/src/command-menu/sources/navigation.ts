@@ -22,6 +22,12 @@ export const NAV_ROUTES: readonly {
     keywords: ['home', 'assigned to me'],
   },
   {
+    id: 'nav:views',
+    title: commandTitle('nav:views'),
+    path: '/views',
+    keywords: ['saved views', 'custom views', 'filters'],
+  },
+  {
     id: 'nav:drafts',
     title: 'Go to Drafts',
     path: '/drafts',
