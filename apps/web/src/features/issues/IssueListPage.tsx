@@ -4,6 +4,7 @@
 // load seam (`team-load.ts`).
 import { builtInFilter, filterFromChips, type BuiltInTab, type Filter } from '@surface/domain';
 import { CreateViewDialog } from '../views/CreateViewDialog.js';
+import { ViewActions } from '../views/ViewActions.js';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import type { FilterPasses } from '../filters/filter-eval.js';
 import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
@@ -52,6 +53,7 @@ interface TeamRef {
 export interface SavedViewRef {
   readonly id: string;
   readonly name: string;
+  readonly ownerId: string;
   readonly filters: Filter;
 }
 
@@ -175,7 +177,18 @@ function TeamIssueList({
         actions={
           <>
             {filter.button}
-            {filterBar.chips.length > 0 && filterBar.unreadable.size === 0 ? (
+            {savedView !== null ? (
+              <ViewActions
+                view={savedView}
+                teamKey={team.key}
+                chips={filterBar.chips}
+                setChips={filterBar.setChips}
+                unreadable={filterBar.unreadable.size > 0}
+                onSaveAsNew={() => {
+                  setSaving(true);
+                }}
+              />
+            ) : filterBar.chips.length > 0 && filterBar.unreadable.size === 0 ? (
               <Button
                 variant="ghost"
 

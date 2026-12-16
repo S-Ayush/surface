@@ -24,6 +24,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
         id: view.id,
         name: view.name,
         scope: view.scope,
+        ownerId: view.ownerId,
         teamKey: team?.key ?? null,
         filters: view.filters,
       });
@@ -35,6 +36,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
       id: string;
       name: string;
       scope: string;
+      ownerId: string;
       teamKey: string | null;
       filters: unknown;
     };
@@ -63,6 +65,11 @@ export function ViewPage({ viewId }: { viewId: string }) {
       </div>
     );
   }
-  const saved: SavedViewRef = { id: view.id, name: view.name, filters: view.filters };
+  const saved: SavedViewRef = {
+    id: view.id,
+    name: view.name,
+    ownerId: view.ownerId,
+    filters: view.filters,
+  };
   return <IssueListPage teamKey={view.teamKey} view={saved} />;
 }
