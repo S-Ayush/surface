@@ -66,6 +66,11 @@ export interface OperationDef<
   /** `true` for deletes, purges, member removal, role changes and deactivation. */
   readonly destructive: boolean;
   /**
+   * Counts added to the operation's log line, never content (SPEC-003 §3.1; PLAN-023 S4). Called
+   * with the parsed input and, only when the call succeeded, the full output.
+   */
+  logFields?(input: z.output<In>, output: z.output<Out> | undefined): OperationLogFields;
+  /**
    * The rate bucket this operation draws from instead of its kind's (SPEC-003 §3.1; PLAN-023 S1).
    * A synced call refused by the `recent` bucket is a final rejected result, so the queue goes on.
    */
@@ -421,4 +426,10 @@ function inputJsonSchema(def: AnyOperation): JsonSchema | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** What `logFields` may add to the log line. A new key needs a spec change. */
+export interface OperationLogFields {
+  readonly queryLength?: number;
+  readonly resultCount?: number;
 }

@@ -261,6 +261,37 @@ export interface Executor {
 }
 
 /** Steps 3–5 passed: what the transaction runs. */
+/** What `logFields` reads once a call has ended: set as the call gets that far. */
+interface LogSeen {
+  parsed?: { readonly input: unknown };
+  output?: unknown;
+}
+
+const LOG_FIELD_KEYS = ['queryLength', 'resultCount'] as const;
+
+/** The definition's log fields, or undefined. A hook that throws is reported without its error. */
+function logFieldsOf(
+  def: AnyOperation | undefined,
+  seen: LogSeen,
+  ok: boolean,
+  log: Logger,
+): Record<string, number | boolean> | undefined {
+  if (def?.logFields === undefined || seen.parsed === undefined) return undefined;
+  try {
+    const answered: object = def.logFields(seen.parsed.input, ok ? seen.output : undefined);
+    const fields: Record<string, number | boolean> = {};
+    for (const key of LOG_FIELD_KEYS) {
+      const value: unknown = Reflect.get(answered, key);
+      if (typeof value === 'number' || typeof value === 'boolean') fields[key] = value;
+    }
+    return fields;
+  } catch {
+    // Not the error itself: it could hold input.
+    log.warn({ op: def.name }, 'logFields failed');
+    return undefined;
+  }
+}
+
 interface Prepared {
   readonly input: unknown;
   readonly handler: Handler;
@@ -546,9 +577,11 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     options: ExecuteOptions,
     log: Logger,
     stage: ErrorStage,
+    seen: LogSeen,
   ): Promise<ExecuteResult> {
     const fields = options.fields;
     const prepared = prepare(def, rawInput, actor, fields, () => takeRate(def, actor));
+    seen.parsed = { input: prepared.input };
 
     const owner = def.kind === 'mutation' ? idempotencyOwner(actor) : undefined;
     const clientMutationId = owner === undefined ? undefined : options.clientMutationId;
@@ -572,6 +605,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         }
         stage.reachedStep7();
         const applied = await apply(client, def, prepared, actor, {}, log, respace);
+        seen.output = applied.output;
         if (owner !== undefined && clientMutationId !== undefined) {
           await record(
             tx,
@@ -615,6 +649,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     origin: SyncOrigin,
     correlationId: string,
     log: Logger,
+    seen: LogSeen,
   ): Promise<SyncedOutcome> {
     const userId = actor.userId;
     if (actor.kind !== 'user' || userId === undefined) {
@@ -661,7 +696,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             takeRate(def, actor);
             rated = true;
           });
+          seen.parsed = { input: prepared.input };
           applied = await apply(client, def, prepared, actor, origin, log, respace);
+          seen.output = applied.output;
         } catch (error) {
           if (!recordable(error) && !syncedRateOutcome(def, error)) throw error;
           // The client row stays locked: only the mutation's own work is undone.
@@ -715,9 +752,10 @@ export function createExecutor(deps: ExecutorDeps): Executor {
 
       let outcome: ExecuteResult;
       const stage = new ErrorStage();
+      const seen: LogSeen = {};
       try {
         if (!def) throw unknownOperation(opName, deps.registry, (op) => knownTo(op, actor));
-        outcome = await run(def, rawInput, actor, options, log, stage);
+        outcome = await run(def, rawInput, actor, options, log, stage, seen);
       } catch (error) {
         outcome = { ok: false, error: toOperationError(error, def?.name, correlationId) };
         if (outcome.error.code === 'INTERNAL') {
@@ -727,7 +765,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
 
       // Logs and metrics keep the real code. Only the caller's answer is replaced, for a key that
       // can't read and an error from step 7 onwards (SPEC-060 §5.6).
-      observe(def, actor, outcome.ok ? 'ok' : outcome.error.code, started, log);
+      observe(def, actor, outcome.ok ? 'ok' : outcome.error.code, started, log, seen, outcome.ok);
       return outcome.ok ? outcome : { ok: false, error: errorFor(outcome.error, actor, stage) };
     },
 
@@ -739,8 +777,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       const def = found && callable(found, actor) ? found : undefined;
 
       let outcome: SyncedOutcome;
+      const seen: LogSeen = {};
       try {
-        outcome = await runSynced(def, opName, rawInput, actor, origin, correlationId, log);
+        outcome = await runSynced(def, opName, rawInput, actor, origin, correlationId, log, seen);
       } catch (error) {
         // Nothing was recorded: the client sends the batch again.
         const refused = toOperationError(error, def?.name, correlationId);
@@ -749,7 +788,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         }
         outcome = { kind: 'refused', error: refused };
       }
-      observe(def, actor, syncedLabel(outcome), started, log);
+      const label = syncedLabel(outcome);
+      const succeeded = outcome.kind === 'result' && outcome.result.status === 'ok';
+      observe(def, actor, label, started, log, seen, succeeded);
       return outcome;
     },
   };
@@ -761,11 +802,15 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     result: string,
     started: number,
     log: Logger,
+    seen: LogSeen,
+    ok: boolean,
   ): void {
     const durationMs = performance.now() - started;
     const opLabel = def?.name ?? 'unknown';
+    const fields = logFieldsOf(def, seen, ok, log);
     log.info(
       {
+        ...(fields === undefined ? {} : { fields }),
         op: opLabel,
         actorKind: actor.kind,
         durationMs: Math.round(durationMs * 100) / 100,
