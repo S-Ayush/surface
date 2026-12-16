@@ -20,6 +20,7 @@ export interface ViewActionsProps {
   /** A chip the bar can't read: nothing is saved until it is gone. */
   readonly unreadable: boolean;
   readonly onSaveAsNew: () => void;
+  readonly onDuplicate: () => void;
 }
 
 const NAME_MAX = 80;
@@ -137,6 +138,7 @@ export function ViewActions(props: ViewActionsProps) {
             disabled: props.unreadable,
             onSelect: later(props.onSaveAsNew),
           },
+          { type: 'item', label: 'Duplicate view…', onSelect: later(props.onDuplicate) },
           { type: 'item', label: 'Copy view URL', onSelect: copyUrl },
           ...(mayDelete
             ? ([

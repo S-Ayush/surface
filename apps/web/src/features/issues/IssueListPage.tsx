@@ -120,7 +120,8 @@ function TeamIssueList({
   tab: BuiltInTab;
   savedView: SavedViewRef | null;
 }) {
-  const [saving, setSaving] = useState(false);
+  // `duplicate` saves the view as stored; `save` saves what the filter bar shows (SPEC-021 §3.4).
+  const [saving, setSaving] = useState<'save' | 'duplicate' | null>(null);
   const viewId = savedView?.id ?? null;
   const target = useMemo(
     () => (viewId === null ? { team: team.id, tab } : { view: viewId }),
@@ -189,7 +190,10 @@ function TeamIssueList({
                 setChips={filterBar.setChips}
                 unreadable={filterBar.unreadable.size > 0}
                 onSaveAsNew={() => {
-                  setSaving(true);
+                  setSaving('save');
+                }}
+                onDuplicate={() => {
+                  setSaving('duplicate');
                 }}
               />
             ) : filterBar.chips.length > 0 && filterBar.unreadable.size === 0 ? (
@@ -199,7 +203,7 @@ function TeamIssueList({
                 size="sm"
 
                 onClick={() => {
-                  setSaving(true);
+                  setSaving('save');
                 }}
               >
                 Save view
@@ -207,9 +211,15 @@ function TeamIssueList({
             ) : null}
 
             <CreateViewDialog
-              open={saving}
+              key={saving ?? 'closed'}
+              open={saving !== null}
+              {...(saving === 'duplicate' && savedView !== null
+                ? { initialName: `${savedView.name} copy` }
+                : {})}
 
-              onOpenChange={setSaving}
+              onOpenChange={(open) => {
+                if (!open) setSaving(null);
+              }}
 
               teamId={team.id}
 
@@ -217,7 +227,11 @@ function TeamIssueList({
 
               builtIn={viewId === null ? builtInFilter(tab) : undefined}
 
-              filter={filterFromChips(filterBar.chips)}
+              filter={
+                saving === 'duplicate' && savedView !== null
+                  ? savedView.filters
+                  : filterFromChips(filterBar.chips)
+              }
 
               display={viewState}
             />

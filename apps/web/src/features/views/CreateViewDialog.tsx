@@ -16,6 +16,8 @@ export interface CreateViewDialogProps {
   readonly builtIn: Filter | undefined;
   readonly filter: Filter | undefined;
   readonly display: ViewState;
+  /** What the name field starts with: "Open bugs copy" when duplicating a view. */
+  readonly initialName?: string;
 }
 
 const NAME_MAX = 80;
@@ -24,7 +26,7 @@ export function CreateViewDialog(props: CreateViewDialogProps) {
   const { open, onOpenChange } = props;
   const store = useSyncStore();
   const navigate = useNavigate();
-  const [name, setName] = useState('');
+  const [name, setName] = useState((props.initialName ?? '').slice(0, NAME_MAX));
   const saved = filterForSave(props.builtIn, props.filter);
   const trimmed = name.trim();
   const problem =
