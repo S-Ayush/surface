@@ -2,6 +2,7 @@
 // the shell; everything else sits under the pathless `shell` route, whose guard needs a session.
 // The guards themselves are app/guards.ts; they run in `beforeLoad` once auth has loaded, and
 // again whenever the session changes (followAuth, started by App.tsx).
+import { teamTabPath } from '../features/views/team-tab-paths.js';
 import {
   Outlet,
   createRootRouteWithContext,
@@ -235,12 +236,41 @@ const draftsRoute = createRoute({
   component: DraftsPage,
 });
 
-// The team's issue list (SPEC-012 §3.3); replaces the reserved route.
+// The team's Issues page: three tabs, each its own address (SPEC-021 §3.1). M1's `/issues` keeps
+// working and opens All issues, with its `?filter`.
 const teamIssuesRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'team/$key/issues',
-  component: function TeamIssues() {
-    return <IssueListPage teamKey={useRouteParams().key ?? ''} />;
+  beforeLoad: ({ params, location }) => {
+    redirect({
+      href: `${teamTabPath(params.key, 'all')}${location.searchStr}`,
+      replace: true,
+      throw: true,
+    });
+  },
+});
+
+const teamAllRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/all',
+  component: function TeamAllIssues() {
+    return <IssueListPage teamKey={useRouteParams().key ?? ''} tab="all" />;
+  },
+});
+
+const teamActiveRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/active',
+  component: function TeamActiveIssues() {
+    return <IssueListPage teamKey={useRouteParams().key ?? ''} tab="active" />;
+  },
+});
+
+const teamBacklogRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/backlog',
+  component: function TeamBacklog() {
+    return <IssueListPage teamKey={useRouteParams().key ?? ''} tab="backlog" />;
   },
 });
 
@@ -338,6 +368,9 @@ const routeTree = rootRoute.addChildren([
     draftsRoute,
     teamRoute,
     teamIssuesRoute,
+    teamAllRoute,
+    teamActiveRoute,
+    teamBacklogRoute,
     teamArchiveRoute,
     teamRecentlyDeletedRoute,
     issueRoute,

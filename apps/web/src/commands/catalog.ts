@@ -15,6 +15,8 @@ export const COMMANDS = {
   // The M1 key map (SPEC-012 §3.6). A command with no handler yet is simply unavailable.
   'issue:create': { title: 'Create issue' },
   'nav:team-issues': { title: 'Go to team issues' },
+  'nav:team-active': { title: 'Go to active issues' },
+  'nav:team-backlog': { title: 'Go to backlog' },
   'nav:my-issues': { title: 'Go to my issues' },
   'nav:drafts': { title: 'Go to drafts' },
   'nav:team-archive': { title: 'Go to team archive' },

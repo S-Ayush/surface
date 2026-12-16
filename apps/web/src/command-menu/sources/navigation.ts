@@ -102,8 +102,29 @@ export const navigationSource: CommandSource = (ctx) => [
     keywords: [team.name, 'issues'],
     when: canNavigate,
     appliesTo: onTeam(team.id),
-    run: (c) => c.navigate?.(`${teamPath(team.key)}/issues`),
+    run: (c) => c.navigate?.(`${teamPath(team.key)}/all`),
   })),
+  // SPEC-021 §3.1 (PLAN-021 S16): the other two built-in views.
+  ...ctx.teams().flatMap((team): Command[] => [
+    {
+      id: `nav:team-active:${team.id}`,
+      title: `Go to ${team.key} active issues`,
+      section: 'navigation',
+      keywords: [team.name, 'active', 'in progress', 'todo'],
+      when: canNavigate,
+      appliesTo: onTeam(team.id),
+      run: (c) => c.navigate?.(`${teamPath(team.key)}/active`),
+    },
+    {
+      id: `nav:team-backlog:${team.id}`,
+      title: `Go to ${team.key} backlog`,
+      section: 'navigation',
+      keywords: [team.name, 'backlog'],
+      when: canNavigate,
+      appliesTo: onTeam(team.id),
+      run: (c) => c.navigate?.(`${teamPath(team.key)}/backlog`),
+    },
+  ]),
   // SPEC-015 §7 (PLAN-015 S4): the team archive page's two tabs, one pair per team. `G` `X` is
   // the route's team's (`nav:team-archive`).
   ...ctx.teams().flatMap((team): Command[] => [

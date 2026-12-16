@@ -27,8 +27,6 @@ export const RESERVED_SHORTCUTS = [
 export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['G', 'I'],
   ['G', 'T'],
-  ['G', 'A'],
-  ['G', 'B'],
   ['G', 'C'],
   ['G', 'V'],
   ['G', 'W'],

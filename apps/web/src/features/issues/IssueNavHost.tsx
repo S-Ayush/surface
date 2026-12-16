@@ -7,6 +7,7 @@ import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import type { CommandId } from '../../commands/catalog.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { teamTabPath } from '../views/team-tab-paths.js';
 import { lastMyIssuesTab, myIssuesPath } from './my-issues-tab.js';
 
 const NTH: readonly { readonly n: number; readonly command: CommandId }[] = [
@@ -21,7 +22,7 @@ const NTH: readonly { readonly n: number; readonly command: CommandId }[] = [
   { n: 9, command: 'nav:team-9' },
 ];
 
-export const teamIssuesPath = (key: string) => `/team/${encodeURIComponent(key)}/issues`;
+export const teamIssuesPath = (key: string) => teamTabPath(key, 'all');
 
 /** The team key the current address names: `/team/ENG/…` or `/issue/ENG-42/…`. */
 export function routeTeamKey(pathname: string): string | undefined {
@@ -50,7 +51,7 @@ export function IssueNavHost() {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
 
-  useCommand('nav:team-issues', () => {
+  const goToTab = (tab: 'all' | 'active' | 'backlog') => {
     // The route's team, else the home team, else the first team the user is in (§3.6).
     const routeKey = routeTeamKey(pathname);
     const key =
@@ -61,7 +62,16 @@ export function IssueNavHost() {
       toast({ message: 'Join a team to see its issues' });
       return;
     }
-    void navigate({ href: teamIssuesPath(key) });
+    void navigate({ href: teamTabPath(key, tab) });
+  };
+  useCommand('nav:team-issues', () => {
+    goToTab('all');
+  });
+  useCommand('nav:team-active', () => {
+    goToTab('active');
+  });
+  useCommand('nav:team-backlog', () => {
+    goToTab('backlog');
   });
   useCommand('nav:my-issues', () => {
     void navigate({ href: myIssuesPath(lastMyIssuesTab()) });

@@ -229,6 +229,22 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
   }),
   shortcut({
+    id: 'nav.teamActive',
+    keys: ['G', 'A'],
+    scope: 'global',
+    command: 'nav:team-active',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'nav.teamBacklog',
+    keys: ['G', 'B'],
+    scope: 'global',
+    command: 'nav:team-backlog',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
+  shortcut({
     id: 'nav.myIssues',
     keys: ['G', 'M'],
     scope: 'global',

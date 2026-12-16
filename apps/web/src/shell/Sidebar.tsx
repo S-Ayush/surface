@@ -2,7 +2,7 @@
 // (live, expandable to their pages) with "Browse teams", and Settings. PLAN-012 S5 adds Drafts and
 // the New issue button. PLAN-015 S4 adds each team's Archive page (SPEC-015 §3.3; `G` `X`).
 import { IconButton, Kbd, SurfaceMark } from '@surface/ui';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import {
   Archive,
   ChevronRight,
@@ -127,15 +127,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
               {open && (
                 <ul id={pagesId} className={styles.pages}>
                   <li>
-                    <Link
-                      to="/team/$key/issues"
-                      params={{ key: team.key }}
-                      className={styles.item}
-                      aria-label={`${team.name} issues`}
-                    >
-                      <CircleDot aria-hidden="true" />
-                      Issues
-                    </Link>
+                    <TeamIssuesLink teamKey={team.key} name={team.name} />
                   </li>
                   <li>
                     <Link
@@ -241,5 +233,27 @@ function WorkspaceLogo({ src }: { readonly src: string | undefined }) {
         setFailed(src);
       }}
     />
+  );
+}
+
+// One entry for the three tabs, current on each of them (SPEC-021 §3.1).
+function TeamIssuesLink({ teamKey, name }: { teamKey: string; name: string }) {
+  const onTab = useLocation({
+    select: (location) => {
+      const match = /^\/team\/([^/]+)\/(?:all|active|backlog)\/?$/.exec(location.pathname);
+      return match?.[1]?.toUpperCase() === teamKey.toUpperCase();
+    },
+  });
+  return (
+    <Link
+      to="/team/$key/all"
+      params={{ key: teamKey }}
+      className={styles.item}
+      aria-label={`${name} issues`}
+      {...(onTab ? { 'aria-current': 'page' as const, 'data-status': 'active' } : {})}
+    >
+      <CircleDot aria-hidden="true" />
+      Issues
+    </Link>
   );
 }

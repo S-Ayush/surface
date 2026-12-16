@@ -1,7 +1,15 @@
-// The team issue list, `/team/:key/issues` (SPEC-012 §3.3). Member teams render from the replica
+// A team's Issues page and its three built-in tabs, `/team/:key/all`, `/active` and `/backlog`
+// (SPEC-012 §3.3; SPEC-021 §3.1). Member teams render from the replica
 // at once, offline too; a public team the user hasn't joined shows the states of §7.2 from the
 // load seam (`team-load.ts`).
+import { builtInFilter, type BuiltInTab } from '@surface/domain';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
+import type { FilterPasses } from '../filters/filter-eval.js';
+import { TeamTabs } from '../views/TeamTabs.js';
+import { teamTabPath } from '../views/team-tab-paths.js';
+import { useTabViewState } from '../views/use-tab-view-state.js';
+import { useViewState } from '../views/view-state-sender.js';
+import { isDefaultViewState } from './view-groups.js';
 import { useNavigate } from '@tanstack/react-router';
 import { CircleDot, CircleAlert, CloudOff, ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -36,7 +44,12 @@ interface TeamRef {
   readonly name: string;
 }
 
-export function IssueListPage({ teamKey }: { teamKey: string }) {
+const EMPTY_TAB: Readonly<Record<Exclude<BuiltInTab, 'all'>, (key: string) => string>> = {
+  active: (key) => `No active issues in ${key}.`,
+  backlog: (key) => `Nothing in the ${key} backlog.`,
+};
+
+export function IssueListPage({ teamKey, tab = 'all' }: { teamKey: string; tab?: BuiltInTab }) {
   const app = useApp();
   const navigate = useNavigate();
   const team = useObserved(
@@ -65,10 +78,10 @@ export function IssueListPage({ teamKey }: { teamKey: string }) {
   // clock and the old team's filter never touches the new list, not even for one frame; nothing is
   // set during render. `/team/eng` and `/team/ENG` are one team (one id): the bar is kept, as M1
   // kept the list's state. A team that is lost is handled above, with its `view` state intact.
-  return <TeamIssueList key={team.id} team={team} />;
+  return <TeamIssueList key={`${team.id}:${tab}`} team={team} tab={tab} />;
 }
 
-function TeamIssueList({ team }: { team: TeamRef }) {
+function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   const app = useApp();
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team.id }), [team.id]);
   // The filter bar. With no chip the passes are `undefined` and the list is the M1 list.
@@ -83,7 +96,21 @@ function TeamIssueList({ team }: { team: TeamRef }) {
   });
   const tooLongToShare = useFilterUrl(filterBar.chips, undefined);
   useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
-  const rows = useIssueRows(scope, 'active', filterBar.passes);
+  // The tab's own filter runs first and is not a chip; the bar's passes follow (SPEC-021 §3.2).
+  const barPasses = filterBar.passes;
+  const me = app.session?.userId ?? null;
+  const passes = useMemo<FilterPasses | undefined>(() => {
+    const builtIn = builtInFilter(tab);
+    if (builtIn === undefined) return barPasses;
+    if (barPasses === undefined) {
+      return { kind: 'ok', parts: [builtIn], ctx: { now: 0, timeZone: 'UTC', me } };
+    }
+    if (barPasses.kind === 'error') return barPasses;
+    return { ...barPasses, parts: [builtIn, ...barPasses.parts] };
+  }, [tab, barPasses, me]);
+  const resolved = useTabViewState(team.id, tab);
+  const viewState = useViewState({ team: team.id, tab }, resolved.state);
+  const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
   const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
   const filter = useFilterControls({
@@ -96,18 +123,21 @@ function TeamIssueList({ team }: { team: TeamRef }) {
 
   if (!rows.ready) return undefined;
   const header = (
-    <PageHeader
-      crumbs={[team.name, 'Issues']}
-      title={`${team.name} issues`}
-      actions={
-        <>
-          {filter.button}
-          <span className={styles.count}>
-            {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
-          </span>
-        </>
-      }
-    />
+    <>
+      <PageHeader
+        crumbs={[team.name, 'Issues']}
+        title={`${team.name} issues`}
+        actions={
+          <>
+            {filter.button}
+            <span className={styles.count}>
+              {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
+            </span>
+          </>
+        }
+      />
+      <TeamTabs teamKey={team.key} tab={tab} />
+    </>
   );
 
   // No bar while the team loads or is offline: there is nothing to filter yet, and no chip can
@@ -137,7 +167,7 @@ function TeamIssueList({ team }: { team: TeamRef }) {
         <div className={styles.empty}>
           <EmptyState
             icon={<CircleDot />}
-            title={`No issues in ${team.key} yet`}
+            title={tab === 'all' ? `No issues in ${team.key} yet` : EMPTY_TAB[tab](team.key)}
             description={
               <>
                 Create one with <Kbd keys="C" />
@@ -165,6 +195,12 @@ function TeamIssueList({ team }: { team: TeamRef }) {
         />
       </div>
     );
+  } else if (rows.groups.length === 0 && filterBar.chips.length === 0 && tab !== 'all') {
+    content = (
+      <div className={styles.empty}>
+        <EmptyState icon={<CircleDot />} title={EMPTY_TAB[tab](team.key)} />
+      </div>
+    );
   } else if (rows.groups.length === 0) {
     content = (
       <div className={styles.empty}>
@@ -178,11 +214,12 @@ function TeamIssueList({ team }: { team: TeamRef }) {
   } else {
     content = (
       <IssueList
-        key={team.key}
+        key={`${team.key}:${tab}`}
         ariaLabel={`Issues in ${team.key}`}
-        listKey={teamListKey(team.key)}
-        href={`/team/${team.key}/issues`}
+        listKey={tab === 'all' ? teamListKey(team.key) : `${teamListKey(team.key)}:${tab}`}
+        href={teamTabPath(team.key, tab)}
         groups={rows.groups}
+        {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
       />
     );
   }
@@ -199,6 +236,11 @@ function TeamIssueList({ team }: { team: TeamRef }) {
         {content}
         {/* SPEC-015 §3.3: the way to the team's archive page (PLAN-015 S4). The empty page of M1
             shows it too, so "No issues match" does (SPEC-021 is silent). */}
+        {resolved.notes.map((note) => (
+          <p key={note} role="status" className={styles.filterNotice}>
+            {note}
+          </p>
+        ))}
         {rows.filterError === true ? null : <ArchivedCountFooter team={team} />}
       </div>
     </>
