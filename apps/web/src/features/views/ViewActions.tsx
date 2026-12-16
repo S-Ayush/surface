@@ -9,7 +9,8 @@ import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../../app/context.js';
 import type { SavedViewRef } from '../issues/IssueListPage.js';
-import { teamTabPath } from './team-tab-paths.js';
+import { copyText } from '../members/reset-link.js';
+import { teamTabPath, viewPath } from './team-tab-paths.js';
 
 export interface ViewActionsProps {
   readonly view: SavedViewRef;
@@ -71,6 +72,19 @@ export function ViewActions(props: ViewActionsProps) {
       void navigate({ href: teamTabPath(props.teamKey, 'all'), replace: true });
     }
   };
+  const copyUrl = () => {
+    const url = new URL(viewPath(view.id), window.location.origin).href;
+    void copyText(url, navigator.clipboard).then((ok) => {
+      toast(
+        ok
+          ? { message: 'View URL copied.' }
+          : {
+              tone: 'danger',
+              message: 'The URL could not be copied. Copy it from the address bar.',
+            },
+      );
+    });
+  };
   // After the menu has closed, so its focus return doesn't take focus from the dialog.
   const later = (run: () => void) => () => {
     window.setTimeout(run, 0);
@@ -123,6 +137,7 @@ export function ViewActions(props: ViewActionsProps) {
             disabled: props.unreadable,
             onSelect: later(props.onSaveAsNew),
           },
+          { type: 'item', label: 'Copy view URL', onSelect: copyUrl },
           ...(mayDelete
             ? ([
                 { type: 'separator' },
