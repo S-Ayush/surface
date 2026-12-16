@@ -8,7 +8,9 @@ import {
   ChevronRight,
   CircleDot,
   FilePen,
+  FolderKanban,
   House,
+  IterationCw,
   Layers,
   Plus,
   Search,
@@ -97,6 +99,12 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
           </Link>
         </li>
         <li>
+          <Link to="/projects" className={styles.item}>
+            <FolderKanban aria-hidden="true" />
+            Projects
+          </Link>
+        </li>
+        <li>
           <Link to="/views" className={styles.item}>
             <Layers aria-hidden="true" />
             Views
@@ -159,6 +167,17 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                     >
                       <House aria-hidden="true" />
                       Home
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/team/$key/cycles"
+                      params={{ key: team.key }}
+                      className={styles.item}
+                      aria-label={`${team.name} cycles`}
+                    >
+                      <IterationCw aria-hidden="true" />
+                      Cycles
                     </Link>
                   </li>
                   <li>

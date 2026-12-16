@@ -45,12 +45,20 @@ async function relationList(ctx: HandlerContext, issueId: string) {
     )
     .orderBy(asc(issueRelations.createdAt), asc(issueRelations.id));
   if (rows.length === 0) return { relations: [] };
-  const otherIds = [...new Set(rows.map((r) => (r.sourceId === issueId ? r.targetId : r.sourceId)))];
+  const otherIds = [
+    ...new Set(rows.map((r) => (r.sourceId === issueId ? r.targetId : r.sourceId))),
+  ];
   const others = await ctx.tx
     .select({ id: issues.id, number: issues.number, title: issues.title, key: teams.key })
     .from(issues)
     .innerJoin(teams, eq(teams.id, issues.teamId))
-    .where(and(inArray(issues.id, otherIds), isNull(issues.deletedAt), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
+    .where(
+      and(
+        inArray(issues.id, otherIds),
+        isNull(issues.deletedAt),
+        visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+      ),
+    );
   const byId = new Map(others.map((o) => [o.id, o]));
   return {
     relations: rows.flatMap((row) => {
@@ -60,9 +68,23 @@ async function relationList(ctx: HandlerContext, issueId: string) {
       // A duplicate is listed on the duplicate itself; its canonical issue shows it as related.
       const type: InputType =
         row.type === 'blocks'
-          ? fromSource ? 'blocks' : 'blocked_by'
-          : row.type === 'duplicate' && fromSource ? 'duplicate' : 'related';
-      return [{ id: row.id, type, issue: { id: other.id, identifier: issueIdentifier(other.key, other.number), title: other.title } }];
+          ? fromSource
+            ? 'blocks'
+            : 'blocked_by'
+          : row.type === 'duplicate' && fromSource
+            ? 'duplicate'
+            : 'related';
+      return [
+        {
+          id: row.id,
+          type,
+          issue: {
+            id: other.id,
+            identifier: issueIdentifier(other.key, other.number),
+            title: other.title,
+          },
+        },
+      ];
     }),
   };
 }
@@ -112,22 +134,38 @@ async function recordHistory(
 ) {
   const team = await teamFacts(ctx, [source.teamId, target.teamId]);
   const sides = relationHistorySides(team(source.teamId), team(target.teamId));
-  if (sides.source) await writePlanningHistory(ctx, source, kind, { type, side: 'source', issue: { id: target.id } });
-  if (sides.target) await writePlanningHistory(ctx, target, kind, { type, side: 'target', issue: { id: source.id } });
+  if (sides.source)
+    await writePlanningHistory(ctx, source, kind, {
+      type,
+      side: 'source',
+      issue: { id: target.id },
+    });
+  if (sides.target)
+    await writePlanningHistory(ctx, target, kind, {
+      type,
+      side: 'target',
+      issue: { id: source.id },
+    });
 }
 
 function orient<T extends { readonly id: string }>(input: InputType, issue: T, target: T) {
   const type: RelationType = input === 'blocked_by' ? 'blocks' : input;
   const [from, to] = input === 'blocked_by' ? [target, issue] : [issue, target];
   const ends = normalizeRelation(type, from.id, to.id);
-  return ends.sourceId === from.id ? { type, source: from, target: to } : { type, source: to, target: from };
+  return ends.sourceId === from.id
+    ? { type, source: from, target: to }
+    : { type, source: to, target: from };
 }
 
-const list = handler(ops.relationList, (ctx) => relationList(ctx, resolved(ctx.refs['issue'], 'issue').id));
+const list = handler(ops.relationList, (ctx) =>
+  relationList(ctx, resolved(ctx.refs['issue'], 'issue').id),
+);
 
 const create = handler(ops.relationCreate, async (ctx, input) => {
   const locked = await lockBoth(ctx);
-  let { type, source, target } = orient(input.type, locked.issue, locked.target);
+  const oriented = orient(input.type, locked.issue, locked.target);
+  const { type, source } = oriented;
+  let { target } = oriented;
   if (type === 'duplicate') {
     // A duplicate of a duplicate points at the final canonical issue.
     const canonical = new Map<string, string>();
@@ -147,8 +185,15 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
       const [row] = await ctx.tx
         .select()
         .from(issues)
-        .where(and(eq(issues.id, finalId), isNull(issues.deletedAt), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
-      if (row === undefined) throw invalid("That issue is a duplicate of an issue you can't see. Pick another issue");
+        .where(
+          and(
+            eq(issues.id, finalId),
+            isNull(issues.deletedAt),
+            visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+          ),
+        );
+      if (row === undefined)
+        throw invalid("That issue is a duplicate of an issue you can't see. Pick another issue");
       target = { ...row, state: target.state };
     }
   }
@@ -163,19 +208,26 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   if (existing.some((row) => row.targetId === target.id)) return relationList(ctx, locked.issue.id);
   if (type === 'duplicate' && existing.length > 0) {
     // An issue is the source of at most one duplicate row.
-    await ctx.repo.deleteWhere('IssueRelation', 'id', existing.map((row) => row.id));
+    await ctx.repo.deleteWhere(
+      'IssueRelation',
+      'id',
+      existing.map((row) => row.id),
+    );
   }
   const [status] = await ctx.tx
     .select({ category: workflowStatuses.category })
     .from(workflowStatuses)
     .where(eq(workflowStatuses.id, source.statusId));
-  if (status === undefined || !isStatusCategory(status.category)) throw new Error(`Issue ${source.id} has no status`);
+  if (status === undefined || !isStatusCategory(status.category))
+    throw new Error(`Issue ${source.id} has no status`);
   let category = status.category;
   if (type === 'duplicate') {
     const [duplicate] = await ctx.tx
       .select({ id: workflowStatuses.id })
       .from(workflowStatuses)
-      .where(and(eq(workflowStatuses.teamId, source.teamId), eq(workflowStatuses.category, 'duplicate')))
+      .where(
+        and(eq(workflowStatuses.teamId, source.teamId), eq(workflowStatuses.category, 'duplicate')),
+      )
       .orderBy(asc(workflowStatuses.position))
       .limit(1);
     if (duplicate !== undefined && duplicate.id !== source.statusId) {
@@ -193,7 +245,11 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
     targetId: target.id,
     sourceTeamId: source.teamId,
     targetTeamId: target.teamId,
-    sourceOpen: isSourceOpen({ category, archivedAt: source.archivedAt, deletedAt: source.deletedAt }),
+    sourceOpen: isSourceOpen({
+      category,
+      archivedAt: source.archivedAt,
+      deletedAt: source.deletedAt,
+    }),
     creatorId: ctx.actor.userId ?? source.creatorId,
   });
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
@@ -208,9 +264,19 @@ const remove = handler(ops.relationDelete, async (ctx, input) => {
   const rows = await ctx.tx
     .select({ id: issueRelations.id })
     .from(issueRelations)
-    .where(and(eq(issueRelations.type, type), eq(issueRelations.sourceId, source.id), eq(issueRelations.targetId, target.id)));
+    .where(
+      and(
+        eq(issueRelations.type, type),
+        eq(issueRelations.sourceId, source.id),
+        eq(issueRelations.targetId, target.id),
+      ),
+    );
   if (rows.length > 0) {
-    await ctx.repo.deleteWhere('IssueRelation', 'id', rows.map((row) => row.id));
+    await ctx.repo.deleteWhere(
+      'IssueRelation',
+      'id',
+      rows.map((row) => row.id),
+    );
     await recordHistory(ctx, 'relation_removed', type, source, target);
     ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: locked.issue.id } });
   }

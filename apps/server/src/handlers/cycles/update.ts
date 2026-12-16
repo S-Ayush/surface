@@ -17,11 +17,19 @@ export default handler(cycleUpdate, async (ctx, input) => {
   let startsAt = cycle.startsAt;
   let endsAt = cycle.endsAt;
   if (input.startsOn !== undefined || input.endsOn !== undefined) {
-    const [team] = await ctx.tx.select({ timezone: teams.timezone }).from(teams).where(eq(teams.id, teamId));
+    const [team] = await ctx.tx
+      .select({ timezone: teams.timezone })
+      .from(teams)
+      .where(eq(teams.id, teamId));
     const zone = team?.timezone ?? 'UTC';
     if (input.startsOn !== undefined) startsAt = dateInZone(input.startsOn, zone);
     if (input.endsOn !== undefined) endsAt = dateInZone(input.endsOn, zone);
-    const problem = cycleDatesProblem(cycleFacts(cycle), startsAt.getTime(), endsAt.getTime(), rows.map(cycleFacts));
+    const problem = cycleDatesProblem(
+      cycleFacts(cycle),
+      startsAt.getTime(),
+      endsAt.getTime(),
+      rows.map(cycleFacts),
+    );
     if (problem !== undefined) {
       const message = CYCLE_DATES_MESSAGES[problem];
       const path = [input.startsOn === undefined ? 'endsOn' : 'startsOn'];

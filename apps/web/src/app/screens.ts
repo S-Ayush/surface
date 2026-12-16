@@ -22,7 +22,8 @@ export type ScreenId =
   | 'settings/teams/labels'
   | 'settings/labels'
   | 'settings/teams/estimates'
-  | 'settings/teams/automations';
+  | 'settings/teams/automations'
+  | 'settings/teams/cycles';
 
 /** The route's path params (`token` for an invite, `key` for a team's settings). */
 export type ScreenProps = { readonly params: Readonly<Record<string, string>> };

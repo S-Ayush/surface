@@ -89,7 +89,16 @@ const fields = {
 /** Predicts the plain fields of a project patch; references other than by id wait for the server. */
 function projectPatch(store: OptimisticStore, input: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
-  for (const key of ['name', 'icon', 'color', 'summary', 'status', 'priority', 'startDate', 'targetDate']) {
+  for (const key of [
+    'name',
+    'icon',
+    'color',
+    'summary',
+    'status',
+    'priority',
+    'startDate',
+    'targetDate',
+  ]) {
     if (input[key] !== undefined) patch[key] = input[key];
   }
   const lead = input['lead'];
@@ -106,7 +115,8 @@ export const projectList = defineOperation({
   kind: 'query',
   domain: 'project',
   summary: 'List projects',
-  description: 'Lists the projects you can see, by name. With team, only those the team takes part in.',
+  description:
+    'Lists the projects you can see, by name. With team, only those the team takes part in.',
   keywords: ['list projects', 'team projects', 'roadmap'],
   input: z.object({ team: TeamRef.optional() }),
   output: z.object({ projects: z.array(ProjectSchema) }),
@@ -167,7 +177,8 @@ export const projectGet = defineOperation({
   kind: 'query',
   domain: 'project',
   summary: 'Get a project with its teams, members, milestones and overview',
-  description: 'Returns one project by name or id, with the teams you can see, members, milestones and the overview.',
+  description:
+    'Returns one project by name or id, with the teams you can see, members, milestones and the overview.',
   keywords: ['get project', 'project details', 'project milestones'],
   input: z.object({ project: ProjectRef }),
   output: ProjectDetailSchema,
@@ -208,7 +219,8 @@ export const projectUpdate = defineOperation({
     const id = text(store.get('Project', input.project), 'id');
     if (id === undefined) return;
     const patch = projectPatch(store, input);
-    if (Object.keys(patch).length > 0) store.patch('Project', id, { ...patch, updatedAt: store.now.toISOString() });
+    if (Object.keys(patch).length > 0)
+      store.patch('Project', id, { ...patch, updatedAt: store.now.toISOString() });
   },
 });
 
@@ -266,7 +278,8 @@ export const projectAddMember = defineOperation({
   kind: 'mutation',
   domain: 'project',
   summary: 'Add a member to a project',
-  description: 'Adds a person to a project’s members. In a private project they must be a member of its team.',
+  description:
+    'Adds a person to a project’s members. In a private project they must be a member of its team.',
   keywords: ['add project member', 'assign to project'],
   input: z.object({ project: ProjectRef, user: UserRef }),
   output: ProjectDetailSchema,
@@ -355,7 +368,8 @@ export const milestoneUpdate = defineOperation({
     if (input.name !== undefined) patch['name'] = input.name;
     if (input.description !== undefined) patch['description'] = input.description;
     if (input.targetDate !== undefined) patch['targetDate'] = input.targetDate;
-    if (Object.keys(patch).length > 0) store.patch('ProjectMilestone', id, { ...patch, updatedAt: store.now.toISOString() });
+    if (Object.keys(patch).length > 0)
+      store.patch('ProjectMilestone', id, { ...patch, updatedAt: store.now.toISOString() });
   },
 });
 
@@ -382,7 +396,8 @@ export const projectDelete = defineOperation({
   kind: 'mutation',
   domain: 'project',
   summary: 'Delete a project',
-  description: 'Moves a project to Recently deleted. Its issues are kept, and project.restore brings it back within 30 days.',
+  description:
+    'Moves a project to Recently deleted. Its issues are kept, and project.restore brings it back within 30 days.',
   keywords: ['delete project', 'remove project'],
   input: z.object({ project: ProjectRef }),
   output: ProjectSchema,
@@ -400,7 +415,8 @@ export const projectRestore = defineOperation({
   kind: 'mutation',
   domain: 'project',
   summary: 'Restore a deleted project',
-  description: 'Restores a project from Recently deleted, with its issues and milestones. Name it by id.',
+  description:
+    'Restores a project from Recently deleted, with its issues and milestones. Name it by id.',
   keywords: ['restore project', 'undelete project'],
   input: z.object({ project: ProjectRef }),
   output: ProjectSchema,

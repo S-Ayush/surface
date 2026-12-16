@@ -7,7 +7,10 @@ import { resolved } from '../teams/shared.js';
 import { computeProgress } from './core.js';
 
 export default handler(cycleProgress, async (ctx, input) => {
-  const [row] = await ctx.tx.select().from(cycles).where(eq(cycles.id, resolved(ctx.refs['cycle'], 'cycle').id));
+  const [row] = await ctx.tx
+    .select()
+    .from(cycles)
+    .where(eq(cycles.id, resolved(ctx.refs['cycle'], 'cycle').id));
   if (row === undefined) throw refNotFound('CycleRef', String(input.cycle), ['cycle']);
   if (row.snapshot !== null) {
     const frozen = CycleProgressSchema.omit({ frozen: true }).parse(row.snapshot);

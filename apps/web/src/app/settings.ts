@@ -101,6 +101,12 @@ export const SETTINGS = {
     description: 'What happens to issues without anyone doing it by hand.',
     admin: false,
   },
+  teamCycles: {
+    screen: 'settings/teams/cycles',
+    title: 'Cycles',
+    description: 'Fixed periods the team plans its work in.',
+    admin: false,
+  },
   // Every member, so outside the Admin-only Workspace page (SPEC-010 §7.1, D9).
   labels: {
     screen: 'settings/labels',

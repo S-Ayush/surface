@@ -184,7 +184,8 @@ export function createClientRefResolver(
     if (ref?.by !== 'name') return NOT_FOUND;
     const name = ref.name.toLowerCase();
     const matches = rows(REF_MODELS.ProjectRef).filter(
-      (row) => typeof row.name === 'string' && row.name.toLowerCase() === name && row.deletedAt === null,
+      (row) =>
+        typeof row.name === 'string' && row.name.toLowerCase() === name && row.deletedAt === null,
     );
     const exact = matches.filter((row) => row.name === ref.name);
     const pool = exact.length > 0 ? exact : matches;

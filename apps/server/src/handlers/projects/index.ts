@@ -22,7 +22,6 @@ import {
   projectContent,
   projectMilestones,
   projects,
-  projectTeams,
   teams,
   workflowStatuses,
 } from '../../db/schema/index.js';
@@ -69,7 +68,11 @@ const list = handler(ops.projectList, async (ctx) => {
 
 const create = handler(ops.projectCreate, async (ctx, input) => {
   const teamId = resolved(ctx.refs['team'], 'team').id;
-  const [team] = await ctx.tx.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for('share');
+  const [team] = await ctx.tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.id, teamId))
+    .for('share');
   if (team === undefined) throw conflict('team', 'That team was deleted. Choose another team.');
   const startDate = input.startDate ?? null;
   const targetDate = input.targetDate ?? null;
@@ -93,8 +96,17 @@ const create = handler(ops.projectCreate, async (ctx, input) => {
     deletedById: null,
     creatorId: creatorOf(ctx),
   });
-  await ctx.repo.insert('ProjectTeam', { id: projectTeamId(row.id, teamId), projectId: row.id, teamId });
-  await ctx.repo.insert('ProjectContent', { id: row.id, projectId: row.id, overview: EMPTY_DOC, version: 1 });
+  await ctx.repo.insert('ProjectTeam', {
+    id: projectTeamId(row.id, teamId),
+    projectId: row.id,
+    teamId,
+  });
+  await ctx.repo.insert('ProjectContent', {
+    id: row.id,
+    projectId: row.id,
+    overview: EMPTY_DOC,
+    version: 1,
+  });
   emit(ctx, 'project.created', row.id);
   return projectOutput(row);
 });
@@ -126,7 +138,9 @@ const update = handler(ops.projectUpdate, async (ctx, input) => {
           status: input.status,
           ...projectStatusTimestamps(input.status, ctx.now(), before),
           // A project that is open again leaves the archive.
-          ...(input.status === 'completed' || input.status === 'canceled' ? {} : { archivedAt: null }),
+          ...(input.status === 'completed' || input.status === 'canceled'
+            ? {}
+            : { archivedAt: null }),
         }),
   });
   emit(ctx, 'project.updated', row.id);
@@ -184,7 +198,11 @@ const addTeam = handler(ops.projectAddTeam, async (ctx, input) => {
       for (const { id } of milestones) await ctx.repo.update('ProjectMilestone', id, {});
       await ctx.repo.update('ProjectContent', project.id, {});
     }
-    await ctx.repo.insert('ProjectTeam', { id: projectTeamId(project.id, teamId), projectId: project.id, teamId });
+    await ctx.repo.insert('ProjectTeam', {
+      id: projectTeamId(project.id, teamId),
+      projectId: project.id,
+      teamId,
+    });
     emit(ctx, 'project.updated', project.id);
   }
   return projectDetail(ctx, project.id);
@@ -200,11 +218,26 @@ const removeTeam = handler(ops.projectRemoveTeam, async (ctx) => {
   const [seen] = await ctx.tx
     .select({ visible: sql<number>`count(*)::int` })
     .from(issues)
-    .where(and(eq(issues.projectId, project.id), eq(issues.teamId, teamId), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
+    .where(
+      and(
+        eq(issues.projectId, project.id),
+        eq(issues.teamId, teamId),
+        visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+      ),
+    );
   const taking = await participating(ctx, project.id);
-  const decision = removeProjectTeam({ leadTeamId: project.leadTeamId, teams: taking }, teamId, (counts?.all ?? 0) > 0);
+  const decision = removeProjectTeam(
+    { leadTeamId: project.leadTeamId, teams: taking },
+    teamId,
+    (counts?.all ?? 0) > 0,
+  );
   if (!decision.ok) {
-    throw invalid('team', decision.reason === 'hasIssues' ? PROJECT_MESSAGES.hasIssues(seen?.visible ?? 0) : PROJECT_MESSAGES[decision.reason]);
+    throw invalid(
+      'team',
+      decision.reason === 'hasIssues'
+        ? PROJECT_MESSAGES.hasIssues(seen?.visible ?? 0)
+        : PROJECT_MESSAGES[decision.reason],
+    );
   }
   if (decision.change === 'remove') {
     if (decision.leadTeamId !== project.leadTeamId) {
@@ -219,12 +252,16 @@ const removeTeam = handler(ops.projectRemoveTeam, async (ctx) => {
 const addMember = handler(ops.projectAddMember, async (ctx) => {
   const project = await lockProject(ctx, projectIdOf(ctx));
   const userId = resolved(ctx.refs['user'], 'user').id;
-  const [lead] = await ctx.tx.select({ private: teams.private }).from(teams).where(eq(teams.id, project.leadTeamId));
+  const [lead] = await ctx.tx
+    .select({ private: teams.private })
+    .from(teams)
+    .where(eq(teams.id, project.leadTeamId));
   if (lead?.private) {
     const { rows } = await ctx.tx.execute(
       sql`SELECT 1 FROM team_members WHERE team_id = ${project.leadTeamId}::uuid AND user_id = ${userId}::uuid`,
     );
-    if (rows.length === 0) throw invalid('user', 'This project is private. Add them to its team first.');
+    if (rows.length === 0)
+      throw invalid('user', 'This project is private. Add them to its team first.');
   }
   const id = projectMemberId(project.id, userId);
   const { rows } = await ctx.tx.execute(sql`SELECT 1 FROM project_members WHERE id = ${id}::uuid`);
@@ -279,7 +316,13 @@ const progress = handler(ops.projectProgress, async (ctx) => {
     .from(issues)
     .innerJoin(workflowStatuses, eq(workflowStatuses.id, issues.statusId))
     .innerJoin(teams, eq(teams.id, issues.teamId))
-    .where(and(eq(issues.projectId, id), isNull(issues.deletedAt), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
+    .where(
+      and(
+        eq(issues.projectId, id),
+        isNull(issues.deletedAt),
+        visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+      ),
+    );
   const counted = rows.flatMap((row) =>
     isStatusCategory(row.category)
       ? [{ ...row, category: row.category, points: issuePoints(row.estimate, row) }]
@@ -292,7 +335,8 @@ const progress = handler(ops.projectProgress, async (ctx) => {
     removedAt: null,
     startedAt: row.startedAt?.getTime() ?? null,
     completedAt: row.completedAt?.getTime() ?? null,
-    canceledAt: row.category === 'duplicate' ? row.createdAt.getTime() : (row.canceledAt?.getTime() ?? null),
+    canceledAt:
+      row.category === 'duplicate' ? row.createdAt.getTime() : (row.canceledAt?.getTime() ?? null),
   }));
   const week = 7 * 86_400_000;
   const now = ctx.now().getTime();
@@ -303,7 +347,13 @@ const progress = handler(ops.projectProgress, async (ctx) => {
   return {
     overall: totals.overall,
     milestones: [...totals.milestones].map(([milestoneId, t]) => ({ id: milestoneId, totals: t })),
-    series: spans.length === 0 ? [] : progressSeries(spans, instants).map((p) => ({ at: new Date(p.at).toISOString(), totals: p.totals })),
+    series:
+      spans.length === 0
+        ? []
+        : progressSeries(spans, instants).map((p) => ({
+            at: new Date(p.at).toISOString(),
+            totals: p.totals,
+          })),
   };
 });
 
@@ -349,9 +399,14 @@ const updateMilestone = handler(ops.milestoneUpdate, async (ctx, input) => {
   let sortOrder: string | undefined;
   if (input.after !== undefined && optionalId(ctx, 'after') !== row.id) {
     const rest = siblings.filter((m) => m.id !== row.id);
-    const after = input.after === null ? -1 : rest.findIndex((m) => m.id === optionalId(ctx, 'after'));
-    if (input.after !== null && after < 0) throw invalid('after', 'Pick a milestone of the same project.');
-    sortOrder = fractionalKeyBetween(rest[after]?.sortOrder ?? null, rest[after + 1]?.sortOrder ?? null);
+    const after =
+      input.after === null ? -1 : rest.findIndex((m) => m.id === optionalId(ctx, 'after'));
+    if (input.after !== null && after < 0)
+      throw invalid('after', 'Pick a milestone of the same project.');
+    sortOrder = fractionalKeyBetween(
+      rest[after]?.sortOrder ?? null,
+      rest[after + 1]?.sortOrder ?? null,
+    );
   }
   const updated = await ctx.repo.update('ProjectMilestone', row.id, {
     ...(input.name === undefined ? {} : { name: input.name }),
@@ -373,7 +428,12 @@ const deleteMilestone = handler(ops.milestoneDelete, async (ctx) => {
     .for('update');
   if (held.length > 0) {
     // Logged updates, so clients see the field clear (SPEC-033 §6).
-    await ctx.repo.updateWhere('Issue', held.map((i) => i.id), { projectMilestoneId: null }, { touchUpdatedAt: false });
+    await ctx.repo.updateWhere(
+      'Issue',
+      held.map((i) => i.id),
+      { projectMilestoneId: null },
+      { touchUpdatedAt: false },
+    );
   }
   await ctx.repo.deleteWhere('ProjectMilestone', 'id', [row.id]);
   emit(ctx, 'project.updated', project.id);

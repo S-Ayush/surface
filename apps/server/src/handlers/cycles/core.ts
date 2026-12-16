@@ -16,7 +16,6 @@ import {
   cycleDisplayName,
   type CycleFacts,
   type ProgressSpan,
-  type StatusCategory,
 } from '@surface/domain';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { LOCK_CLASSES } from '../../db/locks.js';
@@ -46,7 +45,12 @@ export function teamCycles(ctx: Pick<Ctx, 'tx'>, teamId: string) {
 type StoredCycle = Awaited<ReturnType<typeof teamCycles>>[number];
 
 export function cycleFacts(row: StoredCycle): CycleFacts {
-  if (row.state !== 'upcoming' && row.state !== 'active' && row.state !== 'closing' && row.state !== 'completed') {
+  if (
+    row.state !== 'upcoming' &&
+    row.state !== 'active' &&
+    row.state !== 'closing' &&
+    row.state !== 'completed'
+  ) {
     throw new Error(`Cycle ${row.id} has an unknown state`);
   }
   return {
@@ -59,7 +63,7 @@ export function cycleFacts(row: StoredCycle): CycleFacts {
 }
 
 export function cycleOutput(row: StoredCycle | CycleRow) {
-  const facts = cycleFacts(row as StoredCycle);
+  const facts = cycleFacts(row);
   return {
     id: row.id,
     number: row.number,
@@ -89,7 +93,7 @@ export async function generateCycles(ctx: Ctx, teamId: string): Promise<void> {
     startWeekday: team.cycleStartWeekday,
   };
   const now = ctx.now();
-  let last = rows.at(-1);
+  const last = rows.at(-1);
   let number = last?.number ?? 0;
   let end = last?.endsAt;
   let upcoming = rows.filter((c) => c.state === 'upcoming').length;
@@ -147,7 +151,7 @@ export async function computeProgress(ctx: Ctx, cycle: StoredCycle) {
     .innerJoin(workflowStatuses, eq(workflowStatuses.id, issues.statusId))
     .where(and(eq(issues.cycleId, cycle.id), isNull(issues.deletedAt)));
   const issuesNow = rows.map((row) => ({
-    category: row.category as StatusCategory,
+    category: row.category,
     points: issuePoints(row.estimate, weighting),
   }));
   const spans: ProgressSpan[] = rows.map((row) => ({
@@ -156,7 +160,8 @@ export async function computeProgress(ctx: Ctx, cycle: StoredCycle) {
     removedAt: null,
     startedAt: row.startedAt?.getTime() ?? null,
     completedAt: row.completedAt?.getTime() ?? null,
-    canceledAt: row.category === 'duplicate' ? cycle.startsAt.getTime() : (row.canceledAt?.getTime() ?? null),
+    canceledAt:
+      row.category === 'duplicate' ? cycle.startsAt.getTime() : (row.canceledAt?.getTime() ?? null),
   }));
   const until = Math.min(ctx.now().getTime(), cycle.endsAt.getTime());
   const instants: number[] = [];
@@ -223,7 +228,11 @@ export async function tickTeam(ctx: Ctx, teamId: string): Promise<boolean> {
       await generateCycles(ctx, teamId);
       return false;
     }
-    const [locked] = await ctx.tx.select().from(cycles).where(eq(cycles.id, active.id)).for('update');
+    const [locked] = await ctx.tx
+      .select()
+      .from(cycles)
+      .where(eq(cycles.id, active.id))
+      .for('update');
     if (locked?.state !== 'active') return true;
     const snapshot = await computeProgress(ctx, locked);
     await ctx.repo.update('Cycle', locked.id, { state: 'closing', snapshot });
@@ -254,20 +263,32 @@ export async function disableCycles(ctx: Ctx, teamId: string): Promise<void> {
     .innerJoin(workflowStatuses, eq(workflowStatuses.id, issues.statusId))
     .where(
       and(
-        inArray(issues.cycleId, rows.map((c) => c.id)),
+        inArray(
+          issues.cycleId,
+          rows.map((c) => c.id),
+        ),
         sql`(${workflowStatuses.category} IN ('backlog', 'unstarted', 'started') OR ${issues.cycleId} IN (SELECT id FROM cycles WHERE team_id = ${teamId} AND state = 'upcoming'))`,
       ),
     )
     .orderBy(asc(issues.id))
     .for('update', { of: issues });
   if (open.length > 0) {
-    await ctx.repo.updateWhere('Issue', open.map((i) => i.id), { cycleId: null }, { touchUpdatedAt: false });
+    await ctx.repo.updateWhere(
+      'Issue',
+      open.map((i) => i.id),
+      { cycleId: null },
+      { touchUpdatedAt: false },
+    );
   }
   for (const cycle of rows) {
     if (cycle.state === 'upcoming') await ctx.repo.deleteWhere('Cycle', 'id', [cycle.id]);
     else {
       const snapshot = cycle.snapshot ?? (await computeProgress(ctx, cycle));
-      await ctx.repo.update('Cycle', cycle.id, { state: 'completed', completedAt: ctx.now(), snapshot });
+      await ctx.repo.update('Cycle', cycle.id, {
+        state: 'completed',
+        completedAt: ctx.now(),
+        snapshot,
+      });
     }
   }
 }

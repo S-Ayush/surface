@@ -93,6 +93,10 @@ function eventIcon(entry: HistoryRow): ReactNode {
       return <ArchiveRestore />;
     case 'archived':
       return <Archive />;
+    case 'relation_added':
+    case 'relation_removed':
+    case 'rolled_over':
+    case 'moved_team':
     case 'updated':
       break;
   }

@@ -43,7 +43,11 @@ export async function lockProject(
   id: string,
   options: { readonly allowDeleted?: boolean } = {},
 ) {
-  const [row] = await ctx.tx.select().from(projects).where(eq(projects.id, id)).for('no key update');
+  const [row] = await ctx.tx
+    .select()
+    .from(projects)
+    .where(eq(projects.id, id))
+    .for('no key update');
   if (row === undefined) throw conflict('project', 'This project was deleted for good.');
   if (row.deletedAt !== null && !options.allowDeleted) throw conflict('project', PROJECT_DELETED);
   return row;
@@ -69,7 +73,7 @@ export function checkDates(startDate: string | null, targetDate: string | null):
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
-export function projectOutput(row: ProjectRow | typeof projects.$inferSelect) {
+export function projectOutput(row: ProjectRow) {
   return {
     id: row.id,
     name: row.name,
@@ -91,9 +95,7 @@ export function projectOutput(row: ProjectRow | typeof projects.$inferSelect) {
   };
 }
 
-export function milestoneOutput(
-  row: ModelRow<'ProjectMilestone'> | typeof projectMilestones.$inferSelect,
-) {
+export function milestoneOutput(row: ModelRow<'ProjectMilestone'>) {
   return {
     id: row.id,
     name: row.name,
@@ -119,7 +121,12 @@ export async function projectDetail(
     .select({ id: teams.id, key: teams.key, name: teams.name })
     .from(projectTeams)
     .innerJoin(teams, eq(teams.id, projectTeams.teamId))
-    .where(and(eq(projectTeams.projectId, id), visibleTo(ctx.actor, projectTeams.syncGroups, projectTeams.teamId)))
+    .where(
+      and(
+        eq(projectTeams.projectId, id),
+        visibleTo(ctx.actor, projectTeams.syncGroups, projectTeams.teamId),
+      ),
+    )
     .orderBy(asc(teams.key));
   const members = await tx
     .select({ id: users.id, name: users.name })

@@ -34,12 +34,19 @@ export async function deleteSubIssues(ctx: HandlerContext, rootId: string): Prom
       await ctx.tx
         .select({ id: issues.id })
         .from(issues)
-        .where(and(inArray(issues.id, liveIds), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)))
+        .where(
+          and(inArray(issues.id, liveIds), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)),
+        )
     ).map((row) => row.id),
   );
   const hidden = liveIds.filter((id) => !visible.has(id));
   if (hidden.length > 0) {
-    await ctx.repo.updateWhere('Issue', hidden, { parentId: null, subIssueSortOrder: null }, { touchUpdatedAt: false });
+    await ctx.repo.updateWhere(
+      'Issue',
+      hidden,
+      { parentId: null, subIssueSortOrder: null },
+      { touchUpdatedAt: false },
+    );
   }
   for (const id of visible) {
     const row = await ctx.repo.update('Issue', id, {

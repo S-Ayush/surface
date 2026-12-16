@@ -20,6 +20,7 @@ import { TeamGeneralScreen } from './teams/TeamGeneralScreen.js';
 import { TeamMembersScreen } from './teams/TeamMembersScreen.js';
 import { TeamsScreen } from './teams/TeamsScreen.js';
 import { WorkspaceScreen } from './workspace/WorkspaceScreen.js';
+import { TeamCyclesScreen } from './planning/TeamCyclesScreen.js';
 import { ProfileScreen } from './profile/ProfileScreen.js';
 import { SecurityScreen } from './security/SecurityScreen.js';
 
@@ -42,4 +43,5 @@ export const SCREENS: ScreenRegistry = {
   'settings/labels': WorkspaceLabelsScreen,
   'settings/teams/estimates': EstimatesScreen,
   'settings/teams/automations': TeamAutomationsScreen,
+  'settings/teams/cycles': TeamCyclesScreen,
 };

@@ -67,7 +67,10 @@ function conflict(field: string, message: string): SurfaceError {
   return new SurfaceError('CONFLICT', message, { issues: [{ path: [field], message }] });
 }
 
-async function categoryOf(ctx: HandlerContext, statusId: string): Promise<StatusCategory | undefined> {
+async function categoryOf(
+  ctx: HandlerContext,
+  statusId: string,
+): Promise<StatusCategory | undefined> {
   const [row] = await ctx.tx
     .select({ category: workflowStatuses.category })
     .from(workflowStatuses)
@@ -124,7 +127,11 @@ async function checkParent(
       SELECT max(depth)::int AS height FROM down`);
     height = rows[0]?.height ?? 0;
   }
-  const problem = parentChangeProblem(issueId ?? '', chain.rows.map((r) => r.id), height);
+  const problem = parentChangeProblem(
+    issueId ?? '',
+    chain.rows.map((r) => r.id),
+    height,
+  );
   if (problem !== undefined) throw invalid('parent', PARENT_MESSAGES[problem]);
   return parent;
 }
@@ -184,7 +191,10 @@ export interface PlanRequest {
   readonly input: PlanningInput;
 }
 
-export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest): Promise<IssuePlan> {
+export async function planIssueWrite(
+  ctx: HandlerContext,
+  request: PlanRequest,
+): Promise<IssuePlan> {
   const { teamId, issueId } = request;
   let { input } = request;
   const creating = issueId === undefined;
@@ -205,7 +215,12 @@ export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest):
     }
   }
 
-  if (creating && parent !== undefined && input.projectId === undefined && parent.projectId !== null) {
+  if (
+    creating &&
+    parent !== undefined &&
+    input.projectId === undefined &&
+    parent.projectId !== null
+  ) {
     // A sub-issue starts in its parent's project, when its team may join it.
     const [shared] = await ctx.tx
       .select({ id: projectTeams.id })
@@ -222,7 +237,8 @@ export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest):
       .from(projectMilestones)
       .where(eq(projectMilestones.id, input.milestoneId))
       .for('share');
-    if (milestone === undefined) throw conflict('milestone', 'That milestone was deleted. Pick another milestone.');
+    if (milestone === undefined)
+      throw conflict('milestone', 'That milestone was deleted. Pick another milestone.');
     let projectId = input.projectId;
     if (projectId === undefined && issueId !== undefined) {
       const [current] = await ctx.tx
@@ -232,7 +248,10 @@ export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest):
       projectId = current?.projectId ?? null;
     }
     if (milestone.projectId !== projectId) {
-      throw invalid('milestone', 'That milestone belongs to another project. Pick one from the issue’s project.');
+      throw invalid(
+        'milestone',
+        'That milestone belongs to another project. Pick one from the issue’s project.',
+      );
     }
   }
 
@@ -253,10 +272,14 @@ export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest):
   const [current] =
     issueId === undefined
       ? []
-      : await ctx.tx.select({ statusId: issues.statusId }).from(issues).where(eq(issues.id, issueId));
+      : await ctx.tx
+          .select({ statusId: issues.statusId })
+          .from(issues)
+          .where(eq(issues.id, issueId));
   const statusId = request.statusId ?? current?.statusId ?? team.defaultStatusId;
   const category = statusId === null ? undefined : await categoryOf(ctx, statusId);
-  const previousCategory = current === undefined ? undefined : await categoryOf(ctx, current.statusId);
+  const previousCategory =
+    current === undefined ? undefined : await categoryOf(ctx, current.statusId);
 
   if (input.cycleId === undefined && parent !== undefined && creating && category !== undefined) {
     const parentCycle = facts.find((c) => c.id === parent.cycleId);
@@ -268,7 +291,8 @@ export async function planIssueWrite(ctx: HandlerContext, request: PlanRequest):
   let promoted: string | undefined;
   if (input.cycleId !== undefined && input.cycleId !== null) {
     const target = teamCycles.find((c) => c.id === input.cycleId);
-    if (target === undefined) throw conflict('cycle', 'That cycle was deleted. Pick another cycle.');
+    if (target === undefined)
+      throw conflict('cycle', 'That cycle was deleted. Pick another cycle.');
     if (!cycleAcceptsIssues(cycleFacts(target).state)) {
       throw conflict('cycle', cycleEndedMessage(cycleDisplayName(target)));
     }

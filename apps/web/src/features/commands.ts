@@ -13,6 +13,7 @@ import { COMMENT_COMMANDS } from './comments/commands.js';
 import { ATTACHMENT_COMMANDS } from './attachments/commands.js';
 import { LABEL_COMMANDS } from './labels/commands.js';
 import { STATUS_COMMANDS } from './statuses/commands.js';
+import { PLANNING_COMMANDS } from './planning/commands.js';
 import { TEAM_COMMANDS } from './teams/commands.js';
 
 export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
@@ -24,6 +25,7 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...ISSUE_COMMANDS,
   ...COMMENT_COMMANDS,
   ...ATTACHMENT_COMMANDS,
+  ...PLANNING_COMMANDS,
 };
 
 /**

@@ -38,11 +38,20 @@ export async function cyclesTick(deps: CyclesTickDeps): Promise<{ failed: number
         if (!result.ok) {
           // One team's failure doesn't stop the others; the next run tries it again.
           failed += 1;
-          deps.log.warn({ teamId, code: result.error.code }, 'cycles-tick could not advance a team');
+          deps.log.warn(
+            { teamId, code: result.error.code },
+            'cycles-tick could not advance a team',
+          );
           break;
         }
         const output = result.result;
-        if (typeof output !== 'object' || output === null || !('more' in output) || output.more !== true) break;
+        if (
+          typeof output !== 'object' ||
+          output === null ||
+          !('more' in output) ||
+          output.more !== true
+        )
+          break;
       } catch (error) {
         failed += 1;
         deps.log.warn({ teamId, err: loggableError(error) }, 'cycles-tick failed on a team');

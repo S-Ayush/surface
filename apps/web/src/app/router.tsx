@@ -26,6 +26,8 @@ import { profilePath } from '../features/directory/profile-path.js';
 import { IssuePage } from '../features/issues/IssuePage.js';
 import { ArchiveScreen } from '../features/archive/ArchiveScreen.js';
 import { IssueListPage } from '../features/issues/IssueListPage.js';
+import { CyclePage, TeamCyclesPage } from '../features/planning/CyclePages.js';
+import { ProjectPage, ProjectsPage } from '../features/planning/ProjectPages.js';
 import { DraftsPage } from '../features/issues/DraftsPage.js';
 import { MyIssuesPage } from '../features/issues/MyIssuesPage.js';
 import { PrefillRoute } from '../features/issues/PrefillRoute.js';
@@ -340,6 +342,38 @@ const teamRecentlyDeletedRoute = createRoute({
   },
 });
 
+// Cycles and projects (SPEC-032 §7, SPEC-033 §7).
+const teamCyclesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/cycles',
+  component: function TeamCycles() {
+    return <TeamCyclesPage teamKey={useRouteParams().key ?? ''} />;
+  },
+});
+
+const teamCycleRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/cycles/$number',
+  component: function TeamCycle() {
+    const params = useRouteParams();
+    return <CyclePage teamKey={params.key ?? ''} number={params.number ?? ''} />;
+  },
+});
+
+const projectsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'projects',
+  component: ProjectsPage,
+});
+
+const projectRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'project/$id',
+  component: function ProjectAddress() {
+    return <ProjectPage projectId={useRouteParams().id ?? ''} />;
+  },
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'team/$key',
@@ -449,6 +483,10 @@ const routeTree = rootRoute.addChildren([
     workspaceLabelRoute,
     teamArchiveRoute,
     teamRecentlyDeletedRoute,
+    teamCyclesRoute,
+    teamCycleRoute,
+    projectsRoute,
+    projectRoute,
     issueRoute,
     issueSlugRoute,
     membersRoute,
@@ -529,6 +567,11 @@ const routeTree = rootRoute.addChildren([
           getParentRoute: () => teamsRoute,
           path: '$key/estimates',
           component: settingsScreen(SETTINGS.teamEstimates),
+        }),
+        createRoute({
+          getParentRoute: () => teamsRoute,
+          path: '$key/cycles',
+          component: settingsScreen(SETTINGS.teamCycles),
         }),
         createRoute({
           getParentRoute: () => teamsRoute,

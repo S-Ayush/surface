@@ -9,6 +9,7 @@ import type { ComponentType } from 'react';
 import { AttachmentsSection } from '../attachments/AttachmentsSection.js';
 import { CommentsSection } from '../comments/CommentsSection.js';
 import { IssueReactions } from '../comments/IssueReactions.js';
+import { IssuePlanning } from '../planning/IssuePlanning.js';
 
 /** What every slot component receives. */
 export type IssuePageSlotProps = {
@@ -25,7 +26,10 @@ export const ISSUE_PAGE_SLOTS: {
   readonly attachments: IssuePageSlot | null;
   /** PLAN-013 S5: the comment timeline and the comment box, at the end of the activity stream. */
   readonly comments: IssuePageSlot | null;
+  /** PLAN-030, 032, 033: cycle, project, parent, sub-issues and relations. */
+  readonly planning: IssuePageSlot | null;
 } = {
+  planning: IssuePlanning,
   reactions: IssueReactions,
   attachments: AttachmentsSection,
   comments: CommentsSection,

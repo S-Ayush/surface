@@ -517,7 +517,8 @@ export const SYNCED_MODELS = {
     },
     groupFields: ['userId'],
     teamColumn: null,
-  },  Favorite: {
+  },
+  Favorite: {
     table: favorites,
     def: Favorite,
     fixture: false,

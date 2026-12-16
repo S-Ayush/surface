@@ -844,7 +844,12 @@ function Slots({
 }) {
   const app = useApp();
   const store = app.readyStore;
-  const { reactions: Reactions, attachments: Attachments, comments: Comments } = ISSUE_PAGE_SLOTS;
+  const {
+    reactions: Reactions,
+    attachments: Attachments,
+    comments: Comments,
+    planning: Planning,
+  } = ISSUE_PAGE_SLOTS;
   const props = { issueId: view.id, teamId };
   const slots =
     part === 'comments' ? (
@@ -853,6 +858,8 @@ function Slots({
       <>
         {Reactions !== null && <Reactions {...props} />}
         {Attachments !== null && <Attachments {...props} />}
+        {/* The read-only view has no replica row to plan with. */}
+        {Planning !== null && view.lifecycle === 'live' && <Planning {...props} />}
       </>
     );
   // The comment slots read the issue's content through sync-react (PLAN-013 S5). The shell already

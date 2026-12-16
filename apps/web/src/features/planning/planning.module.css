@@ -1,0 +1,136 @@
+/* M3 planning surfaces (SPEC-030, 032, 033). Tokens only. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.heading {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--text-lg-weight);
+  line-height: var(--text-sm-line);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-8);
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.control {
+  min-width: 0;
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  background: var(--bg-panel);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-sm);
+}
+
+.control:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+}
+
+.grow {
+  flex: 1;
+}
+
+.list {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: var(--space-4);
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.link {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.link:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-16) var(--space-24);
+}
+
+.graph {
+  width: 100%;
+  max-width: 32rem;
+  height: 8rem;
+}
+
+.scope {
+  fill: none;
+  stroke: var(--border-control);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.started {
+  fill: none;
+  stroke: var(--text-tertiary);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.completed {
+  fill: none;
+  stroke: var(--focus-ring);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
