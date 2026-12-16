@@ -2,8 +2,11 @@
 // `useObserved` re-runs the read when a MobX observable it touched changes, so a status change
 // from another device moves the row without any polling.
 import { Issue, Label, Team, User, WorkflowStatus } from '@surface/domain/model';
+import type { ViewState } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
+import { useCompletedWindowClock } from './completed-window-clock.js';
+import { buildViewGroups, isDefaultViewState, readGroupLookups } from './view-groups.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
@@ -40,8 +43,12 @@ export function useIssueRows(
   variant: Extract<ListVariant, 'active'> = 'active',
   /** PLAN-021 S13: the page's filters. `undefined` leaves the list exactly as in M1. */
   passes?: FilterPasses,
+  /** PLAN-020 S14: how the list is grouped and ordered. Absent or the default: the M1 list. */
+  viewState?: ViewState,
 ) {
   const app = useApp();
+  const custom = viewState !== undefined && !isDefaultViewState(viewState) ? viewState : undefined;
+  const now = useCompletedWindowClock(custom !== undefined && custom.completedIssues !== 'all');
   const read = useCallback((): IssueRows => {
     const store = app.readyStore;
     if (store === null) return { ready: false };
@@ -78,8 +85,34 @@ export function useIssueRows(
       createdAt: i.createdAt,
       updatedAt: i.updatedAt,
     }));
-    return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
-  }, [app, scope, variant, passes]);
+    if (custom === undefined) {
+      return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
+    }
+    const full = kept.map((i) => ({
+      id: i.id,
+      teamId: i.teamId,
+      number: i.number,
+      title: i.title,
+      statusId: i.statusId,
+      priority: i.priority,
+      assigneeId: i.assigneeId,
+      creatorId: i.creatorId,
+      labelIds: i.labelIds,
+      estimate: i.estimate,
+      dueDate: i.dueDate,
+      archivedAt: i.archivedAt,
+      deletedAt: i.deletedAt,
+      createdAt: i.createdAt,
+      updatedAt: i.updatedAt,
+      sortOrder: i.sortOrder,
+      completedAt: i.completedAt,
+      canceledAt: i.canceledAt,
+    }));
+    return {
+      ready: true,
+      groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
+    };
+  }, [app, scope, variant, passes, custom, now]);
   return useObserved(read);
 }
 

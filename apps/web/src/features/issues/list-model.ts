@@ -112,11 +112,27 @@ export interface ListGroup {
   readonly color: ColorHue;
   readonly add: AddTarget;
   readonly rows: readonly ListRow[];
+  // The rest is set only for a view state other than the default (PLAN-020 S14).
+  /** Focus ids of `rows`, by index: an issue with two labels has two rows. */
+  readonly rowKeys?: readonly string[];
+  /** The issues in the group, when its rows are in `subGroups`. */
+  readonly count?: number;
+  readonly subGroups?: readonly ListGroup[];
+  readonly startsCollapsed?: boolean;
+  /** Not a status group: no status icon. */
+  readonly plain?: true;
+  readonly noAdd?: true;
 }
 
 /** One line of the flattened list: what `VirtualList` indexes. */
 export type ListItem =
-  | { readonly kind: 'header'; readonly id: string; readonly group: ListGroup }
+  | {
+      readonly kind: 'header';
+      readonly id: string;
+      readonly group: ListGroup;
+      /** 2 for a sub-group. */
+      readonly level?: 2;
+    }
   | { readonly kind: 'row'; readonly id: string; readonly row: ListRow };
 
 /** The focus id of a group header (issue ids are uuids, so the two never collide). */
@@ -172,7 +188,7 @@ function dateShown(
   return issue.createdAt;
 }
 
-function toRow(
+export function toRow(
   issue: ListIssue,
   variant: ListVariant,
   lookups: ListLookups,
@@ -263,7 +279,7 @@ export function buildGroups(
 export type CollapseState = Readonly<Record<string, boolean>>;
 
 export function isCollapsed(state: CollapseState, group: ListGroup): boolean {
-  return state[group.key] ?? startsCollapsed(group.category);
+  return state[group.key] ?? group.startsCollapsed ?? startsCollapsed(group.category);
 }
 
 /** The groups as the lines the virtual list shows: a header, then its rows unless collapsed. */
@@ -274,21 +290,34 @@ export function flattenGroups(
   headers = true,
 ): ListItem[] {
   const items: ListItem[] = [];
-  for (const group of groups) {
-    if (!headers) {
-      for (const row of group.rows) items.push({ kind: 'row', id: row.issueId, row });
-      continue;
+  const add = (group: ListGroup, level?: 2) => {
+    if (headers) {
+      items.push({
+        kind: 'header',
+        id: headerId(group.key),
+        group,
+        ...(level === undefined ? {} : { level }),
+      });
+      if (isCollapsed(state, group)) return;
     }
-    items.push({ kind: 'header', id: headerId(group.key), group });
-    if (isCollapsed(state, group)) continue;
-    for (const row of group.rows) items.push({ kind: 'row', id: row.issueId, row });
-  }
+    group.rows.forEach((row, index) => {
+      items.push({ kind: 'row', id: group.rowKeys?.[index] ?? row.issueId, row });
+    });
+    for (const sub of group.subGroups ?? []) add(sub, 2);
+  };
+  for (const group of groups) add(group);
   return items;
+}
+
+/** Every group, each followed by its sub-groups. */
+export function allGroups(groups: readonly ListGroup[]): ListGroup[] {
+  return groups.flatMap((group) => [group, ...allGroups(group.subGroups ?? [])]);
 }
 
 /** Issue ids in list order, collapsed groups included: the source list the issue page steps through. */
 export function orderedIssueIds(groups: readonly ListGroup[]): string[] {
-  return groups.flatMap((group) => group.rows.map((row) => row.issueId));
+  // Once each: an issue in two label groups is one stop when the issue page steps through.
+  return [...new Set(allGroups(groups).flatMap((group) => group.rows.map((row) => row.issueId)))];
 }
 
 // ---- The archive page (SPEC-015 §3.3; PLAN-015 S4) ----

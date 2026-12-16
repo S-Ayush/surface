@@ -1,0 +1,116 @@
+// A list on a view state other than the default (SPEC-020 §3.3, §4.1; PLAN-020 S14): groups and
+// sub-groups from `groupIssues`, as the same `ListGroup`s the M1 list renders. The default view
+// state never comes here: it stays on `buildGroups`, so an M1 list is unchanged.
+import {
+  DEFAULT_VIEW_STATE,
+  groupIssues,
+  rowKey,
+  startsCollapsed,
+  type DisplayGroup,
+  type DisplayIssue,
+  type GroupLookups,
+  type ViewState,
+} from '@surface/domain';
+import { Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import type { ReadonlyPool } from '@surface/sync-client';
+import {
+  selectIssues,
+  toRow,
+  type ListGroup,
+  type ListIssue,
+  type ListLookups,
+  type ListScope,
+} from './list-model.js';
+
+export type ViewListIssue = ListIssue & DisplayIssue;
+
+/** Whether this state is the one M1's list shows. */
+export function isDefaultViewState(state: ViewState): boolean {
+  return JSON.stringify(state) === JSON.stringify(DEFAULT_VIEW_STATE);
+}
+
+export function readGroupLookups(pool: ReadonlyPool, scope: ListScope): GroupLookups {
+  const teams = pool.all(Team).filter((t) => scope.kind !== 'team' || t.id === scope.teamId);
+  return {
+    teamView: scope.kind === 'team',
+    statuses: pool.all(WorkflowStatus).map((s) => ({
+      id: s.id,
+      teamId: s.teamId,
+      name: s.name,
+      category: s.category,
+      position: s.position,
+    })),
+    labels: pool.all(Label).map((l) => ({
+      id: l.id,
+      name: l.name,
+      teamId: l.teamId,
+      parentId: l.parentId,
+      isGroup: l.isGroup,
+      exclusive: l.exclusive,
+      archivedAt: l.archivedAt,
+    })),
+    users: pool.all(User).map((u) => ({
+      id: u.id,
+      displayName: u.displayName,
+      active: u.active,
+    })),
+    memberships: pool.all(TeamMembership).map((m) => ({ teamId: m.teamId, userId: m.userId })),
+    teams: teams.map((t) => ({ id: t.id, key: t.key, name: t.name })),
+  };
+}
+
+export function buildViewGroups(
+  scope: ListScope,
+  issues: readonly ViewListIssue[],
+  lookups: ListLookups,
+  groupLookups: GroupLookups,
+  state: ViewState,
+  now: number,
+): ListGroup[] {
+  const statusById = new Map(lookups.statuses.map((status) => [status.id, status]));
+  const selected = selectIssues(scope, 'active', issues, lookups.statuses);
+
+  const toListGroup = (group: DisplayGroup<ViewListIssue>): ListGroup | undefined => {
+    const subGroups = group.subGroups?.flatMap((sub) => toListGroup(sub) ?? []);
+    const rows: ListGroup['rows'][number][] = [];
+    const rowKeys: string[] = [];
+    if (subGroups === undefined) {
+      for (const { issue } of group.rows) {
+        const row = toRow(issue, 'active', lookups, statusById);
+        if (row === undefined) continue;
+        rows.push(row);
+        rowKeys.push(rowKey(group.path, issue.id));
+      }
+    }
+    const { ref } = group;
+    const status =
+      ref.type === 'status' || ref.type === 'namedStatus'
+        ? statusById.get(ref.status.id)
+        : undefined;
+    const category = status?.category ?? (ref.type === 'statusType' ? ref.category : undefined);
+    return {
+      key: group.path,
+      name: group.name,
+      category: category ?? 'unstarted',
+      color: status?.color ?? 'gray',
+      add: {
+        teamId: scope.kind === 'team' ? scope.teamId : null,
+        statusId: status?.id ?? '',
+        statusName: status?.name ?? '',
+        assignToMe: scope.kind === 'assigned',
+      },
+      rows,
+      rowKeys,
+      count: group.count,
+      startsCollapsed: category !== undefined && startsCollapsed(category),
+      // Only a status group has an icon and a `+` today; the board slices add the others.
+      ...(category === undefined ? { plain: true as const } : {}),
+      ...(status === undefined ? { noAdd: true as const } : {}),
+      ...(subGroups === undefined ? {} : { subGroups }),
+    };
+  };
+
+  return groupIssues(selected, state, groupLookups, now).flatMap(
+    (group) => toListGroup(group) ?? [],
+  );
+}

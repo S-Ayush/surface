@@ -13,6 +13,7 @@ import {
   StatusIcon,
   VirtualList,
   toast,
+  type IssueRowColumn,
   type MenuEntry,
   type VirtualItemProps,
   type VirtualListHandle,
@@ -74,6 +75,7 @@ import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
 import styles from './IssueList.module.css';
 import {
+  allGroups,
   flattenGroups,
   isCollapsed,
   orderedIssueIds,
@@ -91,6 +93,8 @@ export type IssueListProps = {
   /** The list's own address: where `Esc` on the issue page comes back to. */
   href: string;
   groups: readonly ListGroup[];
+  /** The properties rows show (SPEC-020 §3.8). Absent: the M1 set. */
+  columns?: readonly IssueRowColumn[];
   /**
    * The archive page (SPEC-015 §3.3; PLAN-015 S4): a flat list of rows read from the server, whose
    * menu has Copy › and Restore and nothing else.
@@ -153,7 +157,7 @@ function RowTarget({ id, label }: { id: string; label: string }) {
 
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
-export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueListProps) {
+export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }: IssueListProps) {
   const app = useApp();
   const commands = useCommandRegistry();
   const navigate = useNavigate();
@@ -241,19 +245,26 @@ export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueLi
 
   // Announce when the focused issue left the list (E2). Collapsing a group isn't a removal: the
   // check is against every issue the groups hold.
-  const known = useRef(new Map<string, string>());
+  const known = useRef(new Map<string, { issueId: string; identifier: string }>());
   // The focus before this commit: updated by the effect below, after the check reads it.
   const focusedRef = useRef(focusedId);
   useEffect(() => {
+    // By focus id: the issue id on the M1 list, the row key of one copy on a grouped view.
     const now = new Map(
-      groups.flatMap((group) => group.rows.map((row) => [row.issueId, row.identifier] as const)),
+      allGroups(groups).flatMap((group) =>
+        group.rows.map((row, index) => [group.rowKeys?.[index] ?? row.issueId, row] as const),
+      ),
     );
+    const issues = new Set([...now.values()].map((row) => row.issueId));
     const focused = focusedRef.current;
     const gone = focused === null ? undefined : known.current.get(focused);
-    if (focused !== null && gone !== undefined && !now.has(focused)) {
-      announce(`${gone} was removed`);
+    // A copy that left while another copy stays is a move, not a removal.
+    if (focused !== null && gone !== undefined && !issues.has(gone.issueId)) {
+      announce(`${gone.identifier} was removed`);
     }
-    known.current = now;
+    known.current = new Map(
+      [...now].map(([id, row]) => [id, { issueId: row.issueId, identifier: row.identifier }]),
+    );
   }, [groups]);
   useEffect(() => {
     focusedRef.current = focusedId;
@@ -365,7 +376,13 @@ export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueLi
   };
   const focusedRow = focusedItem?.kind === 'row' ? focusedItem.row : undefined;
   const rowElement = (issueId: string): Element | null => {
-    const index = ids.indexOf(issueId);
+    // The focused copy when the issue has several rows, else its first row.
+    const focusedCopy =
+      focusedItem?.kind === 'row' && focusedItem.row.issueId === issueId ? focusedIndex : -1;
+    const index =
+      focusedCopy >= 0
+        ? focusedCopy
+        : items.findIndex((item) => item.kind === 'row' && item.row.issueId === issueId);
     return index < 0
       ? null
       : (grid.current?.querySelector(`[role="row"][aria-rowindex="${String(index + 1)}"]`) ?? null);
@@ -402,11 +419,17 @@ export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueLi
     if (focusedItem?.kind === 'header') toggleGroup(focusedItem.group);
   });
   useCommand('list:toggle-all-groups', () => {
-    const anyOpen = groups.some((group) => !isCollapsed(collapse, group));
-    persist({ ...collapse, ...Object.fromEntries(groups.map((group) => [group.key, anyOpen])) });
+    const every = allGroups(groups);
+    const anyOpen = every.some((group) => !isCollapsed(collapse, group));
+    persist({ ...collapse, ...Object.fromEntries(every.map((group) => [group.key, anyOpen])) });
     // Rows may vanish under focus: the header of the focused row's group takes it (collapsed).
     if (anyOpen && focusedItem?.kind === 'row') {
-      const group = groups.find((g) => g.rows.some((r) => r.issueId === focusedItem.id));
+      // The top-level header: with everything collapsed, sub-group headers are hidden too.
+      const group = groups.find((g) =>
+        allGroups([g]).some((inner) =>
+          inner.rows.some((r, index) => (inner.rowKeys?.[index] ?? r.issueId) === focusedItem.id),
+        ),
+      );
       if (group !== undefined) setFocus({ id: `group:${group.key}`, order: focus.order });
     }
   });
@@ -564,14 +587,19 @@ export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueLi
         <GroupHeader
           key={item.id}
           name={group.name}
-          count={group.rows.length}
-          icon={<StatusIcon category={group.category} color={group.color} />}
+          count={group.count ?? group.rows.length}
+          {...(item.level === undefined ? {} : { level: item.level })}
+          icon={
+            group.plain === true ? null : (
+              <StatusIcon category={group.category} color={group.color} />
+            )
+          }
           collapsed={isCollapsed(collapse, group)}
           onToggle={() => {
             setFocus({ id: item.id, order: ids });
             toggleGroup(group);
           }}
-          {...(addAvailable
+          {...(addAvailable && group.noAdd !== true
             ? {
                 onAdd: () => {
                   // The composer opens with the group's status (and the user, on Assigned).
@@ -611,6 +639,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, archive }: IssueLi
             assignee={row.assignee}
             createdLabel={row.createdLabel}
             compact={compact}
+            {...(columns === undefined ? {} : { columns })}
             pending={row.pending}
             focused={focused}
             showFocus={showFocus}
