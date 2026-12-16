@@ -11,14 +11,16 @@ import { useApp, useObserved } from '../../app/context.js';
 
 export type FavoritePageTarget =
   | { readonly view: string }
+  | { readonly label: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
 export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
   const app = useApp();
   const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
-  const teamId = 'view' in target ? null : target.teamView.team;
-  const tab = 'view' in target ? null : target.teamView.tab;
+  const labelId = 'label' in target ? target.label : null;
+  const teamId = 'teamView' in target ? target.teamView.team : null;
+  const tab = 'teamView' in target ? target.teamView.tab : null;
   const id = useObserved(
     useCallback((): string | null => {
       const me = app.session?.userId;
@@ -27,12 +29,16 @@ export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
         .find(
           (favorite) =>
             favorite.userId === me &&
-            (viewId === null
-              ? favorite.target === 'teamView' && favorite.teamId === teamId && favorite.tab === tab
-              : favorite.target === 'view' && favorite.viewId === viewId),
+            (viewId !== null
+              ? favorite.target === 'view' && favorite.viewId === viewId
+              : labelId !== null
+                ? favorite.target === 'label' && favorite.labelId === labelId
+                : favorite.target === 'teamView' &&
+                  favorite.teamId === teamId &&
+                  favorite.tab === tab),
         );
       return row?.id ?? null;
-    }, [app, viewId, teamId, tab]),
+    }, [app, viewId, labelId, teamId, tab]),
   );
   const toggle = () => {
     const failed = () => {

@@ -1,12 +1,13 @@
 // The sidebar's Favorites (SPEC-021 §3.7; PLAN-021 S19), in the user's order, read from the
 // replica. Hidden with none. A favorite whose target isn't in the replica is not drawn.
 import { issuePath, issueIdentifier } from '@surface/domain';
-import { CustomView, Favorite, Issue, Team } from '@surface/domain/model';
+import { CustomView, Favorite, Issue, Label, Team } from '@surface/domain/model';
+import { labelPath } from '../labels/label-page-model.js';
 import { favoriteRemove } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { CircleDot, Layers, Users, X } from 'lucide-react';
+import { CircleDot, Layers, Tag, Users, X } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { teamTabPath, viewPath } from '../views/team-tab-paths.js';
@@ -16,7 +17,7 @@ interface Item {
   readonly id: string;
   readonly name: string;
   readonly href: string;
-  readonly kind: 'issue' | 'view' | 'team';
+  readonly kind: 'issue' | 'view' | 'team' | 'label';
   readonly icon: string | null;
   readonly color: string | null;
 }
@@ -63,6 +64,19 @@ export function FavoritesSection() {
               href: viewPath(view.id),
               icon: view.icon,
               color: view.color,
+            });
+          }
+        } else if (row.target === 'label' && row.labelId !== null) {
+          const label = pool.get(Label, row.labelId);
+          const owner =
+            label === undefined || label.teamId === null ? undefined : pool.get(Team, label.teamId);
+          // A workspace label has no page yet, so it is not drawn.
+          if (label !== undefined && owner !== undefined) {
+            items.push({
+              ...plain,
+              kind: 'label',
+              name: label.name,
+              href: labelPath(label.id, owner.key),
             });
           }
         } else if (row.target === 'issue' && row.issueId !== null) {
@@ -113,6 +127,8 @@ function FavoriteList({ items }: { items: readonly Item[] }) {
             <Link to={item.href} activeOptions={{ exact: true }} className={styles.item}>
               {item.kind === 'issue' ? (
                 <CircleDot aria-hidden="true" />
+              ) : item.kind === 'label' ? (
+                <Tag aria-hidden="true" />
               ) : item.kind === 'team' ? (
                 <Users aria-hidden="true" />
               ) : item.icon === null ? (

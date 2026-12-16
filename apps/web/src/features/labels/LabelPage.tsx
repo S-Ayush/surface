@@ -11,6 +11,7 @@ import { useApp, useObserved } from '../../app/context.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import type { FilterPasses } from '../filters/filter-eval.js';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import styles from '../issues/IssueList.module.css';
@@ -127,14 +128,17 @@ function LabeledIssues({
         crumbs={[team.name, name]}
         title={name}
         actions={
-          <TeamDisplayToolbar
-            target={target}
-            teamId={null}
-            tab="all"
-            state={viewState}
-            personal={resolved.personal}
-            narrow={narrow}
-          />
+          <>
+            <FavoriteButton target={target} />
+            <TeamDisplayToolbar
+              target={target}
+              teamId={null}
+              tab="all"
+              state={viewState}
+              personal={resolved.personal}
+              narrow={narrow}
+            />
+          </>
         }
       />
       {archived ? (
