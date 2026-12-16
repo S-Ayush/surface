@@ -10,7 +10,8 @@ import { displayControls, type LabelGroupChoice } from './display-options-model.
 import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
 
 export interface TeamDisplayToolbarProps {
-  readonly teamId: string;
+  /** Null on My issues, which spans teams and has no shared default. */
+  readonly teamId: string | null;
   readonly tab: BuiltInTab;
   /** Where changes are saved: the tab, or the open saved view. */
   readonly target: ViewStateTarget;
@@ -65,7 +66,7 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
             void sender.resetViewState(target);
             setOpen(false);
           }}
-          showSetDefault
+          showSetDefault={teamId !== null}
           onSetDefault={() => {
             void sender.setViewStateDefault(target, state);
             setOpen(false);
