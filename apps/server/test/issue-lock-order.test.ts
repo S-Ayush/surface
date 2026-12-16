@@ -63,6 +63,10 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   // PLAN-032: cycle mutations write cycle rows, and the roll and the disable path lock the issue
   // rows they move `FOR UPDATE` themselves, after the cycle rows.
   'cycle',
+  // PLAN-033: project mutations write project rows; `milestone.delete` clears the milestone from
+  // issues it locks itself, after the project and milestone rows.
+  'project',
+  'milestone',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */
@@ -72,11 +76,17 @@ const ISSUE_REFS: ReadonlySet<RefType> = new Set(['IssueRef', 'CommentRef']);
  * status and labels, then the counter, then inserts (§4.8); `issue-handlers.test.ts` checks it.
  */
 const NO_ISSUE_ROW = new Set(['issue.create']);
+/**
+ * Writers that lock two issue rows, so the one-lock harness here doesn't fit them:
+ * `relation-handlers.test.ts` checks their locks (SPEC-030 §4.3).
+ */
+const TWO_ISSUE_ROWS = new Set(['relation.create', 'relation.delete']);
 
 const mutations = HANDLERS.filter((h) => h.op.kind === 'mutation');
 const writers = mutations.filter(
   (h) =>
     !NO_ISSUE_ROW.has(h.op.name) &&
+    !TWO_ISSUE_ROWS.has(h.op.name) &&
     (ISSUE_DOMAINS.has(h.op.domain) || refPlan(h.op).some((ref) => ISSUE_REFS.has(ref.type))),
 );
 /** A row lock on a row that comes before the issue rows in the global order (§4.8). */

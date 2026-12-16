@@ -1,5 +1,6 @@
 import { issueAutoArchive } from '@surface/operations';
 import { handler } from '../../executor/context.js';
+import { refreshSourceOpen } from '../../issues/relations.js';
 import { issueOutput } from './access.js';
 import { autoContext } from './auto-access.js';
 import { autoArchiveIssue } from './auto-core.js';
@@ -12,5 +13,6 @@ export default handler(issueAutoArchive, async (ctx) => {
     issueId: target.id,
     teamId: target.teamId,
   });
+  await refreshSourceOpen(ctx, row.id);
   return issueOutput(ctx, row);
 });

@@ -99,6 +99,24 @@ import {
   cycleUpdate,
   teamUpdateCycleSettings,
 } from './cycle.js';
+import {
+  milestoneCreate,
+  milestoneDelete,
+  milestoneUpdate,
+  projectAddMember,
+  projectAddTeam,
+  projectCreate,
+  projectDelete,
+  projectGet,
+  projectList,
+  projectProgress,
+  projectRemoveMember,
+  projectRemoveTeam,
+  projectRestore,
+  projectUpdate,
+  projectUpdateOverview,
+} from './project.js';
+import { relationCreate, relationDelete, relationList } from './relation.js';
 import { favoriteAdd, favoriteList, favoriteRemove, favoriteReorder } from './favorite.js';
 import { recentRecord, recentRemove } from './recent.js';
 
@@ -123,6 +141,8 @@ export * from './attachment.js';
 export * from './view.js';
 export * from './view-preference.js';
 export * from './cycle.js';
+export * from './relation.js';
+export * from './project.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -202,6 +222,22 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   cycleProgress,
   cycleUpdate,
   cycleTick,
+  // Create first: the examples after it name the project and the milestone it makes.
+  projectCreate,
+  projectList,
+  projectGet,
+  projectProgress,
+  projectUpdate,
+  projectUpdateOverview,
+  projectAddTeam,
+  projectRemoveTeam,
+  projectAddMember,
+  projectRemoveMember,
+  milestoneCreate,
+  milestoneUpdate,
+  milestoneDelete,
+  projectDelete,
+  projectRestore,
   // Reads first, then create and update: the examples run in this order on one seed, which holds
   // ENG-1 to ENG-3 (SPEC-011 §6.1); `issue.update` edits ENG-1.
   issueList,
@@ -210,6 +246,9 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   issueGet,
   issueCreate,
   issueUpdate,
+  relationList,
+  relationCreate,
+  relationDelete,
   // Delete, then restore, the same issue (ENG-3): the seed ends as it started (SPEC-015 §6.1).
   issueDelete,
   issueRestore,

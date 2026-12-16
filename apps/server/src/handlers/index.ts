@@ -96,6 +96,8 @@ import cycleProgress from './cycles/progress.js';
 import cycleTick from './cycles/tick.js';
 import cycleUpdate from './cycles/update.js';
 import teamUpdateCycleSettings from './cycles/update-settings.js';
+import { PROJECT_HANDLERS } from './projects/index.js';
+import { RELATION_HANDLERS } from './relations/index.js';
 import favoriteAdd from './favorites/add.js';
 import favoriteList from './favorites/list.js';
 import recentRecord from './recents/record.js';
@@ -200,6 +202,8 @@ export const HANDLERS: readonly Handler[] = [
   cycleProgress,
   cycleUpdate,
   cycleTick,
+  ...PROJECT_HANDLERS,
+  ...RELATION_HANDLERS,
   favoriteAdd,
   favoriteRemove,
   favoriteReorder,

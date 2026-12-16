@@ -2,6 +2,7 @@ import { issueUpdate } from '@surface/operations';
 import { handler } from '../../executor/context.js';
 import { issueOutput, issueWriteContext } from './access.js';
 import { updateIssue } from './core.js';
+import { refreshSourceOpen } from '../../issues/relations.js';
 import { applyIssuePlan, planIssueWrite } from './planning.js';
 import { issueTeamOf, optionalId, resolvedIds } from './shared.js';
 
@@ -21,7 +22,7 @@ export default handler(issueUpdate, async (ctx, input) => {
       parentId: nullable(input.parent, 'parent'),
     },
   });
-  const { row } = await updateIssue(issueWriteContext(ctx), {
+  const { row, changes } = await updateIssue(issueWriteContext(ctx), {
     issueId: issue.id,
     teamId: issue.teamId,
     title: input.title,
@@ -35,5 +36,6 @@ export default handler(issueUpdate, async (ctx, input) => {
     addLabelIds: resolvedIds(ctx.refs['addLabels']),
     removeLabelIds: resolvedIds(ctx.refs['removeLabels']),
   });
+  if (changes.statusId !== undefined) await refreshSourceOpen(ctx, issue.id);
   return issueOutput(ctx, await applyIssuePlan(ctx, plan, row, { created: false }));
 });

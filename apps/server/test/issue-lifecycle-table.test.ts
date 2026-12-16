@@ -374,7 +374,10 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
     const named = ALL_OPERATIONS.filter((op) => {
       if (op.kind !== 'mutation' || !(op.input instanceof z.ZodObject)) return false;
       return Object.keys(op.input.shape).includes('issue');
-    }).map((op) => op.name);
+    })
+      .map((op) => op.name)
+      // Two issue rows each, locked in edit mode: `relation-handlers.test.ts` (SPEC-030 §4.3).
+      .filter((name) => name !== 'relation.create' && name !== 'relation.delete');
     expect(named.length).toBeGreaterThan(0);
     for (const name of named) expect(ISSUE_LIFECYCLE_RULES[name], name).toBeDefined();
   });
