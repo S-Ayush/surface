@@ -35,6 +35,26 @@ function titles(attachments: readonly { readonly title: string }[]): string {
   return attachments.map((a) => a.title).join(', ');
 }
 
+// M3 properties store ids only (ADR-0035), so their lines say what changed without a name.
+const PLANNING_LINES = [
+  ['cycle', 'cycle'],
+  ['project', 'project'],
+  ['milestone', 'milestone'],
+  ['parent', 'parent issue'],
+] as const;
+
+function planningLines(changes: unknown, who: string): string[] {
+  if (typeof changes !== 'object' || changes === null) return [];
+  const byField = new Map<string, unknown>(Object.entries(changes));
+  return PLANNING_LINES.flatMap(([field, noun]) => {
+    const change = byField.get(field);
+    if (typeof change !== 'object' || change === null || !('to' in change)) return [];
+    if (change.to === null) return [`${who} removed the ${noun}`];
+    const had = 'from' in change && change.from !== null && change.from !== undefined;
+    return [had ? `${who} changed the ${noun}` : `${who} set the ${noun}`];
+  });
+}
+
 function priorityName(value: number): string {
   return PRIORITIES.find((p) => p.value === value)?.label ?? String(value);
 }
@@ -76,8 +96,13 @@ export function activityLines(entry: ActivityEntry, actorName: string): string[]
   if (changes.status) {
     const { from, to } = changes.status;
     // The only status change the system makes is the auto-close job's (SPEC-015 §4.8).
-    if (system) lines.push('Issue was automatically closed');
-    else if (from) lines.push(`${who} moved from ${from.name} to ${to.name}`);
+    if (system) {
+      lines.push(
+        to.category === 'completed'
+          ? 'Issue was automatically completed'
+          : 'Issue was automatically closed',
+      );
+    } else if (from) lines.push(`${who} moved from ${from.name} to ${to.name}`);
     else lines.push(`${who} moved the issue to ${to.name}`);
   }
   if (changes.priority) {
@@ -123,5 +148,6 @@ export function activityLines(entry: ActivityEntry, actorName: string): string[]
       );
     }
   }
+  lines.push(...planningLines(entry.changes, who));
   return lines.length > 0 ? lines : [`${who} updated the issue`];
 }

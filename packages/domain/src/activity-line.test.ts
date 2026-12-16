@@ -54,6 +54,31 @@ describe('activity lines (§4.4 table)', () => {
     ).toEqual(['Issue was automatically closed']);
   });
 
+  it('cycle, project, milestone and parent changes say what was set, changed or removed', () => {
+    const lines = (changes: unknown) => activityLines(byAda({ kind: 'updated', changes }), 'Ada');
+    expect(lines({ cycle: { from: null, to: { id: 'c1' } } })).toEqual(['Ada set the cycle']);
+    expect(lines({ project: { from: { id: 'p1' }, to: { id: 'p2' } } })).toEqual([
+      'Ada changed the project',
+    ]);
+    expect(lines({ milestone: { from: { id: 'm1' }, to: null } })).toEqual([
+      'Ada removed the milestone',
+    ]);
+    expect(lines({ parent: { from: null, to: { id: 'i1' } } })).toEqual([
+      'Ada set the parent issue',
+    ]);
+  });
+
+  it('a parent completed by its automation says so', () => {
+    const done = { id: 's-done', name: 'Done', category: 'completed' };
+    const entry: ActivityEntry = {
+      kind: 'updated',
+      actorKind: 'system',
+      actorId: null,
+      changes: { status: { from: todo, to: done } },
+    };
+    expect(activityLines(entry, 'Surface')).toEqual(['Issue was automatically completed']);
+  });
+
   it('"via API" and "via MCP" after the name', () => {
     const viaApi = byAda({ kind: 'created', actorKind: 'api' });
     const viaMcp = byAda({
