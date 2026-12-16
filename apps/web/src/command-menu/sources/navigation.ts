@@ -130,6 +130,15 @@ export const navigationSource: CommandSource = (ctx) => [
       appliesTo: onTeam(team.id),
       run: (c) => c.navigate?.(`${teamPath(team.key)}/backlog`),
     },
+    {
+      id: `nav:team-views:${team.id}`,
+      title: `Go to ${team.key} views`,
+      section: 'navigation',
+      keywords: [team.name, 'saved views', 'custom views'],
+      when: canNavigate,
+      appliesTo: onTeam(team.id),
+      run: (c) => c.navigate?.(`${teamPath(team.key)}/views`),
+    },
   ]),
   // SPEC-015 §7 (PLAN-015 S4): the team archive page's two tabs, one pair per team. `G` `X` is
   // the route's team's (`nav:team-archive`).
