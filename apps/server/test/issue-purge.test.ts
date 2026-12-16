@@ -104,6 +104,7 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
     expect(deletes.map((w) => w.model)).toEqual([
       'Reaction',
       'Comment',
+      'Favorite',
       'IssueRelation',
       'IssueRelation',
       'Attachment',
@@ -117,7 +118,7 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
       // Content rows unlogged; Attachment and IssueRelation rows are logged, one `D` each, so the
       // client drops them even if it missed the Issue's.
       const relation = write.model === 'IssueRelation';
-      const log = write.model === 'Attachment' || relation;
+      const log = write.model === 'Attachment' || write.model === 'Favorite' || relation;
       expect(write).toMatchObject({
         ids: [issue.id],
         ...(relation ? {} : { fields: ['issueId'] }),
@@ -345,6 +346,7 @@ describe('the issue.purge handler on SQL', () => {
     expect(writes).toEqual([
       'deleteWhere Reaction log=false',
       'deleteWhere Comment log=false',
+      'deleteWhere Favorite log=true',
       'deleteWhere IssueRelation log=true',
       'deleteWhere IssueRelation log=true',
       'deleteWhere Attachment log=true',
