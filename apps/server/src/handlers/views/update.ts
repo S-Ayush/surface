@@ -39,7 +39,8 @@ const teamIdOf = (value: unknown): string | null => (typeof value === 'string' ?
  * value deleted at the same time is just a stale value (E3).
  *
  * A key limited to some teams can write a view it can see, but not replace or move settings it
- * can't read (`KEY_HIDDEN_SETTINGS_MESSAGE`), and its answer always carries the hidden marker.
+ * can't read (`KEY_HIDDEN_SETTINGS_MESSAGE`). Its answer hides the settings when a read of the saved
+ * view would (SPEC-021 D33).
  */
 export default handler(viewUpdate, async (ctx, input) => {
   const ref = resolved(ctx.refs['view'], 'view');
@@ -162,7 +163,7 @@ export default handler(viewUpdate, async (ctx, input) => {
   // A call that changes nothing writes nothing: no row, no log, no `updatedAt`.
   const saved =
     Object.keys(patch).length === 0 ? row : await ctx.repo.update('CustomView', row.id, patch);
-  const [output] = await viewOutputs(ctx, [saved], { alwaysHide: limited });
+  const [output] = await viewOutputs(ctx, [saved]);
   if (output === undefined) throw new Error('view.update produced no output');
   return output;
 });

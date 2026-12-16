@@ -123,22 +123,18 @@ export async function hiddenSettingsOf(
  *
  * **Hidden settings** (an API key limited to some teams): the view and its name stay; `filters`
  * and `display` both become `HIDDEN_SETTINGS` when either mentions anything the key can't see
- * (`hidden-settings.ts`). `alwaysHide` does it for every row, with no lookup: the write
- * operations use it for a limited key, so a stored answer (an idempotency replay) can never hold
- * settings that were readable only at the time.
+ * (`hidden-settings.ts`). `view.create` and `view.update` answer by the same rule as a read
+ * (SPEC-021 D33, the user's decision of 2026-12-01), so a stored answer (an idempotency replay)
+ * holds what the key could read when it was saved.
  */
 export async function viewOutputs(
   ctx: Pick<HandlerContext, 'tx' | 'publicUrl' | 'actor'>,
   rows: readonly ViewRow[],
-  options: { readonly alwaysHide?: boolean } = {},
 ): Promise<ViewOutput[]> {
   if (rows.length === 0) return [];
   const { tx, publicUrl } = ctx;
   if (publicUrl === undefined) throw new Error('View outputs need the executor’s publicUrl');
-  const hidden =
-    options.alwaysHide === true && keyTeamLimit(ctx.actor) !== null
-      ? new Set(rows.map((r) => r.id))
-      : await hiddenSettingsOf(ctx, rows);
+  const hidden = await hiddenSettingsOf(ctx, rows);
   const teamIds = [...new Set(rows.flatMap((r) => (r.teamId === null ? [] : [r.teamId])))];
   const userIds = [...new Set(rows.map((r) => r.ownerId))];
   const teamRows =

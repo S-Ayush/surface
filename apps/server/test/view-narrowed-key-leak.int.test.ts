@@ -15,8 +15,8 @@
 //    only for ids in unreadable data, which the "reads the stored filter" case plants.
 // 5. In `viewOutputs` hide only `filters` (leave `display` as read): the "both together" cases
 //    fail.
-// Write side (view.create, view.update; S7a): 6. in views/create.ts drop `alwaysHide` (the answer
-// and the replay hold the real settings); 7. in views/update.ts skip the `hiddenSettingsOf` check
+// Write side (view.create, view.update; S7a): 6. in `viewOutputs` hide every row from a limited
+// key (the create answer and its replay lose settings the key can read); 7. in views/update.ts skip the `hiddenSettingsOf` check
 // (the key replaces settings it can't read); 8. in `viewConditions` allow personal views for a
 // key (the personal cases fail). The lock order is checked on SQL in view-handlers.test.ts.
 import { randomUUID } from 'node:crypto';
@@ -90,7 +90,7 @@ const buildCases = (): Case[] => [
   { name: 'sec status', filters: cond('status', [secStatus]), hidden: true },
   { name: 'sec label', filters: cond('labels', [labels.sec]), hidden: true },
   { name: 'deleted label', filters: cond('labels', [gone]), hidden: true },
-  { name: 'user', filters: cond('assignee', [ana]), hidden: true },
+  { name: 'user', filters: cond('assignee', [ana]), hidden: false },
   {
     name: 'nested sec',
     filters: {
@@ -377,7 +377,7 @@ const scrub = (value: unknown): string =>
 describe('a key limited to ENG writes views (view.create, view.update; S7a)', () => {
   const eng = () => key([h.teams.eng]);
 
-  it('creates an ENG team view and is answered with the hidden marker, never the settings', async () => {
+  it('creates an ENG team view and is answered with the settings, as a read would be', async () => {
     const id = uuidv7();
     const answer = await run(
       'view.create',
@@ -385,20 +385,22 @@ describe('a key limited to ENG writes views (view.create, view.update; S7a)', ()
       eng(),
     );
     expect(answer['ok']).toBe(true);
-    expect(resultOf(answer)['filters']).toEqual(HIDDEN);
-    expect(resultOf(answer)['display']).toEqual(HIDDEN);
+    const keyRead = resultOf(await run('view.get', { view: id }, eng()));
+    expect(resultOf(answer)['filters']).toEqual(cond('team', [h.teams.eng]));
+    expect(resultOf(answer)['filters']).toEqual(keyRead['filters']);
+    expect(resultOf(answer)['display']).toEqual(keyRead['display']);
     // The view holds the real settings: a session reads them.
     const read = resultOf(await run('view.get', { view: id }, session()));
     expect(read['filters']).toEqual(cond('team', [h.teams.eng]));
   });
 
-  it('answers a replay of a write with the marker, so a stored answer never holds settings', async () => {
+  it('answers a replay of a write with the answer that was saved', async () => {
     const id = uuidv7();
     const input = { id, name: 'Replay', scope: { team: 'ENG' }, filters: cond('priority', '1') };
     const first = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
     const again = await execWith('view.create', input, eng(), { clientMutationId: 'm-1' });
     expect(scrub(again)).toEqual(scrub(first));
-    expect(resultOf(again)['filters']).toEqual(HIDDEN);
+    expect(resultOf(again)['filters']).toEqual(cond('priority', '1'));
   });
 
   it('refuses a workspace view and a personal view', async () => {

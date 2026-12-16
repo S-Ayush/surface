@@ -15,9 +15,9 @@
  *   existed gives the same "absent" answer, so the markers are identical.
  * - A name resolves when any team the key sees (or a workspace label) has it, so a name that
  *   another, hidden team also holds shows nothing about that team.
- * - **Users hide the settings** (a plan choice, reported as a question: SPEC-021 §4.4 item 3 lets
- *   anyone name a user and keys read users, but §5.2 says "anything outside the key's teams, other
- *   than workspace labels" and doesn't name users). `me` is the key's owner and is shown.
+ * - **Naming a person doesn't hide them** (SPEC-021 D33, the user's decision of 2026-12-01): these
+ *   keys already read users. An id that is no user still hides, so another team's id put in a user
+ *   field isn't shown.
  * - Anything the scope check can't read (a key that names nothing, a value that is no id, a field
  *   the model doesn't have, a uuid in a field that holds no ids) is "unknown" and hides them.
  * - Priorities, numbers, dates, text and categories name nothing: shown.
@@ -39,7 +39,7 @@ import {
 export const HIDDEN_SETTINGS = {
   hidden: true,
   reason:
-    "This view mentions teams, statuses, labels or users that this API key can't see. Use a key for all teams to read it.",
+    "This view mentions teams, statuses or labels that this API key can't see. Use a key for all teams to read it.",
 } as const;
 
 /** A field name the issue filter model has (a type guard, so nothing is cast). */
@@ -53,14 +53,14 @@ export interface StoredSettings {
   readonly blocked: boolean;
   readonly filter: Filter | null;
   readonly display: ViewState;
-  /** The refs the lookups must answer (user refs are left out: they block). */
+  /** The refs the lookups must answer, users included (an id that is no user hides). */
   readonly refs: readonly ViewScopeRef[];
 }
 
 /**
  * Reads the stored settings of one row. `blocked` is true for a filter that doesn't parse, a
- * condition on a field the issue model doesn't have, a uuid-shaped value in a field that holds
- * no ids (and isn't text), and any user reference other than `me`. The display is read as
+ * condition on a field the issue model doesn't have, and a uuid-shaped value in a field that holds
+ * no ids (and isn't text). The display is read as
  * `readViewState` reads it, which is what every answer shows.
  */
 export function readStoredSettings(stored: {
@@ -71,15 +71,8 @@ export function readStoredSettings(stored: {
   const parsed = FilterSchema.safeParse(stored.filters);
   if (!parsed.success) return { blocked: true, filter: null, display, refs: [] };
   const filter = parsed.data;
-  let blocked = hasUnexpectedCondition(filter);
-  const refs = viewScopeReferences(filter, display).filter((ref) => {
-    if (ref.kind === 'user') {
-      blocked = true;
-      return false;
-    }
-    return true;
-  });
-  return { blocked, filter, display, refs };
+  const blocked = hasUnexpectedCondition(filter);
+  return { blocked, filter, display, refs: viewScopeReferences(filter, display) };
 }
 
 /** Walks every condition, iteratively, looking for what the scope check would skip. */

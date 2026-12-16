@@ -4,7 +4,7 @@
 // the workspace label, and nothing of HR (private) or of anything deleted.
 //
 // Mutations to check (nobody has run these tests or shown they fail with them): (1) in
-// `readStoredSettings` stop setting `blocked` for a user reference (the user test fails); (2) in
+// `readStoredSettings` leave user refs out of `refs` (the made-up user cases fail); (2) in
 // `settingsHidden` call `viewScopeProblems` with `filters` replaced by `readableFilter(...)`'s
 // output for an unreadable stored filter: "an unreadable stored filter hides" fails; (3) in
 // `hasUnexpectedCondition` return false (the damaged-filter cases fail); (4) have `settingsHidden`
@@ -84,10 +84,15 @@ describe('what a key limited to some teams is shown of a view (SPEC-021 §5.2)',
     ['a team the key does not see, negated', cond('team', [HR], 'nin')],
     ['a value that does not exist', cond('labels', [gone])],
     ['a value that is no id', cond('labels', ['Bug'])],
-    ['a user other than me', cond('assignee', [someUser])],
     ['a user that does not exist', cond('creator', gone, 'eq')],
   ])('hides both fields for %s', (_name, condition) => {
     expect(hidden({ and: [condition] })).toBe(true);
+  });
+
+  it('shows a filter that names another person, since these keys read users', () => {
+    expect(hidden({ and: [cond('assignee', [someUser])] })).toBe(false);
+    expect(hidden({ and: [cond('assignee', [someUser]), cond('team', [HR])] })).toBe(true);
+    expect(hidden(cond('assignee', [HR]))).toBe(true);
   });
 
   it('answers a hidden id, a deleted one and one that never existed the same', () => {
@@ -116,7 +121,8 @@ describe('what a key limited to some teams is shown of a view (SPEC-021 §5.2)',
     expect(hidden({ and: [] }, withHiddenColumns({ status: [`id:${hrStatus}`] }))).toBe(true);
     expect(hidden({ and: [] }, withHiddenColumns({ team: [`id:${HR}`] }))).toBe(true);
     expect(hidden({ and: [] }, withHiddenColumns({ label: [`id:${hrLabel}`] }))).toBe(true);
-    expect(hidden({ and: [] }, withHiddenColumns({ assignee: [`id:${someUser}`] }))).toBe(true);
+    expect(hidden({ and: [] }, withHiddenColumns({ assignee: [`id:${someUser}`] }))).toBe(false);
+    expect(hidden({ and: [] }, withHiddenColumns({ assignee: [`id:${gone}`] }))).toBe(true);
     expect(hidden({ and: [] }, withHiddenColumns({ priority: ['value:1', 'none'] }))).toBe(false);
     // An `id:` key under priority names nothing, so it is unknown.
     expect(hidden({ and: [] }, withHiddenColumns({ priority: [`id:${engStatus}`] }))).toBe(true);

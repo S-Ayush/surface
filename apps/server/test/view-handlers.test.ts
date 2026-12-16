@@ -10,7 +10,7 @@
 // (2) drop the `row.scope !== ref.scope` comparison (the CONFLICT test);
 // (3) call `repo.update` with an empty patch (the no-op test);
 // (4) skip `hiddenSettingsOf` for a limited key (the hidden-settings refusal test);
-// (5) build the answer without `alwaysHide` for a limited key (the marker test);
+// (5) build a limited key's answer without `hiddenSettingsOf` (the marker tests);
 // (6) accept `owner` on a personal view (the owner message test);
 // (7) skip `userSeesTeam` (the private team owner test).
 import { randomUUID } from 'node:crypto';
@@ -257,13 +257,13 @@ describe('view.create (SPEC-021 §6)', () => {
     expect(writes).toEqual([]);
   });
 
-  it('answers a key limited to some teams with the hidden marker, whatever the view holds', async () => {
+  it('answers a key limited to some teams with settings it can read, as a read would', async () => {
     const { output } = await run({
       name: 'view.create',
       actor: limitedKey([ENG]),
       input: { name: 'Bugs', scope: { team: 'ENG' }, filters: FILTER },
     });
-    expect(output).toMatchObject({ filters: HIDDEN_SETTINGS, display: HIDDEN_SETTINGS });
+    expect(output).toMatchObject({ filters: FILTER, display: DEFAULT_VIEW_STATE });
   });
 
   it('answers a session with the filters it saved', async () => {
@@ -485,14 +485,17 @@ describe('view.update by a key limited to some teams (SPEC-021 §5.2, 2026-12-01
     expect(a.error?.details).toEqual(b.error?.details);
   });
 
-  it('replaces settings it can see, and its answer still holds only the marker', async () => {
+  it('replaces settings it can see, and is answered with them', async () => {
     const { error, output } = await run({
       name: 'view.update',
       actor: limitedKey([ENG]),
       input: { view: VIEW, filters: { field: 'priority', op: 'eq', value: 2 } },
     });
     expect(error).toBeUndefined();
-    expect(output).toMatchObject({ filters: HIDDEN_SETTINGS, display: HIDDEN_SETTINGS });
+    expect(output).toMatchObject({
+      filters: { field: 'priority', op: 'eq', value: 2 },
+      display: DEFAULT_VIEW_STATE,
+    });
   });
 
   it('answers a no-op with the marker, and reveals nothing by saying nothing changed', async () => {

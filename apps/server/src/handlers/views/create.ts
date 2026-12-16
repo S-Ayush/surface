@@ -1,4 +1,4 @@
-import { DEFAULT_VIEW_STATE, keyTeamLimit, type ViewScope } from '@surface/domain';
+import { DEFAULT_VIEW_STATE, type ViewScope } from '@surface/domain';
 import { viewCreate } from '@surface/operations';
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler } from '../../executor/context.js';
@@ -10,9 +10,8 @@ import { checkFilterShape, checkScope, lockTeamsShared, teamStillVisible } from 
 /**
  * `view.create` (SPEC-021 §6, §3.4, §4.4; PLAN-021 S7a). The caller owns the view. Order: the
  * team row `FOR SHARE` (the new row points at it), the checks of the settings against what the
- * caller sees, then one insert through the repo, which records the sync groups. A key limited to
- * some teams gets the hidden marker for `filters` and `display` whatever they say, so a stored
- * answer (an idempotency replay) never holds settings.
+ * caller sees, then one insert through the repo, which records the sync groups. The answer hides
+ * `filters` and `display` from a limited key only when a read of the view would (SPEC-021 D33).
  */
 export default handler(viewCreate, async (ctx, input) => {
   const owner = ctx.actor.userId;
@@ -53,7 +52,7 @@ export default handler(viewCreate, async (ctx, input) => {
     filters: input.filters,
     display,
   });
-  const [output] = await viewOutputs(ctx, [row], { alwaysHide: keyTeamLimit(ctx.actor) !== null });
+  const [output] = await viewOutputs(ctx, [row]);
   if (output === undefined) throw new Error('view.create produced no output');
   return output;
 });
