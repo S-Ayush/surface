@@ -1,6 +1,6 @@
 # PLAN-031: Move an issue to another team
 
-Implements: [SPEC-031](../06-specs/SPEC-031-move-issue-team.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 16 ideal days
+Implements: [SPEC-031](../06-specs/SPEC-031-move-issue-team.md) · Status: **Ready** (slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone: **M3** · About 16 ideal days
 
 Prerequisites: PLAN-030 S2 and S5 (parent and relations exist), PLAN-032 S2 (`cycleId`), PLAN-033 S3 (`projectId` and its scope rule). Runs last among the server plans, so it handles every property once. The testing hold applies; leak tests are written.
 

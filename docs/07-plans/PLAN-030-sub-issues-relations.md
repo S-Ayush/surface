@@ -1,6 +1,6 @@
 # PLAN-030: Sub-issues and relations
 
-Implements: [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 27 ideal days
+Implements: [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) · Status: **Ready** (slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone: **M3** · About 27 ideal days
 
 Prerequisites on main: M2 bulk operations and undo (PLAN-022), display options (PLAN-020), filter bar (PLAN-021). The testing hold ([README §6](README.md#6-testing-hold-e2e-smoke-and-integration)) applies; leak tests and the sync property suite are written as usual.
 

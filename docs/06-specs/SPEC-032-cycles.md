@@ -1,6 +1,6 @@
 # SPEC-032: Cycles
 
-Status: **Draft** · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-CYC-01…07, FR-INS-01 (cycle graph) · Plan: [PLAN-032](../07-plans/PLAN-032-cycles.md)
+Status: **Accepted** (M3 gate, 2026-12-16) · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-CYC-01…07, FR-INS-01 (cycle graph) · Plan: [PLAN-032](../07-plans/PLAN-032-cycles.md)
 
 ## 1. Problem & goal
 
@@ -116,7 +116,7 @@ None. Resolved questions are in Decisions.
 | Doc | Change | ADR |
 |---|---|---|
 | state-machines §4 | Add the `closing` state and the batched roll | No |
-| ADR-0024 queue list | Add `cycles-tick` (and SPEC-030's `issue-automations`, SPEC-033's purge step) | Yes: ADR-0036, M3 job queues |
+| ADR-0024 queue list | Add `cycles-tick` (and SPEC-030's `issue-automations`, SPEC-033's purge step) | Yes: ADR-0037, M3 job queues |
 | SPEC-011 §4.8 | Cycle row `FOR SHARE` before the issue row | No |
 | SPEC-020, 021, 022 | Cycle grouping, filter field, bulk field and inverse | No |
 | METHODOLOGY M3 row | Drop "capacity" | No |

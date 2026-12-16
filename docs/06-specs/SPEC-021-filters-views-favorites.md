@@ -320,6 +320,8 @@ Four synced models (§4.1–§4.3, §4.5), twelve operations (§6), additive cha
 
 ### 4.1 `CustomView`
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-034](SPEC-034-project-views-planning-navigation.md) §4):* `model` also accepts `project`, with its own filter and display schema.
+
 | Field | Type | Rule |
 |---|---|---|
 | `id` | UUIDv7 | client-generated |
@@ -378,6 +380,8 @@ A user's personal display for one view (§3.6).
 
 ### 4.4 The scope check (filters and display of shared rows)
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-034](SPEC-034-project-views-planning-navigation.md) §5):* the check also covers project views, including the users and projects their filters name.
+
 A shared view or default reaches every user of its scope, so nothing in its `filters` or `display` may name a row some of them can't see. Otherwise a private team's id, status or label would reach non-members (SPEC-002 Q6, permissions §5). The server checks every write of `CustomView.filters`, `CustomView.display`, `ViewDefault.display`, `ViewPreference.display` (item 1 only) and a scope change; the client checks the same with the same pure function (`viewScopeProblems`, `packages/domain`) before sending.
 
 1. **Every id and name must resolve for the actor** (teams, statuses, labels and label groups, users; deactivated users allowed; names are item 7). A value the actor can't see and an unknown one give the same `NOT_FOUND`: "This view names a team, status, label or user that doesn't exist or that you can't see." with the path into the filter or display. The path comes from the request's shape (`display.hiddenColumns.status[3]`), never from the value.
@@ -401,6 +405,8 @@ A shared view or default reaches every user of its scope, so nothing in its `fil
 8. **One answer for what the actor can't see.** A name or id that only an invisible team has is answered exactly like an unknown one: same code, message, path and `details`, on `view.create`, on `view.update` (a change of `filters` or `display`, and a scope change such as personal → workspace) and on `view.setDefaultDisplay`. Only `correlationId` differs. So a caller can't use these operations to find out which private names exist (AC-9, AC-11).
 
 ### 4.5 `Favorite`
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-034](SPEC-034-project-views-planning-navigation.md) §4):* targets also include `project` and `cycle`.
 
 | Field | Type | Rule |
 |---|---|---|
@@ -831,6 +837,8 @@ New `packages/ui` components: **FilterChip** (three-part button: property, opera
 | D34 | A saved filter that can't be read (E51) | **Decided by the user on 2026-12-01** ("Match nothing"): "Return a filter that matches no issues, so a script can't act on too many. The view still appears in lists, and its saved data doesn't change. A script can't tell this apart from a filter that's meant to match nothing, and saving it back would replace the damaged one." |
 
 ## 12. Changes to accepted docs on acceptance
+
+> *Changed 2026-12-16 (M3 gate; not built yet; SPEC-030, 032, 033):* M3 adds the issue filter fields `blocked`, `parent`, `cycle`, `project` and `milestone`.
 
 | Doc | Section | Exact change | Superseding ADR? |
 |---|---|---|---|

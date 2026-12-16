@@ -3,7 +3,7 @@
 M0 (§1–§5): Status **Ready** · Date: 2026-11-06 · Milestone **M0 Foundations** · Specs: [06-specs](../06-specs/README.md) (all Accepted).
 M1 (§7): Status **Ready** · Date: 2026-11-12 · Milestone **M1 Core issues** · Specs: SPEC-010 to SPEC-015 (Accepted 2026-11-12). Built by parallel agents: [sessions/m1-coordination.md](sessions/m1-coordination.md). The testing hold (§6) applies to both.
 M2 (§8): Status **Ready** (the user approved all slices on 2026-11-30) · Date: 2026-11-30 · Milestone **M2 Views and navigation** · Specs: SPEC-020 to SPEC-023 (Accepted 2026-11-30). Built by parallel agents: [sessions/m2-coordination.md](sessions/m2-coordination.md). The testing hold (§6) applies.
-M3 (§9): Status **Draft** (awaiting the user's acceptance; no slice may start) · Date: 2026-12-16 · Milestone **M3 Planning** · Specs: SPEC-030 to SPEC-034 (Draft). The testing hold (§6) applies.
+M3 (§9): Status **Ready** (accepted 2026-12-16; slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone **M3 Planning** · Specs: SPEC-030 to SPEC-034 (Accepted 2026-12-16). The testing hold (§6) applies.
 M6: Status **Ready** (plans accepted and every slice approved by the user, 2026-11-30; 061 S0 and 060 S1 done) · Date: 2026-11-30 · Milestone **M6 Platform: API + MCP** · Specs: SPEC-060 and SPEC-061 (Accepted 2026-11-30) · Plans: [PLAN-060](PLAN-060-api-keys.md) and [PLAN-061](PLAN-061-mcp-server.md) · Log: [sessions/m6-coordination.md](sessions/m6-coordination.md). The testing hold (§6) applies.
 
 ---
@@ -284,7 +284,7 @@ As §4. Branches are `p0NN-sN-topic` (e.g. `p011-s5-content`). The testing hold 
 
 ## 9. M3 Planning
 
-Draft, written 2026-12-16. Exit (METHODOLOGY M3): run a real 2-week cycle on Surface itself.
+Accepted 2026-12-16. Exit (METHODOLOGY M3): run a real 2-week cycle on Surface itself.
 
 ### 9.1 Plans
 
@@ -304,9 +304,9 @@ PLAN-030, PLAN-032 and PLAN-033 start in parallel once their M2 prerequisites ar
 
 Migrations and schema-hash bumps (030 S2, S5 · 031 S2 · 032 S2 · 033 S2, S3, S4 · 034 S4) merge one at a time.
 
-### 9.3 Acceptance gate (before any M3 code)
+### 9.3 Acceptance gate (done 2026-12-16)
 
-- ~~The user decides the open questions.~~ Decided 2026-12-16, as recommended: no relations between two private teams (SPEC-030 D3), team moves are not undoable (SPEC-031 D1), no capacity in M3 (SPEC-032 D1), a private project has one team (SPEC-033 D1).
-- Check the user-visible defaults against Linear (they are written from Linear's known behaviour and have not been checked in the app).
-- Write ADR-0034 (cross-team links under union sync groups), ADR-0035 (server-only identifier aliases), ADR-0036 (M3 job queues) and ADR-0037 (project visibility).
-- Apply each spec's §12, then set the specs to Accepted and the plans to Ready.
+- The user decided the four open questions, as recommended: no relations between two private teams (SPEC-030 D3), team moves are not undoable (SPEC-031 D1), no capacity in M3 (SPEC-032 D1), a private project has one team (SPEC-033 D1).
+- ADRs written: [0035](../04-architecture/adr/0035-cross-team-links.md), [0036](../04-architecture/adr/0036-server-only-identifier-aliases.md), [0037](../04-architecture/adr/0037-m3-job-queues.md), [0038](../04-architecture/adr/0038-project-visibility.md).
+- Each spec's §12 is applied to the accepted docs, as dated "M3 gate; not built yet" changes.
+- Defaults were checked against Linear's **public docs** only. Sub-issue cycle inheritance was corrected; undo of a team move is a recorded deviation (SPEC-031 D2). **Not checked in the live app** (no browser was connected), including shortcut keys such as `G C`, `Shift+C` and `Mod+Shift+O`: a slice that builds one checks it first.

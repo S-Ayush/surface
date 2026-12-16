@@ -1,6 +1,6 @@
 # SPEC-034: Projects list, project views and planning navigation
 
-Status: **Draft** · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-PROJ-06, FR-VIEW-10 (project views), FR-NAV-01/02/04/08 (their M3 parts) · Plan: [PLAN-034](../07-plans/PLAN-034-project-views-planning-navigation.md)
+Status: **Accepted** (M3 gate, 2026-12-16) · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-PROJ-06, FR-VIEW-10 (project views), FR-NAV-01/02/04/08 (their M3 parts) · Plan: [PLAN-034](../07-plans/PLAN-034-project-views-planning-navigation.md)
 
 ## 1. Problem & goal
 

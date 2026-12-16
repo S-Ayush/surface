@@ -1,5 +1,7 @@
 # Surface: Command Menu (`Mod+K`)
 
+> *2026-12-16:* the M3 parts (projects section, `p ` prefix, project and cycle actions) are specified in [SPEC-034](../06-specs/SPEC-034-project-views-planning-navigation.md) §7. Not built yet.
+
 Status: **Draft v0.2** · Date: 2026-11-25 (v0.1: 2026-11-06; M2 gate changes: 2026-11-30, SPEC-020 to SPEC-023) · Implements: FR-NAV-02, FR-NAV-04 (search mode, M2) · Engine: [SPEC-005 §4](../06-specs/SPEC-005-app-shell-command-menu-shortcuts.md)
 
 The command menu is Surface's **universal entry point**. Every action, navigation target, and (from M2) search result is reachable here. If something can be done in Surface, it can be done from `Mod+K`.

@@ -1,6 +1,6 @@
 # SPEC-033: Projects and milestones
 
-Status: **Draft** · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-PROJ-01…04, FR-PROJ-07, FR-INS-01 (project graph) · Plan: [PLAN-033](../07-plans/PLAN-033-projects-milestones.md)
+Status: **Accepted** (M3 gate, 2026-12-16) · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-PROJ-01…04, FR-PROJ-07, FR-INS-01 (project graph) · Plan: [PLAN-033](../07-plans/PLAN-033-projects-milestones.md)
 
 ## 1. Problem & goal
 
@@ -121,7 +121,7 @@ None. Resolved questions are in Decisions.
 
 | Doc | Change | ADR |
 |---|---|---|
-| permissions §2 | Replace the Projects rule with §5.1 and §5.2 | Yes: ADR-0037, project visibility |
+| permissions §2 | Replace the Projects rule with §5.1 and §5.2 | Yes: ADR-0038, project visibility |
 | sync-protocol §4.2 | `/sync/content` accepts `project:<uuid>` parents | No |
 | SPEC-011 §4.8 | Project and milestone locks before the issue row | No |
 | SPEC-015 | Project purge step; archive of closed projects | No |

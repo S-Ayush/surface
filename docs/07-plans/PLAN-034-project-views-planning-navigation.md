@@ -1,6 +1,6 @@
 # PLAN-034: Projects list, project views and planning navigation
 
-Implements: [SPEC-034](../06-specs/SPEC-034-project-views-planning-navigation.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 22 ideal days
+Implements: [SPEC-034](../06-specs/SPEC-034-project-views-planning-navigation.md) · Status: **Ready** (slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone: **M3** · About 22 ideal days
 
 Prerequisites on main: PLAN-021 (custom views, favorites), PLAN-023 (search, command menu), PLAN-032 S7, PLAN-033 S7. The testing hold applies.
 

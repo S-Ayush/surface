@@ -194,6 +194,8 @@ INV-06 (status and labels belong to the team), INV-07 (as written in §4.2), INV
 
 ### 4.8 Server write path: `lockIssueForWrite`
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-030](SPEC-030-sub-issues-relations.md) §4.3):* M3 adds to the lock order: the `issue-tree` advisory lock before every row lock (parent changes and team moves); cycle, project and milestone rows before the issue row ([SPEC-032](SPEC-032-cycles.md) §4.4, [SPEC-033](SPEC-033-projects-milestones.md) §4); relation rows after the issue rows.
+
 Every write to an issue or to one of its children goes through one server helper, `lockIssueForWrite(tx, issueId, ctx, mode)`, with the modes `edit`, `lifecycle` and `cascade` that SPEC-015 §4.4 defines from its rule table. It:
 
 1. takes `SELECT … FOR UPDATE` on the issue row;
@@ -275,6 +277,8 @@ Timestamps are `timestamptz(3)`.
 ## 5. Sync & permissions
 
 ### 5.1 Models
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-031](SPEC-031-move-issue-team.md) §5):* `repo.moveIssue` will be the one writer allowed to change an issue's `teamId`.
 
 | Model | Load | Sync groups (`groupsOf`) | `teamColumn` | Notes |
 |---|---|---|---|---|

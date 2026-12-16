@@ -18,6 +18,8 @@ The spec also covers five smaller navigation items: **recents** that follow the 
 
 ## 2. Scope
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-034](SPEC-034-project-views-planning-navigation.md) §7):* M3 adds projects to local search and `Recent`, and the `p ` prefix mode.
+
 **In scope**
 
 - `Mod+K` entity results (§3.1): issues held in the replica (identifier and title), people, teams, views and labels; prefix modes (`i `, `u `, `t `, `l `); a **Recent** section; an **Advanced search** action (`Mod+/`) that hands over to the Search page.

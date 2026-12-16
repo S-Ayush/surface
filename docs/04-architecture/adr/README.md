@@ -36,5 +36,9 @@
 | [0032](0032-api-keys.md) | Personal API keys (server-only storage, permissions, session-only operations, locking) |
 | [0033](0033-mcp-transport.md) | MCP transport, complete results and safe retries |
 | [0034](0034-checked-label-group-ids.md) | Checked label group ids in view displays (exception to registry rule 4) |
+| [0035](0035-cross-team-links.md) | Cross-team links under union sync groups |
+| [0036](0036-server-only-identifier-aliases.md) | Identifier aliases are server-only |
+| [0037](0037-m3-job-queues.md) | M3 job queues (adds to the queue list of 0024) |
+| [0038](0038-project-visibility.md) | Project visibility |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.

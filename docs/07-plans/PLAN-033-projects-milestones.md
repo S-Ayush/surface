@@ -1,6 +1,6 @@
 # PLAN-033: Projects and milestones
 
-Implements: [SPEC-033](../06-specs/SPEC-033-projects-milestones.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 35 ideal days
+Implements: [SPEC-033](../06-specs/SPEC-033-projects-milestones.md) · Status: **Ready** (slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone: **M3** · About 35 ideal days
 
 Prerequisites on main: PLAN-020, PLAN-021, PLAN-022. S8's graph reuses PLAN-032 S8; everything else is independent of cycles. The testing hold applies.
 

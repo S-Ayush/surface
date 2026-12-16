@@ -48,12 +48,12 @@ New ADRs, accepted with these specs at the M6 acceptance gate (2026-11-30): ADR-
 `SPEC-004 (repo + docker skeleton)` → `SPEC-003 (registry/executor)` → `SPEC-002 (sync v0)` → `SPEC-001 (auth, members, teams)` → `SPEC-005 (shell)`
 SPEC-001 is written first because it defines the first real models the sync engine carries. It is built after the engine exists.
 
-## M3 Planning (Draft, 2026-12-16)
+## M3 Planning (Accepted 2026-12-16)
 
 | Spec | Title | Status | Plan |
 |---|---|---|---|
-| [SPEC-030](SPEC-030-sub-issues-relations.md) | Sub-issues and relations | Draft | [PLAN-030](../07-plans/PLAN-030-sub-issues-relations.md) |
-| [SPEC-031](SPEC-031-move-issue-team.md) | Move an issue to another team | Draft | [PLAN-031](../07-plans/PLAN-031-move-issue-team.md) |
-| [SPEC-032](SPEC-032-cycles.md) | Cycles | Draft | [PLAN-032](../07-plans/PLAN-032-cycles.md) |
-| [SPEC-033](SPEC-033-projects-milestones.md) | Projects and milestones | Draft | [PLAN-033](../07-plans/PLAN-033-projects-milestones.md) |
-| [SPEC-034](SPEC-034-project-views-planning-navigation.md) | Projects list, project views and planning navigation | Draft | [PLAN-034](../07-plans/PLAN-034-project-views-planning-navigation.md) |
+| [SPEC-030](SPEC-030-sub-issues-relations.md) | Sub-issues and relations | Accepted | [PLAN-030](../07-plans/PLAN-030-sub-issues-relations.md) |
+| [SPEC-031](SPEC-031-move-issue-team.md) | Move an issue to another team | Accepted | [PLAN-031](../07-plans/PLAN-031-move-issue-team.md) |
+| [SPEC-032](SPEC-032-cycles.md) | Cycles | Accepted | [PLAN-032](../07-plans/PLAN-032-cycles.md) |
+| [SPEC-033](SPEC-033-projects-milestones.md) | Projects and milestones | Accepted | [PLAN-033](../07-plans/PLAN-033-projects-milestones.md) |
+| [SPEC-034](SPEC-034-project-views-planning-navigation.md) | Projects list, project views and planning navigation | Accepted | [PLAN-034](../07-plans/PLAN-034-project-views-planning-navigation.md) |

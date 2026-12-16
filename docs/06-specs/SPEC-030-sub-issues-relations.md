@@ -1,6 +1,6 @@
 # SPEC-030: Sub-issues and relations
 
-Status: **Draft** · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-REL-01…06, FR-WF-10, FR-VIEW-07 (show sub-issues), FR-VIEW-08 (has blockers) · Plan: [PLAN-030](../07-plans/PLAN-030-sub-issues-relations.md)
+Status: **Accepted** (M3 gate, 2026-12-16) · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-REL-01…06, FR-WF-10, FR-VIEW-07 (show sub-issues), FR-VIEW-08 (has blockers) · Plan: [PLAN-030](../07-plans/PLAN-030-sub-issues-relations.md)
 
 ## 1. Problem & goal
 
@@ -14,7 +14,7 @@ Out: convert to project (v2), notifications for relations (M4), "new sub-issue f
 
 ## 3. User flows
 
-- **Add a sub-issue.** `Mod+Shift+O` on an issue, or "Add sub-issues" under its description, opens an inline composer. It starts with the parent's team, project, priority and, if active, cycle (FR-REL-01). Each value can be changed before saving.
+- **Add a sub-issue.** `Mod+Shift+O` on an issue, or "Add sub-issues" under its description, opens an inline composer. It starts with the parent's team, project and priority. It takes the parent's cycle only when it is created in an Unstarted or Started status (FR-REL-01, as Linear does). Each value can be changed before saving.
 - **Paste a list.** Pasting two or more lines into the sub-issue title field asks "Create 6 sub-issues?". One operation creates them all, in line order. Leading list markers and checkboxes are stripped. Empty lines are skipped.
 - **Set or remove a parent.** `Mod+Shift+P` opens an issue picker. Works on a selection. "Remove parent" is in the same picker.
 - **Relate.** `M` then `B` / `R` / `D` opens an issue picker for blocking / related / duplicate of. "Blocked by" is in the command menu and the Relations section.
@@ -106,7 +106,7 @@ Filter engine: `blocked` (bool), `parent` (ref, none, any). History kinds: `pare
 
 ## 9. Acceptance criteria
 
-- **AC-1** A sub-issue created from a parent starts with the parent's team, project, priority and active cycle.
+- **AC-1** A sub-issue created from a parent starts with the parent's team, project and priority, and takes the parent's cycle only when created in an Unstarted or Started status.
 - **AC-2** Pasting N lines creates N sub-issues in line order in one transaction, and one `Mod+Z` removes them all.
 - **AC-3** A parent can be set, changed and removed on one issue and in bulk, and each is undoable.
 - **AC-4** No sequence of concurrent operations produces a parent cycle or a depth over 10 (property test).
@@ -133,7 +133,7 @@ None. Resolved questions are in Decisions.
 
 | Doc | Change | ADR |
 |---|---|---|
-| permissions §2 | Replace "intersection of the two issues' groups" with the §5.1 table; add the parent scope rule | Yes: ADR-0034, cross-team links under union sync groups |
+| permissions §2 | Replace "intersection of the two issues' groups" with the §5.1 table; add the parent scope rule | Yes: ADR-0035, cross-team links under union sync groups |
 | SPEC-011 §4.8 | Add the `issue-tree` lock and relation rows to the lock order | No |
 | SPEC-015 §4.7 | Point to §6 here for the cascade and restore rules | No |
 | SPEC-020, 021, 022 | Add the display toggle, the two filter fields, the bulk field and inverses | No |

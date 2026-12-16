@@ -37,8 +37,9 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 | Teams | Team, TeamMembership | Synced (`workspace`, or `team:<id>` if private) |
 | Workflow | WorkflowStatus, Label | Synced (inherits the team's scope; workspace labels use `workspace`) |
 | Issues | Issue | Synced, eager: `team:<teamId>`; a public team's issue is also in `user:<creatorId>` and `user:<assigneeId>` ([ADR-0020](../04-architecture/adr/0020-partial-issue-sync.md)) |
-| | Attachment, IssueIdentifierAlias | Synced, eager (the issue's `team:<teamId>` group only) |
-| | IssueRelation | Synced, eager (the intersection of both issues' groups, permissions §2) |
+| | Attachment | Synced, eager (the issue's `team:<teamId>` group only) |
+| | IssueIdentifierAlias | Server-only ([ADR-0036](../04-architecture/adr/0036-server-only-identifier-aliases.md)) |
+| | IssueRelation | Synced, eager (groups by the two issues' teams, permissions §2 and [ADR-0035](../04-architecture/adr/0035-cross-team-links.md)) |
 | | IssueContent, IssueHistory, Comment, Reaction | Synced, content, parent Issue (`team:<teamId>` only). Comments on project updates (M5) take the project's scope. |
 | | File | Server-only (read through `GET /files/:id`, SPEC-014) |
 | Planning | Cycle | Synced (team scope) |
@@ -202,9 +203,11 @@ The description is not on the Issue row: it is the content model **IssueContent*
 **IssueContent** (content, parent Issue): `id` = `issueId`, `teamId` (equal to the issue's), `description` (editor JSON, at most 200 KB; empty is `EMPTY_DOC`), `version` (starts at 1, +1 per save; used for conflict detection). The plain text for search is server-only (§1).
 
 **Identifier** = `team.key + "-" + number`. It is derived, not stored.
-**IssueIdentifierAlias:** `identifier` (unique), `issueId`. Written when an issue moves between teams, so old IDs keep resolving.
+**IssueIdentifierAlias** (server-only): `identifier` (unique), `issueId`, `fromTeamId`. Written when an issue moves between teams, so old IDs keep resolving.
 
 ### 4.7 IssueRelation
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) §4):* rows also carry `sourceTeamId`, `targetTeamId` and the server-maintained `sourceOpen`; Issue gains the server-maintained `deletedWithId`.
 | Field | Type | Notes |
 |---|---|---|
 | issueId | Issue | The *source* |
@@ -261,6 +264,8 @@ A content model, parent Issue (SPEC-011 §4.4).
 | snapshot | json? | Frozen at completion: daily scope, started, and completed points |
 
 ### 4.12 Project & children
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-033](../06-specs/SPEC-033-projects-milestones.md) §4, §5):* adds the content model `ProjectContent` (the overview) and `deletedById`; ProjectTeam and ProjectMember ids are derived from their pair; a private project has exactly one team.
 **Project**
 
 | Field | Type | Notes |

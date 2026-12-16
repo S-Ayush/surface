@@ -104,6 +104,8 @@ stateDiagram-v2
 
 ## 4. Cycle lifecycle
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-032](../06-specs/SPEC-032-cycles.md) §4.3–§4.4):* a `closing` state sits between `active` and `completed`. The close writes the snapshot, the rollover runs in batches of 500, and the cycle becomes `completed` when no open issue is left to roll. No issue can be assigned to a closing cycle.
+
 ```mermaid
 stateDiagram-v2
   [*] --> Upcoming: ⚙️ generated (keep N upcoming)

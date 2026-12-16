@@ -1,6 +1,6 @@
 # SPEC-031: Move an issue to another team
 
-Status: **Draft** · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-ISS-09 · Plan: [PLAN-031](../07-plans/PLAN-031-move-issue-team.md)
+Status: **Accepted** (M3 gate, 2026-12-16) · Milestone: **M3** · Date: 2026-12-16 · Covers: FR-ISS-09 · Plan: [PLAN-031](../07-plans/PLAN-031-move-issue-team.md)
 
 ## 1. Problem & goal
 
@@ -96,7 +96,7 @@ None. Resolved questions are in Decisions.
 
 | Doc | Change | ADR |
 |---|---|---|
-| domain-model §1, §4 | IssueIdentifierAlias becomes server-only (it is listed as synced, eager) | Yes: ADR-0035, server-only identifier aliases |
+| domain-model §1, §4 | IssueIdentifierAlias becomes server-only (it is listed as synced, eager) | Yes: ADR-0036, server-only identifier aliases |
 | sync-protocol §6 | Team change of an issue: `D`/`U` for eager rows, hydration mark dropped for content | No |
 | SPEC-011 §5.1 | Name `repo.moveIssue` as the one writer of `teamId` | No |
 | SPEC-014 E6, SPEC-013 | Point to this spec for the child rewrite | No |
@@ -107,3 +107,4 @@ None. Resolved questions are in Decisions.
 | # | Date | Decision |
 |---|---|---|
 | D1 | 2026-12-16 | A team move is not undoable with `Mod+Z`. Moving the issue back is the way back (was Q1, decided by the user) |
+| D2 | 2026-12-16 | D1 is a deliberate deviation: Linear's docs say `Mod+Z` reverses a team move (checked at the M3 gate) |

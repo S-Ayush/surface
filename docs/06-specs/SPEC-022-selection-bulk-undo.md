@@ -292,7 +292,7 @@ UndoEntry {
   - **A withdrawn call's promise** settles with a new outcome, `{status: 'withdrawn'}` (`MutationOutcome`), and the overlay is rebuilt without it; it never stays pending.
 - **A refused inverse** (`OptimisticRefusal` at dispatch, or a server refusal) is reported (§3.6 item 5); the entry counts as undone for the parts that applied, and the refused parts are not retried.
 - **A toast's Undo** on an entry that isn't the newest undoes only that entry and removes it from the stack (§3.6 item 9, D26).
-- **Every later operation that changes an issue property** (M3's project, cycle, parent, team move) declares `inverse` and a bulk field, or its spec says why it can't. A registry lint rule enforces a declared `inverse` for mutations listed in `UNDOABLE_OPERATIONS` (§12).
+- **Every later operation that changes an issue property** (M3's project, cycle, parent, team move) declares `inverse` and a bulk field, or its spec says why it can't. A registry lint rule enforces a declared `inverse` for mutations listed in `UNDOABLE_OPERATIONS` (§12). *Added 2026-12-16 (M3 gate; not built yet):* parent, cycle, project and milestone get bulk fields and inverses (SPEC-030, 032, 033). `issue.moveTeam` declares no inverse, by the user's decision (SPEC-031 D1, D2).
 
 ### 4.4 Pre-state for issues the replica doesn't hold
 

@@ -176,7 +176,7 @@ Surface is a self-hosted, Docker-deployed, local-first issue and project tracker
 
 | ID | Requirement | Tier | Pri | M |
 |---|---|---|---|---|
-| FR-REL-01 | Sub-issues, one level deep in the UI (nesting allowed in data). Sub-issues inherit team, project, priority, and cycle (if active) on creation. | v1 | Must | M3 |
+| FR-REL-01 | Sub-issues, one level deep in the UI (nesting allowed in data). Sub-issues inherit team, project and priority on creation, and the cycle when created in an Unstarted or Started status. | v1 | Must | M3 |
 | FR-REL-02 | Create several sub-issues at once by pasting a list of lines | v1 | Should | M3 |
 | FR-REL-03 | Set or remove a parent on existing issues, including in bulk | v1 | Must | M3 |
 | FR-REL-04 | Relations: **blocks / blocked by**, **related**, **duplicate of** | v1 | Must | M3 |

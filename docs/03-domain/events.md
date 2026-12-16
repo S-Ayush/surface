@@ -80,3 +80,5 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 - **Settings cascades emit no issue events.** A label delete that removes the label from issues emits no `issue.updated` and writes no history (SPEC-010 §4.2, SPEC-011 §4.9). Auto-close emits `issue.updated` like any status change.
 - **Comment and reaction payloads** carry ids and the actor, never the body. Comments write no history of their own (SPEC-013).
 - **No-ops emit nothing:** deleting a deleted issue, restoring a live one, resolving a resolved thread, or setting a reaction state that already holds.
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) §6):* M3 adds the history kinds `relation_added`, `relation_removed`, `rolled_over` and `moved_team`. Relation history is written only on issues whose whole audience can see the other issue.

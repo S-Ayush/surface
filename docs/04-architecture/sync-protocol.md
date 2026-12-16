@@ -73,6 +73,8 @@ Content is split into separate tables or models on the server (e.g. `issue_conte
 - The client abandons a bootstrap whose response has not started within 30 s, like a mutate request (§4.4): a cold start fails (the app offers to try again) and a resync retries once the socket reconnects. The rows that follow have no deadline, since a large workspace streams for seconds.
 
 ### 4.2 Content: `GET /sync/content?parents=issue:<id>[,issue:<id>…]&userId=<uuid>&schemaHash=<hash>`
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-033](../06-specs/SPEC-033-projects-milestones.md) §4):* `parents` also accepts `project:<uuid>`, for `ProjectContent`.
 The contract since v0.7 (SPEC-011 §5.2, §5.3). Authenticated by the session cookie, like bootstrap.
 
 **Request:** 1–50 distinct parents, each `issue:<uuid>`. Unknown or invisible parents are left out of the answer, never an error. Content of an archived or deleted issue the user can see is returned too (its read-only page, SPEC-015 §3.4).
@@ -230,6 +232,8 @@ At dispatch time the runner records the **inverse operations**, computed from th
 ---
 
 ## 6. Sync groups at runtime
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-031](../06-specs/SPEC-031-move-issue-team.md) §5):* when an issue changes team, the repo logs `D` with the old groups and `U` with the new ones for the issue and its eager children. Content rows are not logged one by one: a client that keeps the issue drops its hydration mark and refetches.
 
 - A connection's groups = `workspace` + `user:<id>` + `team:<id>` for each private team the user belongs to + `team:<id>` for each **public team the client subscribes to** (v0.8, §6.1).
 - **Issue rows** (v0.8, SPEC-011 §5.7) are in `team:<teamId>` for every team. An issue of a **public** team is also in `user:<creatorId>` and `user:<assigneeId>` (when assigned), so "My issues" is local for everyone. A private team's issue is in its team group only, so leaving the team can't leak it. **Child rows** (IssueContent, IssueHistory, Comment, Reaction, Attachment) carry the issue's `teamId` and are in `team:<teamId>` only. The Issue model declares a `groups` field.

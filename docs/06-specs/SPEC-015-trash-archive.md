@@ -190,6 +190,8 @@ The helper lives in `apps/server/src/issues/lifecycle.ts`. Every handler named i
 
 ### 4.5 Purge
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-033](SPEC-033-projects-milestones.md) §4):* purge gains a project step, and completed or canceled projects are archived by the existing daily job.
+
 Purging an issue runs in **one transaction**, through the repo layer:
 
 1. `lockIssueForWrite(…, 'lifecycle')`. The issue must be deleted (else `CONFLICT`, §4.2).
@@ -225,6 +227,8 @@ Content, history, comments, reactions and attachments **follow their issue**. Th
 The files of an archived or deleted issue stay downloadable by everyone who can see the issue (SPEC-014's visibility rule), so the archive page and the issue page can show them.
 
 ### 4.7 Sub-issues (rule for M3)
+
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-030](SPEC-030-sub-issues-relations.md) §6):* the cascade deletes the descendants the actor can see, detaches the ones it can't, and a restore brings back exactly the rows that delete took.
 
 Copy Linear (D13): deleting a parent deletes its sub-issues. The delete dialog says so: `Delete "ENG-28 – <title>" and 3 sub-issues?`. Restore and purge of the group follow the same lifecycle; M3 states the details. M1 has no sub-issues.
 

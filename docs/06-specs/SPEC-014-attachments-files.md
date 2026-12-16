@@ -336,6 +336,8 @@ Defined in SPEC-012 (issue page) and SPEC-013 (editor). This spec only requires:
 
 ## 8. Edge cases
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-031](SPEC-031-move-issue-team.md) §4):* E6's move-team case is specified there.
+
 | # | Case | Behaviour |
 |---|---|---|
 | E1 | The upload finishes but `attachment.createFile` is rejected (the issue was archived or deleted meanwhile, or the limit of 100 was reached) | The optimistic row rolls back with a toast giving the reason. The file stays unclaimed and is cleaned up after 24 h. |

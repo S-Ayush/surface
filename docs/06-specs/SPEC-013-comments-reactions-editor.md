@@ -118,6 +118,8 @@ The same editor serves descriptions (SPEC-011 `issue.updateDescription`) and com
 
 ## 4. Domain changes
 
+> *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-031](SPEC-031-move-issue-team.md) §4):* a team move rewrites `teamId` and groups on comments and reactions through `repo.moveIssue`.
+
 ### 4.1 Comment (content model, parent `Issue`)
 
 | Field | Type | Rules |

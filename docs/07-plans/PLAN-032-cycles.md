@@ -1,6 +1,6 @@
 # PLAN-032: Cycles
 
-Implements: [SPEC-032](../06-specs/SPEC-032-cycles.md) · Status: **Draft** · Date: 2026-12-16 · Milestone: **M3** · About 28 ideal days
+Implements: [SPEC-032](../06-specs/SPEC-032-cycles.md) · Status: **Ready** (slices start on the user's go-ahead) · Date: 2026-12-16 · Milestone: **M3** · About 28 ideal days
 
 Prerequisites on main: PLAN-020 (grouping), PLAN-021 (filters, views), PLAN-022 (bulk, undo). Independent of PLAN-030 and PLAN-033, so it can start first. The testing hold applies.
 

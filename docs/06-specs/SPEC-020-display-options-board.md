@@ -584,6 +584,8 @@ The header's right side (design-system §3 "Header", which gains the layout togg
 
 ## 12. Changes to accepted docs on acceptance
 
+> *Changed 2026-12-16 (M3 gate; not built yet; SPEC-030, 032, 033):* M3 adds the "Show sub-issues" option, the blocked indicator, and grouping by cycle and by project.
+
 | Doc | Section | Exact change | Superseding ADR? |
 |---|---|---|---|
 | ADR-0027 (new) | — | **"Shared manual order of issues"**: one global `sortOrder` moved by `issue.update {position}` (and per patch of `issue.bulkUpdate`) with neighbour refs that are absent when unresolved; bounds computed over visible issues only; the order advisory lock (shared for moves and creates, exclusive for a re-space); the 128-character limit (an injectable executor dependency) and neighbourhood re-spacing with uniform random gaps (a sorted random sample, D19) through `repo.updateEach`, reached by an executor-level rerun (`RespaceNeeded`), never a handler retry; the 1,000-row cap and its over-limit fallback; the accepted estimate of hidden issues between visible ones, plus the rough run size (D14, D19); no history or `updatedAt` for a position-only change; the inverse of an action as runs of moved issues in ascending order, and "changed since" by recorded neighbours (Q1, Q10, D14, D19). Add it to `adr/README.md`. | New ADR (doesn't supersede one) |
