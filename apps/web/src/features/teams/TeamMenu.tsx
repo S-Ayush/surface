@@ -6,6 +6,7 @@ import { IconButton, Menu, type MenuEntry } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { MoreHorizontal } from 'lucide-react';
 import { useApp } from '../../app/context.js';
+import { useFavorite } from '../favorites/FavoriteButton.js';
 import { submitMutation, toastIfFailed } from './submit.js';
 import { useLeaveTeam } from './useLeaveTeam.js';
 import { useTeamDetails } from './useTeams.js';
@@ -40,6 +41,8 @@ export function TeamMenu({ team }: TeamMenuProps) {
   const app = useApp();
   const navigate = useNavigate();
   const details = useTeamDetails(team.key);
+  // SPEC-021 §3.7: a team is added to favorites from this menu.
+  const favorite = useFavorite({ team: team.id });
   const leaving = useLeaveTeam({
     key: team.key,
     name: team.name,
@@ -61,12 +64,19 @@ export function TeamMenu({ team }: TeamMenuProps) {
         trigger={
           <IconButton aria-label={`${team.name} options`} icon={<MoreHorizontal />} size="sm" />
         }
-        items={teamMenuItems(details, {
-          join: () => void join(),
-          leave: leaving.leave,
-          settings: () =>
-            void navigate({ to: '/settings/teams/$key/general', params: { key: team.key } }),
-        })}
+        items={[
+          {
+            type: 'item',
+            label: favorite.id === null ? 'Add team to favorites' : 'Remove team favorite',
+            onSelect: favorite.toggle,
+          },
+          ...teamMenuItems(details, {
+            join: () => void join(),
+            leave: leaving.leave,
+            settings: () =>
+              void navigate({ to: '/settings/teams/$key/general', params: { key: team.key } }),
+          }),
+        ]}
       />
       {leaving.dialog}
     </>

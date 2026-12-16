@@ -15,6 +15,7 @@ export type FavoritePageTarget =
   | { readonly label: string }
   | { readonly user: string }
   | { readonly issue: string }
+  | { readonly team: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
 /** `Alt+F` on the focused row of an issue list: the command alone, without a star. */
@@ -24,13 +25,14 @@ export function IssueFavoriteCommand({ issueId }: { issueId: string }) {
   return null;
 }
 
-function useFavorite(target: FavoritePageTarget) {
+export function useFavorite(target: FavoritePageTarget) {
   const app = useApp();
   const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
   const labelId = 'label' in target ? target.label : null;
   const userId = 'user' in target ? target.user : null;
   const issueId = 'issue' in target ? target.issue : null;
+  const wholeTeamId = 'team' in target ? target.team : null;
   const teamId = 'teamView' in target ? target.teamView.team : null;
   const tab = 'teamView' in target ? target.teamView.tab : null;
   const id = useObserved(
@@ -49,12 +51,14 @@ function useFavorite(target: FavoritePageTarget) {
                   ? favorite.target === 'user' && favorite.targetUserId === userId
                   : issueId !== null
                     ? favorite.target === 'issue' && favorite.issueId === issueId
-                    : favorite.target === 'teamView' &&
-                      favorite.teamId === teamId &&
-                      favorite.tab === tab),
+                    : wholeTeamId !== null
+                      ? favorite.target === 'team' && favorite.teamId === wholeTeamId
+                      : favorite.target === 'teamView' &&
+                        favorite.teamId === teamId &&
+                        favorite.tab === tab),
         );
       return row?.id ?? null;
-    }, [app, viewId, labelId, userId, issueId, teamId, tab]),
+    }, [app, viewId, labelId, userId, issueId, wholeTeamId, teamId, tab]),
   );
   const toggle = () => {
     const failed = () => {
