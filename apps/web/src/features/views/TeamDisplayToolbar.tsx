@@ -12,6 +12,8 @@ import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js
 export interface TeamDisplayToolbarProps {
   readonly teamId: string;
   readonly tab: BuiltInTab;
+  /** Where changes are saved: the tab, or the open saved view. */
+  readonly target: ViewStateTarget;
   readonly state: ViewState;
   /** Whether the user has a display of their own for this tab: Reset is offered then. */
   readonly personal: boolean;
@@ -19,7 +21,7 @@ export interface TeamDisplayToolbarProps {
 }
 
 export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
-  const { teamId, tab, state, personal, narrow } = props;
+  const { teamId, tab, target, state, personal, narrow } = props;
   const app = useApp();
   const sender = viewStateSenderFor(useSyncStore());
   const [open, setOpen] = useState(false);
@@ -37,7 +39,6 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
     }, [app, teamId]),
   );
   const groups = useMemo(() => JSON.parse(stored) as LabelGroupChoice[], [stored]);
-  const target: ViewStateTarget = { team: teamId, tab };
   const controls = displayControls(state, tab, groups, (next) => {
     sender.setViewState(target, next);
   });

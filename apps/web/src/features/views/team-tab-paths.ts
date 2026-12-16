@@ -3,3 +3,5 @@ import type { BuiltInTab } from '@surface/domain';
 
 export const teamTabPath = (key: string, tab: BuiltInTab): string =>
   `/team/${encodeURIComponent(key)}/${tab}`;
+
+export const viewPath = (id: string): string => `/view/${encodeURIComponent(id)}`;

@@ -2,14 +2,15 @@
 // (SPEC-012 §3.3; SPEC-021 §3.1). Member teams render from the replica
 // at once, offline too; a public team the user hasn't joined shows the states of §7.2 from the
 // load seam (`team-load.ts`).
-import { builtInFilter, type BuiltInTab } from '@surface/domain';
+import { builtInFilter, filterFromChips, type BuiltInTab, type Filter } from '@surface/domain';
+import { CreateViewDialog } from '../views/CreateViewDialog.js';
 import { Button, EmptyState, Kbd, toast } from '@surface/ui';
 import type { FilterPasses } from '../filters/filter-eval.js';
 import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
 import { BoardView } from '../views/BoardView.js';
 import { TeamTabs } from '../views/TeamTabs.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
-import { useTabViewState } from '../views/use-tab-view-state.js';
+import { useStoredViewState } from '../views/use-tab-view-state.js';
 import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
 import { isDefaultViewState } from './view-groups.js';
 import { useSyncStore } from '@surface/sync-react';
@@ -47,12 +48,27 @@ interface TeamRef {
   readonly name: string;
 }
 
+/** A team's saved view, shown on the team page in place of a built-in tab. */
+export interface SavedViewRef {
+  readonly id: string;
+  readonly name: string;
+  readonly filters: Filter;
+}
+
 const EMPTY_TAB: Readonly<Record<Exclude<BuiltInTab, 'all'>, (key: string) => string>> = {
   active: (key) => `No active issues in ${key}.`,
   backlog: (key) => `Nothing in the ${key} backlog.`,
 };
 
-export function IssueListPage({ teamKey, tab = 'all' }: { teamKey: string; tab?: BuiltInTab }) {
+export function IssueListPage({
+  teamKey,
+  tab = 'all',
+  view: savedView,
+}: {
+  teamKey: string;
+  tab?: BuiltInTab;
+  view?: SavedViewRef;
+}) {
   const app = useApp();
   const navigate = useNavigate();
   const team = useObserved(
@@ -63,6 +79,7 @@ export function IssueListPage({ teamKey, tab = 'all' }: { teamKey: string; tab?:
   );
   // As the team home page: a team that disappears while open sends the user home (SPEC-005 E5).
   const [view, setView] = useState<TeamView | null>(null);
+
   const observed = observeTeam(view, teamKey, team !== null);
   if (view?.key !== observed.view.key || view.seen !== observed.view.seen) setView(observed.view);
   const state = observed.state;
@@ -81,10 +98,32 @@ export function IssueListPage({ teamKey, tab = 'all' }: { teamKey: string; tab?:
   // clock and the old team's filter never touches the new list, not even for one frame; nothing is
   // set during render. `/team/eng` and `/team/ENG` are one team (one id): the bar is kept, as M1
   // kept the list's state. A team that is lost is handled above, with its `view` state intact.
-  return <TeamIssueList key={`${team.id}:${tab}`} team={team} tab={tab} />;
+  return (
+    <TeamIssueList
+      key={`${team.id}:${savedView?.id ?? tab}`}
+      team={team}
+      tab={tab}
+      savedView={savedView ?? null}
+    />
+  );
 }
 
-function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
+function TeamIssueList({
+  team,
+  tab,
+  savedView,
+}: {
+  team: TeamRef;
+  tab: BuiltInTab;
+  savedView: SavedViewRef | null;
+}) {
+  const [saving, setSaving] = useState(false);
+  const viewId = savedView?.id ?? null;
+  const target = useMemo(
+    () => (viewId === null ? { team: team.id, tab } : { view: viewId }),
+    [viewId, team.id, tab],
+  );
+  const address = viewId === null ? teamTabPath(team.key, tab) : `/view/${viewId}`;
   const app = useApp();
   const sender = viewStateSenderFor(useSyncStore());
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team.id }), [team.id]);
@@ -94,26 +133,27 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   const linked = useLinkFilter();
   const filterBar = useFilterBar({
     me: app.session?.userId ?? null,
-    initial: linked,
+    // A saved view opens with its own chips; a link's filter replaces them (SPEC-021 §3.3).
+    initial: linked ?? savedView?.filters,
     lookups,
     teamIds,
   });
-  const tooLongToShare = useFilterUrl(filterBar.chips, undefined);
+  const tooLongToShare = useFilterUrl(filterBar.chips, savedView?.filters);
   useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   // The tab's own filter runs first and is not a chip; the bar's passes follow (SPEC-021 §3.2).
   const barPasses = filterBar.passes;
   const me = app.session?.userId ?? null;
   const passes = useMemo<FilterPasses | undefined>(() => {
-    const builtIn = builtInFilter(tab);
+    const builtIn = viewId === null ? builtInFilter(tab) : undefined;
     if (builtIn === undefined) return barPasses;
     if (barPasses === undefined) {
       return { kind: 'ok', parts: [builtIn], ctx: { now: 0, timeZone: 'UTC', me } };
     }
     if (barPasses.kind === 'error') return barPasses;
     return { ...barPasses, parts: [builtIn, ...barPasses.parts] };
-  }, [tab, barPasses, me]);
-  const resolved = useTabViewState(team.id, tab);
-  const viewState = useViewState({ team: team.id, tab }, resolved.state);
+  }, [tab, viewId, barPasses, me]);
+  const resolved = useStoredViewState(target);
+  const viewState = useViewState(target, resolved.state);
   const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
   const narrow = useNarrow();
@@ -135,7 +175,38 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
         actions={
           <>
             {filter.button}
+            {filterBar.chips.length > 0 && filterBar.unreadable.size === 0 ? (
+              <Button
+                variant="ghost"
+
+                size="sm"
+
+                onClick={() => {
+                  setSaving(true);
+                }}
+              >
+                Save view
+              </Button>
+            ) : null}
+
+            <CreateViewDialog
+              open={saving}
+
+              onOpenChange={setSaving}
+
+              teamId={team.id}
+
+              teamKey={team.key}
+
+              builtIn={viewId === null ? builtInFilter(tab) : undefined}
+
+              filter={filterFromChips(filterBar.chips)}
+
+              display={viewState}
+            />
+
             <TeamDisplayToolbar
+              target={target}
               teamId={team.id}
               tab={tab}
               state={viewState}
@@ -148,7 +219,7 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
           </>
         }
       />
-      <TeamTabs teamKey={team.key} tab={tab} />
+      <TeamTabs teamId={team.id} teamKey={team.key} tab={tab} viewId={viewId} />
     </>
   );
 
@@ -216,14 +287,14 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   } else if (viewState.layout === 'board' && !narrow && (rows.groups.length > 0 || count > 0)) {
     content = (
       <BoardView
-        key={`${team.key}:${tab}`}
+        key={`${team.key}:${viewId ?? tab}`}
         scope={scope}
-        ariaLabel={`${team.name} board`}
-        viewKey={`board:${team.key.toUpperCase()}:${tab}`}
-        href={teamTabPath(team.key, tab)}
+        ariaLabel={`${savedView?.name ?? team.name} board`}
+        viewKey={`board:${team.key.toUpperCase()}:${viewId ?? tab}`}
+        href={address}
         viewState={viewState}
         setViewState={(next) => {
-          sender.setViewState({ team: team.id, tab }, next);
+          sender.setViewState(target, next);
         }}
         passes={passes}
       />
@@ -241,10 +312,14 @@ function TeamIssueList({ team, tab }: { team: TeamRef; tab: BuiltInTab }) {
   } else {
     content = (
       <IssueList
-        key={`${team.key}:${tab}`}
+        key={`${team.key}:${viewId ?? tab}`}
         ariaLabel={`Issues in ${team.key}`}
-        listKey={tab === 'all' ? teamListKey(team.key) : `${teamListKey(team.key)}:${tab}`}
-        href={teamTabPath(team.key, tab)}
+        listKey={
+          viewId === null && tab === 'all'
+            ? teamListKey(team.key)
+            : `${teamListKey(team.key)}:${viewId ?? tab}`
+        }
+        href={address}
         groups={rows.groups}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
       />

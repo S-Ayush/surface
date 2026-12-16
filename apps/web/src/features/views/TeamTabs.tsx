@@ -1,8 +1,11 @@
-// The tab strip of a team's Issues page (SPEC-021 §3.1; PLAN-021 S16): three links, each its own
-// address. Custom view tabs join it in S18.
+// The tab strip of a team's Issues page (SPEC-021 §3.1; PLAN-021 S16, S18): the three built-in
+// tabs, then the team's saved views by name. Each is its own address.
 import type { BuiltInTab } from '@surface/domain';
+import { CustomView } from '@surface/domain/model';
 import { Link } from '@tanstack/react-router';
-import { teamTabPath } from './team-tab-paths.js';
+import { useCallback, useMemo } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
+import { teamTabPath, viewPath } from './team-tab-paths.js';
 import styles from '../issues/IssueList.module.css';
 
 const TABS: readonly { readonly tab: BuiltInTab; readonly label: string }[] = [
@@ -11,7 +14,33 @@ const TABS: readonly { readonly tab: BuiltInTab; readonly label: string }[] = [
   { tab: 'backlog', label: 'Backlog' },
 ];
 
-export function TeamTabs({ teamKey, tab }: { teamKey: string; tab: BuiltInTab }) {
+export function TeamTabs({
+  teamId,
+  teamKey,
+  tab,
+  viewId,
+}: {
+  teamId: string;
+  teamKey: string;
+  tab: BuiltInTab;
+  /** The open saved view, which is then the current tab. */
+  viewId: string | null;
+}) {
+  const app = useApp();
+  const stored = useObserved(
+    useCallback((): string => {
+      const store = app.readyStore;
+      if (store === null) return '[]';
+      return JSON.stringify(
+        store.pool
+          .all(CustomView)
+          .filter((view) => view.scope === 'team' && view.teamId === teamId)
+          .map((view) => ({ id: view.id, name: view.name }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'en') || (a.id < b.id ? -1 : 1)),
+      );
+    }, [app, teamId]),
+  );
+  const views = useMemo(() => JSON.parse(stored) as { id: string; name: string }[], [stored]);
   return (
     <nav aria-label="Issue views" className={styles.tabs}>
       {TABS.map(({ tab: value, label }) => (
@@ -20,9 +49,20 @@ export function TeamTabs({ teamKey, tab }: { teamKey: string; tab: BuiltInTab })
           to={teamTabPath(teamKey, value)}
           activeOptions={{ exact: true }}
           className={styles.tab}
-          aria-current={value === tab ? 'page' : undefined}
+          aria-current={viewId === null && value === tab ? 'page' : undefined}
         >
           {label}
+        </Link>
+      ))}
+      {views.map((view) => (
+        <Link
+          key={view.id}
+          to={viewPath(view.id)}
+          activeOptions={{ exact: true }}
+          className={styles.tab}
+          aria-current={view.id === viewId ? 'page' : undefined}
+        >
+          {view.name}
         </Link>
       ))}
     </nav>

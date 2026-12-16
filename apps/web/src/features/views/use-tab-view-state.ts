@@ -1,33 +1,44 @@
-// The display state of one team tab (SPEC-021 §3.1, §3.6; PLAN-021 S16): the user's own display
-// for the tab, else the team's default for it, read from the replica.
-import type { BuiltInTab, ViewScopeLookups } from '@surface/domain';
-import { Label, ViewDefault, ViewPreference } from '@surface/domain/model';
+// The display state of a team tab or a saved view (SPEC-021 §3.1, §3.6; PLAN-021 S16, S18): the
+// user's own display for it, else the shared default, read from the replica.
+import type { ViewScopeLookups } from '@surface/domain';
+import { CustomView, Label, ViewDefault, ViewPreference } from '@surface/domain/model';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { resolveViewState, type ResolvedViewState } from './view-state-resolver.js';
+import { viewStateTargetKey, type ViewStateTarget } from './view-state-sender.js';
 
-export function useTabViewState(
-  teamId: string,
-  tab: BuiltInTab,
+export function useStoredViewState(
+  target: Extract<ViewStateTarget, { team: string } | { view: string }>,
 ): ResolvedViewState & { readonly personal: boolean } {
   const app = useApp();
-  // One string, so a replica change that leaves this tab's display alone doesn't re-render.
+  const key = viewStateTargetKey(target);
+  // One string, so a replica change that leaves this display alone doesn't re-render.
   const stored = useObserved(
     useCallback((): string => {
       const store = app.readyStore;
       if (store === null) return 'null';
-      const preference = store.pool
-        .all(ViewPreference)
-        .find((row) => row.target === 'team' && row.teamId === teamId && row.tab === tab);
-      const fallback = store.pool
-        .all(ViewDefault)
-        .find((row) => row.teamId === teamId && row.tab === tab);
+      const preferences = store.pool.all(ViewPreference);
+      const preference =
+        'view' in target
+          ? preferences.find((row) => row.target === 'view' && row.viewId === target.view)
+          : preferences.find(
+              (row) =>
+                row.target === 'team' && row.teamId === target.team && row.tab === target.tab,
+            );
+      const fallback =
+        'view' in target
+          ? store.pool.get(CustomView, target.view)
+          : store.pool
+              .all(ViewDefault)
+              .find((row) => row.teamId === target.team && row.tab === target.tab);
       return JSON.stringify({
         preference: preference?.display ?? null,
         viewDefault: fallback?.display ?? null,
         labels: store.pool.all(Label).map((label) => [label.id, label.teamId]),
       });
-    }, [app, teamId, tab]),
+      // The key stands for the target, which callers build anew on every render.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [app, key]),
   );
   return useMemo(() => {
     const read = JSON.parse(stored) as {

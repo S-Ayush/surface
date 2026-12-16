@@ -3,6 +3,7 @@
 // The guards themselves are app/guards.ts; they run in `beforeLoad` once auth has loaded, and
 // again whenever the session changes (followAuth, started by App.tsx).
 import { teamTabPath } from '../features/views/team-tab-paths.js';
+import { ViewPage } from '../features/views/ViewPage.js';
 import {
   Outlet,
   createRootRouteWithContext,
@@ -274,6 +275,15 @@ const teamBacklogRoute = createRoute({
   },
 });
 
+// A saved view (SPEC-021 §3.4; PLAN-021 S18).
+const viewRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'view/$id',
+  component: function SavedView() {
+    return <ViewPage viewId={useRouteParams().id ?? ''} />;
+  },
+});
+
 // The team archive page (SPEC-015 §3.3, §7; PLAN-015 S4): two tabs, each its own address. There is
 // no `/trash` page.
 const teamArchiveRoute = createRoute({
@@ -371,6 +381,7 @@ const routeTree = rootRoute.addChildren([
     teamAllRoute,
     teamActiveRoute,
     teamBacklogRoute,
+    viewRoute,
     teamArchiveRoute,
     teamRecentlyDeletedRoute,
     issueRoute,
