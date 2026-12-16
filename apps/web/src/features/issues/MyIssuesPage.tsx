@@ -1,16 +1,25 @@
 // My issues (SPEC-012 §3.9): Assigned at `/my-issues`, Created at `/my-issues/created`. Both render
 // from the replica, offline too: it holds every issue assigned to or created by the user.
-import { EmptyState, Kbd } from '@surface/ui';
+import { Button, EmptyState, Kbd } from '@surface/ui';
+import { useFilterControls } from '../filters/FilterBarHost.js';
+import { useFilterBar } from '../filters/filter-state.js';
+import { useFilterLookups } from '../filters/use-filter-lookups.js';
+import {
+  TOO_LONG_MESSAGE,
+  useFilterUrl,
+  useLinkFilter,
+  useRelativeClock,
+} from '../filters/use-filter-url.js';
 import { Link } from '@tanstack/react-router';
-import { Inbox } from 'lucide-react';
+import { CircleAlert, Inbox, ListFilter } from 'lucide-react';
 import { useSyncStore } from '@surface/sync-react';
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useNarrow } from '../filters/use-narrow.js';
 import { BoardView } from '../views/BoardView.js';
 import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
 import { useStoredViewState } from '../views/use-tab-view-state.js';
 import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
-import { useApp } from '../../app/context.js';
+import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
@@ -37,6 +46,11 @@ const EMPTY: Record<MyIssuesTab, { title: string; description?: ReactNode }> = {
 };
 
 export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
+  // Keyed, so each tab starts with its own filter bar (SPEC-023 §3.9).
+  return <MyIssuesTabPage key={tab} tab={tab} />;
+}
+
+function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   const app = useApp();
   const userId = app.session?.userId ?? '';
   const scope = useMemo<ListScope>(() => ({ kind: tab, userId }), [tab, userId]);
@@ -45,7 +59,27 @@ export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
   const viewState = useViewState(target, resolved.state);
   const sender = viewStateSenderFor(useSyncStore());
   const narrow = useNarrow();
-  const rows = useIssueRows(scope, 'active', undefined, viewState);
+  const lookups = useFilterLookups();
+  const me = app.session?.userId ?? null;
+  const teamIds = useObserved(
+    useCallback(
+      () =>
+        app
+          .teams()
+          .map((team) => team.id)
+          .join(','),
+      [app],
+    ),
+  );
+  const teamList = useMemo(() => (teamIds === '' ? [] : teamIds.split(',')), [teamIds]);
+  const linked = useLinkFilter();
+  const filterBar = useFilterBar({ me, initial: linked, lookups, teamIds: teamList });
+  const tooLongToShare = useFilterUrl(filterBar.chips, undefined);
+  useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
+  const passes = filterBar.passes;
+  const rows = useIssueRows(scope, 'active', passes, viewState);
+  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const filter = useFilterControls({ bar: filterBar, lookups, teamIds: teamList, count, narrow });
   useEffect(() => {
     rememberMyIssuesTab(tab);
   }, [tab]);
@@ -57,15 +91,18 @@ export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
         crumbs={['My issues']}
         title="My issues"
         actions={
-          <TeamDisplayToolbar
-            teamId={null}
-            // Assigned holds open issues only, so Completed issues is not offered there.
-            tab={tab === 'assigned' ? 'active' : 'all'}
-            target={target}
-            state={viewState}
-            personal={resolved.personal}
-            narrow={narrow}
-          />
+          <>
+            {filter.button}
+            <TeamDisplayToolbar
+              teamId={null}
+              // Assigned holds open issues only, so Completed issues is not offered there.
+              tab={tab === 'assigned' ? 'active' : 'all'}
+              target={target}
+              state={viewState}
+              personal={resolved.personal}
+              narrow={narrow}
+            />
+          </>
         }
       />
       {/* Subscribed (M4) and Activity (later) stay hidden until they are built. */}
@@ -82,8 +119,30 @@ export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
           </Link>
         ))}
       </nav>
+      {filter.bar}
+      {tooLongToShare ? (
+        <p role="status" className={styles.filterNotice}>
+          {TOO_LONG_MESSAGE}
+        </p>
+      ) : null}
       {!rows.ready ? (
         <ListSkeleton />
+      ) : rows.filterError === true ? (
+        <div className={styles.empty}>
+          <EmptyState
+            icon={<CircleAlert />}
+            title="This filter can't be read"
+            description="Remove the filter marked in the bar."
+          />
+        </div>
+      ) : rows.groups.length === 0 && filterBar.chips.length > 0 ? (
+        <div className={styles.empty}>
+          <EmptyState
+            icon={<ListFilter />}
+            title="No issues match these filters."
+            action={<Button onClick={filterBar.removeAll}>Remove all filters</Button>}
+          />
+        </div>
       ) : rows.groups.length === 0 ? (
         <div className={styles.empty}>
           <EmptyState
@@ -105,6 +164,7 @@ export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
             setViewState={(next) => {
               sender.setViewState(target, next);
             }}
+            passes={passes}
           />
         </div>
       ) : (
