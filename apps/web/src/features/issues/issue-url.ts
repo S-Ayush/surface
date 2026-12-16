@@ -73,11 +73,20 @@ export function resolveIssueAddress(ref: string, lookup: IssueAddressLookup): Re
   };
 }
 
-/** `ENG-87` typed in the command menu (command-menu §3.1): the identifier, upper case. */
-export function typedIdentifier(query: string): string | undefined {
-  const match = /^\s*([A-Za-z]{2,5})-(\d+)\s*$/.exec(query);
-  if (!match?.[1] || !match[2]) return undefined;
-  const parsed = parseIssueRef(`${match[1]}-${match[2]}`);
+/**
+ * `ENG-87` typed in the command menu (command-menu §3.1): the identifier, upper case. Without the
+ * hyphen (`eng87`, Linear's shorthand) it is an identifier only when the letters are one of
+ * `teamKeys`, so `abc123` stays an ordinary word where ABC is no team (SPEC-023 E9).
+ */
+export function typedIdentifier(
+  query: string,
+  teamKeys: readonly string[] = [],
+): string | undefined {
+  const match = /^\s*([A-Za-z]{2,5})(-?)(\d+)\s*$/.exec(query);
+  if (!match?.[1] || !match[3]) return undefined;
+  const key = match[1].toUpperCase();
+  if (match[2] === '' && !teamKeys.some((known) => known.toUpperCase() === key)) return undefined;
+  const parsed = parseIssueRef(`${key}-${match[3]}`);
   return parsed?.by === 'identifier' ? issueIdentifier(parsed.key, parsed.number) : undefined;
 }
 

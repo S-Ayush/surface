@@ -91,6 +91,12 @@ describe('typedIdentifier (command-menu §3.1)', () => {
     expect(typedIdentifier('ABCDE-1')).toBe('ABCDE-1');
   });
 
+  it('reads a number straight after the letters only for a known team key', () => {
+    expect(typedIdentifier('eng87', ['ENG'])).toBe('ENG-87');
+    expect(typedIdentifier('abc123', ['ENG'])).toBeUndefined();
+    expect(typedIdentifier('eng87')).toBeUndefined();
+  });
+
   it('ignores anything else', () => {
     for (const query of ['', 'eng', 'e-1', 'abcdef-1', 'eng-', 'eng-87a', 'eng 87', 'eng-0']) {
       expect(typedIdentifier(query), query).toBeUndefined();

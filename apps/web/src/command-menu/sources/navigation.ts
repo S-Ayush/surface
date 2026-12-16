@@ -154,8 +154,11 @@ export const navigationSource: CommandSource = (ctx) => [
  * issue page adds the slug (SPEC-011 §4.1). An identifier the replica doesn't hold opens the not
  * found page, as a pasted address would.
  */
-export function issueFastPath(query: string): Command | undefined {
-  const identifier = typedIdentifier(query);
+export function issueFastPath(
+  query: string,
+  teamKeys: readonly string[] = [],
+): Command | undefined {
+  const identifier = typedIdentifier(query, teamKeys);
   if (identifier === undefined) return undefined;
   return {
     id: 'nav:open-issue',
@@ -172,7 +175,10 @@ export function withIssueFastPath(
   query: string,
   ctx: CommandContext,
 ): RankedSection[] {
-  const command = issueFastPath(query);
+  const command = issueFastPath(
+    query,
+    ctx.teams().map((team) => team.key),
+  );
   if (command === undefined || !isOffered(command, ctx)) return ranked;
   const first = { command, section: 'suggested' as const, score: Infinity, indices: [] };
   const suggested = ranked.find((s) => s.section === 'suggested');
