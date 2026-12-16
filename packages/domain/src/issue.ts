@@ -359,4 +359,11 @@ export const ISSUE_FILTER_FIELDS = defineFilterFields({
   completedAt: { type: 'instant' },
   canceledAt: { type: 'instant' },
   archivedAt: { type: 'instant' },
+  // M3 (SPEC-030 §6, SPEC-032 §6, SPEC-033 §6): ids only. A reference to a row the actor can't
+  // see reads as none, on the client and in SQL.
+  cycle: { type: 'ref' },
+  project: { type: 'ref' },
+  milestone: { type: 'ref' },
+  parent: { type: 'ref' },
+  blocked: { type: 'boolean' },
 });

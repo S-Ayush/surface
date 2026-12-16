@@ -146,8 +146,10 @@ export const conditionArb: fc.Arbitrary<FilterCondition> = pick(
   Object.keys(ISSUE_FILTER_FIELDS) as (keyof typeof ISSUE_FILTER_FIELDS)[],
 ).chain((field) => {
   const def = ISSUE_FILTER_FIELDS[field];
-  const scalar: fc.Arbitrary<string | number> = (() => {
+  const scalar: fc.Arbitrary<string | number | boolean> = (() => {
     switch (def.type) {
+      case 'boolean':
+        return fc.boolean();
       case 'text':
         return pick(['bug', 'Bug', 'fix', '']);
       case 'enum':
@@ -166,7 +168,9 @@ export const conditionArb: fc.Arbitrary<FilterCondition> = pick(
   return pick(OPS_BY_TYPE[def.type]).chain((op): fc.Arbitrary<FilterCondition> => {
     if (op === 'exists') return fc.boolean().map((value) => ({ field, op, value }));
     if (op === 'in' || op === 'nin') {
-      return fc.array(scalar, { maxLength: 3 }).map((value) => ({ field, op, value }));
+      return fc
+        .array(scalar, { maxLength: 3 })
+        .map((vs) => ({ field, op, value: vs.filter((v) => typeof v !== 'boolean') }));
     }
     return scalar.map((value) => ({ field, op, value }));
   });

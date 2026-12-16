@@ -75,6 +75,8 @@ export function readStoredSettings(stored: {
   return { blocked, filter, display, refs: viewScopeReferences(filter, display) };
 }
 
+const UNSCOPED_REFS: ReadonlySet<string> = new Set(['cycle', 'project', 'milestone', 'parent']);
+
 /** Walks every condition, iteratively, looking for what the scope check would skip. */
 function hasUnexpectedCondition(filter: Filter): boolean {
   const stack: Filter[] = [filter];
@@ -90,6 +92,8 @@ function hasUnexpectedCondition(filter: Filter): boolean {
       continue;
     }
     if (!isIssueFilterField(node.field)) return true;
+    // The scope check has no lookup for these ids, so a key with fewer teams doesn't see them.
+    if (UNSCOPED_REFS.has(node.field)) return true;
     const type = ISSUE_FILTER_FIELDS[node.field].type;
     if (type === 'ref' || type === 'refs' || type === 'text') continue;
     const values = Array.isArray(node.value) ? node.value : [node.value];

@@ -77,6 +77,11 @@ const SET: {
   completedAt: (completedAt) => ({ completedAt }),
   canceledAt: (canceledAt) => ({ canceledAt }),
   archivedAt: (archivedAt) => ({ archivedAt }),
+  cycle: (cycleId) => ({ cycleId }),
+  project: (projectId) => ({ projectId }),
+  milestone: (projectMilestoneId) => ({ projectMilestoneId }),
+  parent: (parentId) => ({ parentId }),
+  blocked: (blocked) => ({ blocked }),
 };
 
 type Expected = readonly ('a' | 'b' | 'c')[];
@@ -94,6 +99,19 @@ const EXISTS = [
 ] as const;
 
 const BY_TYPE: Partial<Record<FieldType, TypeCase>> = {
+  // A row with no value reads as not blocked, so a boolean here is never missing.
+  boolean: {
+    a: true,
+    b: true,
+    c: null,
+    cases: [
+      ['eq', true, ['a', 'b']],
+      ['eq', false, ['c']],
+      ['neq', true, ['c']],
+      ['exists', true, ['a', 'b', 'c']],
+      ['exists', false, []],
+    ],
+  },
   ref: {
     a: U1,
     b: U2,

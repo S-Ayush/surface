@@ -9,6 +9,7 @@ import { useCompletedWindowClock } from './completed-window-clock.js';
 import { buildViewGroups, isDefaultViewState, readGroupLookups } from './view-groups.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
+import { planningFilterFacts } from '../planning/planning-data.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import {
   buildGroups,
@@ -64,9 +65,30 @@ export function useIssueRows(
       // the team first gives the same rows as `buildGroups` selecting them afterwards (the filter is
       // still resolved once per pass, so an unreadable one is an error whatever the rows).
       const scoped = scope.kind === 'team' ? all.filter((i) => i.teamId === scope.teamId) : all;
-      const outcome = applyFilterPasses(scoped, passes, (id) => statusCategory.get(id));
+      const facts = planningFilterFacts(pool);
+      const rows = scoped.map((issue) => ({
+        issue,
+        teamId: issue.teamId,
+        number: issue.number,
+        title: issue.title,
+        statusId: issue.statusId,
+        priority: issue.priority,
+        assigneeId: issue.assigneeId,
+        creatorId: issue.creatorId,
+        labelIds: issue.labelIds,
+        estimate: issue.estimate,
+        dueDate: issue.dueDate,
+        createdAt: issue.createdAt,
+        updatedAt: issue.updatedAt,
+        startedAt: issue.startedAt,
+        canceledAt: issue.canceledAt,
+        completedAt: issue.completedAt,
+        archivedAt: issue.archivedAt,
+        ...facts(issue),
+      }));
+      const outcome = applyFilterPasses(rows, passes, (id) => statusCategory.get(id));
       if (!outcome.ok) return { ready: true, groups: [], filterError: true };
-      kept = outcome.rows;
+      kept = outcome.rows.map((row) => row.issue);
     }
     const issues = kept.map((i) => ({
       id: i.id,
@@ -88,7 +110,11 @@ export function useIssueRows(
     if (custom === undefined) {
       return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
     }
-    const full = kept.map((i) => ({
+    // SPEC-030 §3: with "Show sub-issues" off, an issue whose parent this replica holds is left out.
+    const shown = custom.showSubIssues
+      ? kept
+      : kept.filter((i) => i.parentId === null || pool.get(Issue, i.parentId)?.deletedAt !== null);
+    const full = shown.map((i) => ({
       id: i.id,
       teamId: i.teamId,
       number: i.number,

@@ -39,6 +39,21 @@ const issueFilter = defineFilterModel({
     completedAt: sql`${issues.completedAt}`,
     canceledAt: sql`${issues.canceledAt}`,
     archivedAt: sql`${issues.archivedAt}`,
+    cycle: sql`(SELECT c.id FROM cycles c
+        WHERE c.id = ${issues.cycleId} AND c.sync_groups && ${groupsParam(scope.groups)})`,
+    // A deleted project, and its milestones, read as none (SPEC-033 §4).
+    project: sql`(SELECT p.id FROM projects p
+        WHERE p.id = ${issues.projectId} AND p.deleted_at IS NULL
+          AND p.sync_groups && ${groupsParam(scope.groups)})`,
+    milestone: sql`(SELECT m.id FROM project_milestones m JOIN projects p ON p.id = m.project_id
+        WHERE m.id = ${issues.projectMilestoneId} AND p.deleted_at IS NULL
+          AND m.sync_groups && ${groupsParam(scope.groups)})`,
+    parent: sql`(SELECT parent.id FROM issues parent
+        WHERE parent.id = ${issues.parentId} AND parent.deleted_at IS NULL
+          AND parent.sync_groups && ${groupsParam(scope.groups)})`,
+    blocked: sql`EXISTS (SELECT 1 FROM issue_relations r
+        WHERE r.target_id = ${issues.id} AND r.type = 'blocks' AND r.source_open
+          AND r.sync_groups && ${groupsParam(scope.groups)})`,
   }),
 });
 

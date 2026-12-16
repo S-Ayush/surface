@@ -74,6 +74,39 @@ export function subIssues(pool: ReadonlyPool, parentId: string): IssueLink[] {
     .flatMap((i) => issueLink(pool, i.id) ?? []);
 }
 
+/**
+ * What the M3 filter fields read for a replica issue (SPEC-030 §6): a reference to a row this
+ * replica doesn't hold, or to a deleted project or parent, is none, as in the server's SQL.
+ */
+export function planningFilterFacts(pool: ReadonlyPool) {
+  const blocked = new Set<string>();
+  for (const r of pool.all(IssueRelation)) {
+    if (r.type === 'blocks' && r.sourceOpen) blocked.add(r.targetId);
+  }
+  return (issue: {
+    readonly id: string;
+    readonly cycleId: string | null;
+    readonly projectId: string | null;
+    readonly projectMilestoneId: string | null;
+    readonly parentId: string | null;
+  }) => {
+    const project = issue.projectId === null ? undefined : pool.get(Project, issue.projectId);
+    const milestone =
+      issue.projectMilestoneId === null
+        ? undefined
+        : pool.get(ProjectMilestone, issue.projectMilestoneId);
+    const owner = milestone === undefined ? undefined : pool.get(Project, milestone.projectId);
+    const parent = issue.parentId === null ? undefined : pool.get(Issue, issue.parentId);
+    return {
+      cycleId: issue.cycleId !== null && pool.get(Cycle, issue.cycleId) ? issue.cycleId : null,
+      projectId: project?.deletedAt === null ? project.id : null,
+      projectMilestoneId: owner?.deletedAt === null ? (milestone?.id ?? null) : null,
+      parentId: parent?.deletedAt === null ? parent.id : null,
+      blocked: blocked.has(issue.id),
+    };
+  };
+}
+
 export type RelationKind = 'blocks' | 'blocked_by' | 'related' | 'duplicate';
 
 export interface RelationRow {

@@ -107,9 +107,11 @@ export function createFilterGenerator(
   /** Ids that may appear in a reference filter upper-cased, whatever field it is on. */
   upperCased: readonly string[] = [],
 ): FilterGenerator {
-  function scalarArb(field: FieldName, op: FilterOp): fc.Arbitrary<string | number> {
+  function scalarArb(field: FieldName, op: FilterOp): fc.Arbitrary<string | number | boolean> {
     const def = ISSUE_FILTER_FIELDS[field];
     switch (def.type) {
+      case 'boolean':
+        return fc.boolean();
       case 'text':
         return op === 'contains' ? pick(CONTAINS) : pick(TEXTS);
       case 'enum':
@@ -122,7 +124,8 @@ export function createFilterGenerator(
         return pick(DAY_FILTER_VALUES);
       case 'ref':
       case 'refs': {
-        const pool = refPools[field] ?? [];
+        // The M3 references have no rows in this harness: any id answers "none" on both sides.
+        const pool = refPools[field] ?? ['0190f0c0-0000-7000-8000-0000000003a3'];
         const [first] = pool;
         return fc.oneof(
           pick(pool),
@@ -138,9 +141,11 @@ export function createFilterGenerator(
     pick(OPS_BY_TYPE[ISSUE_FILTER_FIELDS[field].type]).chain((op): fc.Arbitrary<Filter> => {
       if (op === 'exists') return fc.boolean().map((value) => ({ field, op, value }));
       if (op === 'in' || op === 'nin') {
-        return fc
-          .array(scalarArb(field, op), { maxLength: 4 })
-          .map((vs) => ({ field, op, value: vs.filter((v) => typeof v !== 'boolean') }));
+        return fc.array(scalarArb(field, op), { maxLength: 4 }).map((vs) => ({
+          field,
+          op,
+          value: vs.flatMap((v) => (typeof v === 'boolean' ? [] : [v])),
+        }));
       }
       return scalarArb(field, op).map((value) => ({ field, op, value }));
     }),
@@ -152,7 +157,8 @@ export function createFilterGenerator(
    * "no value" and values comes first, for it is the one that makes a group nest.
    */
   const noValueOrArb: fc.Arbitrary<Filter> = pick(NO_VALUE_FIELDS).chain((field) =>
-    fc.array(scalarArb(field, 'in'), { minLength: 1, maxLength: 3 }).map((vs): Filter => {
+    fc.array(scalarArb(field, 'in'), { minLength: 1, maxLength: 3 }).map((raw): Filter => {
+      const vs = raw.flatMap((v) => (typeof v === 'boolean' ? [] : [v]));
       const [only] = vs;
       const isNode: Filter =
         vs.length === 1 && only !== undefined

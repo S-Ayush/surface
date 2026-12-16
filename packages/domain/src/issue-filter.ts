@@ -32,6 +32,13 @@ export interface IssueFilterRow {
   readonly canceledAt: unknown;
   readonly completedAt: unknown;
   readonly archivedAt: unknown;
+  // M3. Optional: a row without them (an `IssueSummary`) reads as none and not blocked.
+  readonly cycleId?: unknown;
+  readonly projectId?: unknown;
+  readonly projectMilestoneId?: unknown;
+  readonly parentId?: unknown;
+  /** Derived from the `blocks` relations by the caller (SPEC-030 §4.2). */
+  readonly blocked?: unknown;
 }
 
 /**
@@ -62,6 +69,11 @@ const VALUES: {
   completedAt: (row) => row.completedAt,
   canceledAt: (row) => row.canceledAt,
   archivedAt: (row) => row.archivedAt,
+  cycle: (row) => row.cycleId ?? null,
+  project: (row) => row.projectId ?? null,
+  milestone: (row) => row.projectMilestoneId ?? null,
+  parent: (row) => row.parentId ?? null,
+  blocked: (row) => row.blocked === true,
 };
 
 function isIssueFilterField(field: string): field is IssueFilterField {
