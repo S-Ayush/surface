@@ -15,6 +15,7 @@ import type { ModelPatch } from '../../sync/models.js';
 import { resolved, teamRef } from '../teams/shared.js';
 import { hiddenSettingsOf, viewOutputs, viewVisibleSql } from './access.js';
 import {
+  checkDisplayFitsModel,
   checkFilterShape,
   checkScope,
   KEY_HIDDEN_SETTINGS_MESSAGE,
@@ -129,16 +130,22 @@ export default handler(viewUpdate, async (ctx, input) => {
     if (input.filters === undefined && scopeChanged && !stored.success) {
       throw new SurfaceError('INVALID_INPUT', STORED_SETTINGS_UNREADABLE_MESSAGE);
     }
-    if (input.filters !== undefined) checkFilterShape(ctx, input.filters);
+    // The model is the row's and never changes (SPEC-034 §4): a display of the other kind is refused.
+    const sentDisplay =
+      input.display === undefined ? null : checkDisplayFitsModel(input.display, row.model);
+    if (input.filters !== undefined) checkFilterShape(ctx, input.filters, row.model);
     const filters = input.filters ?? (scopeChanged && stored.success ? stored.data : null);
-    const display = input.display ?? (scopeChanged ? readViewState(row.display) : null);
+    const display =
+      row.model === 'project'
+        ? null
+        : (sentDisplay ?? (scopeChanged ? readViewState(row.display) : null));
     const scope: ViewScope =
       kind === 'team' && teamId !== null
         ? { kind: 'team', teamId }
         : kind === 'personal'
           ? { kind: 'personal' }
           : { kind: 'workspace' };
-    await checkScope(ctx, filters, display, scope);
+    await checkScope(ctx, filters, display, scope, row.model);
   }
 
   const patch: ModelPatch<'CustomView'> = {};

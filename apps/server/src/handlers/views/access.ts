@@ -7,6 +7,7 @@
 import {
   FilterSchema,
   keyTeamLimit,
+  readProjectViewState,
   readViewState,
   viewUrl,
   visibleGroups,
@@ -170,7 +171,11 @@ export async function viewOutputs(
       team,
       owner: { id: row.ownerId, name: ownerName },
       filters: hide ? HIDDEN_SETTINGS : readableFilter(row.filters),
-      display: hide ? HIDDEN_SETTINGS : readViewState(row.display),
+      display: hide
+        ? HIDDEN_SETTINGS
+        : row.model === 'project'
+          ? readProjectViewState(row.display)
+          : readViewState(row.display),
       url: viewUrl(publicUrl, row.id, row.name),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

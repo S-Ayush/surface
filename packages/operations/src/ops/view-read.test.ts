@@ -59,7 +59,8 @@ describe('ViewOutput', () => {
 
   it('accepts a personal view with no team and refuses an unknown model or scope', () => {
     expect(ViewSchema.safeParse(output).success).toBe(true);
-    expect(ViewSchema.safeParse({ ...output, model: 'project' }).success).toBe(false);
+    // SPEC-034 §4: `project` is a model since M3; a model nobody defined still fails.
+    expect(ViewSchema.safeParse({ ...output, model: 'document' }).success).toBe(false);
     expect(ViewSchema.safeParse({ ...output, scope: 'shared' }).success).toBe(false);
   });
 });

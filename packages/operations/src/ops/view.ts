@@ -11,9 +11,11 @@
  */
 import {
   DEFAULT_VIEW_STATE,
+  DEFAULT_PROJECT_VIEW_STATE,
   FilterSchema,
   isViewColor,
   isViewIcon,
+  ProjectViewStateSchema,
   TeamRef,
   UserRef,
   ViewRef,
@@ -49,6 +51,13 @@ export const HiddenSettingsSchema = z.object({
   reason: z.string(),
 });
 
+/**
+ * What a view's `display` holds: an issue view's `ViewState`, or a project view's (SPEC-034 §4).
+ * Both are strict and share no required field, so a value fits one only; the handler checks it
+ * against the model of the view.
+ */
+const DisplaySchema = z.union([ViewStateSchema, ProjectViewStateSchema]);
+
 /** `ViewOutput` (SPEC-021 §6). */
 export const ViewSchema = z.object({
   id: z.uuid(),
@@ -69,7 +78,7 @@ export const ViewSchema = z.object({
    * outside its teams (`HiddenSettingsSchema`).
    */
   filters: z.union([FilterSchema, HiddenSettingsSchema]),
-  display: z.union([ViewStateSchema, HiddenSettingsSchema]),
+  display: z.union([DisplaySchema, HiddenSettingsSchema]),
   /** Absolute link to `/view/:id/<slug>`. */
   url: z.string(),
   createdAt: Timestamp,
@@ -189,9 +198,11 @@ export const viewCreate = defineOperation({
     icon: ViewIconField.nullable().optional(),
     color: ViewColorField.nullable().optional(),
     scope: ViewScopeInput,
+    /** What the view lists. Defaults to issue; it never changes afterwards. */
+    model: z.enum(VIEW_MODELS).optional(),
     filters: FilterSchema,
-    /** Defaults to the default display options. */
-    display: ViewStateSchema.optional(),
+    /** Defaults to the default display options of the model. */
+    display: DisplaySchema.optional(),
   }),
   output: ViewSchema,
   permission: (p, _refs, input) =>
@@ -234,7 +245,7 @@ export const viewCreate = defineOperation({
     const at = store.now.toISOString();
     store.insert('CustomView', {
       id: input.id,
-      model: 'issue',
+      model: input.model ?? 'issue',
       name: input.name,
       description: input.description ?? '',
       icon: input.icon ?? null,
@@ -244,7 +255,9 @@ export const viewCreate = defineOperation({
       ownerId: me,
       creatorId: me,
       filters: input.filters,
-      display: input.display ?? DEFAULT_VIEW_STATE,
+      display:
+        input.display ??
+        (input.model === 'project' ? DEFAULT_PROJECT_VIEW_STATE : DEFAULT_VIEW_STATE),
       groups,
       createdAt: at,
       updatedAt: at,
@@ -292,7 +305,7 @@ export const viewUpdate = defineOperation({
     color: ViewColorField.nullable().optional(),
     scope: ViewScopeInput.optional(),
     filters: FilterSchema.optional(),
-    display: ViewStateSchema.optional(),
+    display: DisplaySchema.optional(),
     owner: UserRef.optional(),
   }),
   output: ViewSchema,

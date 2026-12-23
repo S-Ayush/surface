@@ -340,10 +340,19 @@ export function viewScopeProblems(
   scope: ViewScope,
   lookups: ViewScopeLookups,
 ): ViewScopeProblem[] {
-  const resolved = viewScopeReferences(filters, display).map((ref) => ({
-    ref,
-    result: resolve(ref, lookups),
-  }));
+  return scopeProblemsOf(viewScopeReferences(filters, display), scope, lookups);
+}
+
+/**
+ * The two steps over refs that are already collected: what `viewScopeProblems` does for an issue
+ * view and `projectViewScopeProblems` for a project view (SPEC-034 §5), so both answer alike.
+ */
+export function scopeProblemsOf(
+  refs: readonly ViewScopeRef[],
+  scope: ViewScope,
+  lookups: ViewScopeLookups,
+): ViewScopeProblem[] {
+  const resolved = refs.map((ref) => ({ ref, result: resolve(ref, lookups) }));
   const unresolved = resolved.filter((item) => item.result === undefined);
   if (unresolved.length > 0) {
     return unresolved.map((item) => ({
@@ -360,6 +369,11 @@ export function viewScopeProblems(
     if (problem !== undefined) problems.push(problem);
   }
   return problems;
+}
+
+/** Whether the actor can resolve a ref: unknown and invisible answer alike. */
+export function scopeRefResolves(ref: ViewScopeRef, lookups: ViewScopeLookups): boolean {
+  return resolve(ref, lookups) !== undefined;
 }
 
 /** What `dropUnresolvable` did. */

@@ -1,11 +1,17 @@
-import { DEFAULT_VIEW_STATE, type ViewScope } from '@surface/domain';
+import { DEFAULT_PROJECT_VIEW_STATE, DEFAULT_VIEW_STATE, type ViewScope } from '@surface/domain';
 import { viewCreate } from '@surface/operations';
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler } from '../../executor/context.js';
 import { refNotFound } from '../../executor/refs/sources.js';
 import { teamRef } from '../teams/shared.js';
 import { viewOutputs } from './access.js';
-import { checkFilterShape, checkScope, lockTeamsShared, teamStillVisible } from './write.js';
+import {
+  checkDisplayFitsModel,
+  checkFilterShape,
+  checkScope,
+  lockTeamsShared,
+  teamStillVisible,
+} from './write.js';
 
 /**
  * `view.create` (SPEC-021 §6, §3.4, §4.4; PLAN-021 S7a). The caller owns the view. Order: the
@@ -34,13 +40,17 @@ export default handler(viewCreate, async (ctx, input) => {
     scope = { kind: 'team', teamId };
   }
 
-  const display = input.display ?? DEFAULT_VIEW_STATE;
-  checkFilterShape(ctx, input.filters);
-  await checkScope(ctx, input.filters, display, scope);
+  const model = input.model ?? 'issue';
+  const display =
+    input.display ?? (model === 'project' ? DEFAULT_PROJECT_VIEW_STATE : DEFAULT_VIEW_STATE);
+  const issueDisplay = checkDisplayFitsModel(display, model);
+  checkFilterShape(ctx, input.filters, model);
+  // A project view's display names no ids, so the scope check reads its filter alone.
+  await checkScope(ctx, input.filters, issueDisplay, scope, model);
 
   const row = await ctx.repo.insert('CustomView', {
     id: input.id ?? uuidv7(),
-    model: 'issue',
+    model,
     name: input.name,
     description: input.description ?? '',
     icon: input.icon ?? null,

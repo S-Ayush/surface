@@ -19,8 +19,8 @@ export type ViewScopeKind = (typeof VIEW_SCOPES)[number];
 export const VIEW_TABS = ['all', 'active', 'backlog'] as const;
 export type ViewTab = (typeof VIEW_TABS)[number];
 
-/** What a view lists. Issues only in M2: project views come in M3 (SPEC-021 §4.1). */
-export const VIEW_MODELS = ['issue'] as const;
+/** What a view lists: issues, or projects since M3 (SPEC-021 §4.1, SPEC-034 §4). Never changes. */
+export const VIEW_MODELS = ['issue', 'project'] as const;
 export type ViewModel = (typeof VIEW_MODELS)[number];
 
 const audit = { createdAt: timestamp(), updatedAt: timestamp() };

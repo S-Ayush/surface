@@ -9,7 +9,13 @@
 // - an optimistic update that writes `updatedAt` when nothing changed;
 // - an owner given on a personal view that isn't refused;
 // - the groups of a moved view not recomputed.
-import { DEFAULT_VIEW_STATE, isUuid, userActor, type ApiKeyScope } from '@surface/domain';
+import {
+  DEFAULT_PROJECT_VIEW_STATE,
+  DEFAULT_VIEW_STATE,
+  isUuid,
+  userActor,
+  type ApiKeyScope,
+} from '@surface/domain';
 import { PRODUCTION_MODELS } from '@surface/domain/model';
 import { describe, expect, it } from 'vitest';
 import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
@@ -352,5 +358,25 @@ describe('canonicalJson', () => {
       canonicalJson({ b: { c: 2, d: 1 }, a: 1 }),
     );
     expect(canonicalJson([1, 2])).not.toBe(canonicalJson([2, 1]));
+  });
+});
+
+// PLAN-034 S3, SPEC-034 AC-3: a project view is made with `model: 'project'` and its own display.
+describe('project views (SPEC-034 §4)', () => {
+  it('accepts model project with a project display, and an issue display for an issue view', () => {
+    const base = {
+      name: 'Late projects',
+      scope: 'personal',
+      filters: { field: 'status', op: 'in', value: ['started'] },
+    };
+    expect(
+      viewCreate.input.safeParse({ ...base, model: 'project', display: DEFAULT_PROJECT_VIEW_STATE })
+        .success,
+    ).toBe(true);
+    expect(viewCreate.input.safeParse({ ...base, display: DEFAULT_VIEW_STATE }).success).toBe(true);
+    expect(viewCreate.input.safeParse({ ...base, model: 'document' }).success).toBe(false);
+    expect(
+      viewCreate.input.safeParse({ ...base, display: { version: 1, grouping: 'nope' } }).success,
+    ).toBe(false);
   });
 });

@@ -14,7 +14,7 @@ import { viewPath } from './team-tab-paths.js';
 import { viewListRows, type ViewListRow } from './views-list.js';
 import own from './ViewsPage.module.css';
 
-type Row = ViewListRow & { readonly where: string };
+type Row = ViewListRow & { readonly where: string; readonly href: string };
 type Read =
   | { readonly state: 'loading' }
   | { readonly state: 'missing' }
@@ -43,6 +43,8 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
           color: view.color,
           scope: view.scope,
           teamId: view.teamId,
+          // A project view opens the projects page (SPEC-034 §7).
+          href: view.model === 'project' ? `/projects/view/${view.id}` : viewPath(view.id),
           where: view.scope === 'personal' ? 'Personal' : (team?.name ?? 'Workspace'),
         };
       });
@@ -72,7 +74,7 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
         <ul className={own.list} aria-label={read.title}>
           {read.rows.map((view) => (
             <li key={view.id} className={own.row}>
-              <Link to={viewPath(view.id)} className={own.link}>
+              <Link to={view.href} className={own.link}>
                 {view.icon === null ? (
                   <Layers aria-hidden="true" />
                 ) : (

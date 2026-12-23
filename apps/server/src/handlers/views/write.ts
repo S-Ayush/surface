@@ -12,13 +12,19 @@ import {
   FilterError,
   ISSUE_FILTER_FIELDS,
   keyTeamLimit,
+  PROJECT_FILTER_FIELDS,
+  ProjectViewStateSchema,
+  projectViewScopeProblems,
+  projectViewScopeReferences,
   resolveFilter,
   viewScopeProblems,
   viewScopeReferences,
+  ViewStateSchema,
   type Filter,
   type ViewScope,
   type ViewState,
 } from '@surface/domain';
+import type { ViewModel } from '@surface/domain/model';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { teamMemberships, teams } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
@@ -42,10 +48,38 @@ function filterInvalid(error: FilterError): SurfaceError {
   });
 }
 
-/** Validates a filter against the issue fields (SPEC-021 §4.4 item 1's "shape" half). */
-export function checkFilterShape(ctx: Pick<HandlerContext, 'actor' | 'now'>, filter: Filter): void {
+/** The display options don't fit the view's model (SPEC-034 §4): `model` never changes. */
+export const DISPLAY_MODEL_MESSAGE =
+  'These display options belong to another kind of view. Use the default options, or the ones of this view’s own kind.';
+
+/**
+ * Checks that `display` is a valid display of the model (the operation accepted either shape).
+ * Returns it as an issue view's `ViewState`, or null for a project view, whose display names no
+ * ids and so has nothing for the scope check.
+ */
+export function checkDisplayFitsModel(display: unknown, model: ViewModel): ViewState | null {
+  if (model === 'project') {
+    if (ProjectViewStateSchema.safeParse(display).success) return null;
+  } else {
+    const parsed = ViewStateSchema.safeParse(display);
+    if (parsed.success) return parsed.data;
+  }
+  throw new SurfaceError('INVALID_INPUT', DISPLAY_MODEL_MESSAGE, {
+    issues: [{ path: ['display'], message: DISPLAY_MODEL_MESSAGE }],
+  });
+}
+
+/**
+ * Validates a filter against the fields of the view's model (SPEC-021 §4.4 item 1's "shape"
+ * half; SPEC-034 §4 for projects).
+ */
+export function checkFilterShape(
+  ctx: Pick<HandlerContext, 'actor' | 'now'>,
+  filter: Filter,
+  model: ViewModel = 'issue',
+): void {
   try {
-    resolveFilter(filter, ISSUE_FILTER_FIELDS, {
+    resolveFilter(filter, model === 'project' ? PROJECT_FILTER_FIELDS : ISSUE_FILTER_FIELDS, {
       now: ctx.now().getTime(),
       // Only to check that a day duration is well formed; nothing is stored from it.
       timeZone: 'UTC',
@@ -66,10 +100,18 @@ export async function checkScope(
   filters: Filter | null,
   display: ViewState | null,
   scope: ViewScope,
+  model: ViewModel = 'issue',
 ): Promise<void> {
-  const refs = viewScopeReferences(filters, display);
+  // A project view's display names no ids, so only its filter is checked (SPEC-034 §5).
+  const refs =
+    model === 'project'
+      ? projectViewScopeReferences(filters)
+      : viewScopeReferences(filters, display);
   const lookups = await loadScopeLookups(ctx.tx, ctx.actor, refs);
-  const problems = viewScopeProblems(filters, display, scope, lookups);
+  const problems =
+    model === 'project'
+      ? projectViewScopeProblems(filters, scope, lookups)
+      : viewScopeProblems(filters, display, scope, lookups);
   const first = problems[0];
   if (first === undefined) return;
   throw new SurfaceError(first.code, first.message, {

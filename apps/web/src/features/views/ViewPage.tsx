@@ -3,6 +3,7 @@
 import { FilterSchema, type Filter } from '@surface/domain';
 import { CustomView, Team } from '@surface/domain/model';
 import { EmptyState } from '@surface/ui';
+import { Navigate } from '@tanstack/react-router';
 import { Layers } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
@@ -23,6 +24,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
       const team = view.teamId === null ? undefined : store.pool.get(Team, view.teamId);
       return JSON.stringify({
         id: view.id,
+        model: view.model,
         name: view.name,
         scope: view.scope,
         ownerId: view.ownerId,
@@ -35,6 +37,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
     if (read === 'loading' || read === 'missing') return read;
     const row = JSON.parse(read) as {
       id: string;
+      model: string;
       name: string;
       scope: string;
       ownerId: string;
@@ -48,6 +51,10 @@ export function ViewPage({ viewId }: { viewId: string }) {
 
   if (view === 'loading') return null;
   if (view === 'missing') return <NotFoundPage />;
+  // SPEC-034 E-2: a project view is never drawn as an issue view.
+  if (view.model === 'project') {
+    return <Navigate to="/projects/view/$id" params={{ id: view.id }} replace />;
+  }
   if (view.scope !== 'team' || view.teamKey === null) {
     return (
       <div className={styles.empty}>

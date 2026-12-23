@@ -14,7 +14,8 @@ const later = shortcut({
   scope: 'global',
   command: 'help:shortcuts',
   group: 'Later',
-  milestone: 'M2',
+  // Past the build: M3's keys are in it since PLAN-034 S6.
+  milestone: 'M4',
 });
 
 const ids = (groups: ReturnType<typeof helpGroups>) =>
@@ -36,7 +37,7 @@ describe('AC-8: the help overlay', () => {
   });
 
   it('includes later bindings once the build reaches their milestone', () => {
-    const groups = helpGroups([...SHORTCUTS, later], { platform: 'mac', milestone: 'M2' });
+    const groups = helpGroups([...SHORTCUTS, later], { platform: 'mac', milestone: 'M4' });
     expect(ids(groups)).toContain('test.later');
   });
 
@@ -89,7 +90,7 @@ describe('AC-8: the help overlay', () => {
 describe('inBuild', () => {
   it('is what the engine is given: bindings up to the build milestone', () => {
     expect(inBuild([...SHORTCUTS, later]).map((entry) => entry.id)).not.toContain('test.later');
-    expect(inBuild([...SHORTCUTS, later], 'M2').map((entry) => entry.id)).toContain('test.later');
+    expect(inBuild([...SHORTCUTS, later], 'M4').map((entry) => entry.id)).toContain('test.later');
   });
 });
 

@@ -57,7 +57,7 @@ export function favoriteItems(pool: SyncStore['pool'], me: string): FavoriteItem
           id: row.id,
           kind: 'view',
           name: view.name,
-          href: viewPath(view.id),
+          href: view.model === 'project' ? `/projects/view/${view.id}` : viewPath(view.id),
           icon: view.icon,
           color: view.color,
         });

@@ -3,6 +3,8 @@
 // list works offline. The controls are plain toggles and selects, as the rest of the planning UI.
 import {
   DEFAULT_PROJECT_VIEW_STATE,
+  FilterSchema,
+  readProjectViewState,
   PROJECT_GROUPINGS,
   PROJECT_ORDERING_FIELDS,
   PROJECT_PROPERTIES,
@@ -15,16 +17,32 @@ import {
   type ProjectProperty,
   type ProjectViewState,
 } from '@surface/domain';
-import { Team } from '@surface/domain/model';
-import { projectCreate } from '@surface/operations';
+import { CustomView, Team } from '@surface/domain/model';
+import {
+  canonicalJson,
+  projectCreate,
+  viewCreate,
+  viewDelete,
+  viewUpdate,
+} from '@surface/operations';
 import { Badge, Button, EmptyState } from '@surface/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FolderKanban } from 'lucide-react';
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { PageHeader } from '../../shell/PageHeader.js';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
-import { readProjectList } from './project-rows.js';
+import {
+  MATCH_ALL,
+  NO_CONDITIONS,
+  both,
+  fromFilter,
+  toFilter,
+  type Conditions,
+} from './project-conditions.js';
+import { readProjectList, type ProjectListData } from './project-rows.js';
 import styles from './planning.module.css';
 
 const priorityName = (value: number): string =>
@@ -54,35 +72,34 @@ const PROPERTY_NAMES: Readonly<Record<ProjectProperty, string>> = {
   progress: 'Progress',
 };
 
-/** What the filter controls hold; `toFilter` turns it into the document a saved view stores. */
-interface Conditions {
-  readonly statuses: readonly string[];
-  readonly lead: string;
-  readonly team: string;
-  readonly priority: string;
-}
-const NO_CONDITIONS: Conditions = { statuses: [], lead: '', team: '', priority: '' };
-
-function toFilter(c: Conditions): Filter | null {
-  const parts: Filter[] = [];
-  if (c.statuses.length > 0) parts.push({ field: 'status', op: 'in', value: [...c.statuses] });
-  if (c.lead !== '') parts.push({ field: 'lead', op: 'eq', value: c.lead });
-  if (c.team !== '') parts.push({ field: 'team', op: 'in', value: [c.team] });
-  if (c.priority !== '') parts.push({ field: 'priority', op: 'eq', value: Number(c.priority) });
-  return parts.length === 0 ? null : parts.length === 1 ? (parts[0] ?? null) : { and: parts };
-}
-
 export function ProjectsPage() {
-  return <ProjectsList teamKey={null} />;
+  return <ProjectsList teamKey={null} viewId={null} />;
 }
 
 export function TeamProjectsPage({ teamKey }: { teamKey: string }) {
-  return <ProjectsList teamKey={teamKey} />;
+  return <ProjectsList teamKey={teamKey} viewId={null} />;
 }
 
-function ProjectsList({ teamKey }: { teamKey: string | null }) {
+/** `/projects/view/:id`: a saved project view (SPEC-034 §7). */
+export function ProjectViewPage({ viewId }: { viewId: string }) {
+  return <ProjectsList teamKey={null} viewId={viewId} />;
+}
+
+/** A saved project view as the page needs it. */
+interface SavedProjectView {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: 'workspace' | 'team' | 'personal';
+  readonly ownerId: string;
+  /** The stored filter, or null when it can't be read. */
+  readonly filters: Filter | null;
+  readonly display: ProjectViewState;
+}
+
+type SavedRead = 'loading' | 'missing' | SavedProjectView;
+
+function ProjectsList({ teamKey, viewId }: { teamKey: string | null; viewId: string | null }) {
   const app = useApp();
-  const navigate = useNavigate();
   const data = useObserved(
     useCallback(() => {
       const pool = app.readyStore?.pool;
@@ -94,8 +111,70 @@ function ProjectsList({ teamKey }: { teamKey: string | null }) {
       };
     }, [app, teamKey]),
   );
-  const [conditions, setConditions] = useState<Conditions>(NO_CONDITIONS);
-  const [state, setState] = useState<ProjectViewState>(DEFAULT_PROJECT_VIEW_STATE);
+  // One string, so only a change to this view re-renders the page.
+  const savedText = useObserved(
+    useCallback((): string => {
+      if (viewId === null) return '';
+      const pool = app.readyStore?.pool;
+      if (pool === undefined) return 'loading';
+      const view = pool.get(CustomView, viewId);
+      if (view === undefined || view.model !== 'project') return 'missing';
+      return JSON.stringify({
+        id: view.id,
+        name: view.name,
+        scope: view.scope,
+        ownerId: view.ownerId,
+        filters: view.filters,
+        display: view.display,
+      });
+    }, [app, viewId]),
+  );
+  const saved = useMemo((): SavedRead | null => {
+    if (viewId === null) return null;
+    if (savedText === 'loading' || savedText === 'missing') return savedText;
+    const row = JSON.parse(savedText) as Omit<SavedProjectView, 'filters' | 'display'> & {
+      filters: unknown;
+      display: unknown;
+    };
+    const filters = FilterSchema.safeParse(row.filters);
+    return {
+      ...row,
+      filters: filters.success ? filters.data : null,
+      display: readProjectViewState(row.display),
+    };
+  }, [viewId, savedText]);
+  if (data === null || saved === 'loading') return null;
+  if (saved === 'missing') return <NotFoundPage />;
+  // The same page for another view starts again from that view's own settings.
+  return <ProjectsBody key={viewId ?? 'all'} teamKey={teamKey} data={data} saved={saved} />;
+}
+
+type PageData = ProjectListData & {
+  readonly mine: readonly { id: string; key: string; name: string }[];
+  readonly team: string | null;
+};
+
+function ProjectsBody({
+  teamKey,
+  data,
+  saved,
+}: {
+  teamKey: string | null;
+  data: PageData;
+  saved: SavedProjectView | null;
+}) {
+  const app = useApp();
+  const navigate = useNavigate();
+  // A saved filter the controls can't say stays as it is; the controls narrow it (`extra`).
+  const loaded = saved === null ? NO_CONDITIONS : fromFilter(saved.filters);
+  const extra = saved !== null && loaded === undefined ? saved.filters : null;
+  const [conditions, setConditions] = useState<Conditions>(loaded ?? NO_CONDITIONS);
+  const [state, setState] = useState<ProjectViewState>(
+    saved === null ? DEFAULT_PROJECT_VIEW_STATE : saved.display,
+  );
+  const [saving, setSaving] = useState(false);
+  const [viewName, setViewName] = useState('');
+  const [viewScope, setViewScope] = useState<'personal' | 'workspace' | 'team'>('personal');
   const [name, setName] = useState('');
   const [leadTeam, setLeadTeam] = useState('');
   // Fixed when the page opens: only a saved view's relative dates read it (none exist yet).
@@ -106,7 +185,8 @@ function ProjectsList({ teamKey }: { teamKey: string | null }) {
     teamKey === null
       ? data.rows
       : data.rows.filter((row) => data.team !== null && row.teamIds.includes(data.team));
-  const filter = toFilter(conditions);
+  const own = toFilter(conditions);
+  const filter = both(extra, own);
   const groups = projectView(scoped, filter, state, data.lookups, {
     now,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -137,6 +217,53 @@ function ProjectsList({ teamKey }: { teamKey: string | null }) {
     );
   };
 
+  // SPEC-034 §3: "Save view" makes a custom project view, exactly like an issue view.
+  const saveNew = (event: FormEvent) => {
+    event.preventDefault();
+    const store = app.store;
+    const value = viewName.trim();
+    if (store === null || value === '') return;
+    const id = uuidv7();
+    const scope =
+      viewScope === 'team' ? (teamKey === null ? 'personal' : { team: teamKey }) : viewScope;
+    void submitMutation(store, viewCreate, {
+      id,
+      model: 'project',
+      name: value,
+      scope,
+      filters: filter ?? MATCH_ALL,
+      display: state,
+    }).then((result) => {
+      toastIfFailed(result);
+      if (result.kind === 'confirmed' || result.kind === 'queued') {
+        setSaving(false);
+        setViewName('');
+        void navigate({ to: '/projects/view/$id', params: { id } });
+      }
+    });
+  };
+  // A filter the controls can't say is kept as saved: only the display is sent for it.
+  const dirty =
+    saved !== null &&
+    (canonicalJson(state) !== canonicalJson(saved.display) ||
+      (extra === null &&
+        canonicalJson(own ?? MATCH_ALL) !== canonicalJson(saved.filters ?? MATCH_ALL)));
+  const updateView = () => {
+    const store = app.store;
+    if (store === null || saved === null) return;
+    void submitMutation(store, viewUpdate, {
+      view: saved.id,
+      ...(extra === null ? { filters: own ?? MATCH_ALL } : {}),
+      display: state,
+    }).then(toastIfFailed);
+  };
+  const deleteView = () => {
+    const store = app.store;
+    if (store === null || saved === null) return;
+    void submitMutation(store, viewDelete, { view: saved.id }).then(toastIfFailed);
+    void navigate({ to: '/projects' });
+  };
+
   const toggleStatus = (status: string) => {
     const has = conditions.statuses.includes(status);
     setConditions({
@@ -150,8 +277,15 @@ function ProjectsList({ teamKey }: { teamKey: string | null }) {
   return (
     <>
       <PageHeader
-        crumbs={teamKey === null ? ['Projects'] : [teamKey, 'Projects']}
-        title="Projects"
+        crumbs={
+          saved !== null
+            ? ['Projects', saved.name]
+            : teamKey === null
+              ? ['Projects']
+              : [teamKey, 'Projects']
+        }
+        title={saved?.name ?? 'Projects'}
+        actions={saved === null ? undefined : <FavoriteButton target={{ view: saved.id }} />}
       />
       <div className={styles.page}>
         {data.mine.length > 0 && (
@@ -182,6 +316,56 @@ function ProjectsList({ teamKey }: { teamKey: string | null }) {
               </select>
             )}
             <Button type="submit">Create project</Button>
+          </form>
+        )}
+
+        <div className={styles.row}>
+          {saved === null ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setSaving(!saving);
+              }}
+            >
+              Save view
+            </Button>
+          ) : (
+            <>
+              {dirty && <Button onClick={updateView}>Update view</Button>}
+              <Button variant="ghost" onClick={deleteView}>
+                Delete view
+              </Button>
+            </>
+          )}
+        </div>
+        {saving && saved === null && (
+          <form className={styles.row} onSubmit={saveNew}>
+            <input
+              className={`${styles.control} ${styles.grow}`}
+              value={viewName}
+              aria-label="View name"
+              placeholder="View name"
+              onChange={(event) => {
+                setViewName(event.target.value);
+              }}
+            />
+            <select
+              className={styles.control}
+              aria-label="Who sees the view"
+              value={viewScope}
+              onChange={(event) => {
+                const next = ['personal', 'workspace', 'team'].find(
+                  (v) => v === event.target.value,
+                );
+                if (next === 'personal' || next === 'workspace' || next === 'team')
+                  setViewScope(next);
+              }}
+            >
+              <option value="personal">Only me</option>
+              <option value="workspace">Everyone</option>
+              {teamKey !== null && <option value="team">{teamKey} members</option>}
+            </select>
+            <Button type="submit">Save</Button>
           </form>
         )}
 

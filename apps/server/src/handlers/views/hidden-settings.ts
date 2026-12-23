@@ -24,8 +24,11 @@
  */
 import {
   ISSUE_FILTER_FIELDS,
+  PROJECT_FILTER_FIELDS,
   FilterSchema,
   isUuid,
+  projectViewScopeProblems,
+  projectViewScopeReferences,
   readViewState,
   viewScopeProblems,
   viewScopeReferences,
@@ -34,6 +37,7 @@ import {
   type ViewScopeRef,
   type ViewState,
 } from '@surface/domain';
+import type { ViewModel } from '@surface/domain/model';
 
 /** The one answer for hidden `filters` and for hidden `display`. Fixed text, no value in it. */
 export const HIDDEN_SETTINGS = {
@@ -42,17 +46,22 @@ export const HIDDEN_SETTINGS = {
     "This view mentions teams, statuses or labels that this API key can't see. Use a key for all teams to read it.",
 } as const;
 
-/** A field name the issue filter model has (a type guard, so nothing is cast). */
-function isIssueFilterField(field: string): field is keyof typeof ISSUE_FILTER_FIELDS {
-  return Object.hasOwn(ISSUE_FILTER_FIELDS, field);
-}
+/** The fields of a view's model, to check a stored condition against (SPEC-034 §5). */
+const FIELDS_OF: Readonly<Record<ViewModel, Readonly<Record<string, { readonly type: string }>>>> =
+  { issue: ISSUE_FILTER_FIELDS, project: PROJECT_FILTER_FIELDS };
+
+/** A field the model has; `Object.hasOwn`, so `__proto__` and `toString` are not fields. */
+const hasField = (model: ViewModel, field: string): boolean =>
+  Object.hasOwn(FIELDS_OF[model], field);
 
 /** What one stored view needs checked, before any lookup. */
 export interface StoredSettings {
   /** Decided without a lookup: the settings are hidden whatever the lookups say. */
   readonly blocked: boolean;
+  readonly model: ViewModel;
   readonly filter: Filter | null;
-  readonly display: ViewState;
+  /** The issue view's display; a project view's names no ids, so there is none to check. */
+  readonly display: ViewState | null;
   /** The refs the lookups must answer, users included (an id that is no user hides). */
   readonly refs: readonly ViewScopeRef[];
 }
@@ -64,21 +73,33 @@ export interface StoredSettings {
  * `readViewState` reads it, which is what every answer shows.
  */
 export function readStoredSettings(stored: {
+  /** A stored row always has one; the tests of issue views leave it out. */
+  readonly model?: ViewModel;
   readonly filters: unknown;
   readonly display: unknown;
 }): StoredSettings {
-  const display = readViewState(stored.display);
+  const model = stored.model ?? 'issue';
+  const display = model === 'issue' ? readViewState(stored.display) : null;
   const parsed = FilterSchema.safeParse(stored.filters);
-  if (!parsed.success) return { blocked: true, filter: null, display, refs: [] };
+  if (!parsed.success) return { blocked: true, model, filter: null, display, refs: [] };
   const filter = parsed.data;
-  const blocked = hasUnexpectedCondition(filter);
-  return { blocked, filter, display, refs: viewScopeReferences(filter, display) };
+  const blocked = hasUnexpectedCondition(filter, model);
+  return {
+    blocked,
+    model,
+    filter,
+    display,
+    refs:
+      model === 'project'
+        ? projectViewScopeReferences(filter)
+        : viewScopeReferences(filter, display),
+  };
 }
 
 const UNSCOPED_REFS: ReadonlySet<string> = new Set(['cycle', 'project', 'milestone', 'parent']);
 
 /** Walks every condition, iteratively, looking for what the scope check would skip. */
-function hasUnexpectedCondition(filter: Filter): boolean {
+function hasUnexpectedCondition(filter: Filter, model: ViewModel): boolean {
   const stack: Filter[] = [filter];
   while (stack.length > 0) {
     const node = stack.pop();
@@ -91,10 +112,11 @@ function hasUnexpectedCondition(filter: Filter): boolean {
       stack.push(...node.or);
       continue;
     }
-    if (!isIssueFilterField(node.field)) return true;
+    const field = FIELDS_OF[model][node.field];
+    if (field === undefined || !hasField(model, node.field)) return true;
     // The scope check has no lookup for these ids, so a key with fewer teams doesn't see them.
-    if (UNSCOPED_REFS.has(node.field)) return true;
-    const type = ISSUE_FILTER_FIELDS[node.field].type;
+    if (model === 'issue' && UNSCOPED_REFS.has(node.field)) return true;
+    const type = field.type;
     if (type === 'ref' || type === 'refs' || type === 'text') continue;
     const values = Array.isArray(node.value) ? node.value : [node.value];
     if (values.some((v) => typeof v === 'string' && isUuid(v))) return true;
@@ -108,7 +130,8 @@ function hasUnexpectedCondition(filter: Filter): boolean {
  */
 export function settingsHidden(settings: StoredSettings, lookups: ViewScopeLookups): boolean {
   if (settings.blocked) return true;
-  return (
-    viewScopeProblems(settings.filter, settings.display, { kind: 'personal' }, lookups).length > 0
-  );
+  const personal = { kind: 'personal' } as const;
+  return settings.model === 'project'
+    ? projectViewScopeProblems(settings.filter, personal, lookups).length > 0
+    : viewScopeProblems(settings.filter, settings.display, personal, lookups).length > 0;
 }
