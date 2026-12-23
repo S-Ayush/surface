@@ -25,16 +25,23 @@ const ENG = '0192f0c1-7e5a-7b3c-9d4e-0000000000e1';
 /** Only the teams the sidebar lists; no store. */
 class TeamsApp extends AppModel {
   readonly #teams: TeamSummary[];
-  constructor(teams: TeamSummary[]) {
+  readonly #cycles: boolean;
+  constructor(teams: TeamSummary[], cycles: boolean) {
     const unused = () => Promise.reject(new Error('unused'));
     super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
     this.#teams = teams;
+    this.#cycles = cycles;
   }
   override teams = (): TeamSummary[] => this.#teams;
+  // Only `cyclesEnabled` is read by the sidebar (SPEC-032 §4.1).
+  override team = (key: string) =>
+    this.#cycles
+      ? ({ key, cyclesEnabled: true } as unknown as ReturnType<AppModel['team']>)
+      : undefined;
 }
 
-async function render(shell: ShellStore): Promise<HTMLElement> {
-  const app = new TeamsApp([{ id: ENG, key: 'ENG', name: 'Engineering' }]);
+async function render(shell: ShellStore, cycles = false): Promise<HTMLElement> {
+  const app = new TeamsApp([{ id: ENG, key: 'ENG', name: 'Engineering' }], cycles);
   const router = createRouter({
     routeTree: createRootRoute({ component: () => <Sidebar width={240} autoFocus={false} /> }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -57,18 +64,38 @@ async function render(shell: ShellStore): Promise<HTMLElement> {
 }
 
 describe('the sidebar team pages', () => {
-  it("lists Issues, Home and the team's Archive page once the team is expanded", async () => {
+  const pagesOf = (host: HTMLElement) =>
+    [...host.querySelectorAll<HTMLAnchorElement>(`#sidebar-team-${ENG} a`)].map((a) => [
+      a.textContent,
+      a.getAttribute('href'),
+    ]);
+
+  it("lists Issues, Views, Home and the team's Archive page once the team is expanded", async () => {
     const shell = new ShellStore(null);
     shell.toggleTeam(ENG);
     const host = await render(shell);
-    const pages = [...host.querySelectorAll<HTMLAnchorElement>(`#sidebar-team-${ENG} a`)];
-    expect(pages.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['Issues', '/team/ENG/issues'],
+    expect(pagesOf(host)).toEqual([
+      ['Issues', '/team/ENG/all'],
+      ['Views', '/team/ENG/views'],
       ['Home', '/team/ENG'],
       ['Archive', '/team/ENG/archive'],
     ]);
-    const archive = pages.at(-1);
+    const archive = host.querySelector(`#sidebar-team-${ENG} a[href$="/archive"]`);
     expect(archive?.getAttribute('aria-label')).toBe('Engineering archive');
+  });
+
+  it('adds the Cycles page, before Archive, only for a team with cycles turned on', async () => {
+    const shell = new ShellStore(null);
+    shell.toggleTeam(ENG);
+    const host = await render(shell, true);
+    expect(pagesOf(host).map(([name]) => name)).toEqual([
+      'Issues',
+      'Views',
+      'Home',
+      'Cycles',
+      'Archive',
+    ]);
+    expect(host.querySelector(`#sidebar-team-${ENG} a[href="/team/ENG/cycles"]`)).not.toBeNull();
   });
 
   it('shows no team pages while the team is collapsed', async () => {

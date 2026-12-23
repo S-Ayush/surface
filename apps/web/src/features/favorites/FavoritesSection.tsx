@@ -3,7 +3,6 @@
 import { favoriteItems, type FavoriteItem } from './favorite-items.js';
 import { FavoriteRow } from './FavoriteRow.js';
 import { favoriteRemove } from '@surface/operations';
-import { useSyncStore } from '@surface/sync-react';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, CircleDot, Layers, Tag, UserRound, Users, X } from 'lucide-react';
@@ -28,13 +27,19 @@ export function FavoritesSection() {
 }
 
 function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
-  const store = useSyncStore();
+  // The sidebar renders outside the sync provider, so read the store from the app (null until ready).
+  const app = useApp();
   const shell = useShell();
   const open = useObserved(useCallback(() => shell.favoritesExpanded, [shell]));
   const remove = (id: string) => {
     const failed = () => {
       toast({ tone: 'danger', message: 'The favorite could not be removed. Try again.' });
     };
+    const store = app.readyStore;
+    if (store === null) {
+      failed();
+      return;
+    }
     try {
       store.dispatch(favoriteRemove, { favorite: id }).then(undefined, failed);
     } catch {

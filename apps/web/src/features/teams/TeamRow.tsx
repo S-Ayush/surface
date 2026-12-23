@@ -1,9 +1,9 @@
 // A team's header row in the sidebar, draggable to reorder the teams (SPEC-021 §3.12; PLAN-021
 // S20). A drop is one `user.updatePreferences` with every shown team in its new order.
 import { userUpdatePreferences } from '@surface/operations';
-import { useSyncStore } from '@surface/sync-react';
 import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
+import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import styles from '../../shell/Shell.module.css';
 import { teamOrderAfterDrop } from './team-order.js';
@@ -19,7 +19,8 @@ export function TeamRow({
   teamIds: readonly string[];
   children: ReactNode;
 }) {
-  const store = useSyncStore();
+  // The sidebar renders outside the sync provider, so read the store from the app (null until ready).
+  const app = useApp();
   const narrow = useNarrow();
   const [dragging, setDragging] = useState(false);
   const [line, setLine] = useState<'before' | 'after' | null>(null);
@@ -35,6 +36,11 @@ export function TeamRow({
     const failed = () => {
       toast({ tone: 'danger', message: 'The team order could not be saved. Try again.' });
     };
+    const store = app.readyStore;
+    if (store === null) {
+      failed();
+      return;
+    }
     try {
       store.dispatch(userUpdatePreferences, { teamOrder: next }).then(undefined, failed);
     } catch {

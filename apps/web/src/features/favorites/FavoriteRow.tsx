@@ -1,16 +1,17 @@
 // One favorite in the sidebar, draggable to reorder (SPEC-021 §3.7 item 4; PLAN-021 S19). There is
 // no menu or keyboard way to reorder, as in Linear (D9). A drop is one `favorite.reorder`.
 import { favoriteReorder } from '@surface/operations';
-import { useSyncStore } from '@surface/sync-react';
 import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
+import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import styles from '../../shell/Shell.module.css';
 
 const DRAG_TYPE = 'application/x-surface-favorite';
 
 export function FavoriteRow({ id, children }: { id: string; children: ReactNode }) {
-  const store = useSyncStore();
+  // The sidebar renders outside the sync provider, so read the store from the app (null until ready).
+  const app = useApp();
   const narrow = useNarrow();
   const [dragging, setDragging] = useState(false);
   const [line, setLine] = useState<'before' | 'after' | null>(null);
@@ -24,6 +25,11 @@ export function FavoriteRow({ id, children }: { id: string; children: ReactNode 
     const failed = () => {
       toast({ tone: 'danger', message: 'The favorite could not be moved. Try again.' });
     };
+    const store = app.readyStore;
+    if (store === null) {
+      failed();
+      return;
+    }
     try {
       store
         .dispatch(favoriteReorder, {

@@ -31,7 +31,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
   const app = useApp();
   const shell = useShell();
   const commands = useCommandRegistry();
-  const { workspace, logo, online, teams, expanded } = useObserved(
+  const { workspace, logo, online, teams, expanded, withCycles } = useObserved(
     useCallback(() => {
       const teams = app.sidebarTeams();
       return {
@@ -40,6 +40,10 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
         online: app.online(),
         teams,
         expanded: teams.filter((team) => shell.isExpanded(team.id)).map((team) => team.id),
+        // SPEC-032 §4.1: a team without cycles has no Cycles page to link to.
+        withCycles: teams
+          .filter((team) => app.team(team.key)?.cyclesEnabled === true)
+          .map((team) => team.id),
       };
     }, [app, shell]),
   );
@@ -169,17 +173,19 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                       Home
                     </Link>
                   </li>
-                  <li>
-                    <Link
-                      to="/team/$key/cycles"
-                      params={{ key: team.key }}
-                      className={styles.item}
-                      aria-label={`${team.name} cycles`}
-                    >
-                      <IterationCw aria-hidden="true" />
-                      Cycles
-                    </Link>
-                  </li>
+                  {withCycles.includes(team.id) && (
+                    <li>
+                      <Link
+                        to="/team/$key/cycles"
+                        params={{ key: team.key }}
+                        className={styles.item}
+                        aria-label={`${team.name} cycles`}
+                      >
+                        <IterationCw aria-hidden="true" />
+                        Cycles
+                      </Link>
+                    </li>
+                  )}
                   <li>
                     <Link
                       to="/team/$key/archive"
