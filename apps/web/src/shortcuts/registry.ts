@@ -695,6 +695,22 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
   }),
   shortcut({
+    id: 'issue.project',
+    keys: 'Shift+P',
+    scope: 'issue',
+    command: 'issue:project',
+    group: 'Issue',
+    milestone: 'M3',
+  }),
+  shortcut({
+    id: 'issue.cycle',
+    keys: 'Shift+C',
+    scope: 'issue',
+    command: 'issue:cycle',
+    group: 'Issue',
+    milestone: 'M3',
+  }),
+  shortcut({
     id: 'issue.removeDueDate',
     keys: 'Mod+Shift+D',
     scope: 'issue',

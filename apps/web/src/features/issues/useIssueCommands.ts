@@ -13,6 +13,7 @@ import { askDelete } from './delete-flow.js';
 import { planCopy, runCopy, type CopyKind } from './copy-actions.js';
 import { estimatesOffMessage } from './picker-options.js';
 import { readComposerWorld } from './composer-world.js';
+import { readPlanningChoices } from './planning-choices.js';
 import {
   assignToMeInput,
   lifecycleReason,
@@ -78,7 +79,11 @@ export function useIssueCommands(
     const facts = readIssueFacts(store.pool, current.id);
     if (facts === undefined) return;
     // `Shift+E` on a team without estimates shows the hint and opens nothing (§3.5).
-    if (pickerSpec(kind, readComposerWorld(store.pool, me, null, []), facts) === undefined) {
+    const planning =
+      kind === 'project' || kind === 'cycle' ? readPlanningChoices(store.pool) : undefined;
+    if (
+      pickerSpec(kind, readComposerWorld(store.pool, me, null, []), facts, planning) === undefined
+    ) {
       if (kind === 'estimate') toast({ message: estimatesOffMessage(current.teamKey) });
       return;
     }
@@ -97,6 +102,8 @@ export function useIssueCommands(
   useCommand('issue:labels', () => openFor('labels'), editing);
   useCommand('issue:estimate', () => openFor('estimate'), editing);
   useCommand('issue:due-date', () => openFor('dueDate'), editing);
+  useCommand('issue:project', () => openFor('project'), editing);
+  useCommand('issue:cycle', () => openFor('cycle'), editing);
 
   useCommand(
     'issue:assign-to-me',

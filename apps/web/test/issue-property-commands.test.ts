@@ -174,6 +174,8 @@ describe('which property commands a context offers (§3.8, AC-16)', () => {
       'Labels…',
       'Set estimate…',
       'Set due date…',
+      'Add to project…',
+      'Add to cycle…',
     ]);
     const dated = fakeStore([issueRow('i1', { dueDate: '2026-12-03' })]);
     expect(offered(ctxOf(dated.store))).toContain('Remove due date');

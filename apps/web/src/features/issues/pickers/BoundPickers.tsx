@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../../app/context.js';
 import type { ComposerWorld } from '../composer-model.js';
 import { readComposerWorld } from '../composer-world.js';
+import { readPlanningChoices } from '../planning-choices.js';
 import {
   dueDateInput,
   labelsInput,
@@ -71,7 +72,9 @@ function useBoundSpec(kind: PickerSpec['kind'], issueId: string) {
     const facts = readIssueFacts(store.pool, issueId);
     if (facts === undefined) return undefined;
     const world = readComposerWorld(store.pool, me, null, []);
-    const spec = pickerSpec(kind, world, facts);
+    const planning =
+      kind === 'project' || kind === 'cycle' ? readPlanningChoices(store.pool) : undefined;
+    const spec = pickerSpec(kind, world, facts, planning);
     return spec === undefined ? undefined : { world, spec };
   }, [app, kind, issueId]);
   const current = useObserved(read);
@@ -102,7 +105,9 @@ function SingleBound({
   onClose,
   onBack,
   onQueryChange,
-}: BoundPickerProps & { readonly kind: 'status' | 'priority' | 'assignee' | 'estimate' }) {
+}: BoundPickerProps & {
+  readonly kind: 'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle';
+}) {
   const { current, send } = useBoundSpec(kind, issueId);
   useCloseWhenGone(current === undefined, onClose);
   if (current === undefined || current.spec.mode !== 'single') return null;
@@ -133,6 +138,8 @@ export const AssigneePicker = (props: BoundPickerProps) => (
 export const EstimatePicker = (props: BoundPickerProps) => (
   <SingleBound kind="estimate" {...props} />
 );
+export const ProjectPicker = (props: BoundPickerProps) => <SingleBound kind="project" {...props} />;
+export const CyclePicker = (props: BoundPickerProps) => <SingleBound kind="cycle" {...props} />;
 
 export function LabelsPicker({ issueId, onClose, onBack, onQueryChange }: BoundPickerProps) {
   const { current, send } = useBoundSpec('labels', issueId);
@@ -165,6 +172,8 @@ export const LIST_PICKERS = {
   assignee: AssigneePicker,
   labels: LabelsPicker,
   estimate: EstimatePicker,
+  project: ProjectPicker,
+  cycle: CyclePicker,
 } as const;
 
 export function DueDatePicker({ issueId, onClose }: BoundPickerProps) {

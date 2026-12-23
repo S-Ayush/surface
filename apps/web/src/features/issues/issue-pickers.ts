@@ -26,6 +26,8 @@ export const PICKER_KINDS = [
   'labels',
   'estimate',
   'dueDate',
+  'project',
+  'cycle',
 ] as const;
 export type PickerKind = (typeof PICKER_KINDS)[number];
 
@@ -43,7 +45,17 @@ export interface IssueFacts {
   readonly labelIds: readonly string[];
   readonly estimate: number | null;
   readonly dueDate: string | null;
+  /** SPEC-033, SPEC-031: the project and cycle the issue belongs to, if any. */
+  readonly projectId?: string | null;
+  readonly cycleId?: string | null;
   readonly lifecycle: IssueLifecycle;
+}
+
+/** The projects and cycles a planning picker offers, read once per picker (`planning-choices.ts`). */
+export interface PlanningChoices {
+  readonly projects: readonly PropertyPickerOption[];
+  /** Each with its team: a cycle belongs to one team and an issue can only join its own team's. */
+  readonly cycles: readonly { readonly teamId: string; readonly option: PropertyPickerOption }[];
 }
 
 /** The issue as the replica holds it; undefined for one it doesn't (archived, deleted, unloaded). */
@@ -61,6 +73,8 @@ export function readIssueFacts(pool: ReadonlyPool, id: string): IssueFacts | und
     labelIds: issue.labelIds,
     estimate: issue.estimate,
     dueDate: issue.dueDate,
+    projectId: issue.projectId,
+    cycleId: issue.cycleId,
     lifecycle: lifecycleOf(issue),
   };
 }
@@ -74,7 +88,7 @@ export function lifecycleReason(identifier: string, lifecycle: IssueLifecycle): 
 
 export type PickerSpec =
   | {
-      readonly kind: 'status' | 'priority' | 'assignee' | 'estimate';
+      readonly kind: 'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle';
       readonly mode: 'single';
       readonly label: string;
       readonly value: string | null;
@@ -97,6 +111,7 @@ export function pickerSpec(
   kind: PickerKind,
   world: ComposerWorld,
   facts: IssueFacts,
+  planning?: PlanningChoices,
 ): PickerSpec | undefined {
   const team = world.teams.find((t) => t.id === facts.teamId);
   if (team === undefined) return undefined;
@@ -146,6 +161,30 @@ export function pickerSpec(
     }
     case 'dueDate':
       return { kind, mode: 'date', label: 'Set due date' };
+    case 'project':
+      return {
+        kind,
+        mode: 'single',
+        label: 'Add to project',
+        value: facts.projectId ?? NONE,
+        options: [
+          { id: NONE, label: 'No project', keywords: 'remove clear' },
+          ...(planning?.projects ?? []),
+        ],
+      };
+    case 'cycle':
+      return {
+        kind,
+        mode: 'single',
+        label: 'Add to cycle',
+        value: facts.cycleId ?? NONE,
+        options: [
+          { id: NONE, label: 'No cycle', keywords: 'remove clear' },
+          ...(planning?.cycles ?? [])
+            .filter((cycle) => cycle.teamId === facts.teamId)
+            .map((cycle) => cycle.option),
+        ],
+      };
   }
 }
 
@@ -154,7 +193,7 @@ export function pickerSpec(
  * is the current value (a change to nothing writes nothing) or not a number where one is needed.
  */
 export function singleInput(
-  kind: 'status' | 'priority' | 'assignee' | 'estimate',
+  kind: 'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle',
   facts: IssueFacts,
   id: string,
 ): IssueUpdateInput | undefined {
@@ -176,6 +215,14 @@ export function singleInput(
       const estimate = id === NONE ? null : Number(id);
       if (estimate !== null && !Number.isFinite(estimate)) return undefined;
       return estimate === facts.estimate ? undefined : { issue, estimate };
+    }
+    case 'project': {
+      const project = id === NONE ? null : id;
+      return project === (facts.projectId ?? null) ? undefined : { issue, project };
+    }
+    case 'cycle': {
+      const cycle = id === NONE ? null : id;
+      return cycle === (facts.cycleId ?? null) ? undefined : { issue, cycle };
     }
   }
 }

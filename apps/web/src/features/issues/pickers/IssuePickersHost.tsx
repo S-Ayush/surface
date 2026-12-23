@@ -19,6 +19,8 @@ const LABELS = {
   labels: 'Change labels',
   estimate: 'Set estimate',
   dueDate: 'Set due date',
+  project: 'Add to project',
+  cycle: 'Add to cycle',
 } as const satisfies Record<PickerRequest['kind'], string>;
 
 /** An invisible box over the anchor's rectangle: the popover positions against it. */

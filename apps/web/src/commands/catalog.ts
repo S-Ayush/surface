@@ -62,6 +62,8 @@ export const COMMANDS = {
   'issue:labels': { title: 'Labels…' },
   'issue:estimate': { title: 'Set estimate…' },
   'issue:due-date': { title: 'Set due date…' },
+  'issue:project': { title: 'Add to project…' },
+  'issue:cycle': { title: 'Add to cycle…' },
   'issue:remove-due-date': { title: 'Remove due date' },
   'issue:assign-to-me': { title: 'Assign to me' },
   'issue:rename': { title: 'Rename issue' },
