@@ -82,3 +82,12 @@ None.
 | SPEC-023 | Projects in local search, `p ` prefix, Recent target | No |
 | shortcuts, command-menu, design-system | Mark the reserved M3 entries as specified | No |
 | permissions §2 | Project views in the scope-check paragraph | No |
+
+## 13. Changes while building (2026-12-23)
+
+- §4: there is no separate "manual name order": projects carry no sort key, so it would equal name order. Grouping by team uses the project's lead team, so each project sits in one group; the `team` filter still matches every team the project takes part in.
+- §5: the progress column is computed on the client from the replica (`progressTotals`), not by one batched `project.progress` call, so it also shows offline. `project.progress` stays for the API and for other clients.
+- §4, §5: `Recent` gaining `project` is not built in M3 (it needs a column and a migration of its own). Projects reach Mod+K, `O` `P` and favorites.
+- §3, §7: this build has no search worker or Quick results (SPEC-023), so the Projects section and the `p ` prefix rank project names with the command menu's own fuzzy match over the replica. It already holds only the projects the user can see.
+- §6: `favorite.add` names a cycle as `{team, cycle}`, where the team scopes the cycle (number, id, `current`, `next` or `previous`).
+

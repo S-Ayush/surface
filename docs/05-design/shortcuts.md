@@ -1,6 +1,6 @@
 # Surface: Keyboard Shortcut Map & Registry
 
-> *2026-12-16:* the M3 shortcuts below are specified in [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) to [SPEC-034](../06-specs/SPEC-034-project-views-planning-navigation.md). Not built yet.
+> *2026-12-16:* the M3 shortcuts below are specified in [SPEC-030](../06-specs/SPEC-030-sub-issues-relations.md) to [SPEC-034](../06-specs/SPEC-034-project-views-planning-navigation.md). Built: `G` `C`, `G` `P` and `O` `P` (SPEC-034 §3). The issue-level M3 keys (`Shift+P`, `Shift+C`, `Mod+Shift+P`, `Mod+Shift+O`, `M` then `B` / `R` / `D`, `Mod+Shift+M`) are not built yet.
 
 Status: **Draft v0.1** · Date: 2026-11-06 · M1 keys changed 2026-11-12 (M1 gate, SPEC-012 §3.6) · M2 keys changed 2026-11-30 (M2 gate, SPEC-020 to SPEC-023) · Implements: FR-NAV-03, NFR-18 · Engine: [SPEC-005 §5](../06-specs/SPEC-005-app-shell-command-menu-shortcuts.md)
 

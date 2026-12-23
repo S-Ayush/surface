@@ -6,19 +6,19 @@ Prerequisites on main: PLAN-021 (custom views, favorites), PLAN-023 (search, com
 
 ## Slices
 
-### S1: Project view state in the domain · M
+### S1: Project view state in the domain · M · ✅ Done 2026-12-23
 Filter, group and order definitions and evaluator for projects. Property tests. Needs: PLAN-033 S1.
 
-### S2: Projects pages · L
+### S2: Projects pages · L · ✅ Done 2026-12-23
 `/projects` and `/team/:key/projects` on the replica, filter bar, display options, batched progress column. Needs: S1, PLAN-033 S7.
 
-### S3: Custom project views · L
+### S3: Custom project views · L · ✅ Done 2026-12-23
 `model: project` on views, scope check and scope cleanup, view routes, leak tests. Needs: S2.
 
-### S4: Favorites, recents and sidebar · M
+### S4: Favorites, recents and sidebar · M · ✅ Done 2026-12-23 (recents not built)
 Two favorite targets with migration, Recent target, sidebar entries. Needs: S2, PLAN-032 S7.
 
-### S5: Search, command menu, shortcuts · M
+### S5: Search, command menu, shortcuts · M · ✅ Done 2026-12-23 (no search worker in this build)
 Projects in the search worker, `p ` prefix, `G P`, `O P`, new actions, registry and overlay. Needs: S2.
 
 ### S6: M3 close-out · M
@@ -48,6 +48,14 @@ Two nullable columns on `favorites` and widened checks on view and favorite targ
 |---|---|
 | M2 view code assumes every view is an issue view | S3 starts by making `model` a discriminant in the view types, so the compiler lists the call sites |
 
-## As built (2026-12-16)
+## As built (2026-12-23)
 
-Not started as of 2026-12-16 (branch `m3-build`), apart from the sidebar links to Projects and a team's Cycles. Project views, project and cycle favorites, and the planning shortcuts remain.
+Built on branch `m3-build`. S6 (the close-out) is not done: its by-hand parts are still to do.
+
+- **S1:** `packages/domain/src/project-view.ts`: filter fields, groupings, ordering, display properties, the strict `ProjectViewStateSchema` (2 KB), the lenient `readProjectViewState`, and the `projectView` pipeline. Unit and property tests (`project-view.test.ts`, `project-view.prop.test.ts`).
+- **S2:** `/projects` and `/team/:key/projects` from the replica (`ProjectsList.tsx`, `project-rows.ts`), with status, lead, team and priority filters and a Display menu. **Deviation:** the progress column is computed from the replica (`progressTotals`), not from a batched `project.progress` call, so it also works offline. The controls are plain toggles and selects.
+- **S3:** `model: 'project'` on `view.create` and `view.update` (the `display` field takes either state; the handler checks it against the view's model, and a view's model never changes). The scope check is the issue view's own two steps over a project filter's teams and users (`project-view-scope.ts`, reusing `scopeProblemsOf`), and a key limited to some teams has a project view's settings hidden by the same rule. Web: "Save view" on both projects pages (Only me, Everyone, or the team), `/projects/view/:id` with Update view and Delete view, `/view/:id` sends a project view there, and the Views page and favorites link to it. A saved filter that the controls can't say (made through the API) stays as saved and the controls narrow it; "Update view" then saves the display only. **Not built:** renaming a project view in the UI (use `view.update`), `view.list` filtered by model, per-user display preferences on a shared project view.
+- **S4:** `favorite.add` and `.remove` take `{project}` or `{team, cycle}` (the team scopes the cycle: number, id, `current`, `next` or `previous`). Migration `0025_m3_favorite_planning.sql` adds `project_id` and `cycle_id` to `favorites` with the key check and unique indexes. A purged project and a cycle that goes when cycles turn off delete their favorites with logged deletes. The sidebar lists them, and the project and cycle pages have a star. **Not built:** a `project` target for Recent (it needs its own column and migration).
+- **S5:** `G` `P`, `G` `C` and `O` `P` (in the registry, the `?` overlay and `Mod+K`); "Open project…"; a Projects section in the command menu for typed queries; the `p ` prefix; "Add to project…" and "Add to cycle…" as sub-pages that send one `issue.update`. **Deviation:** this build has no search worker or Quick results, so projects are matched by the menu's own fuzzy ranking over the replica (a private team's projects are there only for its members). "New project" is the existing "Create project…" command.
+- **Also:** `BUILD_MILESTONE` is `M3`, which also turns on the M2 keys that were waiting for it. `G` `C`, `G` `P` and `O` `P` left the later-reserved list. The Cycles link shows only for a team with cycles on, and the sidebar no longer crashes outside the sync provider.
+- **Tests:** `project-view-leak.int.test.ts` and `favorite-planning-leak.int.test.ts` (private teams), plus unit tests named in each slice's commit. **Not run:** `pnpm check`, e2e, and the by-hand cycle demo (AC-9).
