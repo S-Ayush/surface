@@ -27,6 +27,7 @@ import type { Executor } from './executor/execute.js';
 import { trustReverseProxy } from './http/client-address.js';
 import { registerErrorHandler } from './http/errors.js';
 import { registerHealthRoutes } from './http/health.js';
+import { mcpMetrics } from './mcp/metrics.js';
 import { keyAuthMetrics, registerFileMetrics, registerMetrics } from './http/metrics.js';
 import { registerOpsRoutes, type ActorResolver } from './http/ops.js';
 import { registerSecurityHeaders } from './http/security-headers.js';
@@ -229,6 +230,7 @@ export async function buildApp({
       caller: (request) => credentials.caller(request),
       workspaceEnabled: mcp.workspaceEnabled,
       ...(executor ? { executor } : {}),
+      ...(metrics ? { metrics: mcpMetrics(metrics) } : {}),
       ...(mcp.released === undefined ? {} : { released: mcp.released }),
     });
   }

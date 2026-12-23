@@ -111,12 +111,12 @@ describe('2026-07-28 (AC-1)', () => {
     expect(at(info, 'version')).not.toBe('');
   });
 
-  it('answers tools/list with the cache hints and the tools added so far', async () => {
+  it('answers tools/list with the cache hints and both tools', async () => {
     const answer = await modern('tools/list');
     expect(answer.status).toBe(200);
     expectPlainJson(answer);
     expect(at(answer.json, 'result')).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' });
-    expect(toolNames(answer.json)).toEqual(['search_operations']);
+    expect(toolNames(answer.json)).toEqual(['search_operations', 'execute_operation']);
   });
 
   it('serves the read-only address with its own instructions', async () => {
@@ -202,7 +202,7 @@ describe('the older revisions (AC-1)', () => {
       expect(ping.json).toEqual({ jsonrpc: '2.0', id: 2, result: {} });
       const list = await legacy('tools/list', undefined, 3, version);
       expect(list.status).toBe(200);
-      expect(toolNames(list.json)).toEqual(['search_operations']);
+      expect(toolNames(list.json)).toEqual(['search_operations', 'execute_operation']);
     }
   });
 
@@ -304,7 +304,7 @@ describe('what never reaches the SDK (AC-25)', () => {
     });
     expect(older.status).toBe(200);
     expectPlainJson(older);
-    expect(toolNames(older.json)).toEqual(['search_operations']);
+    expect(toolNames(older.json)).toEqual(['search_operations', 'execute_operation']);
   });
 
   it('ignores session ids and Last-Event-ID, and stores nothing between requests', async () => {

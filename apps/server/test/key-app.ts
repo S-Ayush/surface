@@ -3,6 +3,7 @@
 // in-memory log. Every route that `buildApp` can register is registered, so a test can compare the
 // route table with the app's routes.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Actor } from '@surface/domain';
 import { registry } from '@surface/operations';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
@@ -13,7 +14,12 @@ import type { Config } from '../src/config.js';
 import { CredentialAuth, type ApiKeyRecord, type ApiKeyStore } from '../src/auth/key-auth.js';
 import { SESSION_COOKIE, SESSION_TTL_MS } from '../src/auth/session.js';
 import { SessionAuth } from '../src/auth/sessions.js';
-import { createExecutor, type Executor } from '../src/executor/execute.js';
+import {
+  createExecutor,
+  type ExecuteOptions,
+  type ExecuteResult,
+  type Executor,
+} from '../src/executor/execute.js';
 import type { Pool } from '../src/db/pool.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import { Lifecycle } from '../src/lifecycle.js';
@@ -110,6 +116,26 @@ export interface KeyApp {
     role?: string;
     memberOf: readonly string[];
   }[];
+  /** What each `execute` call was given beyond who called (same order as `calls`). */
+  readonly executions: {
+    name: string;
+    input: unknown;
+    options?: ExecuteOptions;
+    readOnly?: true;
+  }[];
+  /** What the next `execute` answers (default: `{ ok: true, result: { calledBy } }`). */
+  readonly exec: {
+    answer:
+      | ((
+          name: string,
+          input: unknown,
+          actor: Actor,
+          options: ExecuteOptions | undefined,
+        ) => ExecuteResult | Promise<ExecuteResult>)
+      | undefined;
+    /** Throws this from `execute` when set. */
+    throws: Error | undefined;
+  };
   /** A live session, as the headers a browser sends: cookie, and the CSRF token it must echo. */
   signIn(userId?: string): { userId: string; cookie: string; csrf: string; sessionId: string };
   close(): Promise<void>;
@@ -155,6 +181,7 @@ export async function keyApp({
   const credentials = new CredentialAuth(session, keys, { now, log: logger });
   const workspace = { mcpEnabled: true, reads: 0 };
   const calls: KeyApp['calls'] = [];
+  const executions: KeyApp['executions'] = [];
   const queryLimit: KeyApp['queryLimit'] = { taken: 0, denyForSeconds: undefined };
   const catalog = realCatalog
     ? createExecutor({
@@ -166,6 +193,7 @@ export async function keyApp({
         syncedModels: [],
       })
     : undefined;
+  const exec: KeyApp['exec'] = { answer: undefined, throws: undefined };
   const executor: Executor = {
     operations: (actor) => catalog?.operations(actor) ?? [],
     takeQuery: () => {
@@ -174,16 +202,29 @@ export async function keyApp({
         ? { allowed: true }
         : { allowed: false, retryAfterSeconds: queryLimit.denyForSeconds };
     },
-    execute: (name, _input, actor) => {
+    execute: (name, input, actor, options) => {
+      if (exec.throws !== undefined) return Promise.reject(exec.throws);
+      executions.push({
+        name,
+        input,
+        ...(options === undefined ? {} : { options }),
+        ...(actor.apiKey?.readOnly === true ? { readOnly: true as const } : {}),
+      });
       calls.push({
         name,
+
         kind: actor.kind,
         ...(actor.role === undefined ? {} : { role: actor.role }),
         memberOf: actor.memberOf,
         ...(actor.userId === undefined ? {} : { userId: actor.userId }),
         ...(actor.apiKey === undefined ? {} : { apiKeyId: actor.apiKey.id }),
       });
-      return Promise.resolve({ ok: true, result: { calledBy: actor.kind } });
+      return Promise.resolve(
+        exec.answer?.(name, input, actor, options) ?? {
+          ok: true,
+          result: { calledBy: actor.kind },
+        },
+      );
     },
     executeSynced: () => Promise.reject(new Error('the stub runs no synced mutation')),
   };
@@ -236,7 +277,9 @@ export async function keyApp({
     workspace,
     counts,
     calls,
+    executions,
     queryLimit,
+    exec,
     signIn(userId = randomUUID()) {
       const token = randomBytes(32).toString('base64url');
       const tokenHash = createHash('sha256').update(token).digest('hex');

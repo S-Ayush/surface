@@ -1,0 +1,129 @@
+[
+  {
+    "name": "search_operations",
+    "title": "Search operations",
+    "description": "Finds Surface operations by plain-language words and returns each one’s name, description, compact input schema and an example. Call it before execute_operation, then run the operation by its exact name. An empty query lists the domains you can use, or the operations in one domain. Only operations your key may run are listed.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Words to search for, like \"assign an issue\". Empty lists domains or a domain."
+        },
+        "domain": {
+          "description": "Only this domain, like issue. With an empty query, lists its operations.",
+          "type": "string",
+          "enum": [
+            "workspace",
+            "user",
+            "invite",
+            "team",
+            "status",
+            "label",
+            "issue",
+            "relation",
+            "comment",
+            "attachment",
+            "triage",
+            "cycle",
+            "project",
+            "milestone",
+            "update",
+            "initiative",
+            "document",
+            "template",
+            "view",
+            "personal",
+            "draft",
+            "platform",
+            "io"
+          ]
+        },
+        "kind": {
+          "description": "Only queries or only mutations.",
+          "type": "string",
+          "enum": [
+            "query",
+            "mutation"
+          ]
+        },
+        "limit": {
+          "default": 5,
+          "description": "How many operations to return, 1 to 10. Default 5.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "execute_operation",
+    "title": "Execute operation",
+    "description": "Runs one Surface operation by its exact name, with input as an object. Find the name and input with search_operations first. For a change, send a new UUID as clientMutationId for each change, and reuse it only to retry exactly the same call. Send fields to get only part of the output, and maxKb to allow a larger answer. A saved change is never reported as an error.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The exact operation name from search_operations, like issue.update."
+        },
+        "input": {
+          "default": {},
+          "description": "The operation’s input, an object. Use references like ENG-42 or me.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "fields": {
+          "description": "Only these output paths, like [\"title\", \"status.name\"]. Up to 50.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "maxKb": {
+          "default": 24,
+          "description": "The largest answer to return, 4 to 512 KB. Default 24.",
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 512
+        },
+        "clientMutationId": {
+          "description": "For a change: a new UUID for each change. Reuse it only to retry exactly the same call.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  }
+]

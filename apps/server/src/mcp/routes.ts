@@ -17,9 +17,10 @@ import type { Caller } from '../auth/key-auth.js';
 import { isInvalidKey, sendInvalidKey, type InvalidKey } from '../auth/credential.js';
 import { errorBody, ROUTE_ERROR_STATUS, sendRouteError } from '../http/errors.js';
 import type { Executor } from '../executor/execute.js';
+import type { McpMetrics, McpOutcome } from './metrics.js';
 import type { Lifecycle } from '../lifecycle.js';
 import { answerMcp, type McpAnswer, type McpCall } from './adapter.js';
-import { INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, rpcError } from './jsonrpc.js';
+import { INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, classify, rpcError } from './jsonrpc.js';
 
 /**
  * False until PLAN-061 S6 turns MCP on (SPEC-061: no release before the tools, the guide and the
@@ -48,7 +49,9 @@ export interface McpRoutesDeps {
    * What the tools use: the catalog of what the key may run, and the query limit. Without it no
    * tool is listed (tests of the protocol alone).
    */
-  readonly executor?: Pick<Executor, 'operations' | 'takeQuery'>;
+  readonly executor?: Pick<Executor, 'operations' | 'takeQuery' | 'execute'>;
+  /** `surface_mcp_*` counters, when `/metrics` is on. */
+  readonly metrics?: McpMetrics;
   /** Test-only: stands in for the adapter, to see what the route does when it throws. */
   readonly answer?: (call: McpCall) => Promise<McpAnswer>;
 }
@@ -223,6 +226,7 @@ async function handle(
               readOnly,
               correlationId: request.id,
               log: request.log,
+              ...(deps.metrics === undefined ? {} : { metrics: deps.metrics }),
             },
     });
   } catch {
@@ -236,7 +240,34 @@ async function handle(
       ),
     };
   }
+  deps.metrics?.request(methodOf(request.body), outcomeOf(answer));
   reply.code(answer.status);
   if (answer.body === undefined) return reply.send();
   return reply.type('application/json').send(answer.body);
+}
+
+/** The method of a request body, for the metrics: never anything but a string the SDK may know. */
+function methodOf(body: unknown): string | undefined {
+  const message = classify(body);
+  return message.kind === 'request' || message.kind === 'notification' ? message.method : undefined;
+}
+
+/** From what the route is about to send: no tool name, text or id is read, only its shape. */
+function outcomeOf(answer: McpAnswer): McpOutcome {
+  if (answer.status === 202) return 'accepted';
+  if (answer.status >= 500) return 'error';
+  if (answer.body === undefined) return answer.status < 400 ? 'ok' : 'rejected';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(answer.body);
+  } catch {
+    return 'error';
+  }
+  if (typeof parsed !== 'object' || parsed === null) return 'error';
+  if (Reflect.has(parsed, 'error'))
+    return answer.status >= 400 && answer.status < 500 ? 'rejected' : 'error';
+  const result: unknown = Reflect.get(parsed, 'result');
+  return typeof result === 'object' && result !== null && Reflect.get(result, 'isError') === true
+    ? 'tool_error'
+    : 'ok';
 }

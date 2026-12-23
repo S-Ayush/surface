@@ -12,7 +12,9 @@ import type { PostHandlerCheck } from '../src/executor/execute.js';
 import { createExecutor } from '../src/executor/execute.js';
 import { ACCESS_CHANGED_HINT } from '../src/executor/idempotency-rules.js';
 import { HANDLERS } from '../src/handlers/index.js';
+import { runExecute } from '../src/mcp/execute.js';
 import { searchOperations } from '../src/mcp/search.js';
+import type { ToolContext } from '../src/mcp/tool-kit.js';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { createTestDatabase, type TestDatabase } from './db.js';
@@ -279,5 +281,140 @@ describe('search_operations and workspace data (SPEC-061 §5.2 item 2, AC-15)', 
 
   it('answers the same for an Admin outside the private team as for any Admin', () => {
     expect(answers(iris(false, 'admin'))).toEqual(answers(iris(true, 'admin')));
+  });
+});
+
+describe('execute_operation and private teams, on both addresses (SPEC-061 §5.2 items 1 and 4, AC-15)', () => {
+  let identifier = '';
+  let missing = '';
+  let bigIdentifier = '';
+  beforeAll(async () => {
+    const made = await executor().execute(
+      'issue.create',
+      { team: 'SEC', title: 'Leak probe issue' },
+      iris(true),
+    );
+    if (!made.ok) throw new Error('could not create the probe issue');
+    identifier = String(Reflect.get(made.result as object, 'identifier'));
+    missing = `SEC-${Number(identifier.split('-')[1]) + 500}`;
+    const big = await executor().execute(
+      'issue.create',
+      {
+        team: 'SEC',
+        title: 'Leak probe with a long description',
+        description: 'word '.repeat(6000),
+      },
+      iris(true),
+    );
+    if (!big.ok) throw new Error('could not create the long probe issue');
+    bigIdentifier = String(Reflect.get(big.result as object, 'identifier'));
+  });
+
+  const key = (who: Actor, over: { teamIds?: string[]; readOnly?: boolean }): Actor => ({
+    ...who,
+    kind: 'mcp',
+    apiKey: {
+      id: randomUUID(),
+      permissions: null,
+      teamIds: over.teamIds ?? null,
+      allowDestructive: false,
+      ...(over.readOnly ? { readOnly: true } : {}),
+    },
+  });
+
+  const run = async (actor: Actor, readOnly: boolean, args: unknown) => {
+    const ctx: ToolContext = {
+      actor,
+      executor: executor(),
+      readOnly,
+      correlationId: 'corr',
+      log: { error: () => undefined },
+    };
+    const result = await runExecute(ctx, args);
+    const text = result.content[0]?.text ?? '';
+    return {
+      text,
+      body: JSON.parse(text) as { ok: boolean; error?: { code: string; message: string } },
+    };
+  };
+
+  /** The answer with the one thing that must differ, the identifier asked for, taken out. */
+  const withoutId = (text: string, id: string) =>
+    text.replaceAll(id, 'ID').replace(/"correlationId":"[^"]*"/, '');
+
+  it.each([[false], [true]])(
+    'words an issue in a private team as an unknown one (readOnly %s)',
+    async (readOnly) => {
+      const outsider = key(iris(false), { readOnly });
+      const hidden = await run(outsider, readOnly, {
+        operation: 'issue.get',
+        input: { issue: identifier },
+      });
+      const unknown = await run(outsider, readOnly, {
+        operation: 'issue.get',
+        input: { issue: missing },
+      });
+      expect(hidden.body.error?.code).toBe('NOT_FOUND');
+      expect(withoutId(hidden.text, identifier)).toBe(withoutId(unknown.text, missing));
+      expect(hidden.text).not.toContain('Leak probe');
+    },
+  );
+
+  it.each([[false], [true]])(
+    'also hides it from a key limited to another team (readOnly %s)',
+    async (readOnly) => {
+      // The person is in SEC, but the key reaches ENG only.
+      const limited = key(iris(true), { teamIds: [seed.teams.eng], readOnly });
+      const hidden = await run(limited, readOnly, {
+        operation: 'issue.get',
+        input: { issue: identifier },
+      });
+      expect(hidden.body.error?.code).toBe('NOT_FOUND');
+      expect(hidden.text).not.toContain('Leak probe');
+      const seen = await run(key(iris(true), { readOnly }), readOnly, {
+        operation: 'issue.get',
+        input: { issue: identifier },
+      });
+      expect(seen.body.ok).toBe(true);
+    },
+  );
+
+  it.each([[false], [true]])(
+    'measures only what the caller may read: no size for a hidden result (readOnly %s)',
+    async (readOnly) => {
+      const outsider = key(iris(false), { readOnly });
+      const small = await run(outsider, readOnly, {
+        operation: 'issue.get',
+        input: { issue: identifier },
+        maxKb: 4,
+      });
+      expect(small.body.error?.code).toBe('NOT_FOUND');
+      expect(small.text).not.toMatch(/RESULT_TOO_LARGE|sizeKb|KB/);
+      // And a result the member may read is measured against the limit, never shown cut.
+      const member = key(iris(true), { readOnly });
+      const tight = await run(member, readOnly, {
+        operation: 'issue.get',
+        input: { issue: bigIdentifier },
+        maxKb: 4,
+      });
+      expect(tight.body.error?.code).toBe('RESULT_TOO_LARGE');
+      expect(tight.text).not.toContain('word word');
+      // The same issue, hidden from an outsider, is an unknown one: its size is not told.
+      const hiddenBig = await run(outsider, readOnly, {
+        operation: 'issue.get',
+        input: { issue: bigIdentifier },
+        maxKb: 4,
+      });
+      expect(hiddenBig.body.error?.code).toBe('NOT_FOUND');
+      expect(hiddenBig.text).not.toMatch(/KB|sizeKb/);
+    },
+  );
+
+  it('suggests no operation the key cannot see when a name is mistyped, on the read-only address', async () => {
+    const answer = await run(key(iris(true), { readOnly: true }), true, {
+      operation: 'issue.creat',
+    });
+    expect(answer.body.error?.code).toBe('UNKNOWN_OPERATION');
+    expect(answer.text).not.toContain('issue.create');
   });
 });

@@ -11,57 +11,12 @@
  * - **No tool sends a message before its result**, so answers are always plain JSON (§4.1).
  * - This code does no permission checks of its own: the caller passes what the key may see.
  */
-import type { McpServer, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
-import type { Actor } from '@surface/domain';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { OPERATION_DOMAINS } from '@surface/operations';
-import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { Executor } from '../executor/execute.js';
+import { registerExecute } from './execute.js';
+import { advertise, answer, failure, type ToolContext } from './tool-kit.js';
 import { DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_LENGTH, searchOperations } from './search.js';
-
-/** What a tool needs from the request, built by the route after the key has been accepted. */
-export interface ToolContext {
-  readonly actor: Actor;
-  readonly executor: Pick<Executor, 'operations' | 'takeQuery'>;
-  /** True on `/mcp/readonly`. */
-  readonly readOnly: boolean;
-  readonly correlationId: string;
-  readonly log: Pick<Logger, 'error'>;
-}
-
-type ToolResult = { content: { type: 'text'; text: string }[]; isError?: true };
-
-function answer(body: unknown, isError = false): ToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify(body) }],
-    ...(isError ? { isError: true as const } : {}),
-  };
-}
-
-function failure(
-  correlationId: string,
-  code: string,
-  message: string,
-  extra: Record<string, unknown> = {},
-): ToolResult {
-  return answer({ ok: false, error: { code, message, ...extra, correlationId } }, true);
-}
-
-/**
- * The SDK's schema slot, filled with the tool's real JSON Schema and a check that accepts every
- * value, so the handler's own Zod check is the only one that answers.
- */
-function advertise(schema: z.ZodType): StandardSchemaWithJSON {
-  const json = () => z.toJSONSchema(schema, { target: 'draft-2020-12', io: 'input' });
-  return {
-    '~standard': {
-      version: 1,
-      vendor: 'surface',
-      validate: (value: unknown) => ({ value }),
-      jsonSchema: { input: json, output: json },
-    },
-  };
-}
 
 // ---------------------------------------------------------------------------------------------
 // search_operations
@@ -139,14 +94,15 @@ function registerSearch(server: McpServer, ctx: ToolContext): void {
             { issues },
           );
         }
-        return answer(
-          searchOperations(ctx.executor.operations(ctx.actor), {
-            query: parsed.data.query,
-            domain: parsed.data.domain,
-            kind: parsed.data.kind,
-            limit: parsed.data.limit,
-          }),
-        );
+        const found = searchOperations(ctx.executor.operations(ctx.actor), {
+          query: parsed.data.query,
+          domain: parsed.data.domain,
+          kind: parsed.data.kind,
+          limit: parsed.data.limit,
+        });
+        // Entries cut to fit are counted: they show whether the default size is too low (§10).
+        if ('omitted' in found && found.omitted !== undefined) ctx.metrics?.tooLarge('search');
+        return answer(found);
       } catch {
         // Whatever was thrown may hold text the client sent: log a fixed line only.
         ctx.log.error('search_operations failed');
@@ -162,4 +118,5 @@ function registerSearch(server: McpServer, ctx: ToolContext): void {
 
 export function registerTools(server: McpServer, ctx: ToolContext): void {
   registerSearch(server, ctx);
+  registerExecute(server, ctx);
 }

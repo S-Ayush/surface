@@ -29,7 +29,7 @@ import {
   type JsonRpcId,
 } from './jsonrpc.js';
 import { createSurfaceServer } from './server.js';
-import type { ToolContext } from './tools.js';
+import type { ToolContext } from './tool-kit.js';
 
 /** What 2026-07-28 serves (SPEC-061 §4.1). Anything else is `404` with `-32601`. */
 export const MODERN_METHODS: ReadonlySet<string> = new Set([

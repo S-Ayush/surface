@@ -153,6 +153,8 @@ The `instructions` say, in under 150 words: search before executing; use readabl
 
 ### 4.5 `execute_operation`
 
+> **Built 2026-12-23 (PLAN-061 S4):** the tool, on both addresses. `RESULT_TOO_LARGE` is a code of the MCP layer only: it isn't in SPEC-003's list, the executor never returns it and the API never shows it. It carries `sizeKb` and `limitKb` as well as the message.
+
 **Input:**
 
 | Field | Rules |
@@ -181,6 +183,8 @@ The `instructions` say, in under 150 words: search before executing; use readabl
 A hidden or session-only operation gets SPEC-003's answer, `UNKNOWN_OPERATION` or `FORBIDDEN`, as through the API. **Suggestions name only operations that the key can search.** Today they ignore the key's scope, so a key with only the Read permission that mistypes `issue.delete` is told its name. The executor must filter them exactly as `operations(actor)` does, for the API as well (§12).
 
 ### 4.6 Response size
+
+> **Built 2026-12-23 (PLAN-061 S4)** in `mcp/size.ts`, except `skipped`, which comes with PLAN-061 S5.
 
 The limit applies to the UTF-8 size of the whole JSON text. It is 24 KB by default (1 KB is 1,024 bytes), and `maxKb` can raise it to 512 KB. The response on the wire is larger, because JSON-RPC escapes the text again. Clients may have their own limits, which haven't been checked.
 

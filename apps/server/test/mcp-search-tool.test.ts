@@ -81,7 +81,8 @@ describe('tools/list', () => {
     const json = await call('tools/list', {});
     const tools = at(json, 'result', 'tools');
     if (!Array.isArray(tools)) throw new Error('no tools');
-    expect(tools).toHaveLength(1);
+    // `execute_operation` is the second tool; its own tests are in `mcp-execute.test.ts`.
+    expect(tools.map((t) => at(t, 'name'))).toEqual(['search_operations', 'execute_operation']);
     const tool: unknown = tools[0];
     expect(at(tool, 'name')).toBe('search_operations');
     expect(at(tool, 'annotations')).toMatchObject({ readOnlyHint: true, openWorldHint: false });

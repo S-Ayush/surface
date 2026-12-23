@@ -4,7 +4,8 @@
  * changes, so `listChanged` is false (§4.3). PLAN-061 S3 and S4 register the two tools here.
  */
 import { McpServer } from '@modelcontextprotocol/server';
-import { registerTools, type ToolContext } from './tools.js';
+import type { ToolContext } from './tool-kit.js';
+import { registerTools } from './tools.js';
 
 /** `server/discover` and `tools/list` may be kept for five minutes by the client (§4.3). */
 export const CACHE_TTL_MS = 300_000;
