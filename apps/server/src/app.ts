@@ -33,6 +33,7 @@ import { registerSecurityHeaders } from './http/security-headers.js';
 import { readIndexHtml, registerWebApp } from './http/static.js';
 import { registerSetupRoutes, type SetupGate } from './setup/routes.js';
 import type { SetupStore } from './setup/store.js';
+import { registerMcpRoutes, type McpRoutesDeps } from './mcp/routes.js';
 import { hubMetrics } from './sync/hub.js';
 import { registerSyncRoutes, type SyncRoutesDeps } from './sync/routes.js';
 import type { Lifecycle } from './lifecycle.js';
@@ -59,6 +60,19 @@ export interface AppDeps {
   auth?: AuthDeps;
   /** Stored bytes and the `blob_release` backlog, for `/metrics` (SPEC-014 §10). */
   fileStats?: () => Promise<FileStorageStats>;
+  /**
+   * `/mcp` and `/mcp/readonly` (PLAN-061 S2). Needs `auth` too: only an API key signs in there.
+   * Left out by tests that don't need them.
+   */
+  mcp?: McpDeps;
+}
+
+/** What the MCP routes need from outside `src/mcp/`, which may not touch the database itself. */
+export interface McpDeps {
+  /** `Workspace.mcpEnabled`, read on every request. */
+  workspaceEnabled: () => Promise<boolean>;
+  /** Test-only: turns the release constant off (see `MCP_RELEASED`). */
+  released?: McpRoutesDeps['released'];
 }
 
 export interface AuthDeps {
@@ -98,6 +112,7 @@ export async function buildApp({
   setup,
   auth,
   fileStats,
+  mcp,
 }: AppDeps): Promise<FastifyInstance> {
   // Widened to Fastify's base logger type so the instance keeps its default generics.
   const loggerInstance: FastifyBaseLogger = logger;
@@ -203,6 +218,17 @@ export async function buildApp({
       ...(executor ? { executor } : {}),
       lifecycle,
       allowedOrigin: new URL(config.publicUrl).origin,
+    });
+  }
+  if (mcp && credentials) {
+    registerMcpRoutes(app, {
+      lifecycle,
+      enabled: config.mcpEnabled,
+      allowedOrigin: new URL(config.publicUrl).origin,
+      version: info.version,
+      caller: (request) => credentials.caller(request),
+      workspaceEnabled: mcp.workspaceEnabled,
+      ...(mcp.released === undefined ? {} : { released: mcp.released }),
     });
   }
   await registerWebApp(app, webDir, indexHtml !== undefined);

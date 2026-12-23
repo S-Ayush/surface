@@ -175,6 +175,15 @@ export async function startServer(
     },
     setup: { store: setupStore, gate: setupGate },
     fileStats: () => fileStorageStats(pool),
+    mcp: {
+      // One indexed read of the singleton row on every request, so a switch applies at once.
+      workspaceEnabled: async () => {
+        const { rows } = await pool.query<{ mcp_enabled: boolean }>(
+          'SELECT mcp_enabled FROM workspace LIMIT 1',
+        );
+        return rows[0]?.mcp_enabled === true;
+      },
+    },
     auth: {
       auth: sessions,
       credentials,
@@ -203,6 +212,7 @@ export async function startServer(
           blobs,
           closeSessions,
           publicUrl: config.publicUrl,
+          mcpAvailable: config.mcpEnabled,
           attempts,
           syncedModels: sync.models.map((model) => model.name),
           ...(hub

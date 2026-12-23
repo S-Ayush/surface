@@ -40,16 +40,23 @@ export function sendNotFound(request: FastifyRequest, reply: FastifyReply): Fast
     );
 }
 
+/** The app's answer to an error a route threw; a route with its own handler can fall back to it. */
+export function sendRouteError(
+  error: FastifyError,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): FastifyReply {
+  const status = error.statusCode ?? 500;
+  if (status >= 500) {
+    // Never leak internals: log the details, return a generic message.
+    request.log.error({ err: error }, 'request failed');
+    return reply
+      .code(500)
+      .send(errorBody(request, 'INTERNAL', 'Something went wrong. The error has been logged.'));
+  }
+  return reply.code(status).send(errorBody(request, 'INVALID_REQUEST', error.message));
+}
+
 export function registerErrorHandler(app: FastifyInstance): void {
-  app.setErrorHandler((error: FastifyError, request, reply) => {
-    const status = error.statusCode ?? 500;
-    if (status >= 500) {
-      // Never leak internals: log the details, return a generic message.
-      request.log.error({ err: error }, 'request failed');
-      return reply
-        .code(500)
-        .send(errorBody(request, 'INTERNAL', 'Something went wrong. The error has been logged.'));
-    }
-    return reply.code(status).send(errorBody(request, 'INVALID_REQUEST', error.message));
-  });
+  app.setErrorHandler(sendRouteError);
 }

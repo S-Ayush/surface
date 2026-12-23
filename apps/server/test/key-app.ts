@@ -93,6 +93,8 @@ export interface KeyApp {
   readonly session: SessionAuth;
   readonly logs: ReturnType<typeof captureLogs>;
   readonly clock: { now: Date };
+  /** `Workspace.mcpEnabled`, read by the MCP routes on every request. */
+  readonly workspace: { mcpEnabled: boolean; reads: number };
   /** How many times a session was looked up by its cookie. */
   readonly counts: { sessionLookups: number };
   /** The calls the executor stub received: who, for which operation. */
@@ -119,7 +121,15 @@ const noSetup: SetupStore = {
 export async function keyApp({
   ready = true,
   config: overrides = {},
-}: { ready?: boolean; config?: Partial<Config> } = {}): Promise<KeyApp> {
+  released = true,
+  releaseDecidedByCode = false,
+}: {
+  ready?: boolean;
+  config?: Partial<Config>;
+  released?: boolean;
+  /** Leave `released` out of the MCP deps, so the code constant decides (it is false until S6). */
+  releaseDecidedByCode?: boolean;
+} = {}): Promise<KeyApp> {
   const config = testConfig({ logLevel: 'info', webDir: fakeWebDir(), ...overrides });
   const logs = captureLogs();
   const logger = createLogger(config, logs.stream);
@@ -136,6 +146,7 @@ export async function keyApp({
   };
   const session = new SessionAuth(store, { now });
   const credentials = new CredentialAuth(session, keys, { now, log: logger });
+  const workspace = { mcpEnabled: true, reads: 0 };
   const calls: KeyApp['calls'] = [];
   const executor: Executor = {
     operations: () => [],
@@ -172,6 +183,13 @@ export async function keyApp({
       withTransaction: () => Promise.reject(new Error('no database in this test')),
       email: { enabled: false, enqueue: () => Promise.resolve(true) },
     },
+    mcp: {
+      workspaceEnabled: () => {
+        workspace.reads += 1;
+        return Promise.resolve(workspace.mcpEnabled);
+      },
+      ...(releaseDecidedByCode ? {} : { released }),
+    },
     ops: { registry, resolveActor: credentials.resolveActor, createExecutor: () => executor },
     sync: {
       pool,
@@ -191,6 +209,7 @@ export async function keyApp({
     session,
     logs,
     clock,
+    workspace,
     counts,
     calls,
     signIn(userId = randomUUID()) {

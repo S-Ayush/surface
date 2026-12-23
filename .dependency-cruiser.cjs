@@ -141,6 +141,20 @@ module.exports = {
       to: { path: '^tests/' },
     },
     {
+      name: 'mcp-no-data-layer',
+      comment:
+        'The MCP code talks to the executor and nothing under it: no database, repo layer, sync layer, handlers, files or jobs (SPEC-061 §4.1, AC-6). What it needs from the database comes in as a function.',
+      severity: 'error',
+      from: { path: '^apps/server/src/mcp/' },
+      to: {
+        path: [
+          '^apps/server/src/(db|sync|handlers|files|jobs|mail|setup)/',
+          '^apps/server/src/executor/(transaction|context)\\.ts$',
+          '(^|/)node_modules/(pg|drizzle-orm)(/|$)',
+        ],
+      },
+    },
+    {
       name: 'server-testing-only-in-tests',
       comment:
         "The real server for the sync simulation (`@surface/server/testing`) is for tests/ and the server's own tests only (PLAN-002 S9).",

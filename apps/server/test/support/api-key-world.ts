@@ -44,6 +44,8 @@ export interface World {
   /** The owner's row as read **after** the lock. */
   user: { role: 'admin' | 'member'; active: boolean } | undefined;
   memberKeysEnabled: boolean;
+  /** `Workspace.mcpEnabled` (SPEC-061 §4.2). */
+  mcpEnabled: boolean;
   /** How many active keys the owner has, for the count. */
   activeKeys: number;
   passwordHash: string | undefined;
@@ -65,6 +67,7 @@ export function newWorld(overrides: Partial<World> = {}): World {
     sessionLive: true,
     user: { role: 'admin', active: true },
     memberKeysEnabled: true,
+    mcpEnabled: true,
     activeKeys: 0,
     passwordHash: undefined,
     visibleTeams: [],
@@ -161,6 +164,13 @@ export function fakePg(world: World): Fake {
         listOf(/^select (.*?) from/i),
       );
     }
+    if (/^select .* from "workspace"/i.test(text)) {
+      tag(/ for no key update$/.test(lower) ? 'lock workspace' : 'read workspace');
+      return rows(
+        [{ id: WORKSPACE_ID, mcp_enabled: world.mcpEnabled }],
+        listOf(/^select (.*?) from/i),
+      );
+    }
     if (/^update "api_settings"/i.test(text)) {
       tag('update settings');
       world.memberKeysEnabled = params[0] as boolean;
@@ -252,6 +262,9 @@ export function fakePg(world: World): Fake {
     insertedValues: () => inserted,
   };
 }
+
+/** The one workspace's id. */
+export const WORKSPACE_ID = '0192f0c1-7e5a-7b3c-9d4e-1f2a3b4c5d70';
 
 /** A made-up id for tests that need several. */
 export const uuid = (): string => randomUUID();

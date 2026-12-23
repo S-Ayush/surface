@@ -130,6 +130,11 @@ export interface HandlerContext {
    */
   readonly publicUrl: string | undefined;
   /**
+   * `MCP_ENABLED` (SPEC-061 §4.2): whether this server offers MCP at all, for `apiSettings.get`.
+   * False for an executor built without it (some tests).
+   */
+  readonly mcpAvailable: boolean;
+  /**
    * The sign-in lockout's store (AC-6, `auth/attempts.ts`), for a handler that checks a password
    * (`user.changePassword`, PLAN-001 S6 review). It works on its own pool connection, outside this
    * transaction, so a wrong guess stays counted after the refusal rolls the operation back.

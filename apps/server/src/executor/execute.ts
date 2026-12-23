@@ -177,6 +177,8 @@ export interface ExecutorDeps {
    * (`ctx.publicUrl`). Without it, a handler that needs one fails.
    */
   readonly publicUrl?: string;
+  /** `MCP_ENABLED`, for `ctx.mcpAvailable`. Default: false. */
+  readonly mcpAvailable?: boolean;
   /** The sign-in lockout's store, for `ctx.attempts`. Without it, using it fails. */
   readonly attempts?: AttemptStore;
   /**
@@ -491,6 +493,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       },
       links: handlerLinks(client, deps.publicUrl, now),
       publicUrl: deps.publicUrl,
+      mcpAvailable: deps.mcpAvailable ?? false,
       attempts: deps.attempts ?? NO_ATTEMPT_STORE,
       skips,
       // New for every attempt (SPEC-020 §4.3 item 6): `respace` is the call's mode, not a cache.

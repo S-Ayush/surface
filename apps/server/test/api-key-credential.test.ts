@@ -9,6 +9,7 @@ import {
   bearerKeyToken,
   credentialFor,
   isInvalidKey,
+  isMcpArea,
   INVALID_KEY,
   KEY_ROUTES,
   keyRouteOf,
@@ -76,6 +77,14 @@ describe('the route table (SPEC-060 §4.3)', () => {
       expect(hits('POST', url)).toBeUndefined();
       expect(hits('GET', url)).toBeUndefined();
     }
+    // Both MCP addresses take a key on every method (PLAN-061 S2).
+    for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PROPFIND']) {
+      expect(hits(method, '/mcp')).toBe('mcp');
+      expect(hits(method, '/mcp/readonly')).toBe('mcp-readonly');
+    }
+    for (const url of ['/mcp/', '/mcpx', '/mcp/other', '/mcp/readonly/']) {
+      expect(hits('POST', url)).toBeUndefined();
+    }
     expect(hits('POST', '/api/ops')).toBeUndefined();
     expect(hits('GET', '/api/ops/:name')).toBeUndefined();
     expect(keyRouteOf('GET', undefined)).toBeUndefined();
@@ -118,10 +127,13 @@ describe('credentialFor (AC-3, property)', () => {
           routeOptions: { url },
           headers: { authorization },
         });
-        const taken = keyRouteOf(method, url) !== undefined;
+        const route = keyRouteOf(method, url);
         const key = bearerKeyToken(authorization);
-        if (taken && key !== undefined) {
+        if (route !== undefined && key !== undefined) {
           expect(used).toMatchObject({ use: 'key', token: key });
+        } else if (route !== undefined && isMcpArea(route.area)) {
+          // The MCP addresses never fall back to the cookie.
+          expect(used).toEqual({ use: 'none', area: route.area });
         } else {
           expect(used).toEqual({ use: 'session' });
         }

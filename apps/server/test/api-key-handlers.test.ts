@@ -39,7 +39,14 @@ import changePasswordHandler, {
   WRONG_CURRENT_PASSWORD,
 } from '../src/handlers/users/change-password.js';
 import { API_KEY_TOKEN_LENGTH, hashApiKeyToken } from '../src/auth/api-keys.js';
-import { DEFAULT, fakePg, newWorld, type KeyRowDb, type World } from './support/api-key-world.js';
+import {
+  DEFAULT,
+  WORKSPACE_ID,
+  fakePg,
+  newWorld,
+  type KeyRowDb,
+  type World,
+} from './support/api-key-world.js';
 
 const ADA = '01930000-0000-7000-8000-00000000ada1';
 const BEN = '01930000-0000-7000-8000-00000000be01';
@@ -58,6 +65,7 @@ interface Options {
   readonly lockedFor?: number;
   readonly actor?: Actor;
   readonly userId?: string;
+  readonly mcpAvailable?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -68,6 +76,7 @@ function setup(options: Options = {}) {
   const audits: { event: string; fields: Record<string, unknown>; message: string }[] = [];
   const logged: { level: string; line: Record<string, unknown>; message: string }[] = [];
   const events: DomainEvent[] = [];
+  const repoUpdates: { model: string; id: string; changes: Record<string, unknown> }[] = [];
   const attempts: AttemptStore = {
     reserve: () => {
       order.push('reserve attempt');
@@ -114,11 +123,20 @@ function setup(options: Options = {}) {
         return Promise.resolve({ id: userId, email: 'ada@example.com' });
       },
     },
+    mcpAvailable: options.mcpAvailable ?? true,
+    repo: {
+      update: (model: string, id: string, changes: Record<string, unknown>) => {
+        order.push(`repo.update ${model}`);
+        repoUpdates.push({ model, id, changes });
+        if (typeof changes['mcpEnabled'] === 'boolean') world.mcpEnabled = changes['mcpEnabled'];
+        return Promise.resolve({ id, ...changes });
+      },
+    },
     emit: (event: DomainEvent) => void events.push(event),
     audit: (event: string, fields: Record<string, unknown>, message: string) =>
       void audits.push({ event, fields, message }),
   } as unknown as HandlerContext;
-  return { ctx, fake, world, order, audits, logged, events, actor };
+  return { ctx, fake, world, order, audits, logged, events, actor, repoUpdates };
 }
 
 const createInput = (extra: Record<string, unknown> = {}) =>
@@ -1139,20 +1157,33 @@ describe('apiKey.list and apiKey.listWorkspace (SPEC-060 §5.1, §5.5 item 3, AC
   });
 });
 
-describe('apiSettings (SPEC-060 §3.3, §4.6 rule 5, §6.1, AC-12)', () => {
-  it('reads the setting', async () => {
-    const on = setup({ world: { memberKeysEnabled: true } });
-    expect(await apiSettingsGetHandler.run(on.ctx, {})).toEqual({ memberKeysEnabled: true });
-    const off = setup({ world: { memberKeysEnabled: false } });
-    expect(await apiSettingsGetHandler.run(off.ctx, {})).toEqual({ memberKeysEnabled: false });
+describe('apiSettings (SPEC-060 §3.3, §4.6 rule 5, §6.1, AC-12; SPEC-061 §4.2, AC-13)', () => {
+  it('reads both switches and whether the server offers MCP', async () => {
+    const on = setup({ world: { memberKeysEnabled: true, mcpEnabled: true } });
+    expect(await apiSettingsGetHandler.run(on.ctx, {})).toEqual({
+      memberKeysEnabled: true,
+      mcpEnabled: true,
+      mcpAvailable: true,
+    });
+    const off = setup({
+      world: { memberKeysEnabled: false, mcpEnabled: false },
+      mcpAvailable: false,
+    });
+    expect(await apiSettingsGetHandler.run(off.ctx, {})).toEqual({
+      memberKeysEnabled: false,
+      mcpEnabled: false,
+      mcpAvailable: false,
+    });
   });
 
   it('locks the settings row FOR UPDATE before it reads, then writes and audits the old and new value', async () => {
     const t = setup();
     const result = await apiSettingsUpdateHandler.run(t.ctx, { memberKeysEnabled: false });
-    expect(result).toEqual({ memberKeysEnabled: false });
-    expect(t.order).toEqual(['lock settings update', 'update settings']);
+    expect(result).toEqual({ memberKeysEnabled: false, mcpEnabled: true, mcpAvailable: true });
+    // The workspace row is read after the settings row, and is not written: only the key switch changed.
+    expect(t.order).toEqual(['lock settings update', 'read workspace', 'update settings']);
     expect(t.fake.statements[0]?.text).toMatch(/ for update$/);
+    expect(t.repoUpdates).toEqual([]);
     expect(t.audits).toEqual([
       {
         event: 'api_settings.updated',
@@ -1164,19 +1195,67 @@ describe('apiSettings (SPEC-060 §3.3, §4.6 rule 5, §6.1, AC-12)', () => {
     expect(t.events).toEqual([]);
   });
 
+  it('writes the MCP switch through the repo layer, after the settings row, and audits it', async () => {
+    const t = setup({ world: { mcpEnabled: true } });
+    const result = await apiSettingsUpdateHandler.run(t.ctx, { mcpEnabled: false });
+    expect(result).toEqual({ memberKeysEnabled: true, mcpEnabled: false, mcpAvailable: true });
+    // Lock order: the settings row, then the workspace row (FOR NO KEY UPDATE), then the write.
+    expect(t.order).toEqual([
+      'lock settings update',
+      'read workspace',
+      'lock workspace',
+      'repo.update Workspace',
+    ]);
+    expect(t.fake.statements.map((s) => s.step)).not.toContain('update settings');
+    expect(t.fake.statements[2]?.text).toMatch(/ for no key update$/);
+    expect(t.repoUpdates).toEqual([
+      { model: 'Workspace', id: WORKSPACE_ID, changes: { mcpEnabled: false } },
+    ]);
+    expect(t.world.mcpEnabled).toBe(false);
+    expect(t.audits).toEqual([
+      {
+        event: 'api_settings.updated',
+        fields: { actorId: ADA, changes: { mcpEnabled: { from: true, to: false } } },
+        message: 'api settings changed',
+      },
+    ]);
+  });
+
+  it('changes both switches in one call, and audits both', async () => {
+    const t = setup({ world: { mcpEnabled: false } });
+    const result = await apiSettingsUpdateHandler.run(t.ctx, {
+      memberKeysEnabled: false,
+      mcpEnabled: true,
+    });
+    expect(result).toEqual({ memberKeysEnabled: false, mcpEnabled: true, mcpAvailable: true });
+    expect(t.audits).toHaveLength(1);
+    expect(t.audits[0]?.fields).toEqual({
+      actorId: ADA,
+      changes: {
+        memberKeysEnabled: { from: true, to: false },
+        mcpEnabled: { from: false, to: true },
+      },
+    });
+  });
+
   it('records nothing for a change that changes nothing, or an empty change', async () => {
-    for (const input of [{ memberKeysEnabled: true }, {}]) {
-      const t = setup({ world: { memberKeysEnabled: true } });
-      expect(await apiSettingsUpdateHandler.run(t.ctx, input)).toEqual({ memberKeysEnabled: true });
-      expect(t.order).toEqual(['lock settings update']);
+    for (const input of [{ memberKeysEnabled: true }, { mcpEnabled: true }, {}]) {
+      const t = setup({ world: { memberKeysEnabled: true, mcpEnabled: true } });
+      expect(await apiSettingsUpdateHandler.run(t.ctx, input)).toEqual({
+        memberKeysEnabled: true,
+        mcpEnabled: true,
+        mcpAvailable: true,
+      });
+      expect(t.order).toEqual(['lock settings update', 'read workspace']);
+      expect(t.repoUpdates).toEqual([]);
       expect(t.audits).toEqual([]);
       expect(t.events).toEqual([]);
     }
   });
 
-  it('touches no API key: turning it off leaves existing keys working (Q3)', async () => {
+  it('touches no API key: turning either switch off leaves existing keys working (Q3)', async () => {
     const t = setup({ world: { keys: [keyRow()] } });
-    await apiSettingsUpdateHandler.run(t.ctx, { memberKeysEnabled: false });
+    await apiSettingsUpdateHandler.run(t.ctx, { memberKeysEnabled: false, mcpEnabled: false });
     expect(t.fake.statements.some((s) => /api_keys/.test(s.text))).toBe(false);
     expect(t.world.keys[0]?.revoked_at).toBeNull();
   });
@@ -1239,9 +1318,9 @@ describe('who may call these operations with a key (SPEC-060 §5.2, AC-6, AC-22)
     }
   });
 
-  it('has no ui and no optimistic until the dialog exists (S5), and a handler for every operation', () => {
-    expect('ui' in apiKeyCreate && apiKeyCreate.ui !== undefined).toBe(false);
-    expect('optimistic' in apiKeyCreate && apiKeyCreate.optimistic !== undefined).toBe(false);
+  it('has the create dialog’s ui and optimistic (S5), and a handler for every operation', () => {
+    expect(apiKeyCreate.ui).toMatchObject({ title: 'Create API key…', contexts: ['global'] });
+    expect('optimistic' in apiKeyCreate && apiKeyCreate.optimistic !== undefined).toBe(true);
     for (const name of [
       'apiKey.create',
       'apiKey.list',

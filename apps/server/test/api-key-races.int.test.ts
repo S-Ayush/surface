@@ -416,6 +416,7 @@ describe('the real apiKey operations (SPEC-060 §4.6, AC-21)', () => {
       [me, iris],
     );
     await db.pool.query('UPDATE api_settings SET member_keys_enabled = true WHERE id = 1');
+    await db.pool.query('UPDATE workspace SET mcp_enabled = true');
   }
 
   /**
@@ -442,6 +443,7 @@ describe('the real apiKey operations (SPEC-060 §4.6, AC-21)', () => {
       attempts: new FakeAttempts(),
       backoff: () => 0,
       publicUrl: 'https://surface.example.com',
+      mcpAvailable: true,
       checks,
     });
     return { executor, logs };
@@ -545,6 +547,58 @@ describe('the real apiKey operations (SPEC-060 §4.6, AC-21)', () => {
     } finally {
       openGate();
       await Promise.allSettled([update.done, create]);
+      await restoreRolesAndSetting();
+    }
+  }, 30_000);
+
+  // SPEC-061 §4.2, AC-13 (PLAN-061 S2): the MCP switch is the synced field `Workspace.mcpEnabled`,
+  // written through the repo layer, so every client gets it and `sync_log` records it once.
+  it('writes Workspace.mcpEnabled through the repo layer, once, and a change that changes nothing writes nothing', async () => {
+    const workspaceLog = async () =>
+      Number(
+        (
+          await db.pool.query<{ n: string }>(
+            "SELECT count(*) AS n FROM sync_log WHERE model = 'Workspace'",
+          )
+        ).rows[0]?.n,
+      );
+    const mcpOn = async () =>
+      (await db.pool.query<{ mcp_enabled: boolean }>('SELECT mcp_enabled FROM workspace')).rows[0]
+        ?.mcp_enabled;
+    const { executor } = run();
+    const before = await workspaceLog();
+    try {
+      expect(await executor.execute('apiSettings.get', {}, seed.actor)).toMatchObject({
+        ok: true,
+        result: { memberKeysEnabled: true, mcpEnabled: true, mcpAvailable: true },
+      });
+      // Only the key switch: the workspace row isn't written.
+      await executor.execute('apiSettings.update', { memberKeysEnabled: false }, seed.actor);
+      expect(await workspaceLog()).toBe(before);
+
+      expect(
+        await executor.execute('apiSettings.update', { mcpEnabled: false }, seed.actor),
+      ).toMatchObject({
+        ok: true,
+        result: { memberKeysEnabled: false, mcpEnabled: false, mcpAvailable: true },
+      });
+      expect(await mcpOn()).toBe(false);
+      expect(await workspaceLog()).toBe(before + 1);
+
+      // Again: nothing changes, nothing is logged.
+      await executor.execute('apiSettings.update', { mcpEnabled: false }, seed.actor);
+      expect(await workspaceLog()).toBe(before + 1);
+
+      expect(await executor.execute('apiSettings.get', {}, irisActor)).toMatchObject({
+        ok: true,
+        result: { mcpEnabled: false },
+      });
+      // A Member can't change it, and a key can't either.
+      expect(
+        await executor.execute('apiSettings.update', { mcpEnabled: true }, irisActor),
+      ).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+      expect(await mcpOn()).toBe(false);
+    } finally {
       await restoreRolesAndSetting();
     }
   }, 30_000);

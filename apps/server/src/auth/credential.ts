@@ -12,7 +12,9 @@
  * - Any other `Authorization` header is treated as absent, on every route (a proxy may add
  *   `Basic` or its own `Bearer` to every browser request). So is an `sfc_` header on any other
  *   route, or on a path that matches no route.
- * - `/mcp` and `/mcp/readonly` join `KEY_ROUTES` with PLAN-061 S2.
+ * - `/mcp` and `/mcp/readonly` (PLAN-061 S2, SPEC-061 §4.2) take a key on **every** method and
+ *   **never** the cookie: a request there without a valid-looking key has no credential at all
+ *   (`use: 'none'`), whatever else it sends, so no session is read and no CSRF token is asked for.
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errorBody } from '../http/errors.js';
@@ -27,7 +29,16 @@ export type KeyArea =
   /** `POST /files/upload`: for a key with Write or full access that covers every team. */
   | 'upload'
   /** `/sync/*`: a valid key gets `403` (SPEC-002 Q7), an invalid one `401`. */
-  | 'sync';
+  | 'sync'
+  /** `/mcp`: the MCP server, which may also change data (PLAN-061 S2). */
+  | 'mcp'
+  /** `/mcp/readonly`: the same server, but every mutation is refused (SPEC-061 §4.3). */
+  | 'mcp-readonly';
+
+/** The two MCP addresses: keys only, every method, no cookie. */
+export function isMcpArea(area: KeyArea): area is 'mcp' | 'mcp-readonly' {
+  return area === 'mcp' || area === 'mcp-readonly';
+}
 
 export interface KeyRoute {
   readonly methods: readonly string[];
@@ -35,6 +46,9 @@ export interface KeyRoute {
   readonly url: string;
   readonly area: KeyArea;
 }
+
+/** Matches whatever the method is, for the MCP routes. */
+export const ANY_METHOD: readonly string[] = ['*'];
 
 /**
  * Every route that looks at an `Authorization: Bearer sfc_…` header. `api-key-routes.test.ts`
@@ -50,6 +64,9 @@ export const KEY_ROUTES: readonly KeyRoute[] = [
   { methods: ['GET'], url: '/sync/content', area: 'sync' },
   { methods: ['POST'], url: '/sync/mutate', area: 'sync' },
   { methods: ['GET'], url: '/sync/ws', area: 'sync' },
+  // Every method: a wrong one is answered by the MCP route itself (405), after the key check.
+  { methods: ANY_METHOD, url: '/mcp', area: 'mcp' },
+  { methods: ANY_METHOD, url: '/mcp/readonly', area: 'mcp-readonly' },
 ];
 
 /**
@@ -60,7 +77,10 @@ export const KEY_ROUTES: readonly KeyRoute[] = [
 export function keyRouteOf(method: string, routeUrl: string | undefined): KeyRoute | undefined {
   if (routeUrl === undefined) return undefined;
   const asked = method === 'HEAD' ? 'GET' : method;
-  return KEY_ROUTES.find((route) => route.url === routeUrl && route.methods.includes(asked));
+  return KEY_ROUTES.find(
+    (route) =>
+      route.url === routeUrl && (route.methods.includes('*') || route.methods.includes(asked)),
+  );
 }
 
 // `Bearer`, any case, then a token that starts with the key prefix. The rest is kept whole, so a
@@ -79,7 +99,9 @@ export function bearerKeyToken(header: unknown): string | undefined {
 
 export type CredentialUse =
   | { readonly use: 'key'; readonly token: string; readonly area: KeyArea }
-  | { readonly use: 'session' };
+  | { readonly use: 'session' }
+  /** An MCP address without a key: there is no credential, and the cookie is never used. */
+  | { readonly use: 'none'; readonly area: 'mcp' | 'mcp-readonly' };
 
 type RequestFacts = Pick<FastifyRequest, 'method'> & {
   readonly headers: Pick<FastifyRequest['headers'], 'authorization'>;
@@ -91,7 +113,8 @@ export function credentialFor(request: RequestFacts): CredentialUse {
   const route = keyRouteOf(request.method, request.routeOptions.url);
   if (route === undefined) return { use: 'session' };
   const token = bearerKeyToken(request.headers.authorization);
-  return token === undefined ? { use: 'session' } : { use: 'key', token, area: route.area };
+  if (token !== undefined) return { use: 'key', token, area: route.area };
+  return isMcpArea(route.area) ? { use: 'none', area: route.area } : { use: 'session' };
 }
 
 /** A resolver's answer for a request that sent a key which doesn't work. */

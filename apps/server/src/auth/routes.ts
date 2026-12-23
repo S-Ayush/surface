@@ -100,7 +100,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     // A key on a route that takes one: the cookie isn't used at all, so there is nothing to
     // forge, and no session is looked up (or extended) here (SPEC-060 §4.3 rule 3). The same
     // function picks the credential for the route's own resolver.
-    if (credentialFor(request).use === 'key') return;
+    // The MCP addresses never use the cookie either, with a key or without one.
+    if (credentialFor(request).use !== 'session') return;
     // Only cookie-authenticated requests need the token; without a live session the route
     // answers 401 itself.
     if (readCookie(request.headers.cookie, SESSION_COOKIE) === undefined) return;

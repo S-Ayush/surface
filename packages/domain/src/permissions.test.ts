@@ -5,6 +5,7 @@ import {
   canSeeGroups,
   keyCannotRead,
   keyOperationProblem,
+  READ_ONLY_MESSAGE,
   keyTeamLimit,
   permissionsCover,
   syncGroupsFor,
@@ -247,6 +248,44 @@ describe('key permissions', () => {
     // User and system actors are not subject to it.
     expect(keyOperationProblem(op(), member)).toBeUndefined();
     expect(keyOperationProblem(op(), systemActor())).toBeUndefined();
+  });
+
+  // SPEC-061 §4.8: the address, not the stored key, makes an actor read-only.
+  it('refuses every mutation to a read-only actor, whatever the key allows, and judges queries as before', () => {
+    const readOnly = (permissions: ApiKeyScope['permissions'], allowDestructive = true) =>
+      userActor({
+        userId: 'u-1',
+        role: 'admin',
+        memberships: [],
+        via: {
+          kind: 'mcp',
+          apiKey: { id: 'k', permissions, teamIds: null, allowDestructive, readOnly: true },
+        },
+      });
+    const READ_ONLY = 'This is the read-only MCP address. Use /mcp to make changes.';
+    expect(READ_ONLY_MESSAGE).toBe(READ_ONLY);
+    for (const permissions of [
+      null,
+      ['read', 'write', 'admin'],
+      ['write'],
+      ['create_issues'],
+    ] as const) {
+      expect(keyOperationProblem(op(), readOnly(permissions))).toBe(READ_ONLY);
+      expect(keyOperationProblem(op({ destructive: true }), readOnly(permissions))).toBe(READ_ONLY);
+      expect(keyOperationProblem(op({ keyPermission: 'admin' }), readOnly(permissions))).toBe(
+        READ_ONLY,
+      );
+    }
+    // A query is judged exactly as on /mcp: the mark only takes access away.
+    const query = op({ kind: 'query', name: 'issue.get' });
+    expect(keyOperationProblem(query, readOnly(null))).toBeUndefined();
+    expect(keyOperationProblem(query, readOnly(['read']))).toBeUndefined();
+    expect(keyOperationProblem(query, readOnly(['create_issues']))).toMatch(/needs the Read/);
+    // Session-only keeps its own message; the mark never applies to a session actor.
+    expect(
+      keyOperationProblem(op({ name: 'user.setRole', sessionOnly: true }), readOnly(null)),
+    ).toBe("user.setRole can't be run with an API key. Sign in to Surface to do this.");
+    expect(keyOperationProblem(op(), member)).toBeUndefined();
   });
 
   it('needs an Admin owner for Admin operations, with full access too (E21)', () => {

@@ -73,6 +73,10 @@ export const WorkspaceApiKeySchema = ApiKeySchema.extend({
 export const ApiSettingsSchema = z.object({
   /** "Members can create API keys" (SPEC-060 Q2). Never applies to Admins. */
   memberKeysEnabled: z.boolean(),
+  /** "MCP is on for this workspace" (`Workspace.mcpEnabled`, SPEC-061 §4.2). */
+  mcpEnabled: z.boolean(),
+  /** Whether the server has MCP at all (`MCP_ENABLED`). When false the switch has no effect. */
+  mcpAvailable: z.boolean(),
 });
 
 export const apiKeyCreate = defineOperation({
@@ -192,7 +196,7 @@ export const apiSettingsGet = defineOperation({
   domain: 'platform',
   summary: 'Get the API settings',
   description:
-    'Returns the workspace’s API settings: whether Members can create API keys (memberKeysEnabled). Anyone signed in may read them, and so may a key that can read.',
+    'Returns the workspace’s API settings: whether Members can create API keys (memberKeysEnabled), whether MCP is turned on for the workspace (mcpEnabled) and whether the server offers MCP at all (mcpAvailable). Anyone signed in may read them, and so may a key that can read.',
   keywords: ['api settings', 'can members create api keys', 'member api keys setting'],
   input: z.object({}),
   output: ApiSettingsSchema,
@@ -207,9 +211,12 @@ export const apiSettingsUpdate = defineOperation({
   domain: 'platform',
   summary: 'Change the API settings',
   description:
-    'Turns Members creating API keys on or off (memberKeysEnabled). It never applies to Admins, and keys that already exist keep working until someone revokes them. Only the given fields change. Admins only.',
+    'Turns Members creating API keys on or off (memberKeysEnabled) and MCP on or off for the workspace (mcpEnabled). The first never applies to Admins, and keys that already exist keep working until someone revokes them. Turning MCP off leaves the API working. Only the given fields change. Admins only.',
   keywords: ['api settings', 'member api keys', 'allow members api keys', 'disable api keys'],
-  input: z.object({ memberKeysEnabled: z.boolean().optional() }),
+  input: z.object({
+    memberKeysEnabled: z.boolean().optional(),
+    mcpEnabled: z.boolean().optional(),
+  }),
   output: ApiSettingsSchema,
   permission: (p) => p.admin(),
   destructive: false,

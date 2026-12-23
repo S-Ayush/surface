@@ -35,6 +35,11 @@ export interface ApiKeyScope {
    */
   readonly teamIds: readonly string[] | null;
   readonly allowDestructive: boolean;
+  /**
+   * Set for a request that came in on `/mcp/readonly` (SPEC-061 §4.3): every mutation is refused,
+   * whatever the key's permissions say. A property of the address, never of the stored key.
+   */
+  readonly readOnly?: boolean;
 }
 
 /** The teams a key is limited to, or `null` when the actor has no key or the key covers every team. */
@@ -234,6 +239,8 @@ function needsMessage(op: KeyOperation): string {
   return `This API key needs the ${names} permission to run ${op.name}.`;
 }
 
+export const READ_ONLY_MESSAGE = 'This is the read-only MCP address. Use /mcp to make changes.';
+
 /**
  * Why an API or MCP actor may not run an operation (SPEC-003 §5, SPEC-060 §5.2 and §5.6), or
  * `undefined` when it may. Checked at executor step 3, before input is read, and by the catalog
@@ -254,6 +261,10 @@ export function keyOperationProblem(
   // A key actor with no key details fails closed: real keys always have a scope (SPEC-060 §5.6).
   if (key === undefined) {
     return `This request has no API key permissions, so it can't run ${op.name}. Use a valid API key.`;
+  }
+  // SPEC-061 §4.3: the read-only address refuses every mutation, before the key's permissions.
+  if (key.readOnly === true && op.kind === 'mutation') {
+    return READ_ONLY_MESSAGE;
   }
   if (!permissionsCover(key.permissions, op)) return needsMessage(op);
   // Admin operations need an Admin owner now, not when the key was made (SPEC-060 §5.6, E21).

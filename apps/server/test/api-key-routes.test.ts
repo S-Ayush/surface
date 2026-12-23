@@ -21,7 +21,7 @@ function registeredRoutes(app: FastifyInstance): { method: string; url: string }
   const out: { method: string; url: string }[] = [];
   const parts: string[] = [];
   for (const line of app.printRoutes({ commonPrefix: false }).split('\n')) {
-    const match = /^((?:│ {3}| {4})*)[├└]── (\S+)(?: \(([A-Z, ]+)\))?$/.exec(line);
+    const match = /^((?:│ {3}| {4})*)[├└]── (\S+)(?: \(([A-Z\-, ]+)\))?$/.exec(line);
     if (match === null) continue;
     const depth = (match[1] ?? '').length / 4;
     parts.length = depth;
@@ -57,7 +57,11 @@ describe('the route table against the app (AC-2)', () => {
   it('lists only routes the app has', () => {
     const have = registeredRoutes(k.app);
     for (const route of KEY_ROUTES) {
-      for (const method of route.methods) {
+      // `*` is the MCP routes: registered for every method (PLAN-061 S2, SPEC-061 §4.2).
+      const methods = route.methods.includes('*')
+        ? ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'PROPFIND', 'MKCOL']
+        : route.methods;
+      for (const method of methods) {
         expect(have, `${method} ${route.url}`).toContainEqual({ method, url: route.url });
       }
     }
@@ -133,8 +137,12 @@ function takesAKey(method: string, rawPath: string): boolean {
   if (/^\/files\/[^/]+$/.test(path)) return read;
   if (/^\/sync\/(bootstrap|content|ws)$/.test(path)) return read;
   if (path === '/sync/mutate') return method === 'POST';
-  return false;
+  // The MCP addresses take a key on every method (the route answers a wrong method itself).
+  return isMcp(path);
 }
+
+/** `/mcp` and `/mcp/readonly`: keys only, and the cookie is never read, with or without a key. */
+const isMcp = (path: string): boolean => path === '/mcp' || path === '/mcp/readonly';
 
 describe('one credential per request (AC-3, property)', () => {
   it('never reads the cookie for a key on a key route, never reads a key anywhere else, and skips CSRF only for the first', async () => {
@@ -176,10 +184,11 @@ describe('one credential per request (AC-3, property)', () => {
           const sessionReads = k.counts.sessionLookups - sessionBefore;
           const keyReads = k.keys.lookups.length - keysBefore;
           const usesKey = key && onKeyRoute;
+          const cookieIgnored = usesKey || isMcp(path.split('?')[0] ?? '');
 
           // At most one credential: both are never read for one request.
           expect(sessionReads > 0 && keyReads > 0).toBe(false);
-          if (usesKey) {
+          if (cookieIgnored) {
             // The cookie is ignored completely: no session read, extended or set.
             expect(sessionReads).toBe(0);
             expect(k.sessions.touches.length).toBe(touchesBefore);
@@ -189,10 +198,10 @@ describe('one credential per request (AC-3, property)', () => {
             // A key is never looked up where it doesn't count.
             expect(keyReads).toBe(0);
           }
-          // The CSRF check is skipped only where a key is the credential.
+          // The CSRF check is skipped only where a key is the credential, or on the MCP routes.
           const unsafe = method !== 'GET' && method !== 'HEAD';
           const exempt = path.startsWith('/auth/login') || path.startsWith('/setup');
-          if (unsafe && withCookie && !withCsrf && !usesKey && !exempt) {
+          if (unsafe && withCookie && !withCsrf && !cookieIgnored && !exempt) {
             expect(res.statusCode).toBe(403);
             expect(codeOf(res.body)).toBe('CSRF_INVALID');
           }

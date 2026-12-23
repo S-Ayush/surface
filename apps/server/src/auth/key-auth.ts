@@ -30,7 +30,13 @@ import { z } from 'zod';
 import type { ActorResolver } from '../http/ops.js';
 import { loggableError } from '../executor/log-error.js';
 import { hashApiKeyToken, isApiKeyTokenShape } from './api-keys.js';
-import { credentialFor, INVALID_KEY, type InvalidKey } from './credential.js';
+import {
+  credentialFor,
+  INVALID_KEY,
+  isMcpArea,
+  type InvalidKey,
+  type KeyArea,
+} from './credential.js';
 import type { SessionAuth } from './sessions.js';
 
 /** `last_used_at` moves at most this often (SPEC-060 §4.4). */
@@ -155,13 +161,15 @@ export class CredentialAuth {
   /** The caller of a request, `INVALID_KEY` for a key that doesn't work, or nobody. */
   async caller(request: FastifyRequest): Promise<Caller | InvalidKey | undefined> {
     const credential = credentialFor(request);
+    // An MCP address without a key: nobody, and the cookie is never looked at (SPEC-061 §4.2).
+    if (credential.use === 'none') return undefined;
     if (credential.use === 'session') {
       const session = await this.#sessions.session(request);
       return session === undefined ? undefined : { userId: session.userId, actor: session.actor };
     }
     let pending = this.#pending.get(request);
     if (pending === undefined) {
-      pending = this.#byKey(credential.token);
+      pending = this.#byKey(credential.token, credential.area);
       this.#pending.set(request, pending);
     }
     return pending;
@@ -178,7 +186,7 @@ export class CredentialAuth {
     await Promise.all([...this.#touches]);
   }
 
-  async #byKey(token: string): Promise<Caller | InvalidKey> {
+  async #byKey(token: string, area: KeyArea): Promise<Caller | InvalidKey> {
     // A token of the wrong shape can't exist: no lookup (SPEC-060 §4.3).
     let record: ApiKeyRecord | undefined;
     try {
@@ -208,12 +216,14 @@ export class CredentialAuth {
         memberships: record.memberships,
         publicTeams: record.publicTeams,
         via: {
-          kind: 'api',
+          kind: isMcpArea(area) ? 'mcp' : 'api',
           apiKey: {
             id: record.keyId,
             permissions: record.permissions,
             teamIds: record.teamIds,
             allowDestructive: record.allowDestructive,
+            // The address, not the stored key, makes a request read-only (SPEC-061 §4.3).
+            ...(area === 'mcp-readonly' ? { readOnly: true } : {}),
           },
         },
       }),

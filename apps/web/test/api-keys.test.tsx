@@ -114,6 +114,9 @@ function apiAnswering(answer: (url: string) => Response | Promise<Response>) {
 
 const FILLED: KeyForm = { ...EMPTY_KEY_FORM, name: 'Deploy script', currentPassword: 'pw-123' };
 
+// What `apiSettings.get` answers now: the MCP fields came with PLAN-061 S2.
+const SETTINGS_OFF = { memberKeysEnabled: false, mcpEnabled: true, mcpAvailable: true };
+
 describe('httpApiKeysApi', () => {
   it('lists keys with apiKey.list and the workspace’s with apiKey.listWorkspace', async () => {
     const { api, sent } = apiAnswering((url) =>
@@ -220,10 +223,10 @@ describe('httpApiKeysApi', () => {
     const { api, sent, inputOf } = apiAnswering((url) =>
       url.endsWith('apiKey.revoke')
         ? json(200, { ok: true, result: key({ revokedAt: NOW.toISOString() }) })
-        : json(200, { ok: true, result: { memberKeysEnabled: false } }),
+        : json(200, { ok: true, result: SETTINGS_OFF }),
     );
     expect(await api.revoke(key().id)).toMatchObject({ ok: true });
-    expect(await api.settings()).toEqual({ ok: true, result: { memberKeysEnabled: false } });
+    expect(await api.settings()).toEqual({ ok: true, result: SETTINGS_OFF });
     expect(await api.setMemberKeysEnabled(false)).toMatchObject({ ok: true });
     expect(sent.map((s) => s.url)).toEqual([
       '/api/ops/apiKey.revoke',
