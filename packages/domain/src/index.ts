@@ -63,3 +63,4 @@ export * from './cycle-calendar.js';
 export * from './cycle-rules.js';
 export * from './project.js';
 export * from './issue-move.js';
+export * from './project-view.js';
