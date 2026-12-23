@@ -12,6 +12,10 @@ export const COMMANDS = {
   'ui:focus-notifications': { title: 'Focus notifications' },
   'nav:open-favorite': { title: 'Open favorite…' },
   'nav:open-team': { title: 'Open team…' },
+  // SPEC-034 §3.
+  'nav:projects': { title: 'Go to projects' },
+  'nav:current-cycle': { title: 'Go to current cycle' },
+  'nav:open-project': { title: 'Open project…' },
   'ui:submit-dialog': { title: 'Submit the dialog' },
   // The M1 key map (SPEC-012 §3.6). A command with no handler yet is simply unavailable.
   'issue:create': { title: 'Create issue' },

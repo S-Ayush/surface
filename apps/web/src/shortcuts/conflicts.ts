@@ -22,20 +22,17 @@ export const RESERVED_SHORTCUTS = [
 /**
  * Keys SPEC-012 §3.6 keeps free for later commands. No binding may use exactly these keys until
  * its command arrives. Keys that a scope already binds for something else (`O T`, `Mod+B` in the
- * editor, `Alt+↑`) are not listed.
+ * editor, `Alt+↑`) are not listed. `G` `C`, `G` `P` and `O` `P` left the list with SPEC-034 §3.
  */
 export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['G', 'I'],
   ['G', 'T'],
-  ['G', 'C'],
   ['G', 'V'],
   ['G', 'W'],
-  ['G', 'P'],
   ['G', 'N'],
   ['G', 'R'],
   ['O', 'I'],
   ['O', 'U'],
-  ['O', 'P'],
   ['O', 'C'],
   ['O', 'V'],
   ['O', 'D'],

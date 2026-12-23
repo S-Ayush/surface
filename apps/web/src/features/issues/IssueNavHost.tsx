@@ -7,6 +7,7 @@ import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import type { CommandId } from '../../commands/catalog.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { currentCyclePath } from '../planning/planning-nav.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import { lastMyIssuesTab, myIssuesPath } from './my-issues-tab.js';
 
@@ -78,6 +79,26 @@ export function IssueNavHost() {
   });
   useCommand('nav:views', () => {
     void navigate({ href: '/views' });
+  });
+  useCommand('nav:projects', () => {
+    void navigate({ href: '/projects' });
+  });
+  // SPEC-034 §3: the route's team, else the home team, else the first team with a cycle running.
+  useCommand('nav:current-cycle', () => {
+    const pool = app.readyStore?.pool;
+    const home = app.homeTeam()?.key;
+    const keys = [routeTeamKey(pathname), home, ...app.teams().map((team) => team.key)];
+    let path: string | undefined;
+    for (const key of keys) {
+      if (pool === undefined || key === undefined) continue;
+      path = currentCyclePath(pool, key);
+      if (path !== undefined) break;
+    }
+    if (path === undefined) {
+      toast({ message: 'No cycle is running. Turn cycles on in the team’s settings.' });
+      return;
+    }
+    void navigate({ href: path });
   });
   return (
     <>

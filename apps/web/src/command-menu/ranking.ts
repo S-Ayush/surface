@@ -11,6 +11,9 @@ import {
   type Section,
 } from './model.js';
 
+/** `p ` or `P ` at the start of the query (SPEC-034 §3). */
+const PROJECT_PREFIX = /^p\s+/i;
+
 export type RankedCommand = {
   readonly command: Command;
   readonly section: Section;
@@ -45,11 +48,20 @@ export const collect = (sources: readonly CommandSource[], ctx: CommandContext):
  * in order (§4.2). With a query: only matches, best first within each section.
  */
 export function rankCommands(
-  commands: readonly Command[],
-  query: string,
+  allCommands: readonly Command[],
+  rawQuery: string,
   ctx: CommandContext,
   frecency: Booster,
 ): RankedSection[] {
+  // SPEC-034 §3: `p ` limits the menu to projects. Projects only show for a typed query, so the
+  // empty menu stays the list of things to do.
+  const prefixed = PROJECT_PREFIX.test(rawQuery);
+  const query = prefixed ? rawQuery.replace(PROJECT_PREFIX, '') : rawQuery;
+  const commands = allCommands.filter((command) =>
+    prefixed
+      ? command.section === 'projects'
+      : command.section !== 'projects' || query.trim() !== '',
+  );
   const bySection = new Map<Section, RankedCommand[]>();
   const seen = new Set<string>();
   type Entry = {

@@ -6,12 +6,20 @@ import type { SyncStore } from '@surface/sync-client';
 import type { ReactNode } from 'react';
 
 /** Sections, in display order (command-menu.md §1). Search sections arrive in M2. */
-export const SECTIONS = ['suggested', 'navigation', 'create', 'settings', 'help'] as const;
+export const SECTIONS = [
+  'suggested',
+  'navigation',
+  'projects',
+  'create',
+  'settings',
+  'help',
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const SECTION_LABELS: Readonly<Record<Section, string>> = {
   suggested: 'Suggested',
   navigation: 'Navigation',
+  projects: 'Projects',
   create: 'Create',
   settings: 'Settings',
   help: 'Help',

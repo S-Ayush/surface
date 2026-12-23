@@ -4,6 +4,7 @@
 import { teamArchivePath } from '../../features/archive/paths.js';
 import { typedIdentifier } from '../../features/issues/issue-url.js';
 import { favoriteItems } from '../../features/favorites/favorite-items.js';
+import { currentCyclePath, projectChoices } from '../../features/planning/planning-nav.js';
 import { commandTitle } from '../../commands/catalog.js';
 import type { Command, CommandContext, CommandPage, CommandSource } from '../model.js';
 import { isOffered, type RankedSection } from '../ranking.js';
@@ -40,10 +41,10 @@ export const NAV_ROUTES: readonly {
     path: '/settings',
     keywords: ['preferences', 'account', 'workspace'],
   },
-  // SPEC-033 §7.
+  // SPEC-033 §7, SPEC-034 §3 (`G` `P`).
   {
     id: 'nav:projects',
-    title: 'Go to projects',
+    title: commandTitle('nav:projects'),
     path: '/projects',
     keywords: ['roadmap', 'milestones'],
   },
@@ -89,6 +90,60 @@ export const OPEN_TEAM: Command = {
   page: teamsPage,
 };
 
+/** SPEC-034 §3: "Open project…", `O` `P`. Two projects with one name show their team and status. */
+export const OPEN_PROJECT: Command = {
+  id: 'nav:open-project',
+  title: commandTitle('nav:open-project'),
+  section: 'navigation',
+  keywords: ['projects', 'roadmap'],
+  shortcuts: shortcutsFor('nav:open-project'),
+  when: (ctx) => canNavigate(ctx) && ctx.store !== null,
+  page: (ctx) => ({
+    title: 'Open project',
+    placeholder: 'Search projects…',
+    empty: 'No projects yet',
+    items: () =>
+      ctx.store === null
+        ? []
+        : projectChoices(ctx.store.pool).map((project) => ({
+            id: project.id,
+            title: project.title,
+            keywords: project.keywords,
+            run: () => ctx.navigate?.(project.path),
+          })),
+  }),
+};
+
+/** The team a navigation command means: the one on screen, else the first. */
+const teamOf = (ctx: CommandContext) => {
+  const onScreen = /^\/team\/([^/]+)/.exec(ctx.route)?.[1];
+  const teams = ctx.teams();
+  return (
+    teams.find((team) => team.key.toLowerCase() === onScreen?.toLowerCase()) ??
+    teams.find((team) => currentCycleOf(ctx, team.key) !== undefined)
+  );
+};
+const currentCycleOf = (ctx: CommandContext, key: string) =>
+  ctx.store === null ? undefined : currentCyclePath(ctx.store.pool, key);
+
+/** SPEC-034 §3: `G` `C`, the current cycle of the team on screen. */
+export const GO_TO_CURRENT_CYCLE: Command = {
+  id: 'nav:current-cycle',
+  title: commandTitle('nav:current-cycle'),
+  section: 'navigation',
+  keywords: ['sprint', 'cycle'],
+  shortcuts: shortcutsFor('nav:current-cycle'),
+  when: (ctx) => {
+    const team = teamOf(ctx);
+    return canNavigate(ctx) && team !== undefined && currentCycleOf(ctx, team.key) !== undefined;
+  },
+  run: (ctx) => {
+    const team = teamOf(ctx);
+    const path = team === undefined ? undefined : currentCycleOf(ctx, team.key);
+    if (path !== undefined) ctx.navigate?.(path);
+  },
+};
+
 const favoritesOf = (ctx: CommandContext) => {
   const me = ctx.actor?.userId;
   return ctx.store === null || me === undefined ? [] : favoriteItems(ctx.store.pool, me);
@@ -116,6 +171,8 @@ export const OPEN_FAVORITE: Command = {
 
 export const navigationSource: CommandSource = (ctx) => [
   OPEN_FAVORITE,
+  OPEN_PROJECT,
+  GO_TO_CURRENT_CYCLE,
   ...NAV_ROUTES.map((route): Command => ({
     id: route.id,
     title: route.title,
