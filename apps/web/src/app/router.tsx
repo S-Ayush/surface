@@ -27,7 +27,8 @@ import { IssuePage } from '../features/issues/IssuePage.js';
 import { ArchiveScreen } from '../features/archive/ArchiveScreen.js';
 import { IssueListPage } from '../features/issues/IssueListPage.js';
 import { CyclePage, TeamCyclesPage } from '../features/planning/CyclePages.js';
-import { ProjectPage, ProjectsPage } from '../features/planning/ProjectPages.js';
+import { ProjectPage } from '../features/planning/ProjectPages.js';
+import { ProjectsPage, TeamProjectsPage } from '../features/planning/ProjectsList.js';
 import { DraftsPage } from '../features/issues/DraftsPage.js';
 import { MyIssuesPage } from '../features/issues/MyIssuesPage.js';
 import { PrefillRoute } from '../features/issues/PrefillRoute.js';
@@ -366,6 +367,14 @@ const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
+const teamProjectsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'team/$key/projects',
+  component: function TeamProjects() {
+    return <TeamProjectsPage teamKey={useRouteParams().key ?? ''} />;
+  },
+});
+
 const projectRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'project/$id',
@@ -486,6 +495,7 @@ const routeTree = rootRoute.addChildren([
     teamCyclesRoute,
     teamCycleRoute,
     projectsRoute,
+    teamProjectsRoute,
     projectRoute,
     issueRoute,
     issueSlugRoute,

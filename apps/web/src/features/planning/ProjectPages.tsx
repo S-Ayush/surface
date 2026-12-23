@@ -4,14 +4,13 @@ import { PROJECT_STATUSES, uuidv7, type ProjectStatus } from '@surface/domain';
 import {
   milestoneCreate,
   milestoneDelete,
-  projectCreate,
   projectDelete,
   projectProgress,
   projectUpdate,
   type InputOf,
 } from '@surface/operations';
-import { Badge, Button, Dialog, EmptyState, IconButton } from '@surface/ui';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Button, Dialog, EmptyState, IconButton } from '@surface/ui';
+import { useNavigate } from '@tanstack/react-router';
 import { FolderKanban, X } from 'lucide-react';
 import { useCallback, useState, type FormEvent } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
@@ -32,99 +31,6 @@ const STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
   completed: 'Completed',
   canceled: 'Canceled',
 };
-
-export function ProjectsPage() {
-  const app = useApp();
-  const navigate = useNavigate();
-  const data = useObserved(
-    useCallback(() => {
-      const pool = app.readyStore?.pool;
-      if (pool === undefined) return null;
-      return {
-        teams: app.teams().map((t) => ({ id: t.id, key: t.key, name: t.name })),
-        projects: pool
-          .all(Project)
-          .filter((p) => p.deletedAt === null)
-          .map((p) => ({ id: p.id, name: p.name, status: p.status, targetDate: p.targetDate }))
-          .sort((a, b) => a.name.localeCompare(b.name)),
-      };
-    }, [app]),
-  );
-  const [name, setName] = useState('');
-  const [team, setTeam] = useState('');
-  if (data === null) return null;
-  const teamId = team === '' ? data.teams[0]?.id : team;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const store = app.store;
-    const value = name.trim();
-    if (store === null || value === '' || teamId === undefined) return;
-    const id = uuidv7();
-    setName('');
-    void submitMutation(store, projectCreate, { id, name: value, team: teamId }).then((result) => {
-      toastIfFailed(result);
-      if (result.kind === 'confirmed' || result.kind === 'queued') {
-        void navigate({ to: '/project/$id', params: { id } });
-      }
-    });
-  };
-  return (
-    <>
-      <PageHeader crumbs={['Projects']} title="Projects" />
-      <div className={styles.page}>
-        {data.teams.length > 0 && (
-          <form className={styles.row} onSubmit={submit}>
-            <input
-              className={`${styles.control} ${styles.grow}`}
-              value={name}
-              aria-label="New project name"
-              placeholder="New project"
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-            <select
-              className={styles.control}
-              aria-label="Lead team"
-              value={teamId}
-              onChange={(event) => {
-                setTeam(event.target.value);
-              }}
-            >
-              {data.teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <Button type="submit">Create project</Button>
-          </form>
-        )}
-        {data.projects.length === 0 ? (
-          <EmptyState
-            icon={<FolderKanban />}
-            title="No projects yet"
-            description="A project groups the issues behind one outcome."
-          />
-        ) : (
-          <ul className={styles.list}>
-            {data.projects.map((project) => (
-              <li key={project.id} className={styles.item}>
-                <Link to="/project/$id" params={{ id: project.id }} className={styles.link}>
-                  <span className={styles.name}>{project.name}</span>
-                  {project.targetDate !== null && (
-                    <span className={styles.muted}>{project.targetDate}</span>
-                  )}
-                </Link>
-                <Badge>{STATUS_LABELS[project.status]}</Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
-  );
-}
 
 type Change = Omit<InputOf<typeof projectUpdate>, 'project'>;
 
