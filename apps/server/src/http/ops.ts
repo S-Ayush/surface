@@ -14,14 +14,16 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HTTP_STATUS, type OperationError } from '../executor/errors.js';
 import type { ExecuteResult, Executor } from '../executor/execute.js';
+import { isInvalidKey, sendInvalidKey, type InvalidKey } from '../auth/credential.js';
 import type { Lifecycle } from '../lifecycle.js';
 import { errorBody, ROUTE_ERROR_STATUS } from './errors.js';
 
 /**
- * Who sent a request, or `undefined` for nobody. Sessions (PLAN-001 S3) and API keys (M6)
- * implement this; the session one also checks the CSRF header.
+ * Who sent a request: an actor, `undefined` for nobody, or `INVALID_KEY` for a request that sent
+ * an API key which doesn't work (SPEC-060 §4.3). Sessions (PLAN-001 S3) and API keys (PLAN-060
+ * S4) implement this through `CredentialAuth`; the CSRF header is checked by the auth routes.
  */
-export type ActorResolver = (request: FastifyRequest) => Promise<Actor | undefined>;
+export type ActorResolver = (request: FastifyRequest) => Promise<Actor | InvalidKey | undefined>;
 
 export interface OpsRoutesDeps {
   readonly executor: Executor;
@@ -73,6 +75,10 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsRoutesDeps): vo
     }
 
     const { input, fields, clientMutationId } = body.data;
+    // A link or secret shown once is never kept by a cache, for a browser too (SPEC-060 §4.3).
+    if (deps.registry.get(request.params.name)?.secretOutput !== undefined) {
+      reply.header('cache-control', 'no-store');
+    }
     const result = await deps.executor.execute(request.params.name, input, actor, {
       correlationId: request.id,
       ...(fields === undefined ? {} : { fields }),
@@ -101,6 +107,10 @@ export async function signedIn(
     return undefined;
   }
   const actor = await deps.resolveActor(request);
+  if (isInvalidKey(actor)) {
+    await sendInvalidKey(request, reply);
+    return undefined;
+  }
   if (actor) return actor;
   await reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', 'Sign in to use the API.'));
   return undefined;

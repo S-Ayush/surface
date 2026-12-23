@@ -131,6 +131,7 @@ docker compose exec app surface setup-token
 | HTTPS with Caddy, nginx or Traefik             | [docs/ops/reverse-proxy.md](docs/ops/reverse-proxy.md)     |
 | Upgrade to a new version, and roll back        | [docs/ops/upgrade.md](docs/ops/upgrade.md)                 |
 | Back up and restore                            | [docs/ops/backup-manual.md](docs/ops/backup-manual.md)     |
+| Use the API with a key                         | [docs/ops/api.md](docs/ops/api.md)                         |
 | Startup errors, `surface doctor`, common fixes | [docs/ops/troubleshooting.md](docs/ops/troubleshooting.md) |
 | Every configuration variable                   | [docker/.env.example](docker/.env.example)                 |
 

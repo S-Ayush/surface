@@ -9,7 +9,6 @@
 import { userActor, type Actor } from '@surface/domain';
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import type { ActorResolver } from '../http/ops.js';
 import { hashSessionToken, readCookie, SESSION_COOKIE } from './session.js';
 import type { AuthStore } from './store.js';
 
@@ -52,7 +51,9 @@ export class SessionAuth {
     return pending;
   }
 
-  readonly resolveActor: ActorResolver = async (request) => (await this.session(request))?.actor;
+  /** The session's actor only: a key is `CredentialAuth`'s (it wraps this one). */
+  readonly resolveActor = async (request: FastifyRequest): Promise<Actor | undefined> =>
+    (await this.session(request))?.actor;
 
   /** After `resolveActor`: the session behind it, for `hub.closeSessions` (AC-8). */
   readonly sessionIdOf = (request: FastifyRequest): string | undefined =>

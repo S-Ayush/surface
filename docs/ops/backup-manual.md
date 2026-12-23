@@ -119,6 +119,11 @@ On a new host, first follow the [README](../../README.md) install with the **sam
 
    If the Surface version is newer than the backup, it migrates the restored database on start.
 
+5. **Review API keys and passwords.** A restore brings back the keys and passwords as they were
+   at the backup. A key revoked since then works again, and a password changed since then is the
+   old one. In **Settings → Account → Security**, revoke the keys you don't want, and change or
+   reset again any password you changed because an account was at risk.
+
 Test a restore now and then, on a spare machine or a copy of the stack. A backup you haven't
 restored is a guess.
 

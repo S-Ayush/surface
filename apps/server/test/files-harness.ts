@@ -11,6 +11,7 @@ import Fastify, {
   type FastifyInstance,
   type LightMyRequestResponse,
 } from 'fastify';
+import type { CredentialAuth } from '../src/auth/key-auth.js';
 import type { ResolvedSession } from '../src/auth/sessions.js';
 import { localBlobStore, type BlobStore } from '../src/files/blob-store.js';
 import type { LoadSharp } from '../src/files/image.js';
@@ -69,7 +70,10 @@ export class FakeFiles implements FileStore {
     await blobs.commit(temp.tempPath, temp.key);
     this.rows.push({ ...file, storageKey: temp.key });
   }
+  /** The readers `visibleFile` was asked about, in order. */
+  readers: FileReader[] = [];
   visibleFile(_client: unknown, fileId: string, reader: FileReader) {
+    this.readers.push(reader);
     const row = this.rows.find((file) => file.id === fileId && file.uploaderId === reader.userId);
     return Promise.resolve(row);
   }
@@ -91,6 +95,8 @@ const GiB = 1024 ** 3;
 
 export interface HarnessOptions {
   readonly who?: ResolvedSession | undefined;
+  /** Replaces the fixed caller: the real `CredentialAuth`, for the key tests. */
+  readonly auth?: Pick<CredentialAuth, 'caller'>;
   readonly uploadMaxMb?: number;
   /** Free bytes on the uploads volume, per call (the probe runs before reading and again before the rename). */
   readonly free?: () => number;
@@ -136,7 +142,7 @@ export async function fileHarness(options: HarnessOptions = {}): Promise<Harness
   // The app's page CSP, which file responses must replace.
   registerSecurityHeaders(app, undefined, { https: false });
   registerFileRoutes(app, {
-    auth: { session: () => Promise.resolve(who) },
+    auth: options.auth ?? { caller: () => Promise.resolve(who) },
     lifecycle: { everReady: true },
     withTransaction: async (fn) => {
       const client = new FakeClient();

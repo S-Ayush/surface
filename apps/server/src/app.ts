@@ -9,6 +9,8 @@ import type { Logger } from 'pino';
 import type { Registry } from 'prom-client';
 import { buildInfo, defaultWebDir, type BuildInfo } from './build-info.js';
 import type { AttemptStore } from './auth/attempts.js';
+import { keyResponseHeaders } from './auth/credential.js';
+import { CredentialAuth } from './auth/key-auth.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerAccountRoutes } from './handlers/account/routes.js';
 import { uploadsDir } from './data-dir.js';
@@ -25,7 +27,7 @@ import type { Executor } from './executor/execute.js';
 import { trustReverseProxy } from './http/client-address.js';
 import { registerErrorHandler } from './http/errors.js';
 import { registerHealthRoutes } from './http/health.js';
-import { registerFileMetrics, registerMetrics } from './http/metrics.js';
+import { keyAuthMetrics, registerFileMetrics, registerMetrics } from './http/metrics.js';
 import { registerOpsRoutes, type ActorResolver } from './http/ops.js';
 import { registerSecurityHeaders } from './http/security-headers.js';
 import { readIndexHtml, registerWebApp } from './http/static.js';
@@ -61,6 +63,12 @@ export interface AppDeps {
 
 export interface AuthDeps {
   auth: SessionAuth;
+  /**
+   * Session or API key (PLAN-060 S4): what the file routes and the key metric use. Without it
+   * (tests with no key store) the file routes serve sessions only, and an `sfc_` header is an
+   * invalid key there, never a session.
+   */
+  credentials?: CredentialAuth;
   store: AuthStore;
   attempts: AttemptStore;
   /** Closes sessions' sockets on sign-out (the sync hub, where it runs). */
@@ -110,6 +118,8 @@ export async function buildApp({
 
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    // A request made with an API key is never cached, and says what the answer depends on.
+    keyResponseHeaders(request, reply);
     // While draining, close keep-alive sockets after each response so shutdown
     // does not wait for idle connections that finished their last request.
     if (lifecycle.state === 'draining') reply.header('connection', 'close');
@@ -132,7 +142,10 @@ export async function buildApp({
     });
   }
   // After the setup guard, before the routes: the CSRF check is an `onRequest` hook too.
-  if (auth) {
+  const credentials =
+    auth?.credentials ?? (auth ? new CredentialAuth(auth.auth, undefined) : undefined);
+  if (metrics && credentials) credentials.useMetrics(keyAuthMetrics(metrics));
+  if (auth && credentials) {
     registerAuthRoutes(app, {
       ...auth,
       lifecycle,
@@ -162,7 +175,7 @@ export async function buildApp({
     // Avatars and the logo (PLAN-001 S6, session E; ADR-0014): bytes on the uploads volume.
     if (auth.withTransaction) {
       registerFileRoutes(app, {
-        auth: auth.auth,
+        auth: credentials,
         lifecycle,
         withTransaction: auth.withTransaction,
         blobs: localBlobStore(uploadsDir(config.dataDir)),

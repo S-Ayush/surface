@@ -21,6 +21,7 @@ import { localBlobStore } from './files/blob-store.js';
 import { fileStorageStats } from './files/store.js';
 import { HANDLERS } from './handlers/index.js';
 import { pgAttemptStore } from './auth/attempts.js';
+import { CredentialAuth, pgApiKeyStore } from './auth/key-auth.js';
 import { SessionAuth } from './auth/sessions.js';
 import { pgAuthStore } from './auth/store.js';
 import type { ActorResolver } from './http/ops.js';
@@ -109,7 +110,8 @@ export async function startServer(
   const withTransaction = transactionRunner(pool);
   const authStore = pgAuthStore(pool, withTransaction);
   const sessions = new SessionAuth(authStore, { log: logger });
-  const resolveActor = options.resolveActor ?? sessions.resolveActor;
+  const credentials = new CredentialAuth(sessions, pgApiKeyStore(pool), { log: logger });
+  const resolveActor = options.resolveActor ?? credentials.resolveActor;
   const sync = serverSyncRegistry(options);
   // Which teams a user may follow (SPEC-011 §5.7): one rule for the socket and the bootstrap.
   const teamAccess: TeamAccess = (userId, teamIds) => acceptedTeams(pool, userId, teamIds);
@@ -175,6 +177,7 @@ export async function startServer(
     fileStats: () => fileStorageStats(pool),
     auth: {
       auth: sessions,
+      credentials,
       store: authStore,
       attempts,
       closeSessions,

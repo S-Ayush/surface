@@ -23,6 +23,7 @@ import { accountKey, ipKey, type AttemptStore } from './attempts.js';
 import { audit } from './audit.js';
 import type { WithTransaction } from '../executor/transaction.js';
 import type { EmailOutbox } from '../jobs/email.js';
+import { credentialFor } from './credential.js';
 import { csrfCookie, csrfToken, csrfTokenMatches } from './csrf.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { clearedCookie, readCookie, SESSION_COOKIE, sessionCookie } from './session.js';
@@ -96,6 +97,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     // Operations still run while draining, so the check must too (S3 review B2).
     if (!UNSAFE_METHODS.has(request.method) || !deps.lifecycle.everReady) return;
     if (CSRF_EXEMPT.has(request.url.split('?')[0] ?? '')) return;
+    // A key on a route that takes one: the cookie isn't used at all, so there is nothing to
+    // forge, and no session is looked up (or extended) here (SPEC-060 §4.3 rule 3). The same
+    // function picks the credential for the route's own resolver.
+    if (credentialFor(request).use === 'key') return;
     // Only cookie-authenticated requests need the token; without a live session the route
     // answers 401 itself.
     if (readCookie(request.headers.cookie, SESSION_COOKIE) === undefined) return;

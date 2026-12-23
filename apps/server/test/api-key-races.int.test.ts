@@ -31,6 +31,7 @@ import type pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashApiKeyToken, newApiKeyToken } from '../src/auth/api-keys.js';
+import { pgApiKeyStore } from '../src/auth/key-auth.js';
 import { hashPassword } from '../src/auth/password.js';
 import { createExecutor, type PostHandlerCheck } from '../src/executor/execute.js';
 import { PG_ACCOUNT_STORE } from '../src/handlers/account/routes.js';
@@ -735,4 +736,92 @@ describe('a reused clientMutationId (SPEC-061 §4.7, E16, E17)', () => {
       await Promise.allSettled([first.call.done, second]);
     }
   }, 30_000);
+});
+
+// =============================================================================================
+// PLAN-060 S4: a password reset and the `last_used_at` update a key request makes (SPEC-060 §4.4,
+// §4.5). Both write the key's row: the reset revokes it, the request moves `last_used_at`. The
+// update is conditional on `revoked_at IS NULL`, so it never revives a key or writes to a revoked
+// one, and a reset never loses to it. Every test forces its order.
+// =============================================================================================
+describe('a reset and a key’s last-used update at once (SPEC-060 §4.4, §4.5)', () => {
+  const LAST_USED = new Date('2026-11-30T09:59:00Z');
+  const TOUCH_SQL = `UPDATE api_keys SET last_used_at = $2
+                      WHERE id = $1 AND revoked_at IS NULL
+                        AND (last_used_at IS NULL OR last_used_at < $3)`;
+  const lastUsed = async (keyId: string) =>
+    (
+      await db.pool.query<{ last_used_at: Date | null }>(
+        'SELECT last_used_at FROM api_keys WHERE id = $1',
+        [keyId],
+      )
+    ).rows[0]?.last_used_at;
+
+  it('makes the reset wait for the update that is running, then revokes the key and keeps the update', async () => {
+    const me = seed.users.me;
+    const keyId = await insertKey(db.pool, me);
+    const token = await issueResetLink(me);
+    const { a, b } = await twoConnections();
+    // The request's update holds the key's row...
+    await a.client.query(TOUCH_SQL, [keyId, LAST_USED, new Date(LAST_USED.getTime() - 300_000)]);
+    // ...and the reset, which revokes every key of the user, has to wait for it.
+    const reset = tracked(
+      resetPassword(PG_ACCOUNT_STORE, b.client, { token, passwordHash: 'a-hash', at: NOW }),
+    );
+    await waitUntilBlockedBy(a.pid);
+    expect(reset.settled()).toBe(false);
+    await a.client.query('COMMIT');
+    const outcome = await reset.done;
+    await b.client.query('COMMIT');
+    expect(outcome?.revokedKeys.map((key) => key.id)).toEqual([keyId]);
+    expect((await revoked(keyId))?.revoked_at).toBeInstanceOf(Date);
+    expect(await lastUsed(keyId)).toEqual(LAST_USED);
+  }, 30_000);
+
+  it('makes the update wait for the reset, then writes nothing to the revoked key', async () => {
+    const me = seed.users.me;
+    const keyId = await insertKey(db.pool, me);
+    const token = await issueResetLink(me);
+    const { a, b } = await twoConnections();
+    const outcome = await resetPassword(PG_ACCOUNT_STORE, b.client, {
+      token,
+      passwordHash: 'a-hash',
+      at: NOW,
+    });
+    expect(outcome?.revokedKeys.map((key) => key.id)).toEqual([keyId]);
+    // The request's update starts while the reset holds the row, and waits for its commit.
+    const touch = tracked(
+      a.client.query(TOUCH_SQL, [keyId, LAST_USED, new Date(LAST_USED.getTime() - 300_000)]),
+    );
+    await waitUntilBlockedBy(b.pid);
+    expect(touch.settled()).toBe(false);
+    await b.client.query('COMMIT');
+    // Postgres rechecks `revoked_at IS NULL` after the wait: the key is revoked, so no row matches.
+    expect((await touch.done).rowCount).toBe(0);
+    await a.client.query('COMMIT');
+    expect(await lastUsed(keyId)).toBeNull();
+    expect((await revoked(keyId))?.revoked_at).toBeInstanceOf(Date);
+  }, 30_000);
+
+  it('never revives or writes to a key that was revoked, through the real store', async () => {
+    const keyId = await insertKey(db.pool, seed.users.me);
+    await db.pool.query('UPDATE api_keys SET revoked_at = $2 WHERE id = $1', [keyId, NOW]);
+    const store = pgApiKeyStore(db.pool);
+    await store.touch(keyId, LAST_USED, new Date(LAST_USED.getTime() - 300_000));
+    expect(await lastUsed(keyId)).toBeNull();
+    expect((await revoked(keyId))?.revoked_at).toEqual(NOW);
+  });
+
+  it('moves lastUsedAt only when it is older than the threshold', async () => {
+    const keyId = await insertKey(db.pool, seed.users.me);
+    const store = pgApiKeyStore(db.pool);
+    await store.touch(keyId, LAST_USED, new Date(LAST_USED.getTime() - 300_000));
+    expect(await lastUsed(keyId)).toEqual(LAST_USED);
+    const sooner = new Date(LAST_USED.getTime() + 60_000);
+    await store.touch(keyId, sooner, new Date(sooner.getTime() - 300_000));
+    expect(await lastUsed(keyId)).toEqual(LAST_USED);
+    const later = new Date(LAST_USED.getTime() + 301_000);
+    await store.touch(keyId, later, new Date(later.getTime() - 300_000));
+    expect(await lastUsed(keyId)).toEqual(later);
+  });
 });

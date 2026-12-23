@@ -111,7 +111,7 @@ function setup(
   // The app's page CSP, which file responses must replace.
   registerSecurityHeaders(app, undefined, { https: false });
   registerFileRoutes(app, {
-    auth: { session: (_request: FastifyRequest) => Promise.resolve(who) },
+    auth: { caller: (_request: FastifyRequest) => Promise.resolve(who) },
     lifecycle: { everReady: options.ready ?? true },
     withTransaction: (fn) => fn({} as never),
     blobs,

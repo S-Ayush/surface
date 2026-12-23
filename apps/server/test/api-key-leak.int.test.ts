@@ -1,19 +1,36 @@
 // PLAN-060 S3b, SPEC-060 §5.5 items 1-3, AC-10 (the operation half): private-team leak checks for
 // `apiKey.*`, with test actors. Run on 2026-12-16 on Postgres 17: all passed.
+// PLAN-060 S4 adds the last describe: the same items over HTTP with real keys and the file routes.
 // (Private-team leak tests are allowed during the hold; they may use Postgres.)
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 import { teamGroup, type Actor, type Role } from '@surface/domain';
 import { ALL_OPERATIONS, createRegistry } from '@surface/operations';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import type { FastifyInstance } from 'fastify';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { newApiKeyToken } from '../src/auth/api-keys.js';
+import { CredentialAuth, pgApiKeyStore } from '../src/auth/key-auth.js';
+import { SessionAuth } from '../src/auth/sessions.js';
+import { pgAuthStore } from '../src/auth/store.js';
+import { uuidv7 } from '../src/db/uuidv7.js';
 import { createExecutor } from '../src/executor/execute.js';
+import { transactionRunner } from '../src/executor/transaction.js';
+import { localBlobStore } from '../src/files/blob-store.js';
+import { PG_FILE_STORE } from '../src/files/store.js';
+import { Lifecycle } from '../src/lifecycle.js';
+import { createLogger } from '../src/logger.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { FakeAttempts } from './auth-fakes.js';
 import { createTestDatabase, type TestDatabase } from './db.js';
-import { actorFor, captureLogs } from './helpers.js';
+import { actorFor, captureLogs, testConfig } from './helpers.js';
 import { SEED_PASSWORD, seedFixture, type SeedFixture } from './seed.js';
 
 let db: TestDatabase;
@@ -163,5 +180,259 @@ describe('apiKey operations and private teams (permissions.md §5)', () => {
       [other],
     );
     expect(rows[0]?.revoked_at).toBeNull();
+  });
+});
+
+// =============================================================================================
+// PLAN-060 S4, SPEC-060 §5.5 items 1 and 2, AC-10 and AC-17: a real key in a real request. The app
+// is the real one over Postgres, with the executor and the file routes behind it.
+// =============================================================================================
+describe('a key over HTTP and private teams (permissions.md §5, AC-10, AC-17)', () => {
+  const opsId = randomUUID();
+  let app: FastifyInstance;
+  let dataDir: string;
+  let credentials: CredentialAuth;
+  const issues = { eng: '', ops: '', sec: '' };
+  const files: Record<'eng' | 'ops' | 'sec' | 'unclaimed', string> = {
+    eng: '',
+    ops: '',
+    sec: '',
+    unclaimed: '',
+  };
+  let membershipId: string;
+
+  /** Iris's key row, with the token that signs in as it. */
+  async function key(
+    over: { permissions?: string[] | null; teams?: string[] | null } = {},
+  ): Promise<string> {
+    const { token, keyHash, prefix } = newApiKeyToken();
+    await db.pool.query(
+      `INSERT INTO api_keys (id, user_id, name, prefix, key_hash, permissions, team_ids)
+       VALUES ($1, $2, 'http', $3, $4, $5, $6)`,
+      [
+        randomUUID(),
+        seed.users.iris,
+        prefix,
+        keyHash,
+        over.permissions === undefined ? null : over.permissions,
+        over.teams === undefined ? null : over.teams,
+      ],
+    );
+    return token;
+  }
+  const get = (token: string, issue: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/ops/issue.get',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { input: { issue }, fields: ['identifier'] },
+    });
+  const download = (token: string, id: string, method: 'GET' | 'HEAD' = 'GET') =>
+    app.inject({ method, url: `/files/${id}`, headers: { authorization: `Bearer ${token}` } });
+
+  beforeAll(async () => {
+    dataDir = await mkdtemp(path.join(tmpdir(), 'surface-key-leak-'));
+    const blobs = localBlobStore(path.join(dataDir, 'uploads'));
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
+      const workflow = teamWorkflow(opsId);
+      await repo.insert('Team', {
+        id: opsId,
+        key: 'OPS',
+        name: 'Operations',
+        defaultStatusId: workflow.defaultStatusId,
+        syncGroups: [],
+      });
+      await seedTeamWorkflow(repo, workflow);
+      membershipId = randomUUID();
+      await repo.insert('TeamMembership', {
+        id: membershipId,
+        teamId: secId,
+        userId: seed.users.iris,
+        syncGroups: [],
+      });
+      await repo.flush({});
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    // One issue in a public team Iris is limited away from (OPS), the private one (SEC) and ENG.
+    const publicTeams = [seed.teams.eng, opsId];
+    const irisInSec = actorFor({
+      id: seed.users.iris,
+      memberships: [{ teamId: secId, private: true }],
+      publicTeams,
+    });
+    for (const [label, team] of [
+      ['eng', 'ENG'],
+      ['ops', 'OPS'],
+      ['sec', 'SEC'],
+    ] as const) {
+      const made = await executor().execute(
+        'issue.create',
+        { team, title: `Leak ${label}` },
+        irisInSec,
+      );
+      if (!made.ok) throw new Error(made.error.message);
+      issues[label] = (made.result as { id: string }).id;
+    }
+    // One file on each issue and one nobody claimed, all Iris's.
+    const upload = async (label: keyof typeof files, issueId: string | null) => {
+      const writer = await db.pool.connect();
+      try {
+        const temp = await blobs.putStream(Readable.from([Buffer.from(`bytes of ${label}`)]));
+        const id = uuidv7();
+        await PG_FILE_STORE.insertUpload(writer, blobs, temp, {
+          id,
+          purpose: 'attachment',
+          name: `${label}.bin`,
+          mimeType: 'application/octet-stream',
+          size: 9 + label.length,
+          uploaderId: seed.users.iris,
+          issueId,
+          previewOf: null,
+        });
+        files[label] = id;
+      } finally {
+        writer.release();
+      }
+    };
+    await upload('eng', issues.eng);
+    await upload('ops', issues.ops);
+    await upload('sec', issues.sec);
+    await upload('unclaimed', null);
+
+    const config = testConfig({ dataDir });
+    const lifecycle = new Lifecycle();
+    const store = pgAuthStore(db.pool);
+    const sessions = new SessionAuth(store);
+    credentials = new CredentialAuth(sessions, pgApiKeyStore(db.pool));
+    app = await buildApp({
+      config,
+      lifecycle,
+      logger: createLogger(config, captureLogs().stream),
+      auth: {
+        auth: sessions,
+        credentials,
+        store,
+        attempts: new FakeAttempts(),
+        withTransaction: transactionRunner(db.pool),
+      },
+      ops: {
+        registry: createRegistry(ALL_OPERATIONS),
+        resolveActor: credentials.resolveActor,
+        createExecutor: () => executor(),
+      },
+    });
+    lifecycle.markReady();
+  });
+  afterAll(async () => {
+    await app?.close();
+    if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  });
+  beforeEach(async () => {
+    await db.pool.query('DELETE FROM api_keys');
+  });
+
+  it('control: a key for all teams reads the private team’s issue and file while its owner is a member', async () => {
+    const token = await key();
+    for (const [issue, file] of [
+      ['SEC-1', files.sec],
+      ['ENG-5', files.eng],
+      ['OPS-1', files.ops],
+    ] as const) {
+      expect((await get(token, issue)).statusCode).toBe(200);
+      expect((await download(token, file)).statusCode).toBe(200);
+    }
+    expect((await download(token, files.unclaimed)).statusCode).toBe(200);
+  });
+
+  it('item 1: after the owner leaves the private team, the next request gets NOT_FOUND worded as for an unknown id', async () => {
+    const token = await key();
+    expect((await get(token, 'SEC-1')).statusCode).toBe(200);
+    await db.pool.query('DELETE FROM team_memberships WHERE id = $1', [membershipId]);
+    try {
+      const hidden = await get(token, 'SEC-1');
+      const unknown = await get(token, 'SEC-999');
+      expect(hidden.statusCode).toBe(404);
+      expect(unknown.statusCode).toBe(404);
+      const words = (body: string, id: string) =>
+        (JSON.parse(body) as { error: { message: string } }).error.message.replace(id, '<id>');
+      expect(words(hidden.body, 'SEC-1')).toBe(words(unknown.body, 'SEC-999'));
+      expect((await download(token, files.sec)).statusCode).toBe(404);
+      expect((await download(token, files.sec, 'HEAD')).statusCode).toBe(404);
+      // A public team and the owner's own unclaimed upload are still theirs.
+      expect((await get(token, 'ENG-5')).statusCode).toBe(200);
+      expect((await download(token, files.unclaimed)).statusCode).toBe(200);
+    } finally {
+      await db.pool.query(
+        `INSERT INTO team_memberships (id, team_id, user_id, sync_groups) VALUES ($1, $2, $3, '{}')`,
+        [membershipId, secId, seed.users.iris],
+      );
+    }
+  });
+
+  it('item 2: a key limited to ENG reaches no other team, public or private, by issue or by file', async () => {
+    const token = await key({ teams: [seed.teams.eng] });
+    expect((await get(token, 'ENG-5')).statusCode).toBe(200);
+    expect((await download(token, files.eng)).statusCode).toBe(200);
+    for (const [issue, file] of [
+      ['OPS-1', files.ops],
+      ['SEC-1', files.sec],
+    ] as const) {
+      expect((await get(token, issue)).statusCode).toBe(404);
+      expect((await download(token, file)).statusCode).toBe(404);
+    }
+    // An unclaimed upload belongs to no team, so a limited key never reads it.
+    expect((await download(token, files.unclaimed)).statusCode).toBe(404);
+  });
+
+  it('item 2: a key whose only team is not visible reaches nothing, and never becomes a key for all teams', async () => {
+    const token = await key({ teams: [randomUUID()] });
+    for (const issue of ['ENG-5', 'OPS-1', 'SEC-1']) {
+      expect((await get(token, issue)).statusCode).toBe(404);
+    }
+    for (const file of Object.values(files)) {
+      expect((await download(token, file)).statusCode).toBe(404);
+    }
+  });
+
+  it('refuses a download to a key that can only create, before any lookup', async () => {
+    const token = await key({ permissions: ['create_issues'] });
+    const res = await download(token, files.eng);
+    expect(res.statusCode).toBe(403);
+    expect(JSON.stringify(res.json())).not.toContain('ENG');
+  });
+
+  it('answers a revoked key, and the key of a deactivated owner, 401 from the next request', async () => {
+    const token = await key();
+    expect((await get(token, 'ENG-5')).statusCode).toBe(200);
+    await db.pool.query('UPDATE users SET active = false WHERE id = $1', [seed.users.iris]);
+    try {
+      expect((await get(token, 'ENG-5')).statusCode).toBe(401);
+      expect((await download(token, files.eng)).statusCode).toBe(401);
+    } finally {
+      await db.pool.query('UPDATE users SET active = true WHERE id = $1', [seed.users.iris]);
+    }
+    expect((await get(token, 'ENG-5')).statusCode).toBe(200);
+    await db.pool.query('UPDATE api_keys SET revoked_at = now()');
+    expect((await get(token, 'ENG-5')).statusCode).toBe(401);
+    expect((await download(token, files.eng)).statusCode).toBe(401);
+  });
+
+  it('writes lastUsedAt through the real store, once for several requests', async () => {
+    const token = await key();
+    await get(token, 'ENG-5');
+    await get(token, 'ENG-5');
+    await credentials.settled();
+    const { rows } = await db.pool.query<{ last_used_at: Date | null }>(
+      'SELECT last_used_at FROM api_keys',
+    );
+    expect(rows[0]?.last_used_at).toBeInstanceOf(Date);
   });
 });

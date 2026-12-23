@@ -249,7 +249,7 @@ Added 2026-11-06 (PLAN-003 S5). The Filter tree is defined in [domain-model §5]
 
 | Route | Auth | Notes |
 |---|---|---|
-| `POST /api/ops/:name` | Session cookie + CSRF header (M0). Bearer API key (M6; *changed 2026-11-30: specified by [SPEC-060](SPEC-060-api-keys.md) §4.3, not built yet*). | Body: `{ input, fields?, clientMutationId? }`. Returns the executor result. |
+| `POST /api/ops/:name` | Session cookie + CSRF header (M0). Bearer API key (M6; *changed 2026-11-30: specified by [SPEC-060](SPEC-060-api-keys.md) §4.3; built in PLAN-060 S4 on 2026-12-23*). | Body: `{ input, fields?, clientMutationId? }`. Returns the executor result. |
 | `GET /api/ops` | Same | Catalog: name, kind, domain, summary, description, keywords, compact input/output schema, examples, destructive. Filtered by the actor's scope. |
 | `GET /api/openapi.json` | Public within the deployment (no data) | Generated OpenAPI 3.1, one path per operation that is neither internal nor `systemOnly` |
 

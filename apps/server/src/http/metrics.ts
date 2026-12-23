@@ -3,7 +3,8 @@
  * `/metrics` is unauthenticated: keep it off the public proxy, or leave it disabled.
  */
 import type { FastifyInstance } from 'fastify';
-import { collectDefaultMetrics, Gauge, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import type { KeyAuthOutcome } from '../auth/key-auth.js';
 import { loggableError } from '../executor/log-error.js';
 import type { FileStorageStats } from '../files/store.js';
 
@@ -34,6 +35,23 @@ export function registerMetrics(app: FastifyInstance): Registry {
   );
 
   return registry;
+}
+
+/**
+ * `surface_api_key_auth_total{outcome}`: requests that sent an API key, by `ok` or `rejected`
+ * (SPEC-060 §10). No label names a key or a person, so its cardinality is two.
+ */
+export function keyAuthMetrics(registry: Registry): (outcome: KeyAuthOutcome) => void {
+  const counter = new Counter({
+    name: 'surface_api_key_auth_total',
+    help: 'Requests that sent an API key, by outcome',
+    labelNames: ['outcome'] as const,
+    registers: [registry],
+  });
+  // Both series exist from the start, so a scrape shows 0 and not a missing metric.
+  counter.inc({ outcome: 'ok' }, 0);
+  counter.inc({ outcome: 'rejected' }, 0);
+  return (outcome) => counter.inc({ outcome });
 }
 
 /**

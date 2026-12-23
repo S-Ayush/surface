@@ -21,8 +21,10 @@
  *   everything else, and anything with `?download=1`, downloads under its name. Every file has
  *   the `sandbox` CSP and `nosniff`.
  *
- * Both need a session (uploads with an API key come in M6, D21), CSRF is the app-wide check for
- * cookie-authenticated POSTs (Q7), and both answer `503` until setup is done (SPEC-001 Q5).
+ * Both need a session or an API key (SPEC-060 §4.3): a key that can read may download, narrowed to
+ * its teams, and one with Write or full access that covers every team may upload. CSRF is the
+ * app-wide check for cookie-authenticated POSTs (Q7), and both answer `503` until setup is done
+ * (SPEC-001 Q5).
  */
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
@@ -34,8 +36,11 @@ import type {
   FastifyRequest,
 } from 'fastify';
 import { z } from 'zod';
-import type { ResolvedSession, SessionAuth } from '../auth/sessions.js';
+import { keyCannotRead, type Actor } from '@surface/domain';
+import { isInvalidKey, sendInvalidKey } from '../auth/credential.js';
+import type { Caller, CredentialAuth } from '../auth/key-auth.js';
 import { uuidv7 } from '../db/uuidv7.js';
+import { KEY_FORBIDDEN_MESSAGE } from '../executor/create-only.js';
 import { tokenBucket } from '../executor/rate-limit.js';
 import type { WithTransaction } from '../executor/transaction.js';
 import { errorBody, ROUTE_ERROR_STATUS } from '../http/errors.js';
@@ -68,6 +73,24 @@ import { fileReaderOf, PG_FILE_STORE, type FileStore } from './store.js';
 import { BodyTooLarge, EmptyBody, receiveUpload, withIdleTimeout } from './upload-body.js';
 
 export const FILES_PATH = '/files';
+
+/**
+ * Why a key may not upload, or `undefined` when it may (SPEC-060 §4.3, AC-17): it needs Write or
+ * full access, and it must cover every team, because a file isn't a team's until it is attached
+ * and so can't be narrowed. Reading a file is a separate rule (`keyCannotRead`, the visibility
+ * query). A session has no key and always passes here.
+ */
+export function keyUploadProblem(actor: Pick<Actor, 'apiKey'>): string | undefined {
+  const key = actor.apiKey;
+  if (key === undefined) return undefined;
+  if (key.permissions !== null && !key.permissions.includes('write')) {
+    return 'This API key needs the Write permission to upload files.';
+  }
+  if (key.teamIds !== null) {
+    return 'This API key is limited to some teams, so it can’t upload files. Use a key for all teams.';
+  }
+  return undefined;
+}
 /**
  * Under `/files/`, like the downloads: the setup guard, the SPA fallback, the dev proxy and the
  * offline cache all treat that prefix as the server's (PLAN-001 S6 deviation from `POST /files`).
@@ -122,7 +145,8 @@ export const PURPOSE_MESSAGE =
 const FILE_CSP = "default-src 'none'; sandbox";
 
 export interface FileRouteDeps {
-  readonly auth: Pick<SessionAuth, 'session'>;
+  /** A session's caller or a key's: `CredentialAuth.caller` (SPEC-060 §4.3). */
+  readonly auth: Pick<CredentialAuth, 'caller'>;
   readonly lifecycle: Pick<Lifecycle, 'everReady'>;
   readonly withTransaction: WithTransaction;
   readonly blobs: BlobStore;
@@ -266,7 +290,7 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
   async function uploadFile(
     request: FastifyRequest,
     reply: FastifyReply,
-    session: ResolvedSession,
+    session: Caller,
     purpose: UploadPurpose,
   ) {
     const running = inProgress.get(session.userId) ?? 0;
@@ -291,7 +315,7 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
   async function receiveFile(
     request: FastifyRequest,
     reply: FastifyReply,
-    session: ResolvedSession,
+    session: Caller,
     purpose: UploadPurpose,
   ) {
     // Every check that needs no byte of the body comes before reading it.
@@ -386,7 +410,7 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
   async function storeUpload(
     request: FastifyRequest,
     reply: FastifyReply,
-    session: ResolvedSession,
+    session: Caller,
     purpose: UploadPurpose,
     temp: TempBlob,
     mimeType: string,
@@ -456,7 +480,7 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
   async function uploadImage(
     request: FastifyRequest,
     reply: FastifyReply,
-    session: ResolvedSession,
+    session: Caller,
     purpose: UploadPurpose,
   ) {
     // Before the body is decoded, so a refused upload costs nothing.
@@ -584,12 +608,17 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
       handler: async (request, reply) => {
         if (!deps.lifecycle.everReady) return unavailable(request, reply);
         const purpose = purposeOf(request);
-        const session = await deps.auth.session(request);
-        if (session === undefined) {
+        const session = await deps.auth.caller(request);
+        if (session === undefined || isInvalidKey(session)) {
           // A streamed body is still unread: close rather than read it for nobody.
           if (purpose === undefined || isStreamed(purpose))
             void reply.header('connection', 'close');
+          if (isInvalidKey(session)) return sendInvalidKey(request, reply);
           return signedOut(request, reply, isStreamed(purpose) ? 'file' : 'image');
+        }
+        const keyProblem = keyUploadProblem(session.actor);
+        if (keyProblem !== undefined) {
+          return refuseUpload(request, reply, 403, 'FORBIDDEN', keyProblem);
         }
         if (purpose === undefined) {
           return refuseUpload(request, reply, 400, 'INVALID_INPUT', PURPOSE_MESSAGE);
@@ -602,12 +631,17 @@ export function registerFileRoutes(app: FastifyInstance, deps: FileRouteDeps): v
 
     scope.get(FILE_PATH, async (request, reply) => {
       if (!deps.lifecycle.everReady) return unavailable(request, reply);
-      const session = await deps.auth.session(request);
+      const session = await deps.auth.caller(request);
+      if (isInvalidKey(session)) return sendInvalidKey(request, reply);
       if (session === undefined) return signedOut(request, reply);
+      // A key that can't read gets one fixed answer, before any lookup (SPEC-060 §5.6).
+      if (session.actor.apiKey !== undefined && keyCannotRead(session.actor.apiKey)) {
+        return refuse(request, reply, 403, 'FORBIDDEN', KEY_FORBIDDEN_MESSAGE);
+      }
       const params = Params.safeParse(request.params);
       if (!params.success) return notFound(request, reply);
       // SPEC-014 §4.2: one rule for every read, checked before the ETag, so a 304 never
-      // confirms a file the reader can't see. Sessions only in M1 (D21): no key narrowing yet.
+      // confirms a file the reader can't see. A key's teams narrow it (`keyTeamIds`).
       const reader = fileReaderOf(session.actor);
       if (reader === undefined) return notFound(request, reply);
       const file = await deps.withTransaction((client) =>

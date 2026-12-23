@@ -108,13 +108,17 @@ export function createOnlyView(
  * wording is Surface's choice: SPEC-060 §5.6 fixes only "one message per code". (Its last bullet,
  * about retries after access shrinks, is a different answer: SPEC-061 Q5.)
  */
+/** The `FORBIDDEN` answer of a key that can't read. The file routes use it too (SPEC-060 §5.6). */
+export const KEY_FORBIDDEN_MESSAGE =
+  "This API key, or the person it belongs to, isn't allowed to do this.";
+
 const CREATE_ONLY_MESSAGES: Readonly<Record<ErrorCode, string>> = {
   INVALID_INPUT:
     "Something in this request can't be used as given. Check the names and ids in it, then try again.",
   UNAUTHENTICATED: "This API key can't be used for this request. Check that it is still valid.",
   UNKNOWN_OPERATION: "This operation doesn't exist, or this API key can't run it.",
   NOT_FOUND: "Something this request refers to wasn't found, or this API key can't see it.",
-  FORBIDDEN: "This API key, or the person it belongs to, isn't allowed to do this.",
+  FORBIDDEN: KEY_FORBIDDEN_MESSAGE,
   CONFLICT:
     'This request conflicts with the current state of the workspace, so it changed nothing. Check it, then try again. If you sent a clientMutationId, use the same one.',
   RATE_LIMITED: 'Too many requests. Try again later.',

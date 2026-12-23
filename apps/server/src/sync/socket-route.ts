@@ -20,6 +20,7 @@ import {
 } from '@surface/sync-protocol';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { errorBody, ROUTE_ERROR_STATUS } from '../http/errors.js';
+import { isInvalidKey } from '../auth/credential.js';
 import type { ActorResolver } from '../http/ops.js';
 import type { Lifecycle } from '../lifecycle.js';
 import { FOREIGN_CLIENT_MESSAGE } from './client-mutations.js';
@@ -111,7 +112,8 @@ export function registerSocketRoute(app: FastifyInstance, deps: SocketRouteDeps)
               );
           }
           const actor = await deps.resolveActor(request);
-          if (actor === undefined) return; // accepted, then closed with 4001
+          // Nobody, or a key that doesn't work: accepted, then closed with 4001, like a missing session.
+          if (actor === undefined || isInvalidKey(actor)) return;
           if (actor.kind !== 'user' || actor.userId === undefined) {
             return reply
               .code(403)

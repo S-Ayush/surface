@@ -107,6 +107,8 @@ The examples in `docs/ops/api.md` read the key from an environment variable. The
 
 ### 4.3 Which routes accept a key
 
+> **Built 2026-12-23 (PLAN-060 S4):** every row except `/mcp` and `/mcp/readonly` (PLAN-061 S2). `HEAD` is treated like `GET`, because Fastify adds it to every `GET` route.
+
 | Route | With `Authorization: Bearer sfc_…` |
 |---|---|
 | `POST /api/ops/:name`, `GET /api/ops` | Accepted. Actor kind `api` |

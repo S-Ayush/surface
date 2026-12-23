@@ -848,6 +848,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         ...(fields === undefined ? {} : { fields }),
         op: opLabel,
         actorKind: actor.kind,
+        ...(actor.apiKey ? { apiKeyId: actor.apiKey.id } : {}),
         durationMs: Math.round(durationMs * 100) / 100,
         outcome: result,
       },
