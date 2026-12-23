@@ -8,7 +8,17 @@ import { favoriteColumns, type FavoriteKey } from '@surface/domain/model';
 import type { ParsedInputOf, favoriteAdd } from '@surface/operations';
 import { and, arrayOverlaps, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { customViews, favorites, issues, labels, teams, users } from '../../db/schema/index.js';
+import {
+  customViews,
+  cycles,
+  favorites,
+  issues,
+  labels,
+  projects,
+  projectTeams,
+  teams,
+  users,
+} from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { refNotFound } from '../../executor/refs/sources.js';
@@ -66,6 +76,16 @@ export function resolveFavoriteTarget(ctx: HandlerContext, target: Target): Reso
       notFound: () => refNotFound('TeamRef', sent, ['target', 'teamView', 'team']),
     };
   }
+  if (target.cycle !== undefined) {
+    const id = at('cycle').id;
+    const sent = String(target.cycle);
+    const team = teamRef(ctx.refs['target.team']);
+    return {
+      key: { target: 'cycle', cycleId: id },
+      lock: { kind: 'cycle', id },
+      notFound: () => refNotFound('CycleRef', sent, ['target', 'cycle'], { ...team }),
+    };
+  }
   if (target.team !== undefined) {
     const id = teamRef(ctx.refs['target.team']).id;
     const sent = target.team;
@@ -82,6 +102,15 @@ export function resolveFavoriteTarget(ctx: HandlerContext, target: Target): Reso
       key: { target: 'label', labelId: id },
       lock: { kind: 'label', id },
       notFound: () => refNotFound('LabelRef', sent, ['target', 'label']),
+    };
+  }
+  if (target.project !== undefined) {
+    const id = at('project').id;
+    const sent = target.project;
+    return {
+      key: { target: 'project', projectId: id },
+      lock: { kind: 'project', id },
+      notFound: () => refNotFound('ProjectRef', sent, ['target', 'project']),
     };
   }
   if (target.user !== undefined) {
@@ -116,6 +145,8 @@ export async function findFavorite(
         match(favorites.labelId, c.labelId),
         match(favorites.targetUserId, c.targetUserId),
         match(favorites.tab, c.tab),
+        match(favorites.projectId, c.projectId),
+        match(favorites.cycleId, c.cycleId),
       ),
     );
   return row;
@@ -254,6 +285,54 @@ export async function favoriteSummaries(
           .where(inArray(users.id, userIds));
   const usersById = new Map(userRows.map((u) => [u.id, u]));
 
+  const projectIds = ids((r) => r.projectId);
+  const projectRows =
+    projectIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: projects.id,
+            name: projects.name,
+            icon: projects.icon,
+            color: projects.color,
+          })
+          .from(projects)
+          .where(
+            and(
+              inArray(projects.id, projectIds),
+              seen(projects.syncGroups),
+              isNull(projects.deletedAt),
+              // A key limited to some teams reaches a project through one of them (SPEC-033 §5.4).
+              limit === null
+                ? undefined
+                : inArray(
+                    projects.id,
+                    tx
+                      .select({ id: projectTeams.projectId })
+                      .from(projectTeams)
+                      .where(inArray(projectTeams.teamId, [...limit])),
+                  ),
+            ),
+          );
+  const projectsById = new Map(projectRows.map((p) => [p.id, p]));
+
+  const cycleIds = ids((r) => r.cycleId);
+  const cycleRows =
+    cycleIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: cycles.id,
+            number: cycles.number,
+            name: cycles.name,
+            teamId: cycles.teamId,
+            teamKey: teams.key,
+          })
+          .from(cycles)
+          .innerJoin(teams, eq(teams.id, cycles.teamId))
+          .where(and(inArray(cycles.id, cycleIds), seen(cycles.syncGroups), inKey(cycles.teamId)));
+  const cyclesById = new Map(cycleRows.map((c) => [c.id, c]));
+
   for (const row of rows) {
     const team = row.teamId === null ? undefined : teamsById.get(row.teamId);
     switch (row.target) {
@@ -294,6 +373,25 @@ export async function favoriteSummaries(
       case 'user': {
         const user = row.targetUserId === null ? undefined : usersById.get(row.targetUserId);
         if (user) out.set(row.id, { user });
+        break;
+      }
+      case 'project': {
+        const project = row.projectId === null ? undefined : projectsById.get(row.projectId);
+        if (project) out.set(row.id, { project });
+        break;
+      }
+      case 'cycle': {
+        const cycle = row.cycleId === null ? undefined : cyclesById.get(row.cycleId);
+        if (cycle) {
+          out.set(row.id, {
+            cycle: {
+              id: cycle.id,
+              number: cycle.number,
+              name: cycle.name,
+              team: { id: cycle.teamId, key: cycle.teamKey },
+            },
+          });
+        }
         break;
       }
     }

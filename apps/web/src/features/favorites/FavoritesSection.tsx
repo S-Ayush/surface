@@ -5,7 +5,7 @@ import { FavoriteRow } from './FavoriteRow.js';
 import { favoriteRemove } from '@surface/operations';
 import { IconButton, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, CircleDot, Layers, Tag, UserRound, Users, X } from 'lucide-react';
+import { ChevronRight, CircleDot, Layers, RefreshCw, Tag, UserRound, Users, X } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useShell } from '../../shell/ShellContext.js';
@@ -82,6 +82,8 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
                 <UserRound aria-hidden="true" />
               ) : item.kind === 'team' ? (
                 <Users aria-hidden="true" />
+              ) : item.kind === 'cycle' ? (
+                <RefreshCw aria-hidden="true" />
               ) : item.icon === null ? (
                 <Layers aria-hidden="true" />
               ) : (

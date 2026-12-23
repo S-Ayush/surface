@@ -44,6 +44,8 @@ function memory(seed: Stored[] = []) {
     lockView: () => Promise.resolve(undefined),
     lockIssue: () => Promise.resolve(undefined),
     lockLabel: () => Promise.resolve(undefined),
+    lockProject: () => Promise.resolve(undefined),
+    lockCycle: () => Promise.resolve(undefined),
     find: (userId, key) => {
       calls.push('find');
       return Promise.resolve([...rows.values()].find((r) => r.userId === userId && same(r, key)));

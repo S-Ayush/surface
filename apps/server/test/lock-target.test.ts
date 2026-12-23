@@ -8,7 +8,9 @@ import {
   labelVisibleTo,
   lockOwnerAndTarget,
   viewVisibleTo,
+  type LockedCycle,
   type LockedLabel,
+  type LockedProject,
   type LockedView,
   type TargetLockAccess,
 } from '../src/handlers/personal/lock-target.js';
@@ -40,17 +42,33 @@ const label = (over: Partial<LockedLabel> = {}): LockedLabel => ({
   ...over,
 });
 
-function recording(v?: LockedView, l?: LockedLabel) {
+function recording(v?: LockedView, l?: LockedLabel, p?: LockedProject, c?: LockedCycle) {
   const calls: string[] = [];
   const access: TargetLockAccess = {
     lockOwner: (id) => (calls.push(`owner:${id}`), Promise.resolve()),
     lockView: (id) => (calls.push(`view:${id}`), Promise.resolve(v)),
     lockIssue: () => Promise.resolve(undefined),
     lockLabel: (id) => (calls.push(`label:${id}`), Promise.resolve(l)),
+    lockProject: (id) => (calls.push(`project:${id}`), Promise.resolve(p)),
+    lockCycle: (id) => (calls.push(`cycle:${id}`), Promise.resolve(c)),
   };
   return { access, calls };
 }
 const notFound = () => new Error('NOT_FOUND');
+
+const project = (over: Partial<LockedProject> = {}): LockedProject => ({
+  id: randomUUID(),
+  deletedAt: null,
+  syncGroups: ['workspace'],
+  teamIds: [team],
+  ...over,
+});
+const cycle = (over: Partial<LockedCycle> = {}): LockedCycle => ({
+  id: randomUUID(),
+  teamId: team,
+  syncGroups: ['workspace'],
+  ...over,
+});
 
 describe('the order of the locks', () => {
   it('locks the owner first, then the view', async () => {
@@ -90,6 +108,63 @@ describe('a gone or hidden target answers like an unknown one (permissions.md §
     await expect(
       lockOwnerAndTarget(access, { actor, userId: me }, { kind: 'view', id: v.id }, notFound),
     ).rejects.toThrow('NOT_FOUND');
+  });
+});
+
+describe('a project or a cycle as a favorite target (SPEC-034 §4, §5)', () => {
+  const lock = (
+    access: TargetLockAccess,
+    who: typeof actor,
+    target: Parameters<typeof lockOwnerAndTarget>[2],
+  ) => lockOwnerAndTarget(access, { actor: who, userId: me }, target, notFound);
+
+  it('locks the owner first, then the project or the cycle', async () => {
+    const p = project();
+    const c = cycle();
+    const a = recording(undefined, undefined, p, c);
+    await lock(a.access, actor, { kind: 'project', id: p.id });
+    await lock(a.access, actor, { kind: 'cycle', id: c.id });
+    expect(a.calls).toEqual([`owner:${me}`, `project:${p.id}`, `owner:${me}`, `cycle:${c.id}`]);
+  });
+
+  it('a vanished project or cycle answers like one that never existed', async () => {
+    const a = recording();
+    await expect(lock(a.access, actor, { kind: 'project', id: 'x' })).rejects.toThrow('NOT_FOUND');
+    await expect(lock(a.access, actor, { kind: 'cycle', id: 'x' })).rejects.toThrow('NOT_FOUND');
+  });
+
+  it('a project in the trash is gone, and one of a private team the actor is not in is hidden', async () => {
+    const trashed = project({ deletedAt: new Date() });
+    const hidden = project({ syncGroups: [`team:${randomUUID()}`] });
+    for (const p of [trashed, hidden]) {
+      await expect(
+        lock(recording(undefined, undefined, p).access, actor, { kind: 'project', id: p.id }),
+      ).rejects.toThrow('NOT_FOUND');
+    }
+  });
+
+  it('a cycle of a private team the actor is not in is hidden', async () => {
+    const c = cycle({ syncGroups: [`team:${randomUUID()}`] });
+    await expect(
+      lock(recording(undefined, undefined, undefined, c).access, actor, {
+        kind: 'cycle',
+        id: c.id,
+      }),
+    ).rejects.toThrow('NOT_FOUND');
+  });
+
+  it('a key limited to some teams reaches a project through one of them, and a cycle of its teams', async () => {
+    const p = project({ teamIds: [team] });
+    const c = cycle({ teamId: team });
+    const a = recording(undefined, undefined, p, c);
+    await lock(a.access, limited([team]), { kind: 'project', id: p.id });
+    await lock(a.access, limited([team]), { kind: 'cycle', id: c.id });
+    await expect(
+      lock(a.access, limited([randomUUID()]), { kind: 'project', id: p.id }),
+    ).rejects.toThrow('NOT_FOUND');
+    await expect(lock(a.access, limited([]), { kind: 'cycle', id: c.id })).rejects.toThrow(
+      'NOT_FOUND',
+    );
   });
 });
 

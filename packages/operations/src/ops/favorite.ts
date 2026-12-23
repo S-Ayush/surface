@@ -4,11 +4,14 @@
  * PLAN-022's contexts and come with PLAN-021 S19.
  */
 import {
+  CycleRef,
   FavoriteRef,
   IssueRef,
   jitterFromId,
   LabelRef,
   orAbsent,
+  ProjectRef,
+  scopedTo,
   TeamRef,
   UserRefIncludingInactive,
   ViewRef,
@@ -40,13 +43,25 @@ const TargetSchema = z
     label: LabelRef.optional(),
     /** A deactivated user can be a favorite too. */
     user: UserRefIncludingInactive.optional(),
+    project: ProjectRef.optional(),
+    /** One of the team named in `team`: a number, id, current, next or previous. */
+    cycle: scopedTo(CycleRef, 'target.team').optional(),
   })
   .superRefine((target, ctx) => {
-    if (Object.values(target).filter((value) => value !== undefined).length !== 1) {
+    // A cycle is named with its team, so `team` is the scope there, not a second target.
+    const named = Object.entries(target).filter(
+      ([key, value]) => value !== undefined && !(key === 'team' && target.cycle !== undefined),
+    );
+    if (named.length !== 1) {
       ctx.addIssue({
         code: 'custom',
         message:
-          'Name one target: issue, view, teamView, team, label or user. For example {issue: "ENG-42"}.',
+          'Name one target: issue, view, teamView, team, label, user, project, or cycle with its team. For example {issue: "ENG-42"} or {team: "ENG", cycle: "current"}.',
+      });
+    } else if (target.cycle !== undefined && target.team === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Name the cycle’s team too. For example {team: "ENG", cycle: "current"}.',
       });
     }
   });
@@ -75,6 +90,20 @@ function keyOf(store: OptimisticStore, target: Target): FavoriteKey | undefined 
       ? undefined
       : { target: 'teamView', teamId, tab: target.teamView.tab };
   }
+  if (target.cycle !== undefined) {
+    // Only a number or an id can be told from the replica; current, next and previous are the
+    // server's to decide.
+    const teamId = target.team === undefined ? undefined : id('Team', target.team);
+    const ref = String(target.cycle);
+    const row =
+      teamId === undefined
+        ? undefined
+        : /^[1-9][0-9]*$/.test(ref)
+          ? store.find('Cycle', { teamId, number: Number(ref) })[0]
+          : store.get('Cycle', ref);
+    const cycleId = text(row, 'id');
+    return cycleId === undefined ? undefined : { target: 'cycle', cycleId };
+  }
   if (target.team !== undefined) {
     const teamId = id('Team', target.team);
     return teamId === undefined ? undefined : { target: 'team', teamId };
@@ -82,6 +111,10 @@ function keyOf(store: OptimisticStore, target: Target): FavoriteKey | undefined 
   if (target.label !== undefined) {
     const labelId = id('Label', target.label);
     return labelId === undefined ? undefined : { target: 'label', labelId };
+  }
+  if (target.project !== undefined) {
+    const projectId = id('Project', target.project);
+    return projectId === undefined ? undefined : { target: 'project', projectId };
   }
   const targetUserId = target.user === undefined ? undefined : id('User', target.user);
   return targetUserId === undefined ? undefined : { target: 'user', targetUserId };
@@ -101,7 +134,7 @@ export const favoriteAdd = defineOperation({
   domain: 'personal',
   summary: 'Add something to your favorites',
   description:
-    'Adds an issue, a custom view, a team’s built-in view, a team, a label or a user to the end of your favorites, and returns the favorite’s id. Adding one you already have returns it unchanged. You can have 100 favorites.',
+    'Adds an issue, a custom view, a team’s built-in view, a team, a label, a user, a project or a cycle to the end of your favorites, and returns the favorite’s id. Adding one you already have returns it unchanged. You can have 100 favorites.',
   keywords: ['add favorite', 'star', 'favorite issue', 'pin to sidebar'],
   input: z.object({
     /** Client-generated UUIDv7 for the new row; ignored when the favorite already exists. */
@@ -242,6 +275,17 @@ const SummarySchema = z.object({
     .optional(),
   user: z
     .object({ id: z.uuid(), name: z.string(), displayName: z.string(), active: z.boolean() })
+    .optional(),
+  project: z
+    .object({ id: z.uuid(), name: z.string(), icon: z.string().nullable(), color: z.string() })
+    .optional(),
+  cycle: z
+    .object({
+      id: z.uuid(),
+      number: z.int(),
+      name: z.string().nullable(),
+      team: z.object({ id: z.uuid(), key: z.string() }),
+    })
     .optional(),
 });
 

@@ -15,6 +15,7 @@ import { FolderKanban, X } from 'lucide-react';
 import { useCallback, useState, type FormEvent } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { IssueList } from '../issues/IssueList.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { compareFractional } from './planning-helpers.js';
@@ -158,14 +159,17 @@ function ProjectBody({
         crumbs={['Projects', project.name]}
         title={project.name}
         actions={
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setDeleting(true);
-            }}
-          >
-            Delete project
-          </Button>
+          <>
+            <FavoriteButton target={{ project: projectId }} />
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDeleting(true);
+              }}
+            >
+              Delete project
+            </Button>
+          </>
         }
       />
       {deleting && (

@@ -15,7 +15,10 @@ export type FavoritePageTarget =
   | { readonly label: string }
   | { readonly user: string }
   | { readonly issue: string }
-  | { readonly team: string }
+  | { readonly team: string; readonly cycle?: undefined }
+  | { readonly project: string }
+  /** A cycle: its team's key and the cycle's id. */
+  | { readonly team: string; readonly cycle: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
 /** `Alt+F` on the focused row of an issue list: the command alone, without a star. */
@@ -32,7 +35,9 @@ export function useFavorite(target: FavoritePageTarget) {
   const labelId = 'label' in target ? target.label : null;
   const userId = 'user' in target ? target.user : null;
   const issueId = 'issue' in target ? target.issue : null;
-  const wholeTeamId = 'team' in target ? target.team : null;
+  const projectId = 'project' in target ? target.project : null;
+  const cycleId = 'cycle' in target && target.cycle !== undefined ? target.cycle : null;
+  const wholeTeamId = 'team' in target && cycleId === null ? target.team : null;
   const teamId = 'teamView' in target ? target.teamView.team : null;
   const tab = 'teamView' in target ? target.teamView.tab : null;
   const id = useObserved(
@@ -51,14 +56,18 @@ export function useFavorite(target: FavoritePageTarget) {
                   ? favorite.target === 'user' && favorite.targetUserId === userId
                   : issueId !== null
                     ? favorite.target === 'issue' && favorite.issueId === issueId
-                    : wholeTeamId !== null
-                      ? favorite.target === 'team' && favorite.teamId === wholeTeamId
-                      : favorite.target === 'teamView' &&
-                        favorite.teamId === teamId &&
-                        favorite.tab === tab),
+                    : projectId !== null
+                      ? favorite.target === 'project' && favorite.projectId === projectId
+                      : cycleId !== null
+                        ? favorite.target === 'cycle' && favorite.cycleId === cycleId
+                        : wholeTeamId !== null
+                          ? favorite.target === 'team' && favorite.teamId === wholeTeamId
+                          : favorite.target === 'teamView' &&
+                            favorite.teamId === teamId &&
+                            favorite.tab === tab),
         );
       return row?.id ?? null;
-    }, [app, viewId, labelId, userId, issueId, wholeTeamId, teamId, tab]),
+    }, [app, viewId, labelId, userId, issueId, projectId, cycleId, wholeTeamId, teamId, tab]),
   );
   const toggle = () => {
     const failed = () => {

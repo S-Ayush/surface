@@ -345,6 +345,8 @@ const expire = handler(ops.projectExpire, async (ctx) => {
     await ctx.repo.deleteWhere('ProjectMember', 'id', await idsOf(projectMembers));
     await ctx.repo.deleteWhere('ProjectContent', 'id', await idsOf(projectContent));
     await ctx.repo.deleteWhere('ProjectTeam', 'id', teamRows);
+    // Favorites have no foreign key: their rows go with a logged delete (SPEC-034 §4).
+    await ctx.repo.deleteWhere('Favorite', 'projectId', [project.id]);
     await ctx.repo.deleteWhere('Project', 'id', [project.id]);
     emit(ctx, 'project.purged', project.id);
     return { outcome: 'purged' as const };

@@ -7,6 +7,7 @@ import { IterationCw } from 'lucide-react';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
+import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { IssueList } from '../issues/IssueList.js';
 import { cycleDisplayName } from './planning-helpers.js';
 import { usePlanningRows } from './planning-rows.js';
@@ -143,7 +144,11 @@ function CycleBody({
   );
   return (
     <>
-      <PageHeader crumbs={[team.name, 'Cycles', cycle.name]} title={cycle.name} />
+      <PageHeader
+        crumbs={[team.name, 'Cycles', cycle.name]}
+        title={cycle.name}
+        actions={<FavoriteButton target={{ team: team.key, cycle: cycle.id }} />}
+      />
       <div className={styles.page}>
         <p className={styles.muted}>{dates(cycle.startsAt, cycle.endsAt)}</p>
         <ProgressPanel state={progress} />

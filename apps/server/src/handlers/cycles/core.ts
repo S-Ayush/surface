@@ -281,8 +281,11 @@ export async function disableCycles(ctx: Ctx, teamId: string): Promise<void> {
     );
   }
   for (const cycle of rows) {
-    if (cycle.state === 'upcoming') await ctx.repo.deleteWhere('Cycle', 'id', [cycle.id]);
-    else {
+    if (cycle.state === 'upcoming') {
+      // A completed cycle stays favorited; a deleted upcoming one takes its favorites (SPEC-034 E-3).
+      await ctx.repo.deleteWhere('Favorite', 'cycleId', [cycle.id]);
+      await ctx.repo.deleteWhere('Cycle', 'id', [cycle.id]);
+    } else {
       const snapshot = cycle.snapshot ?? (await computeProgress(ctx, cycle));
       await ctx.repo.update('Cycle', cycle.id, {
         state: 'completed',

@@ -2,8 +2,8 @@
  * Favorites (PLAN-021 S6, SPEC-021 §4.5): the eager, user-scoped `Favorite` model. Synced: written
  * only through `sync/repo.ts`, and each row is in its owner's `user:<id>` group only.
  *
- * **No foreign keys, on purpose**, as `view_preferences`: a purged issue's, deleted view's and
- * deleted label's rows are deleted through the repo, and the target guard
+ * **No foreign keys, on purpose**, as `view_preferences`: a purged issue's, deleted view's,
+ * deleted label's, purged project's and deleted cycle's rows are deleted through the repo, and the target guard
  * (`handlers/personal/lock-target.ts`) keeps one from being added while its target is deleted.
  */
 import {
@@ -28,6 +28,8 @@ export const favorites = pgTable(
     labelId: uuid(),
     targetUserId: uuid(),
     tab: text().$type<ViewTab>(),
+    projectId: uuid(),
+    cycleId: uuid(),
     sortOrder: text().notNull(),
     syncGroups: syncGroups(),
     createdAt: instant().notNull().defaultNow(),
@@ -38,14 +40,16 @@ export const favorites = pgTable(
     // Exactly the columns of the target are set.
     check(
       'favorites_key_check',
-      sql`num_nonnulls(${t.issueId}, ${t.viewId}, ${t.teamId}, ${t.labelId}, ${t.targetUserId}) = 1
+      sql`num_nonnulls(${t.issueId}, ${t.viewId}, ${t.teamId}, ${t.labelId}, ${t.targetUserId}, ${t.projectId}, ${t.cycleId}) = 1
         AND CASE ${t.target}
           WHEN 'issue' THEN ${t.issueId} IS NOT NULL AND ${t.tab} IS NULL
           WHEN 'view' THEN ${t.viewId} IS NOT NULL AND ${t.tab} IS NULL
           WHEN 'teamView' THEN ${t.teamId} IS NOT NULL AND ${t.tab} IS NOT NULL AND ${oneOf(t.tab, VIEW_TABS)}
           WHEN 'team' THEN ${t.teamId} IS NOT NULL AND ${t.tab} IS NULL
           WHEN 'label' THEN ${t.labelId} IS NOT NULL AND ${t.tab} IS NULL
-          ELSE ${t.targetUserId} IS NOT NULL AND ${t.tab} IS NULL
+          WHEN 'user' THEN ${t.targetUserId} IS NOT NULL AND ${t.tab} IS NULL
+          WHEN 'project' THEN ${t.projectId} IS NOT NULL AND ${t.tab} IS NULL
+          ELSE ${t.cycleId} IS NOT NULL AND ${t.tab} IS NULL
         END`,
     ),
     uniqueIndex('favorites_user_issue_idx')
@@ -66,6 +70,12 @@ export const favorites = pgTable(
     uniqueIndex('favorites_user_user_idx')
       .on(t.userId, t.targetUserId)
       .where(sql`${t.target} = 'user'`),
+    uniqueIndex('favorites_user_project_idx')
+      .on(t.userId, t.projectId)
+      .where(sql`${t.target} = 'project'`),
+    uniqueIndex('favorites_user_cycle_idx')
+      .on(t.userId, t.cycleId)
+      .where(sql`${t.target} = 'cycle'`),
     // The clean-ups find every user's rows of a deleted target by these.
     index('favorites_issue_id_idx')
       .on(t.issueId)
@@ -76,6 +86,12 @@ export const favorites = pgTable(
     index('favorites_label_id_idx')
       .on(t.labelId)
       .where(sql`${t.labelId} IS NOT NULL`),
+    index('favorites_project_id_idx')
+      .on(t.projectId)
+      .where(sql`${t.projectId} IS NOT NULL`),
+    index('favorites_cycle_id_idx')
+      .on(t.cycleId)
+      .where(sql`${t.cycleId} IS NOT NULL`),
     index('favorites_user_order_idx').on(t.userId, t.sortOrder, t.id),
     index('favorites_sync_groups_idx').using('gin', t.syncGroups),
   ],

@@ -1,7 +1,16 @@
 // What each of the user's favorites is called and where it opens (SPEC-021 §3.7), in their order:
 // the sidebar draws these and "Open favorite…" lists them. A target not in the replica is left out.
-import { issuePath, issueIdentifier } from '@surface/domain';
-import { CustomView, Favorite, Issue, Label, Team, User } from '@surface/domain/model';
+import { cycleDisplayName, issuePath, issueIdentifier } from '@surface/domain';
+import {
+  CustomView,
+  Cycle,
+  Favorite,
+  Issue,
+  Label,
+  Project,
+  Team,
+  User,
+} from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { profilePath } from '../directory/profile-path.js';
 import { labelPath } from '../labels/label-page-model.js';
@@ -11,7 +20,7 @@ export interface FavoriteItem {
   readonly id: string;
   readonly name: string;
   readonly href: string;
-  readonly kind: 'issue' | 'view' | 'team' | 'label' | 'user';
+  readonly kind: 'issue' | 'view' | 'team' | 'label' | 'user' | 'project' | 'cycle';
   readonly icon: string | null;
   readonly color: string | null;
 }
@@ -74,6 +83,29 @@ export function favoriteItems(pool: SyncStore['pool'], me: string): FavoriteItem
           kind: 'user',
           name: user.name,
           href: profilePath(user.displayName),
+        });
+      }
+    } else if (row.target === 'project' && row.projectId !== null) {
+      const project = pool.get(Project, row.projectId);
+      if (project !== undefined && project.deletedAt === null) {
+        items.push({
+          id: row.id,
+          kind: 'project',
+          name: project.name,
+          href: `/project/${project.id}`,
+          icon: project.icon,
+          color: project.color,
+        });
+      }
+    } else if (row.target === 'cycle' && row.cycleId !== null) {
+      const cycle = pool.get(Cycle, row.cycleId);
+      const owner = cycle === undefined ? undefined : pool.get(Team, cycle.teamId);
+      if (cycle !== undefined && owner !== undefined) {
+        items.push({
+          ...plain,
+          kind: 'cycle',
+          name: `${owner.key} ${cycleDisplayName(cycle)}`,
+          href: `/team/${owner.key}/cycles/${String(cycle.number)}`,
         });
       }
     } else if (row.target === 'issue' && row.issueId !== null) {

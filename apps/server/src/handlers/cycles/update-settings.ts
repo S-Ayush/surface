@@ -32,7 +32,10 @@ export default handler(teamUpdateCycleSettings, async (ctx, input) => {
       if (used !== undefined) break;
       trailing.push(cycle.id);
     }
-    if (trailing.length > 0) await ctx.repo.deleteWhere('Cycle', 'id', trailing);
+    if (trailing.length > 0) {
+      await ctx.repo.deleteWhere('Favorite', 'cycleId', trailing);
+      await ctx.repo.deleteWhere('Cycle', 'id', trailing);
+    }
   }
   const row = await ctx.repo.update('Team', teamId, {
     ...(input.enabled === undefined ? {} : { cyclesEnabled: input.enabled }),

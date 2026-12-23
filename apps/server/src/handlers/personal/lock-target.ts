@@ -14,7 +14,7 @@
  *    personal view's owner, an API key's teams), gives `notFound()`, the same error as an unknown
  *    target, and nothing has been written.
  *
- * A team, a My issues tab and (S6) a user are never deleted in M2, so they take no target lock.
+ * A project (purged) and a cycle (deleted with its team's cycles) are guarded like a view. A team, a My issues tab and (S6) a user are never deleted in M2, so they take no target lock.
  * Losing access is not guarded (SPEC-021 E30, E31): a user removed from a private team while
  * adding its target keeps a row only they can see.
  *
@@ -23,7 +23,15 @@
  */
 import { canSeeGroups, keyTeamLimit, type Actor } from '@surface/domain';
 import { eq } from 'drizzle-orm';
-import { customViews, issues, labels, users } from '../../db/schema/index.js';
+import {
+  customViews,
+  cycles,
+  issues,
+  labels,
+  projects,
+  projectTeams,
+  users,
+} from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 
 /** A view row as the guard reads it, locked. */
@@ -49,6 +57,21 @@ export interface LockedIssue {
   readonly syncGroups: readonly string[];
 }
 
+/** A project row as the guard reads it, locked, with the teams that take part in it. */
+export interface LockedProject {
+  readonly id: string;
+  readonly deletedAt: Date | null;
+  readonly syncGroups: readonly string[];
+  readonly teamIds: readonly string[];
+}
+
+/** A cycle row as the guard reads it, locked. */
+export interface LockedCycle {
+  readonly id: string;
+  readonly teamId: string;
+  readonly syncGroups: readonly string[];
+}
+
 /** The lock calls, over the operation's Postgres transaction (`targetLockAccess`). */
 export interface TargetLockAccess {
   /** The owner's `users` row, `FOR NO KEY UPDATE`. */
@@ -59,6 +82,10 @@ export interface TargetLockAccess {
   lockLabel(labelId: string): Promise<LockedLabel | undefined>;
   /** The issue row `FOR KEY SHARE` (a purge holds it `FOR UPDATE`); undefined when it is gone. */
   lockIssue(issueId: string): Promise<LockedIssue | undefined>;
+  /** The project row `FOR KEY SHARE` (the purge holds it `FOR UPDATE`); undefined when gone. */
+  lockProject(projectId: string): Promise<LockedProject | undefined>;
+  /** The cycle row `FOR KEY SHARE` (a delete holds it `FOR UPDATE`); undefined when gone. */
+  lockCycle(cycleId: string): Promise<LockedCycle | undefined>;
 }
 
 /** What the guard locks: a row that can be deleted, or one that never is in M2 (no lock). */
@@ -66,6 +93,8 @@ export type LockTarget =
   | { readonly kind: 'view'; readonly id: string }
   | { readonly kind: 'label'; readonly id: string }
   | { readonly kind: 'issue'; readonly id: string }
+  | { readonly kind: 'project'; readonly id: string }
+  | { readonly kind: 'cycle'; readonly id: string }
   | { readonly kind: 'team'; readonly id: string }
   | { readonly kind: 'user' }
   | { readonly kind: 'myIssues' };
@@ -140,6 +169,33 @@ export async function lockOwnerAndTarget(
       }
       return;
     }
+    case 'project': {
+      const project = await access.lockProject(target.id);
+      const limit = keyTeamLimit(actor);
+      // A deleted project is in the trash: it counts as gone. A limited key reaches a project
+      // through one of its teams only (SPEC-033 §5.4).
+      if (
+        project === undefined ||
+        project.deletedAt !== null ||
+        !canSeeGroups(actor, project.syncGroups) ||
+        (limit !== null && !project.teamIds.some((id) => limit.includes(id)))
+      ) {
+        throw notFound();
+      }
+      return;
+    }
+    case 'cycle': {
+      const cycle = await access.lockCycle(target.id);
+      const limit = keyTeamLimit(actor);
+      if (
+        cycle === undefined ||
+        !canSeeGroups(actor, cycle.syncGroups) ||
+        (limit !== null && !limit.includes(cycle.teamId))
+      ) {
+        throw notFound();
+      }
+      return;
+    }
     case 'team':
     case 'user':
     case 'myIssues':
@@ -177,6 +233,31 @@ export function targetLockAccess(ctx: Pick<HandlerContext, 'tx'>): TargetLockAcc
         .select({ id: issues.id, teamId: issues.teamId, syncGroups: issues.syncGroups })
         .from(issues)
         .where(eq(issues.id, issueId))
+        .for('key share');
+      return row;
+    },
+    async lockProject(projectId) {
+      const [row] = await tx
+        .select({
+          id: projects.id,
+          deletedAt: projects.deletedAt,
+          syncGroups: projects.syncGroups,
+        })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .for('key share');
+      if (row === undefined) return undefined;
+      const links = await tx
+        .select({ teamId: projectTeams.teamId })
+        .from(projectTeams)
+        .where(eq(projectTeams.projectId, projectId));
+      return { ...row, teamIds: links.map((link) => link.teamId) };
+    },
+    async lockCycle(cycleId) {
+      const [row] = await tx
+        .select({ id: cycles.id, teamId: cycles.teamId, syncGroups: cycles.syncGroups })
+        .from(cycles)
+        .where(eq(cycles.id, cycleId))
         .for('key share');
       return row;
     },

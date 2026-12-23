@@ -79,4 +79,51 @@ describe('favoriteItems', () => {
       }),
     ).toEqual([]);
   });
+
+  // PLAN-034 S4 (SPEC-034 AC for favorites): a project and a cycle can be starred.
+  it('names a project and a cycle, and links to their pages', () => {
+    const project: Row = { id: 'p1', name: 'Launch', icon: null, color: 'blue', deletedAt: null };
+    const cycles: Row[] = [
+      { id: 'c1', teamId: 't1', number: 3, name: null },
+      { id: 'c2', teamId: 't1', number: 4, name: 'Polish' },
+    ];
+    const items = favoriteItems(
+      poolOf({
+        Team: [team],
+        Project: [project],
+        Cycle: cycles,
+        Favorite: [
+          fav('f1', 'a', { target: 'project', projectId: 'p1', cycleId: null }),
+          fav('f2', 'b', { target: 'cycle', cycleId: 'c1', projectId: null }),
+          fav('f3', 'c', { target: 'cycle', cycleId: 'c2', projectId: null }),
+        ],
+      }),
+      'me',
+    );
+    expect(items.map((item) => [item.kind, item.name, item.href])).toEqual([
+      ['project', 'Launch', '/project/p1'],
+      ['cycle', 'ENG Cycle 3', '/team/ENG/cycles/3'],
+      ['cycle', 'ENG Polish', '/team/ENG/cycles/4'],
+    ]);
+  });
+
+  it('leaves out a trashed project and a cycle whose team is gone', () => {
+    const trashed: Row = {
+      id: 'p1',
+      name: 'Launch',
+      icon: null,
+      color: 'blue',
+      deletedAt: '2026-12-16T10:00:00.000Z',
+    };
+    expect(
+      names({
+        Project: [trashed],
+        Cycle: [{ id: 'c1', teamId: 't9', number: 1, name: null }],
+        Favorite: [
+          fav('f1', 'a', { target: 'project', projectId: 'p1' }),
+          fav('f2', 'b', { target: 'cycle', cycleId: 'c1' }),
+        ],
+      }),
+    ).toEqual([]);
+  });
 });
