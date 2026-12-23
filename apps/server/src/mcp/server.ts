@@ -4,6 +4,7 @@
  * changes, so `listChanged` is false (§4.3). PLAN-061 S3 and S4 register the two tools here.
  */
 import { McpServer } from '@modelcontextprotocol/server';
+import { registerTools, type ToolContext } from './tools.js';
 
 /** `server/discover` and `tools/list` may be kept for five minutes by the client (§4.3). */
 export const CACHE_TTL_MS = 300_000;
@@ -29,15 +30,17 @@ export interface SurfaceServerOptions {
   readonly version: string;
   /** True on `/mcp/readonly` (SPEC-061 §4.8). */
   readonly readOnly: boolean;
+  /** The caller and what it may run. Without it (tests of the transport) no tool is listed. */
+  readonly tools?: ToolContext | undefined;
 }
 
 export function instructionsFor(readOnly: boolean): string {
   return readOnly ? READ_ONLY_INSTRUCTIONS : INSTRUCTIONS;
 }
 
-export function createSurfaceServer({ version, readOnly }: SurfaceServerOptions): McpServer {
+export function createSurfaceServer({ version, readOnly, tools }: SurfaceServerOptions): McpServer {
   const hint = { ttlMs: CACHE_TTL_MS, cacheScope: 'private' } as const;
-  return new McpServer(
+  const server = new McpServer(
     { name: 'surface', version },
     {
       instructions: instructionsFor(readOnly),
@@ -46,4 +49,6 @@ export function createSurfaceServer({ version, readOnly }: SurfaceServerOptions)
       cacheHints: { 'server/discover': hint, 'tools/list': hint },
     },
   );
+  if (tools !== undefined) registerTools(server, tools);
+  return server;
 }

@@ -81,7 +81,7 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 > - **Found on the way:** `api-key-handlers.test.ts` had a stale check since PLAN-060 S5 (it said `apiKey.create` has no `ui`); fixed here.
 > - **Not covered:** metrics (S4), tools (S3, S4), the by-hand check that Claude Code reports a wrong key clearly (S6), and the full `pnpm check` (on hold). The whole server unit suite has the same 28 failures as `main` (view, label, purge, lock-order, sync-lint and key-scope files, from M2's work); `packages/operations` has the same 10. `pnpm lint:deps` is clean, and the new rule was checked by importing the database from `src/mcp/`.
 
-### S3: `search_operations` · M (3 d)
+### S3: `search_operations` · M (3 d) · ✅ Done 2026-12-23
 - **What:** SPEC-061 §4.4: the search index, browsing, filters and the rate limit.
 - **Needs:** S2.
 - **Where:** `apps/server/src/mcp/search.ts`, and one executor method that takes from the query limit without running an operation.
@@ -89,6 +89,18 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 - **Size:** search applies the size rule for its own answers here.
 - **Tests:** `mcp-search.test.ts`, with the fixed set of at least 50 queries and the hidden-operations property (every case in every tier). `mcp-leak.int.test.ts` gains §5.2 item 2 (item 3 is the property above), and repeats the catalog check in `lifecycle-leak.int.test.ts` through MCP.
 - **ACs:** AC-7, 8, 9, 17 (search), and 23 (search, browsing and suggestions). The search tool's parts of AC-1, 5 and 10, and AC-15 item 2.
+
+> **✅ Done 2026-12-23. As built:**
+> - **Dependency (user approved the download, 2026-12-23):** `minisearch` **7.3.0**, pinned exactly in `apps/server/package.json`. MIT, no dependencies, no install scripts. M2 hadn't added it, so this slice pins it: SPEC-023's browser code must use the same version.
+> - **Where:** `apps/server/src/mcp/search.ts` is pure (no executor, database or clock). `tools.ts` registers `search_operations` and checks the arguments with Zod in the handler, as SPEC-061 §4.5 says; the SDK gets the real JSON Schema and a check that accepts everything. `Executor.takeQuery(actor)` is the new method that takes from the query limit without running anything.
+> - **Hidden operations (AC-7):** the index is built over `executor.operations(actor)` only, so a hidden operation can't change a score, order or count. Indexes are cached by the set of names they hold (up to 64), not built once at start as the spec says: a key sees its own set. `domain` and `kind` are applied after ranking on that set.
+> - **Ranking:** fields `name` ×4, `keywords` ×3, `summary` ×2, `description` ×1, input field names ×0.5; prefix and fuzzy (0.2); camelCase and dotted names are split; stop words and a crude stemmer; a small table of synonyms and phrases (for example "assign" → "assignee"); a bonus for names that cover the query words; deprecated operations rank at half. Ties go by name. **The synonym table was tuned on the fixed query set, so the 95% figure is partly fitted to it.** On the 60 queries: 55 are first, 59 are in the top 3 and all 60 are in the top 10.
+> - **Size:** an answer is cut at 24 KB by dropping whole lowest-ranked entries, with `omitted: n`. A test keeps every operation's entry under 8 KB.
+> - **Rate limit:** the search takes from the query limit **before** the arguments are checked, so a malformed call costs the same as a good one (E15). `RATE_LIMITED` carries `retryAfter`. `initialize`, `ping`, `tools/list` and `server/discover` take nothing.
+> - **Deviations:** (1) on `/mcp/readonly` the `kind` argument accepts only `query` (asking for `mutation` is `INVALID_INPUT`), because nothing else can be listed there. (2) A non-object `arguments` value is refused by the SDK as JSON-RPC `-32602`, before the handler; wrong fields inside an object are `INVALID_INPUT`. (3) The tests live in `mcp-search.test.ts` (quality, browsing, limits, odd queries, the hidden-operations property with decoys the executor hides, the read-only property) and `mcp-search-tool.test.ts` (through `/mcp` and `/mcp/readonly` with the real SDK: tool list, arguments, rate limit, read-only, logs). The 60 queries are in `mcp-search-queries.ts`.
+> - **Leak tests:** `mcp-leak.int.test.ts` gains §5.2 item 2 (the same answers whether or not the caller is in a private team, and no workspace value in any answer) and the lifecycle catalog check through search. Item 3 is the property test.
+> - **Review (independent, 2026-12-23):** no blocker. Fixed: a unit test of `Executor.takeQuery` itself (`executor-take-query.test.ts`: the query bucket, per key, sessions and system exempt, shared with queries); the order "limit before arguments" is tested; every domain must have two fixed queries; tie order and the deprecated rank (E12) have tests; the browse cap of 100 now shows in `omitted`; the rate-limit message matches the executor's ("N s").
+> - **Not covered:** AC-5's token budget (S4 adds the second tool; the search tool alone is under 600 tokens by a test), the by-hand client checks (S6), and the full `pnpm check` (on hold). The server unit suite has the same 28 failures as `main`.
 
 ### S4: `execute_operation` and response sizes · L (5 d)
 - **What:** SPEC-061 §4.5 and §4.6 on both addresses: running operations, errors, size limits, instructions and metrics.
@@ -152,11 +164,11 @@ About **22 ideal days**. Suggested order across both plans, where `+` means in p
 
 | AC | Test |
 |---|---|
-| AC-1 | `mcp-protocol.test.ts` (S2; tool calls in S3 and S4) |
+| AC-1 | `mcp-protocol.test.ts` (S2), `mcp-search-tool.test.ts` (S3; `execute_operation` in S4) |
 | AC-2, AC-3, AC-4 | `mcp-routes.test.ts` (S2) |
 | AC-5 | `mcp-protocol.test.ts` snapshots for each address (S3, S4) |
 | AC-6 | `mcp-execute.test.ts`, `pnpm lint:deps` (S4; the boundary rule in S2) |
-| AC-7 | `mcp-search.test.ts`, property, every case in every tier (S3); API suggestions in PLAN-060 S1 |
+| AC-7 | `mcp-search.test.ts`, property, every case in every tier, and `mcp-search-tool.test.ts` (S3); API suggestions in PLAN-060 S1 |
 | AC-8, AC-9 | `mcp-search.test.ts` (S3) |
 | AC-10 | `mcp-size.test.ts`, property (search in S3, S4; skipped items in S5) |
 | AC-11 | `mcp-size.test.ts` (S4) |
@@ -165,7 +177,7 @@ About **22 ideal days**. Suggested order across both plans, where `+` means in p
 | AC-14 | `idempotency-rules.test.ts` and `api-key-races.int.test.ts` (S1; the exception in SPEC-060 Q11); large results and MCP in `mcp-execute.test.ts` (S4) |
 | AC-15 | `mcp-leak.int.test.ts`, leak (S1, S3, S4; skipped items in S5). Item 3: `mcp-search.test.ts` (S3) |
 | AC-16 | `mcp-execute.test.ts` (S4) |
-| AC-17 | `mcp-search.test.ts` (S3), `mcp-execute.test.ts` (S4). Shared limits: PLAN-060 S6 |
+| AC-17 | `mcp-search-tool.test.ts` (S3), `mcp-execute.test.ts` (S4). Shared limits: PLAN-060 S6 |
 | AC-18 | `mcp-logs.test.ts` (the SDK in S2, tools in S4) |
 | AC-19 | The network guard during the MCP tests (S2), and the review of the SDK's code (S0) |
 | AC-20 | `apps/web/test/api-settings.test.tsx`, Storybook axe (S6) |

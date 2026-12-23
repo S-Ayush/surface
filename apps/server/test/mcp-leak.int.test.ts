@@ -1,5 +1,6 @@
 // PLAN-061 S1, SPEC-061 §5.2 item 5, AC-15 (the executor half): a replay of a change stored before
-// the caller lost access shows nothing of its result. S6 adds the checks through MCP.
+// the caller lost access shows nothing of its result. PLAN-061 S3 adds item 2: what
+// `search_operations` answers does not depend on workspace data. S6 adds the checks through MCP.
 import { randomUUID } from 'node:crypto';
 import type { Actor, Role } from '@surface/domain';
 import { ALL_OPERATIONS, createRegistry } from '@surface/operations';
@@ -11,6 +12,7 @@ import type { PostHandlerCheck } from '../src/executor/execute.js';
 import { createExecutor } from '../src/executor/execute.js';
 import { ACCESS_CHANGED_HINT } from '../src/executor/idempotency-rules.js';
 import { HANDLERS } from '../src/handlers/index.js';
+import { searchOperations } from '../src/mcp/search.js';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { createTestDatabase, type TestDatabase } from './db.js';
@@ -218,4 +220,64 @@ describe('access lost while a retry waits for the first call (SPEC-061 §4.7)', 
     );
     expect(answer).toEqual(omitted);
   }, 30_000);
+});
+
+describe('search_operations and workspace data (SPEC-061 §5.2 item 2, AC-15)', () => {
+  const words = [
+    'SEC',
+    'Security',
+    'Breach in billing',
+    'iris',
+    'issue',
+    'create a team',
+    'who is in the team',
+  ];
+  const answers = (who: Actor) =>
+    words.map((query) =>
+      JSON.stringify(searchOperations(executor().operations(who), { query, limit: 10 })),
+    );
+
+  it('answers byte for byte the same for a member of a private team and for someone outside it', () => {
+    expect(answers(iris(true))).toEqual(answers(iris(false)));
+  });
+
+  it('names nothing from the workspace: not the private team’s key, the issue in it or the person', () => {
+    for (const answer of answers(iris(true))) {
+      // "security" is also an ordinary word in an operation's text: only workspace values count.
+      expect(answer).not.toMatch(/Breach in billing|SEC-\d|\bIris\b|\bSEC\b/);
+      expect(answer).not.toContain(secId);
+    }
+  });
+
+  it('describes the lifecycle operations the same for everyone, as GET /api/ops does (lifecycle-leak)', () => {
+    const lifecycle = [
+      'issue.delete',
+      'issue.restore',
+      'issue.purge',
+      'issue.listDeleted',
+      'team.updateAutomations',
+    ];
+    const entryOf = (who: Actor, name: string) => {
+      const answer = searchOperations(executor().operations(who), { query: name, limit: 1 });
+      return 'operations' in answer ? answer.operations[0] : undefined;
+    };
+    for (const name of lifecycle) {
+      const member = entryOf(iris(true), name);
+      expect(member?.name, name).toBe(name);
+      for (const who of [iris(false), iris(false, 'admin')]) {
+        // A member sees what an Admin sees only where permissions agree: compare names and text.
+        const other = entryOf(who, name);
+        if (other?.name === name) expect(JSON.stringify(other)).toBe(JSON.stringify(member));
+      }
+    }
+    const autoOnes = searchOperations(executor().operations(iris(true, 'admin')), {
+      query: 'issue.autoArchive',
+      limit: 10,
+    });
+    expect(JSON.stringify(autoOnes)).not.toContain('"issue.autoArchive"');
+  });
+
+  it('answers the same for an Admin outside the private team as for any Admin', () => {
+    expect(answers(iris(false, 'admin'))).toEqual(answers(iris(true, 'admin')));
+  });
 });

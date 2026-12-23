@@ -129,6 +129,8 @@ The `instructions` say, in under 150 words: search before executing; use readabl
 
 ### 4.4 `search_operations`
 
+> **Built 2026-12-23 (PLAN-061 S3):** with MiniSearch 7.3.0. The index is built over what each key may see and kept by that set of names, not once at start. On `/mcp/readonly`, `kind` accepts only `query`.
+
 **Input:**
 
 | Field | Rules |
@@ -142,7 +144,7 @@ The `instructions` say, in under 150 words: search before executing; use readabl
 
 - **An empty query** returns names and summaries only. With a `domain`, it lists up to 100 operations in that domain. Without one, it lists the domains the key can use and how many operations each has. `limit` doesn't apply.
 - **What it can find:** exactly `executor.operations(actor)`, which leaves out internal, system-only and session-only operations, operations the key has no permission for, and destructive operations for keys that don't allow them (SPEC-060 §5.6). On `/mcp/readonly` it also leaves out every mutation. **This filter runs before ranking, counting and limiting**, so hidden operations can't affect what is returned. A Member can still find an Admin operation, as in `GET /api/ops`. Running it gives `FORBIDDEN`, because permissions can depend on the input.
-- **Ranking:** a MiniSearch index of `name`, `summary`, `description`, `keywords` and input field names, built when the server starts. It supports prefixes and small typos, and gives `name` and `keywords` more weight. Names are split at dots and capital letters, so `bulkUpdate` matches "bulk update". Ties are broken by name, so results are always in the same order. The index holds only registry definitions, never workspace data.
+- **Ranking:** a MiniSearch index of `name`, `summary`, `description`, `keywords` and input field names, built over the operations the key may see and kept by that set of names. It supports prefixes and small typos, and gives `name` and `keywords` more weight. Names are split at dots and capital letters, so `bulkUpdate` matches "bulk update". Ties are broken by name, so results are always in the same order. The index holds only registry definitions, never workspace data.
 - Its size limit is always the default 24 KB: it has no `maxKb`. Browsing without a domain returns `{ "ok": true, "domains": [{ domain, count }] }`.
 - No match returns an empty list with a `hint` to use other words or browse a domain. It isn't an error.
 - It counts against the key's query limit (SPEC-060 §6.2). Today only running an operation reaches the limiter, so **the executor gains one method that takes from an actor's query limit without running an operation**. MCP code never uses the limiter directly. `server/discover`, `initialize`, `ping` and `tools/list` aren't limited: each costs one key lookup and returns fixed content. Limits are kept in each process's memory, so each replica counts separately, as for the API.

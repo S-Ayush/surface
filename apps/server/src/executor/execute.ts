@@ -100,7 +100,7 @@ import {
   type RetryMetrics,
   type SyncMetrics,
 } from './metrics.js';
-import { unlimited, type RateLimiter } from './rate-limit.js';
+import { unlimited, type RateDecision, type RateLimiter } from './rate-limit.js';
 import { refNotFound, refPlan, resolveRefs, scopeTeamOf, valueAt } from './refs/resolve.js';
 import {
   claimSeq,
@@ -260,6 +260,12 @@ export interface Executor {
    * and only what an API key's scope permits (`GET /api/ops`, SPEC-003 §9).
    */
   operations(actor: Actor): AnyOperation[];
+  /**
+   * Takes one call from the actor's query limit without running an operation (SPEC-061 §4.4):
+   * `search_operations` counts against the same limit as a query. MCP code never uses the limiter
+   * directly. Session users and the system actor are never limited (SPEC-003 §9).
+   */
+  takeQuery(actor: Actor): RateDecision;
   execute(
     opName: string,
     rawInput: unknown,
@@ -773,6 +779,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   }
 
   return {
+    takeQuery: (actor) => rateLimiter.take(actor, 'query'),
+
     operations: (actor) =>
       deps.registry.list().filter(
         // `GET /api/ops` never lists a `systemOnly` op, whoever asks (SPEC-003 §9).

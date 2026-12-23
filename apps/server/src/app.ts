@@ -228,6 +228,7 @@ export async function buildApp({
       version: info.version,
       caller: (request) => credentials.caller(request),
       workspaceEnabled: mcp.workspaceEnabled,
+      ...(executor ? { executor } : {}),
       ...(mcp.released === undefined ? {} : { released: mcp.released }),
     });
   }

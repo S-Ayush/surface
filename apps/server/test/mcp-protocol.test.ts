@@ -81,6 +81,12 @@ function at(value: unknown, ...path: (string | number)[]): unknown {
   return current;
 }
 
+/** The names in a `tools/list` answer. */
+function toolNames(json: unknown): unknown[] {
+  const tools = at(json, 'result', 'tools');
+  return Array.isArray(tools) ? tools.map((tool) => at(tool, 'name')) : [];
+}
+
 /** What every answer shares: JSON, never a stream, no session. */
 function expectPlainJson(answer: Answer): void {
   expect(answer.headers['content-type']).toMatch(/^application\/json/);
@@ -105,15 +111,12 @@ describe('2026-07-28 (AC-1)', () => {
     expect(at(info, 'version')).not.toBe('');
   });
 
-  it('answers tools/list with the cache hints, until the tools are added', async () => {
+  it('answers tools/list with the cache hints and the tools added so far', async () => {
     const answer = await modern('tools/list');
     expect(answer.status).toBe(200);
     expectPlainJson(answer);
-    expect(at(answer.json, 'result')).toMatchObject({
-      tools: [],
-      ttlMs: 300_000,
-      cacheScope: 'private',
-    });
+    expect(at(answer.json, 'result')).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' });
+    expect(toolNames(answer.json)).toEqual(['search_operations']);
   });
 
   it('serves the read-only address with its own instructions', async () => {
@@ -199,7 +202,7 @@ describe('the older revisions (AC-1)', () => {
       expect(ping.json).toEqual({ jsonrpc: '2.0', id: 2, result: {} });
       const list = await legacy('tools/list', undefined, 3, version);
       expect(list.status).toBe(200);
-      expect(at(list.json, 'result')).toEqual({ tools: [] });
+      expect(toolNames(list.json)).toEqual(['search_operations']);
     }
   });
 
@@ -301,7 +304,7 @@ describe('what never reaches the SDK (AC-25)', () => {
     });
     expect(older.status).toBe(200);
     expectPlainJson(older);
-    expect(at(older.json, 'result')).toEqual({ tools: [] });
+    expect(toolNames(older.json)).toEqual(['search_operations']);
   });
 
   it('ignores session ids and Last-Event-ID, and stores nothing between requests', async () => {

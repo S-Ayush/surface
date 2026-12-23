@@ -16,6 +16,7 @@ import { METHODS } from 'node:http';
 import type { Caller } from '../auth/key-auth.js';
 import { isInvalidKey, sendInvalidKey, type InvalidKey } from '../auth/credential.js';
 import { errorBody, ROUTE_ERROR_STATUS, sendRouteError } from '../http/errors.js';
+import type { Executor } from '../executor/execute.js';
 import type { Lifecycle } from '../lifecycle.js';
 import { answerMcp, type McpAnswer, type McpCall } from './adapter.js';
 import { INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, rpcError } from './jsonrpc.js';
@@ -43,6 +44,11 @@ export interface McpRoutesDeps {
   readonly caller: (request: FastifyRequest) => Promise<Caller | InvalidKey | undefined>;
   /** `Workspace.mcpEnabled`, read from the database on every request (SPEC-061 §4.2). */
   readonly workspaceEnabled: () => Promise<boolean>;
+  /**
+   * What the tools use: the catalog of what the key may run, and the query limit. Without it no
+   * tool is listed (tests of the protocol alone).
+   */
+  readonly executor?: Pick<Executor, 'operations' | 'takeQuery'>;
   /** Test-only: stands in for the adapter, to see what the route does when it throws. */
   readonly answer?: (call: McpCall) => Promise<McpAnswer>;
 }
@@ -193,7 +199,8 @@ async function handle(
   reply: FastifyReply,
 ): Promise<FastifyReply> {
   // `guard` always ran first; this only keeps the types honest.
-  if (!callers.has(request)) return sendInvalidKey(request, reply);
+  const caller = callers.get(request);
+  if (caller === undefined) return sendInvalidKey(request, reply);
   if (request.body === undefined || request.body === null) {
     return reply
       .code(400)
@@ -207,6 +214,16 @@ async function handle(
       readOnly,
       version: deps.version,
       log: request.log,
+      tools:
+        deps.executor === undefined
+          ? undefined
+          : {
+              actor: caller.actor,
+              executor: deps.executor,
+              readOnly,
+              correlationId: request.id,
+              log: request.log,
+            },
     });
   } catch {
     // Whatever the SDK threw may hold text the client sent (a tool name, an id): log a fixed

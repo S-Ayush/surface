@@ -13,7 +13,9 @@ import type { Config } from '../src/config.js';
 import { CredentialAuth, type ApiKeyRecord, type ApiKeyStore } from '../src/auth/key-auth.js';
 import { SESSION_COOKIE, SESSION_TTL_MS } from '../src/auth/session.js';
 import { SessionAuth } from '../src/auth/sessions.js';
-import type { Executor } from '../src/executor/execute.js';
+import { createExecutor, type Executor } from '../src/executor/execute.js';
+import type { Pool } from '../src/db/pool.js';
+import { HANDLERS } from '../src/handlers/index.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
 import { SetupGate } from '../src/setup/routes.js';
@@ -95,6 +97,8 @@ export interface KeyApp {
   readonly clock: { now: Date };
   /** `Workspace.mcpEnabled`, read by the MCP routes on every request. */
   readonly workspace: { mcpEnabled: boolean; reads: number };
+  /** `takeQuery` calls, and how to make the next ones refuse (seconds to retry after). */
+  readonly queryLimit: { taken: number; denyForSeconds: number | undefined };
   /** How many times a session was looked up by its cookie. */
   readonly counts: { sessionLookups: number };
   /** The calls the executor stub received: who, for which operation. */
@@ -123,12 +127,15 @@ export async function keyApp({
   config: overrides = {},
   released = true,
   releaseDecidedByCode = false,
+  realCatalog = false,
 }: {
   ready?: boolean;
   config?: Partial<Config>;
   released?: boolean;
   /** Leave `released` out of the MCP deps, so the code constant decides (it is false until S6). */
   releaseDecidedByCode?: boolean;
+  /** List the real registry through the real executor's `operations(actor)` (no database needed). */
+  realCatalog?: boolean;
 } = {}): Promise<KeyApp> {
   const config = testConfig({ logLevel: 'info', webDir: fakeWebDir(), ...overrides });
   const logs = captureLogs();
@@ -148,8 +155,25 @@ export async function keyApp({
   const credentials = new CredentialAuth(session, keys, { now, log: logger });
   const workspace = { mcpEnabled: true, reads: 0 };
   const calls: KeyApp['calls'] = [];
+  const queryLimit: KeyApp['queryLimit'] = { taken: 0, denyForSeconds: undefined };
+  const catalog = realCatalog
+    ? createExecutor({
+        pool: { connect: () => Promise.reject(new Error('no database')) } as unknown as Pool,
+        registry,
+        handlers: HANDLERS,
+        log: logger,
+        allowInternal: false,
+        syncedModels: [],
+      })
+    : undefined;
   const executor: Executor = {
-    operations: () => [],
+    operations: (actor) => catalog?.operations(actor) ?? [],
+    takeQuery: () => {
+      queryLimit.taken += 1;
+      return queryLimit.denyForSeconds === undefined
+        ? { allowed: true }
+        : { allowed: false, retryAfterSeconds: queryLimit.denyForSeconds };
+    },
     execute: (name, _input, actor) => {
       calls.push({
         name,
@@ -212,6 +236,7 @@ export async function keyApp({
     workspace,
     counts,
     calls,
+    queryLimit,
     signIn(userId = randomUUID()) {
       const token = randomBytes(32).toString('base64url');
       const tokenHash = createHash('sha256').update(token).digest('hex');

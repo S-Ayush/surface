@@ -29,6 +29,7 @@ import {
   type JsonRpcId,
 } from './jsonrpc.js';
 import { createSurfaceServer } from './server.js';
+import type { ToolContext } from './tools.js';
 
 /** What 2026-07-28 serves (SPEC-061 §4.1). Anything else is `404` with `-32601`. */
 export const MODERN_METHODS: ReadonlySet<string> = new Set([
@@ -58,6 +59,8 @@ export interface McpCall {
   readonly readOnly: boolean;
   readonly version: string;
   readonly log: Pick<Logger, 'warn' | 'error'>;
+  /** What the tools run with; absent in tests that only exercise the protocol. */
+  readonly tools?: ToolContext | undefined;
 }
 
 const json = (status: number, value: unknown): McpAnswer => ({
@@ -97,7 +100,8 @@ function unknownMethod(id: JsonRpcId, legacy: boolean): McpAnswer {
 
 async function viaHandler(call: McpCall): Promise<McpAnswer> {
   const handler = createMcpHandler(
-    () => createSurfaceServer({ version: call.version, readOnly: call.readOnly }),
+    () =>
+      createSurfaceServer({ version: call.version, readOnly: call.readOnly, tools: call.tools }),
     { legacy: 'reject', onerror: () => call.log.warn('the MCP protocol layer refused a request') },
   );
   try {
@@ -108,7 +112,11 @@ async function viaHandler(call: McpCall): Promise<McpAnswer> {
 }
 
 async function viaTransport(call: McpCall): Promise<McpAnswer> {
-  const server = createSurfaceServer({ version: call.version, readOnly: call.readOnly });
+  const server = createSurfaceServer({
+    version: call.version,
+    readOnly: call.readOnly,
+    tools: call.tools,
+  });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
