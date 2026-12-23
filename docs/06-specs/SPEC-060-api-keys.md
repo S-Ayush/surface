@@ -319,6 +319,8 @@ The names are Linear's. **Linear's docs don't say what each one allows, so these
 
 ## 7. UI
 
+> **Built 2026-12-23 (PLAN-060 S5):** both screens, the dialog, the confirmations, the command menu entry and the password checkbox. The MCP row waits for PLAN-061. Not checked in a browser: AC-20 is by hand.
+
 | Screen | Route | Contents |
 |---|---|---|
 | Security | `/settings/account/security` | A new **API keys** section below sessions: the list, New API key and Revoke |

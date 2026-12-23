@@ -34,3 +34,54 @@
   margin: 0;
   color: var(--danger);
 }
+
+/* API keys (SPEC-060 §7): the New API key dialog and the key rows. */
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.label {
+  padding: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-height: calc(var(--row-height) * 6);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+/* Below 768 px the rows stack and Revoke stays visible (SPEC-060 §7). */
+.keyRow {
+  flex-wrap: wrap;
+}

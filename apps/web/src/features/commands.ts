@@ -15,6 +15,7 @@ import { LABEL_COMMANDS } from './labels/commands.js';
 import { STATUS_COMMANDS } from './statuses/commands.js';
 import { PLANNING_COMMANDS } from './planning/commands.js';
 import { TEAM_COMMANDS } from './teams/commands.js';
+import { SECURITY_COMMANDS } from './security/commands.js';
 
 export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...TEAM_COMMANDS,
@@ -26,6 +27,7 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...COMMENT_COMMANDS,
   ...ATTACHMENT_COMMANDS,
   ...PLANNING_COMMANDS,
+  ...SECURITY_COMMANDS,
 };
 
 /**

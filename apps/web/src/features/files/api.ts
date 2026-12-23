@@ -27,6 +27,8 @@ export interface SettingsApi {
   changePassword(
     currentPassword: string,
     newPassword: string,
+    /** Also revoke every API key of yours (SPEC-060 Q4). Off unless the person ticks it. */
+    revokeApiKeys?: boolean,
   ): Promise<OperationAnswer<{ endedSessions: number }>>;
 }
 
@@ -45,8 +47,12 @@ export function httpSettingsApi(fetchFn: FetchLike, cookies: () => string): Sett
     },
     revokeSession: (sessionId) => postOperation(send, sessionRevoke, { session: sessionId }),
     revokeOtherSessions: () => postOperation(send, sessionRevokeOthers, {}),
-    changePassword: (currentPassword, newPassword) =>
-      postOperation(send, userChangePassword, { currentPassword, newPassword }),
+    changePassword: (currentPassword, newPassword, revokeApiKeys = false) =>
+      postOperation(send, userChangePassword, {
+        currentPassword,
+        newPassword,
+        ...(revokeApiKeys ? { revokeApiKeys: true } : {}),
+      }),
   };
 }
 
@@ -64,7 +70,8 @@ const lazyBrowserApi: SettingsApi = {
   sessions: () => browserApi().sessions(),
   revokeSession: (sessionId) => browserApi().revokeSession(sessionId),
   revokeOtherSessions: () => browserApi().revokeOtherSessions(),
-  changePassword: (current, next) => browserApi().changePassword(current, next),
+  changePassword: (current, next, revokeApiKeys) =>
+    browserApi().changePassword(current, next, revokeApiKeys),
 };
 
 export function useSettingsApi(): SettingsApi {

@@ -4,8 +4,8 @@
  * - Keys are **server-only**: read through these operations and never synced. Domain `platform`.
  * - `apiKey.*` and `apiSettings.update` are **session-only** (SPEC-060 §5.2): no key may create a
  *   stronger key, find others or turn them off. `apiSettings.get` may be read by a key that can read.
- * - `apiKey.create` has no `ui` and no `optimistic` yet: the dialog and its menu entry come in S5,
- *   which adds all three together.
+ * - `apiKey.create` has `ui` ("Create API key…", which opens Settings → Security with its dialog)
+ *   and an `optimistic` that predicts nothing: keys never reach the replica (PLAN-060 S5).
  * - Only `memberKeysEnabled` is a setting here. PLAN-061 S2 adds the MCP fields.
  */
 import { ApiKeyRef, KEY_PERMISSIONS, PASSWORD_MAX_LENGTH, TeamRef } from '@surface/domain';
@@ -130,6 +130,9 @@ export const apiKeyCreate = defineOperation({
       currentPassword: EXAMPLE_CURRENT_PASSWORD,
     },
   ],
+  ui: { title: 'Create API key…', icon: 'key-round', contexts: ['global'], shortcut: null },
+  // Keys never reach the replica, so there is nothing to predict (SPEC-060 §6.1, SPEC-001 D6).
+  optimistic: () => undefined,
 });
 
 export const apiKeyList = defineOperation({

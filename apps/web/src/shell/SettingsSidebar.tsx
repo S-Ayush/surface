@@ -70,7 +70,11 @@ export function SettingsSidebar({ width, autoFocus }: { width: number; autoFocus
             <ul className={styles.nav} aria-labelledby={headingId}>
               {section.map((item) => (
                 <li key={item.nav}>
-                  <Link to={item.nav} className={styles.item}>
+                  <Link
+                    to={item.nav}
+                    className={styles.item}
+                    activeOptions={{ exact: 'exact' in item }}
+                  >
                     {item.title}
                   </Link>
                 </li>

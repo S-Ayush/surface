@@ -152,7 +152,9 @@ export function ResetScreen(_props: ScreenProps) {
   };
   return (
     <Card title="Choose a new password">
-      <p className={styles.note}>Setting it logs you out everywhere else.</p>
+      <p className={styles.note}>
+        Setting it logs you out everywhere else and revokes your API keys.
+      </p>
       <form className={pages.form} onSubmit={submit} noValidate aria-labelledby="account-title">
         <Input
           label="New password"

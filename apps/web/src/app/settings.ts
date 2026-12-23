@@ -14,6 +14,8 @@ export type SettingsSection = {
   readonly nav?: string;
   /** The nav heading the link sits under. */
   readonly group?: 'Account' | 'Workspace';
+  /** Active only on exactly this path: another section's URL starts with it. */
+  readonly exact?: true;
 };
 
 export const SETTINGS = {
@@ -47,6 +49,16 @@ export const SETTINGS = {
     description: 'The workspace name and logo.',
     admin: true,
     nav: '/settings/workspace',
+    group: 'Workspace',
+    // `/settings/workspace/api` starts with it (PLAN-060 S5).
+    exact: true,
+  },
+  api: {
+    screen: 'settings/workspace/api',
+    title: 'API',
+    description: 'Who can create API keys, and every key in the workspace.',
+    admin: true,
+    nav: '/settings/workspace/api',
     group: 'Workspace',
   },
   members: {
@@ -123,6 +135,7 @@ const NAV = [
   SETTINGS.preferences,
   SETTINGS.security,
   SETTINGS.workspace,
+  SETTINGS.api,
   SETTINGS.members,
   SETTINGS.labels,
   SETTINGS.teams,

@@ -15,6 +15,7 @@ export type ScreenId =
   | 'settings/account/preferences'
   | 'settings/members'
   | 'settings/workspace'
+  | 'settings/workspace/api'
   | 'settings/teams'
   | 'settings/teams/general'
   | 'settings/teams/members'

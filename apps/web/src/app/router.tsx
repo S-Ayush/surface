@@ -534,6 +534,11 @@ const routeTree = rootRoute.addChildren([
       }),
       createRoute({
         getParentRoute: () => settingsRoute,
+        path: 'workspace/api',
+        component: settingsScreen(SETTINGS.api),
+      }),
+      createRoute({
+        getParentRoute: () => settingsRoute,
         path: 'labels',
         component: settingsScreen(SETTINGS.labels),
       }),
