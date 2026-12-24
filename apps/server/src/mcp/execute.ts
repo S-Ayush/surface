@@ -63,7 +63,7 @@ function executeArgs(readOnly: boolean) {
 export function executeDescription(readOnly: boolean): string {
   return readOnly
     ? 'Runs one Surface operation that reads, by its exact name, with input as an object. Find the name and input with search_operations first. This address is read-only: nothing can be changed here. Send fields to get only part of the output, and maxKb to allow a larger answer.'
-    : 'Runs one Surface operation by its exact name, with input as an object. Find the name and input with search_operations first. For a change, send a new UUID as clientMutationId for each change, and reuse it only to retry exactly the same call. Send fields to get only part of the output, and maxKb to allow a larger answer. A saved change is never reported as an error.';
+    : 'Runs one Surface operation by its exact name, with input as an object. Find the name and input with search_operations first. For a change, send a new UUID as clientMutationId for each change, and reuse it only to retry exactly the same call. Send fields to get only part of the output, and maxKb to allow a larger answer. A saved change is never reported as an error. A bulk change lists the items it skipped in skipped; if that list is cut to fit, skippedTotal and skippedOmitted say how many were left out.';
 }
 
 /** Annotations: fixed for every key, so none can be wrong for a key with fewer permissions (§4.5). */

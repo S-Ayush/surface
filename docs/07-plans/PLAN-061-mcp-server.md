@@ -121,11 +121,18 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 > - **Deviations:** (1) the new `RESULT_TOO_LARGE` isn't added to SPEC-003's `ERROR_CODES`, because only this layer makes it. (2) The test that a replay of a too-large change runs once uses a stub executor; the real claim in Postgres is covered by `api-key-races.int.test.ts` from S1. (3) AC-16's writes are tested where they happen (`issue-history-writer.test.ts`, `executor-stages.int.test.ts`); here a test checks the columns (history has the key's id, comments only the actor kind) and the actor kind reaching the executor.
 > - **Not covered:** the by-hand timing (10 ms), the by-hand client checks (S6), `skipped` (S5), and the full `pnpm check` (on hold).
 
-### S5: Skipped items in MCP · S (1 d) · ⛔ waits for M2
+### S5: Skipped items in MCP · S (1 d) · ◐ Built 2026-12-24 (tests with M2's real bulk operations still to do)
 - **What:** pass the executor's `skipped` list through MCP. If it doesn't fit, keep whole entries and add the totals. Leave it out of replays after access shrinks.
 - **Needs:** S1, S4, and **M2's skip channel and bulk operations (PLAN-022) on `main`**. Don't add a separate channel.
 - **Tests:** add skipped items to `mcp-size.test.ts`, `idempotency-rules.test.ts` and `mcp-leak.int.test.ts`, with M2's real bulk operations. Check E7, E20 and E21 here.
 - **ACs:** finishes AC-10, 15 (item 5) and 24.
+
+> **◐ Built 2026-12-24. As built:**
+> - **M2's skip channel is on `main`** (`ctx.skips`, `attachSkipped`, `restoreSkipped`): the executor already puts `skipped` inside `result`, keeps it whatever `fields` names, and leaves it out of a replay after access shrank. **No registered operation uses it yet** (M2's `issue.bulkUpdate` and the others aren't on `main`), so this slice is tested with a stub executor and the size layer's own properties.
+> - **What changed:** `mcp/size.ts`. When a saved change is too large and its result holds `skipped`: if the result fits with no entry at all, it stays whole and the list is cut to as many whole entries as fit; otherwise the result is left out and `skipped` sits beside `resultOmitted`. Whenever any entry is left out, `skippedTotal` and `skippedOmitted` are added next to the list (in `result`, or at the top level beside `resultOmitted`). `/mcp`'s `execute_operation` description and the instructions say what `skipped`, `skippedTotal` and `skippedOmitted` mean (snapshots updated for `/mcp` only; the read-only address can't skip).
+> - **Tests:** `mcp-size.test.ts` (a property over any list, message size, result size and `maxKb`: the answer fits, stays valid JSON, keeps a prefix of the entries, has exact counts, and a kept result is whole; the 250-entry case; E7), and `mcp-execute.test.ts` (through the tool, with `fields` that don't name `skipped`, E20).
+> - **Still to do when M2's bulk operations are on `main`:** E21 and AC-15 item 5 with a real operation in `mcp-leak.int.test.ts` (answers with and without skipped items identical apart from `correlationId`), and a check that the entry's `issue` text is the reference as sent. `idempotency-rules.test.ts` already shows that a replay after access shrank has no `skipped` and no counts.
+> - **Implementation choice (not in the spec, for the owner to confirm):** when the result fits without the list, the result is kept and the list is cut. The other order (leave the result out, keep more entries) keeps more of what can't be read again, because a query can re-read a result but nothing lists skipped items. A client can get the rest by repeating the call with the same `clientMutationId` and a larger `maxKb`. SPEC-061 §4.6 says only "as many whole entries as fit".
 
 ### S6: Settings, guide and demo · M (3 d)
 - **What:** SPEC-061 §7 (the MCP section on the API page), `docs/ops/mcp.md`, and the demo.

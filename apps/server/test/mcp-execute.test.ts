@@ -338,6 +338,27 @@ describe('the answer limit, through the tool (§4.6)', () => {
     expect(at(large.body, 'result', 'text')).toBe(big(20));
   });
 
+  it('passes skipped through, and cuts a long list with exact totals (E20)', async () => {
+    const skipped = Array.from({ length: 120 }, (_, i) => ({
+      index: i,
+      code: 'NOT_FOUND',
+      message: 'm'.repeat(380),
+      issue: `ENG-${i + 1}`,
+    }));
+    // `fields` names nothing of skipped: the executor still sends it, and MCP keeps it.
+    k.exec.answer = () => ({ ok: true, result: { updated: 5, skipped }, lastSyncId: 4 });
+    const { body } = await execute({
+      operation: 'issue.update',
+      input: {},
+      fields: ['updated'],
+    });
+    const kept = at(body, 'result', 'skipped') as unknown[];
+    expect(kept.length).toBeLessThan(120);
+    expect(at(body, 'result', 'updated')).toBe(5);
+    expect(at(body, 'result', 'skippedTotal')).toBe(120);
+    expect(at(body, 'result', 'skippedOmitted')).toBe(120 - kept.length);
+  });
+
   it('leaves a replay after access shrank as the executor sent it', async () => {
     const stored = {
       ok: true as const,

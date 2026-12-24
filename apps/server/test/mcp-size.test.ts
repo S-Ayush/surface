@@ -275,3 +275,150 @@ describe('the longest description (AC-11)', () => {
     expect(byteLength(sized.body)).toBeLessThanOrEqual(512 * 1024);
   });
 });
+
+const kbOf = (value: unknown) => Math.ceil(byteLength(value) / 1024);
+
+describe('skipped items (AC-10, E7, E20)', () => {
+  const entry = (i: number, message = 'ENG-4 was deleted.') => ({
+    index: i,
+    code: 'NOT_FOUND',
+    message,
+    issue: `ENG-${i + 1}`,
+  });
+  const bulk = (skipped: unknown[], filler = 0, extra: object = {}): ExecuteResult => ({
+    ok: true,
+    result: { updated: 3, note: 'x'.repeat(filler), skipped },
+    lastSyncId: 9,
+    ...extra,
+  });
+  const resultOf = (body: unknown) =>
+    Reflect.get(body as object, 'result') as Record<string, unknown>;
+
+  it('passes a list that fits through untouched, with no counts', () => {
+    const answer = bulk([entry(0), entry(1)]);
+    const sized = fitAnswer(answer, ctx({ kind: 'mutation', operation: 'issue.bulkUpdate' }));
+    expect(sized.body).toEqual(answer);
+    expect(sized.tooLarge).toBeUndefined();
+  });
+
+  it('keeps the whole result and as many whole entries as fit, with exact totals (250 entries at 24 KB)', () => {
+    const list = Array.from({ length: 250 }, (_, i) => entry(i, 'm'.repeat(380)));
+    const sized = fitAnswer(bulk(list), ctx({ kind: 'mutation', operation: 'issue.bulkUpdate' }));
+    const result = resultOf(sized.body);
+    const kept = result['skipped'] as unknown[];
+    expect(sized.isError).toBe(false);
+    expect(result['updated']).toBe(3);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(250);
+    expect(kept).toEqual(list.slice(0, kept.length));
+    expect(result['skippedTotal']).toBe(250);
+    expect(result['skippedOmitted']).toBe(250 - kept.length);
+    expect(byteLength(sized.body)).toBeLessThanOrEqual(24 * 1024);
+    expect(sized.tooLarge).toBe('mutation');
+  });
+
+  it('leaves the result out when it alone is too large, and keeps skipped beside resultOmitted (E7)', () => {
+    const list = Array.from({ length: 40 }, (_, i) => entry(i));
+    const sized = fitAnswer(
+      bulk(list, 40_000),
+      ctx({ kind: 'mutation', operation: 'issue.bulkUpdate' }),
+    );
+    expect(sized.isError).toBe(false);
+    expect(sized.body).toMatchObject({
+      ok: true,
+      lastSyncId: 9,
+      resultOmitted: { reason: 'too_large' },
+      skipped: list,
+    });
+    expect(Reflect.has(sized.body as object, 'result')).toBe(false);
+    expect(Reflect.has(sized.body as object, 'skippedTotal')).toBe(false);
+  });
+
+  it('counts the entries it leaves out beside resultOmitted too', () => {
+    const list = Array.from({ length: 200 }, (_, i) => entry(i, 'm'.repeat(380)));
+    const sized = fitAnswer(
+      bulk(list, 40_000),
+      ctx({ kind: 'mutation', operation: 'issue.bulkUpdate' }),
+    );
+    const kept = Reflect.get(sized.body as object, 'skipped') as unknown[];
+    expect(kept).toEqual(list.slice(0, kept.length));
+    expect(Reflect.get(sized.body as object, 'skippedTotal')).toBe(200);
+    expect(Reflect.get(sized.body as object, 'skippedOmitted')).toBe(200 - kept.length);
+    expect(byteLength(sized.body)).toBeLessThanOrEqual(24 * 1024);
+  });
+
+  it('falls back to plain resultOmitted when skipped is not a list', () => {
+    const sized = fitAnswer(
+      { ok: true, result: { note: 'x'.repeat(40_000), skipped: 'many' }, lastSyncId: 2 },
+      ctx({ kind: 'mutation' }),
+    );
+    expect(sized.body).toMatchObject({
+      ok: true,
+      lastSyncId: 2,
+      resultOmitted: { reason: 'too_large' },
+    });
+    expect(Reflect.has(sized.body as object, 'skipped')).toBe(false);
+  });
+
+  it('keeps every entry when only the counts would push the answer over', () => {
+    // The last entry is smaller than the counts text: leaving it out adds the counts, which cost more.
+    const big = Array.from({ length: 5 }, (_, i) => entry(i, 'm'.repeat(300)));
+    const small = { index: 5, code: 'X', message: '', issue: 'E-1' };
+    const list = [...big, small];
+    const answer = bulk(list, 40_000);
+    // A limit that holds the whole list beside `resultOmitted`, without counts, exactly.
+    const withoutResult = (n: number) => ({
+      ok: true,
+      lastSyncId: 9,
+      resultOmitted: {
+        reason: 'too_large',
+        sizeKb: kbOf(answer),
+        hint: 'The change was saved. Don’t run it again. Use a query to read the result.',
+      },
+      skipped: list.slice(0, n),
+    });
+    const exact = byteLength(withoutResult(list.length));
+    const sized = fitAnswer(answer, ctx({ maxKb: Math.ceil(exact / 1024), kind: 'mutation' }));
+    expect(byteLength(sized.body)).toBeLessThanOrEqual(Math.ceil(exact / 1024) * 1024);
+    expect((Reflect.get(sized.body as object, 'skipped') as unknown[]).length).toBe(6);
+  });
+
+  it('never loses the list without saying so, for any result, list and limit', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 300 }),
+        fc.integer({ min: 0, max: 600 }),
+        fc.integer({ min: 0, max: 200_000 }),
+        maxKb,
+        (count, messageLength, filler, limit) => {
+          const list = Array.from({ length: count }, (_, i) => entry(i, 'é'.repeat(messageLength)));
+          const answer = bulk(list, filler, { replayed: true });
+          const sized = fitAnswer(answer, ctx({ maxKb: limit, kind: 'mutation' }));
+          expect(sized.isError).toBe(false);
+          expect(byteLength(sized.body)).toBeLessThanOrEqual(limit * 1024);
+          expect(JSON.parse(JSON.stringify(sized.body))).toEqual(sized.body);
+          expect(Reflect.get(sized.body as object, 'replayed')).toBe(true);
+          expect(Reflect.get(sized.body as object, 'lastSyncId')).toBe(9);
+          const inResult = Reflect.has(sized.body as object, 'result');
+          const holder = (inResult ? resultOf(sized.body) : sized.body) as Record<string, unknown>;
+          const kept = holder['skipped'] as unknown[];
+          expect(Array.isArray(kept)).toBe(true);
+          expect(kept).toEqual(list.slice(0, kept.length));
+          if (kept.length < count) {
+            expect(holder['skippedTotal']).toBe(count);
+            expect(holder['skippedOmitted']).toBe(count - kept.length);
+          } else {
+            expect(Reflect.has(holder, 'skippedTotal')).toBe(false);
+            expect(Reflect.has(holder, 'skippedOmitted')).toBe(false);
+          }
+          // A result that is kept is kept whole.
+          if (inResult) {
+            expect(resultOf(sized.body)['note']).toBe('x'.repeat(filler));
+            expect(resultOf(sized.body)['updated']).toBe(3);
+          }
+        },
+      ),
+      propertyParameters({ seed: 61051, numRuns: 400 }, { full: true }),
+    );
+  });
+});

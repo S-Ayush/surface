@@ -184,13 +184,13 @@ A hidden or session-only operation gets SPEC-003's answer, `UNKNOWN_OPERATION` o
 
 ### 4.6 Response size
 
-> **Built 2026-12-23 (PLAN-061 S4)** in `mcp/size.ts`, except `skipped`, which comes with PLAN-061 S5.
+> **Built 2026-12-23 (PLAN-061 S4)** in `mcp/size.ts`. *Built 2026-12-24 (PLAN-061 S5):* `skipped` too. `skippedTotal` and `skippedOmitted` sit beside `skipped`: inside `result` while the result is kept, at the top level beside `resultOmitted` when the result is left out. `/mcp`'s tool description and instructions explain them.
 
 The limit applies to the UTF-8 size of the whole JSON text. It is 24 KB by default (1 KB is 1,024 bytes), and `maxKb` can raise it to 512 KB. The response on the wire is larger, because JSON-RPC escapes the text again. Clients may have their own limits, which haven't been checked.
 
 **Long descriptions:** a stored description is at most 200 KB, measured as its editor JSON (SPEC-013 D14). `issue.get` returns it twice, as Markdown and as editor JSON, and JSON escaping can make the Markdown much larger. Both together may not fit in 512 KB. One form can be requested with `fields`. `["version", "description.json"]` fits with `maxKb: 512` for any description within that limit, and `issue.updateDescription` accepts that JSON back with `version` as its `baseVersion`. A document migration (ADR-0023) might make an old description larger. If it no longer fits, the answer is `RESULT_TOO_LARGE`, never a shortened text. The `RESULT_TOO_LARGE` message for `issue.get` suggests these fields.
 
-**Nothing inside a result is ever shortened:** no text is cut, and no list items are dropped. Dropping items would also make `endCursor` skip them.
+**Nothing inside a result is ever shortened:** no text is cut, and no list items are dropped. Dropping items would also make `endCursor` skip them. *The one exception is `skipped` (below): its entries can't be read again, and it always has its counts beside it.*
 
 | Case | Answer |
 |---|---|

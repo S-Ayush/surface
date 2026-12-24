@@ -5,7 +5,8 @@
  * The limit is the UTF-8 size of the whole JSON text. **Nothing inside a result is ever shortened**:
  * a result that doesn't fit is left out whole, never cut and never thinned, because dropping list
  * items would also make `endCursor` skip them. Only error text is cut, and error text isn't stored
- * content.
+ * content. The one list that may be cut is `skipped` (SPEC-022 §6.2): it always has exact counts
+ * beside it, because the change is saved and no query can list what was skipped.
  *
  * - A query that is too large is an error (`RESULT_TOO_LARGE`, only used here); running it again is safe.
  * - A mutation that is too large was already saved, so it stays `ok: true`; only its `result` is left out.
@@ -72,19 +73,60 @@ export function fitAnswer(answer: ExecuteResult, ctx: SizeContext): Sized {
     };
   }
   // The change is saved: this must stay a success (§4.6). Everything but the result is kept.
-  const { result: _result, ...kept } = answer;
-  return {
-    body: {
-      ...kept,
-      resultOmitted: {
-        reason: 'too_large',
-        sizeKb,
-        hint: 'The change was saved. Don’t run it again. Use a query to read the result.',
-      },
-    },
-    isError: false,
-    tooLarge: 'mutation',
+  const { result, ...kept } = answer;
+  const omitted = {
+    reason: 'too_large',
+    sizeKb,
+    hint: 'The change was saved. Don’t run it again. Use a query to read the result.',
   };
+  const skipped = skippedOf(result);
+  if (skipped === undefined || !isRecord(result)) {
+    return { body: { ...kept, resultOmitted: omitted }, isError: false, tooLarge: 'mutation' };
+  }
+
+  // A bulk change names the items it skipped, and the client must always be able to tell that the
+  // list is incomplete (§4.6): whole entries in order, then `skippedTotal` and `skippedOmitted`.
+  const total = skipped.length;
+  const counts = (shown: number) =>
+    shown < total ? { skippedTotal: total, skippedOmitted: total - shown } : {};
+  const { skipped: _list, ...resultRest } = result;
+  const withResult = (n: number) => ({
+    ...answer,
+    result: { ...resultRest, skipped: skipped.slice(0, n), ...counts(n) },
+  });
+  // The result stays whole when it fits with no entry at all: only the list is cut.
+  if (byteLength(withResult(0)) <= limit) {
+    const n = mostThatFit(total, (count) => byteLength(withResult(count)) <= limit);
+    return { body: withResult(n), isError: false, tooLarge: 'mutation' };
+  }
+  const withoutResult = (n: number) => ({
+    ...kept,
+    resultOmitted: omitted,
+    skipped: skipped.slice(0, n),
+    ...counts(n),
+  });
+  const n = mostThatFit(total, (count) => byteLength(withoutResult(count)) <= limit);
+  return { body: withoutResult(n), isError: false, tooLarge: 'mutation' };
+}
+
+/**
+ * The most entries, up to `total`, for which `fits` holds. Keeping all of them drops the counts, so
+ * it can fit when keeping one fewer (with counts) does not: it is tried first, and the search
+ * for fewer is monotone from there.
+ */
+function mostThatFit(total: number, fits: (count: number) => boolean): number {
+  return fits(total) ? total : largest(total - 1, fits);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The `skipped` list inside a result (SPEC-022 §6.2), when the result is a record that has one. */
+function skippedOf(result: unknown): readonly unknown[] | undefined {
+  if (!isRecord(result)) return undefined;
+  const list = result['skipped'];
+  return Array.isArray(list) ? list : undefined;
 }
 
 function tooLargeMessage(sizeKb: number, ctx: SizeContext): string {

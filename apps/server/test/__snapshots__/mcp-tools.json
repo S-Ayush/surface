@@ -70,7 +70,7 @@
   {
     "name": "execute_operation",
     "title": "Execute operation",
-    "description": "Runs one Surface operation by its exact name, with input as an object. Find the name and input with search_operations first. For a change, send a new UUID as clientMutationId for each change, and reuse it only to retry exactly the same call. Send fields to get only part of the output, and maxKb to allow a larger answer. A saved change is never reported as an error.",
+    "description": "Runs one Surface operation by its exact name, with input as an object. Find the name and input with search_operations first. For a change, send a new UUID as clientMutationId for each change, and reuse it only to retry exactly the same call. Send fields to get only part of the output, and maxKb to allow a larger answer. A saved change is never reported as an error. A bulk change lists the items it skipped in skipped; if that list is cut to fit, skippedTotal and skippedOmitted say how many were left out.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
