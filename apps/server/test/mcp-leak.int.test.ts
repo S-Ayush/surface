@@ -418,3 +418,167 @@ describe('execute_operation and private teams, on both addresses (SPEC-061 §5.2
     expect(answer.text).not.toContain('issue.create');
   });
 });
+
+// PLAN-061 S5 with M2's real `issue.bulkUpdate` (SPEC-061 §4.6, E20, E21, AC-15 item 5): skipped
+// items follow the same rules as any other answer. A hidden issue is worded as an unknown one, the
+// `issue` text is the reference as sent, `fields` can't drop the list, and a replay after access
+// shrank shows no list and no count.
+describe('bulk changes with skipped items, through MCP (SPEC-061 §4.6, E20, E21, AC-15 item 5)', () => {
+  let secIssue = '';
+  let secMissing = '';
+  let engIssues: string[] = [];
+
+  const created = async (team: string, title: string): Promise<string> => {
+    const made = await executor().execute('issue.create', { team, title }, iris(true));
+    if (!made.ok) throw new Error(`could not create ${title}`);
+    return String(Reflect.get(made.result as object, 'identifier'));
+  };
+
+  beforeAll(async () => {
+    secIssue = await created('SEC', 'Bulk probe in the private team');
+    secMissing = `SEC-${Number(secIssue.split('-')[1]) + 500}`;
+    engIssues = [
+      await created('ENG', 'Bulk probe one'),
+      await created('ENG', 'Bulk probe two'),
+      await created('ENG', 'Bulk probe three'),
+    ];
+  });
+
+  // A real key row: a change by a key writes history that points at it (`issue_history.api_key_id`).
+  const asKey = async (who: Actor): Promise<Actor> => {
+    const id = randomUUID();
+    await db.pool.query(
+      `INSERT INTO api_keys (id, user_id, name, prefix, key_hash) VALUES ($1, $2, 'leak test key', 'sfc_leak', $3)`,
+      [id, seed.users.iris, `hash-${id}`],
+    );
+    return {
+      ...who,
+      kind: 'mcp',
+      apiKey: { id, permissions: null, teamIds: null, allowDestructive: false },
+    };
+  };
+
+  const sameKey = (who: Actor, key: Actor): Actor => ({ ...who, kind: 'mcp', apiKey: key.apiKey });
+
+  const call = async (actor: Actor, args: unknown) => {
+    const ctx: ToolContext = {
+      actor,
+      executor: executor(),
+      readOnly: false,
+      correlationId: 'corr',
+      log: { error: () => undefined },
+    };
+    const text = (await runExecute(ctx, args)).content[0]?.text ?? '';
+    return {
+      text,
+      body: JSON.parse(text) as {
+        ok: boolean;
+        replayed?: boolean;
+        resultOmitted?: { reason: string; hint: string };
+        result?: { updated?: { identifier: string }[]; skipped?: SkippedShown[] };
+        error?: { code: string };
+      },
+    };
+  };
+  type SkippedShown = { index: number; issue: string; code: string; message: string };
+
+  // The fixed hint says "Some items may have been skipped" in words (M2's rule for operations that
+  // declare skips), so check for the fields: no result, no list, no count, no entry.
+  const expectNoList = (answer: Awaited<ReturnType<typeof call>>) => {
+    expect(answer.body.result).toBeUndefined();
+    expect(answer.text).not.toMatch(/"skipped"|"skippedTotal"|"skippedOmitted"|"index"/);
+  };
+
+  const bulk = (updates: { issue: string; priority: number }[], extra: object = {}) => ({
+    operation: 'issue.bulkUpdate',
+    input: { updates },
+    ...extra,
+  });
+
+  it('words a hidden issue as an unknown one in `skipped`, and changes nothing in it', async () => {
+    const outsider = await asKey(iris(false));
+    const answer = await call(
+      outsider,
+      bulk([
+        { issue: engIssues[0] ?? '', priority: 2 },
+        { issue: secIssue, priority: 1 },
+        { issue: secMissing, priority: 1 },
+      ]),
+    );
+    expect(answer.body.ok, answer.text.slice(0, 600)).toBe(true);
+    const skipped = answer.body.result?.skipped ?? [];
+    expect(skipped.map((s) => s.index)).toEqual([1, 2]);
+    const [hidden, unknown] = skipped;
+    // The two differ only in the reference they name: the same code, the same words.
+    expect(hidden?.code).toBe(unknown?.code);
+    expect(hidden?.message.replaceAll(secIssue, 'ID')).toBe(
+      unknown?.message.replaceAll(secMissing, 'ID'),
+    );
+    expect(answer.text).not.toContain('Bulk probe in the private team');
+    expect(answer.body.result?.updated?.map((u) => u.identifier)).toEqual([engIssues[0]]);
+    const { rows } = await db.pool.query<{ priority: number }>(
+      'SELECT priority FROM issues WHERE team_id = $1',
+      [secId],
+    );
+    expect(rows.every((row) => row.priority !== 1)).toBe(true);
+  });
+
+  it('shows the reference as it was sent, and keeps `skipped` whatever `fields` names (E20)', async () => {
+    const sent = `  ${secMissing.toLowerCase()} `;
+    const answer = await call(
+      await asKey(iris(true)),
+      bulk(
+        [
+          { issue: engIssues[1] ?? '', priority: 3 },
+          { issue: sent, priority: 3 },
+        ],
+        { fields: ['updated'] },
+      ),
+    );
+    expect(answer.body.ok, answer.text.slice(0, 600)).toBe(true);
+    const skipped = answer.body.result?.skipped ?? [];
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]?.issue).toBe(sent);
+    expect(skipped[0]?.index).toBe(1);
+  });
+
+  it('shows no list and no count when the same call is repeated after access shrank (E21)', async () => {
+    const args = bulk(
+      [
+        { issue: secIssue, priority: 2 },
+        { issue: secMissing, priority: 2 },
+      ],
+      { clientMutationId: 'bulk-leak-1' },
+    );
+    // A retry is matched to the same key, so the replay reuses the key and loses the team.
+    const owner = await asKey(iris(true));
+    const first = await call(owner, args);
+    expect(first.body.ok, first.text.slice(0, 600)).toBe(true);
+    expect(first.body.result?.skipped).toHaveLength(1);
+
+    for (const fields of [undefined, ['skipped'], ['updated']]) {
+      const replay = await call(sameKey(iris(false), owner), {
+        ...args,
+        ...(fields === undefined ? {} : { fields }),
+      });
+      expect(replay.body).toMatchObject({
+        ok: true,
+        replayed: true,
+        resultOmitted: { reason: 'access_changed' },
+      });
+      expectNoList(replay);
+      expect(replay.text).not.toContain(secIssue);
+      expect(replay.text).not.toContain(secMissing);
+    }
+  });
+
+  it('is the same for an Admin outside the private team (E21)', async () => {
+    const args = bulk([{ issue: secMissing, priority: 4 }], { clientMutationId: 'bulk-leak-2' });
+    const owner = await asKey(iris(true, 'admin'));
+    const first = await call(owner, args);
+    expect(first.body.result?.skipped).toHaveLength(1);
+    const replay = await call(sameKey(iris(false, 'admin'), owner), args);
+    expect(replay.body.resultOmitted?.reason).toBe('access_changed');
+    expectNoList(replay);
+  });
+});

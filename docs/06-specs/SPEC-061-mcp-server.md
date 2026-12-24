@@ -97,7 +97,7 @@ PLAN-061 S0 checked the SDK on 2026-11-30. A test that called the SDK directly, 
 
 ### 4.2 Order of checks
 
-> **Built 2026-12-23 (PLAN-061 S2):** both addresses, every check in this table and the switches, with no tools yet. Until PLAN-061 S6 (2026-12-25, now removed) a code constant made both answer `404`, as when MCP is off. The route answers every notification and every JSON-RPC response itself (`202`, no body), so a cancel never reaches the SDK.
+> **Built 2026-12-23 (PLAN-061 S2):** both addresses, every check in this table and the switches, with no tools yet. Until PLAN-061 S6 is merged, a code constant makes both answer `404`, as when MCP is off. S6 removes it (built 2026-12-25), so that only `MCP_ENABLED` and the workspace switch decide. The route answers every notification and every JSON-RPC response itself (`202`, no body), so a cancel never reaches the SDK.
 
 These apply to `/mcp` and `/mcp/readonly` alike. Below, "`/mcp`" means both. **Both routes are always registered, for every HTTP method** (Fastify's `app.all()`, plus `addHttpMethod` for the other methods Node accepts, such as `PROPFIND`), even when `MCP_ENABLED` is off. The route itself answers `404` or `405`. Otherwise, a browser request could reach the web app's not-found handling, or get a CSRF error.
 
