@@ -29,7 +29,9 @@ export function PeekHost({ subject }: { subject: PeekSubject | undefined }) {
     () => {
       setOpen(false);
     },
-    { when: () => open },
+    // The chain is overlays → peek → selection → the page's own step (SPEC-022 §3.5): peek ranks
+    // above the selection's step, whatever order the two mounted in.
+    { when: () => open, level: 'page' },
   );
   if (!open || subject === undefined) return null;
   return (
