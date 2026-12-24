@@ -50,7 +50,7 @@ interface Bucket {
 const IDLE_MS = 60_000;
 
 /**
- * One bucket per actor and kind, holding a minute's allowance and refilling continuously, so
+ * One bucket per person, kind and name, or per key and name, holding a minute's allowance and refilling continuously, so
  * bursts up to the per-minute limit pass. Session users are exempt from the query limit
  * (§9: the app issues many small reads); the system actor is never limited.
  */
@@ -78,9 +78,13 @@ export function tokenBucket(
       const now = clock();
       sweep(now);
 
-      // Keys limit per key, so one user's scripts don't starve their browser session.
-      const who = actor.apiKey?.id ?? actor.userId ?? 'anonymous';
-      const key = `${rateBucket}:${actor.kind}:${who}`;
+      // A key has one bucket of each name, shared by the API and MCP (SPEC-060 §6.2): `kind` is left
+      // out of its name. It is still per key, so one user's scripts don't starve their browser
+      // session, and two keys of one person don't share. People's buckets keep their kind.
+      const key =
+        actor.apiKey === undefined
+          ? `${rateBucket}:${actor.kind}:${actor.userId ?? 'anonymous'}`
+          : `${rateBucket}:key:${actor.apiKey.id}`;
       const bucket = buckets.get(key) ?? { tokens: capacity, updatedAt: now };
       bucket.tokens = Math.min(capacity, bucket.tokens + (now - bucket.updatedAt) * perMs);
       bucket.updatedAt = now;

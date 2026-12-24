@@ -48,6 +48,43 @@ describe('tokenBucket', () => {
     expect(limiter.take(api, 'query')).toEqual({ allowed: false, retryAfterSeconds: 20 });
   });
 
+  it('gives a key one bucket of each name, shared by the API and MCP, and two keys their own (SPEC-060 AC-16)', () => {
+    const time = clock();
+    const limiter = tokenBucket(
+      { queriesPerMinute: 3, mutationsPerMinute: 2, recentsPerMinute: 2 },
+      time.now,
+    );
+    const shared = key();
+    const viaApi = actorFor(user, { kind: 'api', apiKey: shared });
+    const viaMcp = actorFor(user, { kind: 'mcp', apiKey: shared });
+    // Two of one person's keys don't share a bucket, whatever the address.
+    const other = actorFor(user, { kind: 'mcp', apiKey: key() });
+    for (const bucket of ['query', 'mutation', 'recent'] as const) {
+      const allowance = bucket === 'query' ? 3 : 2;
+      // Calls alternate between the two addresses and still draw from one bucket.
+      let taken = 0;
+      for (let i = 0; i < allowance + 2; i += 1) {
+        if (limiter.take(i % 2 === 0 ? viaApi : viaMcp, bucket).allowed) taken += 1;
+      }
+      expect(taken, bucket).toBe(allowance);
+      // The bucket is empty for both addresses, and untouched for the other key.
+      expect(limiter.take(viaApi, bucket).allowed, `${bucket} api`).toBe(false);
+      expect(limiter.take(viaMcp, bucket).allowed, `${bucket} mcp`).toBe(false);
+      expect(limiter.take(other, bucket).allowed, `${bucket} other key`).toBe(true);
+    }
+  });
+
+  it('keeps a key’s buckets apart from the same person’s session buckets, as before', () => {
+    const time = clock();
+    const limiter = tokenBucket({ queriesPerMinute: 1, mutationsPerMinute: 1 }, time.now);
+    const session = actorFor(user);
+    const viaKey = actorFor(user, { kind: 'api', apiKey: key() });
+    expect(limiter.take(viaKey, 'mutation').allowed).toBe(true);
+    expect(limiter.take(viaKey, 'mutation').allowed).toBe(false);
+    expect(limiter.take(session, 'mutation').allowed).toBe(true);
+    expect(limiter.take(session, 'mutation').allowed).toBe(false);
+  });
+
   it('keeps separate buckets per key, per kind, and never limits the system actor', () => {
     const time = clock();
     const limiter = tokenBucket({ queriesPerMinute: 1, mutationsPerMinute: 1 }, time.now);
