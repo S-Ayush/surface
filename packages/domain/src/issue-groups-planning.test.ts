@@ -8,6 +8,7 @@ import {
   type DisplayGroup,
   type DisplayIssue,
   type LookupCycle,
+  type LookupParent,
   type LookupProject,
 } from './issue-groups.js';
 
@@ -156,5 +157,64 @@ describe('groupIssues: Cycle', () => {
     );
     expect(names(groups)).toEqual(['API']);
     expect(names(groups[0]?.subGroups ?? [])).toEqual(['Cycle 3', 'No cycle']);
+  });
+});
+
+describe('groupIssues: Parent issue (SPEC-030, SPEC-020 §3.10)', () => {
+  const parent = (id: string, number: number, title: string, teamId = 't1'): LookupParent => ({
+    id,
+    teamId,
+    number,
+    name: `ENG-${String(number)} ${title}`,
+  });
+  const parents = [parent('i-b', 12, 'Login'), parent('i-a', 7, 'Search')];
+
+  it('groups sub-issues under their parent, by number, with No parent issue last', () => {
+    const groups = groupIssues(
+      [
+        issue('1', { parentId: 'i-b' }),
+        issue('2'),
+        issue('3', { parentId: 'i-a' }),
+        issue('4', { parentId: 'i-b' }),
+      ],
+      state({ grouping: 'parent' }),
+      lookups({ parents }),
+      NOW,
+    );
+    expect(names(groups)).toEqual(['ENG-7 Search', 'ENG-12 Login', 'No parent issue']);
+    expect(keys(groups)).toEqual(['id:i-a', 'id:i-b', 'none']);
+    expect(groups.map((g) => g.count)).toEqual([1, 2, 1]);
+    expect(groups[2]?.ref).toEqual({ type: 'parent', parent: null });
+  });
+
+  it('reads a parent the lookups lack (deleted or not visible) as No parent issue', () => {
+    const groups = groupIssues(
+      [issue('1', { parentId: 'i-gone' }), issue('2', { parentId: 'i-a' })],
+      state({ grouping: 'parent' }),
+      lookups({ parents }),
+      NOW,
+    );
+    expect(names(groups)).toEqual(['ENG-7 Search', 'No parent issue']);
+  });
+
+  it('reads every issue as No parent issue when the lookups have no parents', () => {
+    const groups = groupIssues(
+      [issue('1', { parentId: 'i-a' })],
+      state({ grouping: 'parent' }),
+      lookups(),
+      NOW,
+    );
+    expect(names(groups)).toEqual(['No parent issue']);
+  });
+
+  it('Show empty groups lists the parents of the view, and not those of a team it does not cover', () => {
+    const on = state({ grouping: 'parent', showEmptyGroups: { list: true, board: true } });
+    const groups = groupIssues(
+      [],
+      on,
+      lookups({ parents: [...parents, parent('i-x', 3, 'Other team', 't2')] }),
+      NOW,
+    );
+    expect(names(groups)).toEqual(['ENG-7 Search', 'ENG-12 Login', 'No parent issue']);
   });
 });

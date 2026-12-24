@@ -103,7 +103,7 @@ describe('groupingKeyOf and parseGroupingKey', () => {
   });
 
   it('refuses grouping none (one column), unknown names and a bad label group id', () => {
-    for (const key of ['none', 'parent', 'labelGroup:', 'labelGroup:x', '', 'Status']) {
+    for (const key of ['none', 'sprint', 'labelGroup:', 'labelGroup:x', '', 'Status']) {
       expect(parseGroupingKey(key)).toEqual({ kind: 'unreadable' });
     }
   });

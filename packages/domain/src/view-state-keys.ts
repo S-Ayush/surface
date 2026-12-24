@@ -4,7 +4,7 @@
  * No-value key `none`, and a status named `a:b` is `status:started:a:b`.
  *
  * - `id:<uuid>`: a group identified by an id (a team-view status, a user, a team, a project, a
- *   cycle). Label and label group columns are `label:<name>`, never `id:`
+ *   cycle, a parent issue). Label and label group columns are `label:<name>`, never `id:`
  * - `status:<category>:<name>`: a named status group, one per name and category
  * - `label:<name>`: a label column that merges same-name labels across teams
  * - `none`: the No-value group
@@ -30,6 +30,7 @@ export const GROUPING_KEY_NAMES = [
   'team',
   'project',
   'cycle',
+  'parent',
 ] as const;
 export type GroupingKeyName = (typeof GROUPING_KEY_NAMES)[number];
 

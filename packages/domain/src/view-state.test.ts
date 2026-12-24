@@ -135,7 +135,7 @@ describe('readViewState (AC-1, E22)', () => {
 
   it("degrades a newer client's unknown grouping and unknown property (E22)", () => {
     const read = readViewState({
-      grouping: 'parent',
+      grouping: 'sprint',
       subGrouping: 'sprint',
       properties: ['id', 'sprint', 'status', 7],
     });
@@ -174,7 +174,7 @@ describe('readViewState (AC-1, E22)', () => {
 
   it('reads hiddenColumns of the wrong type, with an unknown grouping or a key over 100 characters as {} (AC-1)', () => {
     for (const hiddenColumns of [
-      { parent: [NONE_KEY] },
+      { sprint: [NONE_KEY] },
       { status: [`id:${'x'.repeat(200)}`] },
       { status: ['x'.repeat(101)] },
       { none: [NONE_KEY] },
@@ -324,7 +324,7 @@ describe('ViewStateSchema (AC-1, AC-28)', () => {
     const refused: unknown[] = [
       { ...valid(), version: 2 },
       { ...valid(), layout: 'timeline' },
-      { ...valid(), grouping: 'parent' },
+      { ...valid(), grouping: 'sprint' },
       { ...valid(), grouping: { labelGroup: 'not-a-uuid' } },
       { ...valid(), subGrouping: 'status' },
       { ...valid(), subGrouping: { labelGroup: GROUP }, grouping: { labelGroup: GROUP } },
@@ -333,7 +333,7 @@ describe('ViewStateSchema (AC-1, AC-28)', () => {
       { ...valid(), showEmptyGroups: { list: true } },
       { ...valid(), properties: ['id', 'id'] },
       { ...valid(), properties: ['sprint'] },
-      { ...valid(), hiddenColumns: { parent: [NONE_KEY] } },
+      { ...valid(), hiddenColumns: { sprint: [NONE_KEY] } },
       { ...valid(), extra: true },
     ];
     for (const value of refused) {

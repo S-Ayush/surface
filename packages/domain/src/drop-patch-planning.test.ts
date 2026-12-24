@@ -108,3 +108,14 @@ describe('dropPatchInSwimlane with Project columns and Cycle lanes', () => {
     expect(result).toEqual({ ok: true, input: { project: PROJECT, cycle: NOW_CYCLE } });
   });
 });
+
+describe('dropPatch: Parent issue', () => {
+  it('refuses the drop and points to Set parent…', () => {
+    expect(
+      dropPatch(issue, 'parent', 'none', 'id:01900000-0000-7000-8000-0000000000e1', lookups),
+    ).toEqual({
+      ok: false,
+      message: 'To change a parent, use "Set parent…" in the command menu or on the issue page.',
+    });
+  });
+});

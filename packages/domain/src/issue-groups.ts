@@ -29,6 +29,8 @@ export interface DisplayIssue extends ComparableIssue {
   /** M3 (SPEC-032, SPEC-033). Absent or null reads as No project / No cycle. */
   readonly projectId?: string | null;
   readonly cycleId?: string | null;
+  /** M3 (SPEC-030): absent or null reads as No parent issue. */
+  readonly parentId?: string | null;
 }
 
 export interface LookupStatus extends GroupableStatus {
@@ -66,6 +68,17 @@ export interface LookupProject {
   readonly teamId: string;
 }
 
+/**
+ * An issue that is the parent of others, as a column. `name` is "ENG-12 Fix login"; `number` orders
+ * the columns; `teamId` is the issue's team.
+ */
+export interface LookupParent {
+  readonly id: string;
+  readonly teamId: string;
+  readonly name: string;
+  readonly number: number;
+}
+
 /** A cycle of a team the person can see. `name` is the display name ("Cycle 3" or the custom one). */
 export interface LookupCycle {
   readonly id: string;
@@ -101,6 +114,11 @@ export interface GroupLookups {
    */
   readonly projects?: readonly LookupProject[];
   readonly cycles?: readonly LookupCycle[];
+  /**
+   * The live issues this view can show that have sub-issues, for grouping by Parent issue. A parent
+   * the lookups lack (deleted, or not visible) reads as No parent issue. Left out, every issue does.
+   */
+  readonly parents?: readonly LookupParent[];
 }
 
 /** The part of the view state grouping reads. */
@@ -141,7 +159,8 @@ export type GroupRef =
     }
   | { readonly type: 'team'; readonly team: LookupTeam }
   | { readonly type: 'project'; readonly project: LookupProject | null }
-  | { readonly type: 'cycle'; readonly cycle: LookupCycle | null };
+  | { readonly type: 'cycle'; readonly cycle: LookupCycle | null }
+  | { readonly type: 'parent'; readonly parent: LookupParent | null };
 
 export interface GroupRow<I> {
   /** `rowKey(path, issue.id)`: unique in the result, even for an issue in several groups. */
@@ -241,6 +260,7 @@ interface Ctx {
   readonly teamById: ReadonlyMap<string, LookupTeam>;
   readonly projectById: ReadonlyMap<string, LookupProject>;
   readonly cycleById: ReadonlyMap<string, LookupCycle>;
+  readonly parentById: ReadonlyMap<string, LookupParent>;
 }
 
 /** Whether a team's statuses and labels are listed by Show empty groups (workspace labels are). */
@@ -712,6 +732,34 @@ function cycleDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   };
 }
 
+/** Parents run by number, so a team's older issues come first; the columns of two teams interleave. */
+function parentDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
+  const { defs, get } = registry();
+  const none = noValue('No parent issue', { type: 'parent', parent: null });
+  const define = (parent: LookupParent): GroupDef => ({
+    key: idKey(parent.id),
+    name: parent.name,
+    nameOrder: compareNames,
+    ref: { type: 'parent', parent },
+    rank: 0,
+    pos: padNumber(Math.min(parent.number, CYCLE_NUMBER_CEILING)),
+  });
+  return {
+    place(issue) {
+      const parent = issue.parentId == null ? undefined : ctx.parentById.get(issue.parentId);
+      return [parent === undefined ? none : get(idKey(parent.id), () => define(parent))];
+    },
+    everything() {
+      const result: GroupDef[] = [none];
+      for (const parent of ctx.lookups.parents ?? []) {
+        if (!inView(ctx, parent.teamId)) continue;
+        result.push(defs.get(idKey(parent.id)) ?? define(parent));
+      }
+      return result;
+    },
+  };
+}
+
 function noneDimension<I extends DisplayIssue>(): Dimension<I> {
   const only = noValue('', { type: 'none' });
   return { place: () => [only], everything: () => [only] };
@@ -791,6 +839,8 @@ function dimensionOf<I extends DisplayIssue>(grouping: ViewGrouping, ctx: Ctx): 
       return projectDimension(ctx);
     case 'cycle':
       return cycleDimension(ctx);
+    case 'parent':
+      return parentDimension(ctx);
   }
 }
 
@@ -871,6 +921,7 @@ export function groupIssues<I extends DisplayIssue>(
     teamById: new Map(lookups.teams.map((team) => [team.id, team])),
     projectById: new Map((lookups.projects ?? []).map((project) => [project.id, project])),
     cycleById: new Map((lookups.cycles ?? []).map((cycle) => [cycle.id, cycle])),
+    parentById: new Map((lookups.parents ?? []).map((parent) => [parent.id, parent])),
   };
   const grouping = effectiveGrouping(state.grouping, ctx);
   const requestedSub = effectiveGrouping(state.subGrouping, ctx);

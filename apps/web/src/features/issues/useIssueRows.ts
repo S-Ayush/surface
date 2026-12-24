@@ -136,6 +136,7 @@ export function useIssueRows(
       projectId: i.projectId,
       cycleId: i.cycleId,
       projectMilestoneId: i.projectMilestoneId,
+      parentId: i.parentId,
     }));
     return {
       ready: true,

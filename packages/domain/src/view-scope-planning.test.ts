@@ -18,7 +18,7 @@ import {
 import { DEFAULT_VIEW_STATE, type ViewState } from './view-state.js';
 import { idKey } from './view-state-keys.js';
 
-const hiding = (grouping: 'project' | 'cycle', keys: string[]): ViewState => ({
+const hiding = (grouping: 'project' | 'cycle' | 'parent', keys: string[]): ViewState => ({
   ...DEFAULT_VIEW_STATE,
   grouping,
   hiddenColumns: { [grouping]: keys },
@@ -41,6 +41,28 @@ describe('hidden Project and Cycle columns in the scope check', () => {
     expect(refs).toMatchObject([{ kind: 'project', id: project(ENG.id) }]);
     const cycleRefs = viewScopeReferences(null, hiding('cycle', [idKey(cycle(ENG.id))]));
     expect(cycleRefs).toMatchObject([{ kind: 'cycle', id: cycle(ENG.id) }]);
+  });
+
+  it('reads an id key under parent as an issue, and hides nothing of a private team', () => {
+    const eng = ISSUES.find((i) => i.teamId === ENG.id)?.id ?? '';
+    const des = ISSUES.find((i) => i.teamId === DES.id)?.id ?? '';
+    expect(viewScopeReferences(null, hiding('parent', [idKey(eng)]))).toMatchObject([
+      { kind: 'issue', id: eng },
+    ]);
+    const seen = viewScopeProblems(
+      null,
+      hiding('parent', [idKey(des)]),
+      { kind: 'personal' },
+      scanLookups([]),
+    );
+    const missing = viewScopeProblems(
+      null,
+      hiding('parent', [idKey(UNKNOWN.issue)]),
+      { kind: 'personal' },
+      scanLookups([]),
+    );
+    expect(seen.map((p) => p.code)).toEqual(['NOT_FOUND']);
+    expect(seen).toEqual(missing);
   });
 
   it('accepts a project and a cycle of a public team in a workspace view', () => {

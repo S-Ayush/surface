@@ -5,6 +5,7 @@ import {
   DEFAULT_VIEW_STATE,
   cycleDisplayName,
   groupIssues,
+  issueIdentifier,
   rowKey,
   startsCollapsed,
   type DisplayGroup,
@@ -14,6 +15,7 @@ import {
 } from '@surface/domain';
 import {
   Cycle,
+  Issue,
   Label,
   Project,
   Team,
@@ -82,7 +84,32 @@ export function readGroupLookups(pool: ReadonlyPool, scope: ListScope): GroupLoo
           ? cycleDisplayName(cycle)
           : `${pool.get(Team, cycle.teamId)?.key ?? ''} ${cycleDisplayName(cycle)}`.trim(),
     })),
+    parents: parentLookups(pool),
   };
+}
+
+/**
+ * The live issues that have a live sub-issue, as columns for "Group by Parent issue". A parent
+ * that is deleted or has no number yet is left out, so its sub-issues read as No parent issue.
+ */
+function parentLookups(pool: ReadonlyPool): GroupLookups['parents'] {
+  const issues = pool.all(Issue).filter((issue) => issue.deletedAt === null);
+  const parentIds = new Set(
+    issues.flatMap((issue) => (issue.parentId === null ? [] : [issue.parentId])),
+  );
+  return issues.flatMap((issue) => {
+    if (!parentIds.has(issue.id) || issue.number === null) return [];
+    const team = pool.get(Team, issue.teamId);
+    if (team === undefined) return [];
+    return [
+      {
+        id: issue.id,
+        teamId: issue.teamId,
+        number: issue.number,
+        name: `${issueIdentifier(team.key, issue.number)} ${issue.title}`,
+      },
+    ];
+  });
 }
 
 export function buildViewGroups(

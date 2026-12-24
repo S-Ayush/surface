@@ -87,6 +87,12 @@ export function dropPatch(
       return projectDrop(to, lookups);
     case 'cycle':
       return cycleDrop(issue, to, lookups);
+    case 'parent':
+      // A parent can make a loop or be too deep (INV-09), which only the server checks in full;
+      // the keys and the issue page set one with those checks.
+      return refuse(
+        'To change a parent, use "Set parent…" in the command menu or on the issue page.',
+      );
   }
 }
 

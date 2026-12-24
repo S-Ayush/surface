@@ -183,6 +183,8 @@ function idKindOf(groupingKey: string): IdKind | 'unknown' {
       return 'project';
     case 'cycle':
       return 'cycle';
+    case 'parent':
+      return 'issue';
     case 'priority':
     case 'statusType':
       // These have no ids: an `id:` key there names nothing.

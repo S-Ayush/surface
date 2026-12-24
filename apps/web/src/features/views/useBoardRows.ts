@@ -80,6 +80,7 @@ export function useBoardRows(
         projectId: i.projectId,
         cycleId: i.cycleId,
         projectMilestoneId: i.projectMilestoneId,
+        parentId: i.parentId,
       };
       const row = toRow(fields, 'active', lookups, statuses);
       if (row === undefined) return [];
