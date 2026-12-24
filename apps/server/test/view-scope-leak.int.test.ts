@@ -22,6 +22,7 @@ import { actorFor } from './helpers.js';
 
 let h: ExecutorHarness;
 let run: (name: string, input: unknown, actor: Actor) => Promise<Record<string, unknown>>;
+let executor: ReturnType<typeof testExecutor>['executor'];
 const sam = randomUUID(); // member of SEC (private) and ENG
 const ana = randomUUID(); // member of ENG only
 const root = randomUUID(); // an Admin who is in no team
@@ -85,7 +86,7 @@ beforeAll(async () => {
     [h.teams.sec],
   );
   secStatus = rows[0]?.id ?? '';
-  const { executor } = testExecutor(h.pool);
+  executor = testExecutor(h.pool).executor;
   run = async (name, input, actor) =>
     JSON.parse(JSON.stringify(await executor.execute(name, input, actor))) as Record<
       string,
@@ -340,9 +341,9 @@ describe('a caller who left SEC between resolving the team and taking the lock (
     }
   });
 
-  it('records today’s replay: a repeated call with the same key after leaving SEC returns the stored answer (not claimed safe)', async () => {
-    // The stored answer is replayed to the same owner whatever their access is now; closing that
-    // is PLAN-061 S1's `resultOmitted`. This records the behaviour so a change shows up.
+  it('a repeated call after leaving SEC shows no stored result (PLAN-061 S1)', async () => {
+    // The owner's access shrank since the first call, so the replay answers `resultOmitted` and
+    // never the stored view id or anything else of the first answer.
     const id = uuidv7();
     const input = {
       id,
@@ -350,18 +351,26 @@ describe('a caller who left SEC between resolving the team and taking the lock (
       scope: { team: 'SEC' },
       filters: { field: 'priority', op: 'eq', value: 1 },
     };
-    const first = await run('view.create', input, samActor());
+    // The id is an option of the call, not part of the input (SPEC-061 §4.7).
+    const clientMutationId = uuidv7();
+    const send = async () =>
+      JSON.parse(
+        JSON.stringify(
+          await executor.execute('view.create', input, samActor(), { clientMutationId }),
+        ),
+      ) as Record<string, unknown>;
+    const first = await send();
     expect(first['ok']).toBe(true);
     await h.pool.query('DELETE FROM team_memberships WHERE team_id = $1 AND user_id = $2', [
       h.teams.sec,
       sam,
     ]);
     try {
-      const again = await run('view.create', input, samActor());
-      // Recorded, not endorsed: either the replay or a refusal, never a different view.
-      if (again['ok'] === true) {
-        expect(JSON.stringify(again)).toContain(id);
-      }
+      const again = await send();
+      expect(again['ok']).toBe(true);
+      expect(again['resultOmitted']).toMatchObject({ reason: 'access_changed' });
+      expect(again['result']).toBeUndefined();
+      expect(JSON.stringify(again)).not.toContain(id);
     } finally {
       await h.pool.query('INSERT INTO team_memberships (id, team_id, user_id) VALUES ($1,$2,$3)', [
         randomUUID(),
