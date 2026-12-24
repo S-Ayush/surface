@@ -22,7 +22,7 @@ import {
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { skippedSchema } from '../skipped.js';
-import { chunked, scratchStore } from './inverse-support.js';
+import { chunked, orderInverse, scratchStore } from './inverse-support.js';
 import {
   IssueDueDate,
   IssueEstimate,
@@ -142,10 +142,14 @@ export const issueBulkUpdate = defineOperation({
   },
   // One patch per issue with its own pre-values, split in chunks of 250 (SPEC-022 §4.3, S20). An
   // issue the action did not change is left out; one with no pre-state at all makes the whole
-  // inverse `null` (§4.4); one that cannot be restored is left out. `position` is S21's.
+  // inverse `null` (§4.4); one that cannot be restored is left out. The issues the action moved in
+  // the manual order come first, in ascending pre-dispatch order, each with its `position`
+  // (SPEC-020 §4.3 item 11, S21); the rest follow.
   inverse: (input, read) => {
     const scratch = scratchStore(read);
-    const patches: Record<string, unknown>[] = [];
+    const moved: { id: string; sortOrder: string }[] = [];
+    const fieldsOf = new Map<string, Record<string, unknown>>();
+    const others: Record<string, unknown>[] = [];
     let unrestorable = 0;
     for (const patch of input.updates) {
       const pre = read.get('Issue', patch.issue);
@@ -158,12 +162,28 @@ export const issueBulkUpdate = defineOperation({
         continue;
       }
       const back = issueInversePatch(pre, scratch.patchesOf(id));
-      if (back.fields === undefined || back.lost) {
-        if (back.lost || back.orderLost) unrestorable += 1;
+      if (back.lost) {
+        unrestorable += 1;
         continue;
       }
-      patches.push({ issue: id, ...back.fields });
+      const sortOrder = pre['sortOrder'];
+      if (back.orderLost && typeof sortOrder === 'string') {
+        moved.push({ id, sortOrder });
+        if (back.fields !== undefined) fieldsOf.set(id, back.fields);
+      } else if (back.orderLost) {
+        unrestorable += 1;
+      } else if (back.fields !== undefined) {
+        others.push({ issue: id, ...back.fields });
+      }
     }
+    const patches: Record<string, unknown>[] = orderInverse(moved, read, BULK_UPDATE_MAX).flatMap(
+      ({ id, position }) => {
+        const fields = fieldsOf.get(id);
+        if (fields === undefined && position === null) return [];
+        return [{ issue: id, ...fields, ...(position === null ? {} : { position }) }];
+      },
+    );
+    patches.push(...others);
     if (patches.length === 0) return unrestorable > 0 ? null : [];
     return chunked(patches, BULK_UPDATE_MAX).map((updates) => ({
       op: 'issue.bulkUpdate',

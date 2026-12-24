@@ -46,7 +46,20 @@ function readOf(issues: StoreRow[]): InverseRead {
       [...new Set(rows.values())].filter((r) =>
         Object.entries(fields).every(([k, v]) => r[k] === v),
       ),
-    neighbour: () => undefined,
+    neighbour: (_model, ref, direction, skip) => {
+      const live = issues
+        .filter((r) => r['archivedAt'] === null && r['deletedAt'] === null)
+        .sort((a, b) => String(a['sortOrder']).localeCompare(String(b['sortOrder'])));
+      const at = live.findIndex((r) => r['id'] === rows.get(ref)?.['id']);
+      if (at < 0) return undefined;
+      const step = direction === 'prev' ? -1 : 1;
+      for (let i = at + step; i >= 0 && i < live.length; i += step) {
+        const row = live[i];
+        const rowId = row?.['id'];
+        if (typeof rowId === 'string' && !skip?.has(rowId)) return row;
+      }
+      return undefined;
+    },
   };
 }
 
@@ -196,5 +209,56 @@ describe('delete and restore inverses', () => {
   it('gives null for an issue the pre-state does not hold (the real replica holds live issues only)', () => {
     expect(run(issueRestore, 'ENG-7', readOf([]))).toBeNull();
     expect(run(issueDelete, 'ENG-7', readOf([]))).toBeNull();
+  });
+});
+
+describe('the order part of the inverse (S21, SPEC-020 §4.3 item 11)', () => {
+  const four = () => [issueRow(1), issueRow(2), issueRow(3), issueRow(4)];
+
+  it('puts one moved issue back between the issues it was between', () => {
+    const read = readOf(four());
+    expect(update({ issue: 'ENG-3', position: { before: id(1) } }, read)).toEqual([
+      {
+        op: 'issue.update',
+        input: { issue: id(3), position: { after: id(2), before: id(4) } },
+      },
+    ]);
+  });
+
+  it('keeps the fields of a move that also changed them, with the position', () => {
+    const read = readOf(four());
+    expect(update({ issue: 'ENG-1', priority: 2, position: { after: id(4) } }, read)).toEqual([
+      { op: 'issue.update', input: { issue: id(1), priority: 0, position: { before: id(2) } } },
+    ]);
+  });
+
+  it('restores a block moved together from its own neighbours, in the old order', () => {
+    const read = readOf(four());
+    const inverse = bulk(
+      {
+        updates: [
+          { issue: 'ENG-2', position: { after: id(4) } },
+          { issue: 'ENG-3', position: { after: id(4) } },
+        ],
+      },
+      read,
+    );
+    expect(inverse).toEqual([
+      {
+        op: 'issue.bulkUpdate',
+        input: {
+          updates: [
+            { issue: id(2), position: { after: id(1), before: id(4) } },
+            { issue: id(3), position: { after: id(2), before: id(4) } },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('gives no position to the only issue in the order', () => {
+    expect(update({ issue: 'ENG-1', position: { after: id(9) } }, readOf([issueRow(1)]))).toEqual(
+      [],
+    );
   });
 });

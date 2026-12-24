@@ -51,9 +51,10 @@ import {
   type IssueLabelFacts,
   type StatusCategory,
 } from '@surface/domain';
+import type { MovePosition } from '@surface/domain';
 import { z } from 'zod';
 import { defineOperation, type InverseRead, type OperationCall } from '../define.js';
-import { idList, scratchStore } from './inverse-support.js';
+import { idList, orderInverse, scratchStore } from './inverse-support.js';
 import { connectionOf, countInput, CountOutput, listInput } from '../list.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
 import { AttachmentSummarySchema } from './attachment.js';
@@ -744,6 +745,8 @@ export function predictIssueUpdateOutcome(
 
 /** An action sends at most this many labels per list in one patch (SPEC-022 D33). */
 const INVERSE_LABEL_LIMIT = ISSUE_LABEL_LIMIT;
+/** An inverse action is sent in chunks of this many patches (SPEC-022 §4.3). */
+const INVERSE_CHUNK = 250;
 
 /**
  * The patch that puts an issue's fields back, from its pre-state and what the prediction changed
@@ -804,8 +807,21 @@ export function issueUpdateInverse(
   if (outcome === 'noop') return [];
   const back = issueInversePatch(pre, scratch.patchesOf(id));
   if (back.lost) return null;
-  if (back.fields === undefined) return back.orderLost ? null : [];
-  return [{ op: 'issue.update', input: { issue: id, ...back.fields } }];
+  // The order part (S21): where the issue goes back to among the held issues. An issue the action
+  // moved is read before the dispatch, so its neighbours are the ones it had.
+  let position: MovePosition | null = null;
+  if (back.orderLost) {
+    const sortOrder = text(pre, 'sortOrder');
+    if (sortOrder === undefined) return null;
+    position = orderInverse([{ id, sortOrder }], read, INVERSE_CHUNK)[0]?.position ?? null;
+  }
+  if (back.fields === undefined && position === null) return [];
+  return [
+    {
+      op: 'issue.update',
+      input: { issue: id, ...back.fields, ...(position === null ? {} : { position }) },
+    },
+  ];
 }
 
 export const issueUpdateDescription = defineOperation({

@@ -4,6 +4,8 @@
  * inverse and the prediction can never disagree about what an action does (status by name, the
  * exclusive-label rule, a no-op).
  */
+import type { MovePosition, OrderRead, OrderRow } from '@surface/domain';
+import { positionInverses, preOrderRuns } from '@surface/domain';
 import type { InverseRead } from '../define.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
 
@@ -54,4 +56,36 @@ export function chunked<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
   return out;
+}
+
+/** `read.neighbour` for `Issue`, in the shape the move-undo helpers take (PLAN-022 S21). */
+export function orderRead(read: InverseRead): OrderRead {
+  return {
+    neighbour: (id, direction, skip) => {
+      const row = read.neighbour('Issue', id, direction, skip);
+      const found = row?.['id'];
+      const sortOrder = row?.['sortOrder'];
+      return typeof found === 'string' && typeof sortOrder === 'string'
+        ? { id: found, sortOrder }
+        : null;
+    },
+  };
+}
+
+/**
+ * Where each moved issue goes back to, from the store before the action (SPEC-020 §4.3 item 11):
+ * ascending pre-dispatch order, with the first patch of each later chunk anchored on its own.
+ * `null`: no `position` (the issue has no held neighbour on either side).
+ */
+export function orderInverse(
+  moved: readonly OrderRow[],
+  read: InverseRead,
+  chunkSize: number,
+): { readonly id: string; readonly position: MovePosition | null }[] {
+  const runs = preOrderRuns(moved, orderRead(read));
+  return positionInverses(
+    runs,
+    moved.map((row) => row.id),
+    chunkSize,
+  );
 }
