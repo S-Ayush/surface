@@ -374,6 +374,25 @@ export const attachmentDelete = defineOperation({
     const found = changeable(store, input.attachment);
     if (found !== undefined) store.remove('Attachment', found.id);
   },
+  // SPEC-014 §3.5, SPEC-022 §4.3 (S24): re-create it. The new row's id is the caller's to supply
+  // when the undo runs (`freshId`): the removed attachment's id is gone (E46).
+  inverse: (input, read) => {
+    const row = read.get('Attachment', input.attachment);
+    const issue = text(row, 'issueId');
+    if (row === undefined || issue === undefined) return null;
+    const title = text(row, 'title');
+    const withTitle = title === undefined ? {} : { title };
+    if (row['kind'] === 'link') {
+      const url = text(row, 'url');
+      return url === undefined
+        ? null
+        : [{ op: 'attachment.createLink', input: { issue, url, ...withTitle }, freshId: 'id' }];
+    }
+    const file = text(row, 'fileId');
+    return file === undefined
+      ? null
+      : [{ op: 'attachment.createFile', input: { issue, file, ...withTitle }, freshId: 'id' }];
+  },
 });
 
 export const attachmentSetPreview = defineOperation({

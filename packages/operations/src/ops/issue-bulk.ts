@@ -22,7 +22,15 @@ import {
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { skippedSchema } from '../skipped.js';
-import { IssueDueDate, IssueEstimate, IssuePriority, predictIssueUpdate } from './issue.js';
+import { chunked, scratchStore } from './inverse-support.js';
+import {
+  IssueDueDate,
+  IssueEstimate,
+  IssuePriority,
+  issueInversePatch,
+  predictIssueUpdate,
+  predictIssueUpdateOutcome,
+} from './issue.js';
 
 /** At most this many patches in one call (SPEC-022 §4.2); the skip channel is bounded the same. */
 export const BULK_UPDATE_MAX = 250;
@@ -131,5 +139,35 @@ export const issueBulkUpdate = defineOperation({
   // order (SPEC-022 §4.2, AC-7).
   optimistic: (store, input) => {
     for (const patch of input.updates) predictIssueUpdate(store, patch);
+  },
+  // One patch per issue with its own pre-values, split in chunks of 250 (SPEC-022 §4.3, S20). An
+  // issue the action did not change is left out; one with no pre-state at all makes the whole
+  // inverse `null` (§4.4); one that cannot be restored is left out. `position` is S21's.
+  inverse: (input, read) => {
+    const scratch = scratchStore(read);
+    const patches: Record<string, unknown>[] = [];
+    let unrestorable = 0;
+    for (const patch of input.updates) {
+      const pre = read.get('Issue', patch.issue);
+      const id = pre?.['id'];
+      if (pre === undefined || typeof id !== 'string') return null;
+      const outcome = predictIssueUpdateOutcome(scratch, patch);
+      if (outcome === 'noop') continue;
+      if (outcome === 'refused') {
+        unrestorable += 1;
+        continue;
+      }
+      const back = issueInversePatch(pre, scratch.patchesOf(id));
+      if (back.fields === undefined || back.lost) {
+        if (back.lost || back.orderLost) unrestorable += 1;
+        continue;
+      }
+      patches.push({ issue: id, ...back.fields });
+    }
+    if (patches.length === 0) return unrestorable > 0 ? null : [];
+    return chunked(patches, BULK_UPDATE_MAX).map((updates) => ({
+      op: 'issue.bulkUpdate',
+      input: { updates },
+    }));
   },
 });

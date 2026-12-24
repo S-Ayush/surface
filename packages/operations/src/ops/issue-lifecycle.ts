@@ -17,7 +17,8 @@ import {
   type LifecycleFields,
 } from '@surface/domain';
 import { z } from 'zod';
-import { defineOperation } from '../define.js';
+import { defineOperation, type InverseRead } from '../define.js';
+import { chunked } from './inverse-support.js';
 import { connectionOf, listInput } from '../list.js';
 import { skippedSchema } from '../skipped.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
@@ -86,6 +87,9 @@ export const issueDelete = defineOperation({
       heldIssues(target, store).every((issue) => !issue || lifecycleOf(issue) !== 'deleted'),
   },
   optimistic: (store, input) => predictDelete(store, input.issue),
+  // Restore, for an issue that was live (SPEC-022 §4.3, S20).
+  inverse: (input, read) =>
+    calls('issue.restore', 'issue', lifecycleInverse('delete', [input.issue], read)),
 });
 
 /** What `issue.delete` predicts for one issue; `issue.bulkDelete` runs it for each (SPEC-022 AC-7). */
@@ -124,6 +128,43 @@ const BulkIssues = z
     });
   });
 
+/**
+ * The inverse of a delete or a restore of `refs` (SPEC-022 §4.3, S20). The earlier state is read
+ * from the pre-state, where the replica holds live issues only: through the real reader only a
+ * delete of live issues has one (S25 supplies the others). A delete's inverse restores the issues
+ * that were live; a restore's inverse deletes those that were **deleted** (an archived one has none,
+ * E15, and a delete of an archived issue could not be taken back exactly). No pre-state at all
+ * makes the whole inverse `null`; nothing changed gives `[]`.
+ */
+export function lifecycleInverse(
+  kind: 'delete' | 'restore',
+  refs: readonly string[],
+  read: InverseRead,
+): string[] | null | 'none' {
+  const ids: string[] = [];
+  let unrestorable = 0;
+  for (const ref of refs) {
+    const row = read.get('Issue', ref);
+    const id = row?.['id'];
+    if (row === undefined || typeof id !== 'string') return null;
+    const state = lifecycleOf({ archivedAt: row['archivedAt'], deletedAt: row['deletedAt'] });
+    if (kind === 'delete') {
+      if (state === 'live') ids.push(id);
+      else if (state === 'archived') unrestorable += 1;
+    } else if (state === 'deleted') ids.push(id);
+    else if (state === 'archived') unrestorable += 1;
+  }
+  if (ids.length > 0) return ids;
+  return unrestorable > 0 ? null : 'none';
+}
+
+const calls = (op: string, key: 'issue' | 'issues', ids: string[] | null | 'none') => {
+  if (ids === null) return null;
+  if (ids === 'none') return [];
+  if (key === 'issue') return ids.map((issue) => ({ op, input: { issue } }));
+  return chunked(ids, BULK_LIFECYCLE_MAX).map((issues) => ({ op, input: { issues } }));
+};
+
 export const issueBulkDelete = defineOperation({
   name: 'issue.bulkDelete',
   kind: 'mutation',
@@ -146,6 +187,8 @@ export const issueBulkDelete = defineOperation({
   optimistic: (store, input) => {
     for (const ref of input.issues) predictDelete(store, ref);
   },
+  inverse: (input, read) =>
+    calls('issue.bulkRestore', 'issues', lifecycleInverse('delete', input.issues, read)),
 });
 
 export const issueBulkRestore = defineOperation({
@@ -167,6 +210,9 @@ export const issueBulkRestore = defineOperation({
   examples: [{ issues: ['ENG-3'] }],
   // Nothing to predict, as for `issue.restore` (the replica holds no archived or deleted issue).
   optimistic: () => undefined,
+  // Delete, for the issues that were deleted; none for an archived one (E15).
+  inverse: (input, read) =>
+    calls('issue.bulkDelete', 'issues', lifecycleInverse('restore', input.issues, read)),
 });
 
 export const issueRestore = defineOperation({
@@ -197,6 +243,9 @@ export const issueRestore = defineOperation({
   // Nothing to predict (§6.2, D17): the replica holds no archived or deleted issue, so there is
   // no row to patch; the row returns with the server's `V` or `U` when the team is subscribed.
   optimistic: () => undefined,
+  // Delete, if the issue was deleted; none if it was archived (E15).
+  inverse: (input, read) =>
+    calls('issue.delete', 'issue', lifecycleInverse('restore', [input.issue], read)),
 });
 
 export const issuePurge = defineOperation({

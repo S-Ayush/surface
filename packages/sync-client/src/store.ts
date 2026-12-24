@@ -21,6 +21,7 @@ import type {
   AnyOperation,
   ContentParentRef,
   InputOf,
+  InverseRead,
   OperationRegistry,
 } from '@surface/operations';
 import { registry as defaultRegistry } from '@surface/operations';
@@ -357,6 +358,15 @@ export class SyncStore {
   /** The most recent rejections, newest last, for the inspector. Observable. */
   get rejections(): readonly Rejection[] {
     return this.#rejections;
+  }
+
+  /**
+   * The store as it is right now, read-only: base plus every pending mutation. `inverse()` reads
+   * its pre-state from it (SPEC-022 §4.3); the undo stack takes it once, before the first chunk of
+   * an action is dispatched. Valid until the next dispatch or rebuild.
+   */
+  readView(): InverseRead {
+    return this.#overlay.view();
   }
 
   /**

@@ -52,7 +52,8 @@ import {
   type StatusCategory,
 } from '@surface/domain';
 import { z } from 'zod';
-import { defineOperation } from '../define.js';
+import { defineOperation, type InverseRead, type OperationCall } from '../define.js';
+import { idList, scratchStore } from './inverse-support.js';
 import { connectionOf, countInput, CountOutput, listInput } from '../list.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
 import { AttachmentSummarySchema } from './attachment.js';
@@ -607,6 +608,7 @@ export const issueUpdate = defineOperation({
     { issue: 'ENG-2', position: { after: 'ENG-1' } },
   ],
   optimistic: (store, input) => predictIssueUpdate(store, input),
+  inverse: (input, read) => issueUpdateInverse(input, read),
 });
 
 /**
@@ -615,17 +617,32 @@ export const issueUpdate = defineOperation({
  * same rows. A patch whose issue the store does not hold predicts nothing.
  */
 export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePatch): void {
+  void predictIssueUpdateOutcome(store, input);
+}
+
+/**
+ * What a prediction did: `applied` (it patched the issue), `noop` (every requested value is
+ * already the issue's: the server writes nothing, E12) or `refused` (the prediction could not be
+ * made: an issue or reference the store lacks, an archived issue, a rule the client can see
+ * fails). `inverse()` needs the difference.
+ */
+export type PredictOutcome = 'applied' | 'noop' | 'refused';
+
+export function predictIssueUpdateOutcome(
+  store: OptimisticStore,
+  input: IssueUpdatePatch,
+): PredictOutcome {
   const issue = store.get('Issue', input.issue);
   const id = text(issue, 'id');
   const teamId = text(issue, 'teamId');
-  if (!issue || id === undefined || teamId === undefined) return;
+  if (!issue || id === undefined || teamId === undefined) return 'refused';
   // The server refuses edits of archived and deleted issues (§6.1); the client predicts nothing.
   if (lifecycleOf({ archivedAt: issue['archivedAt'], deletedAt: issue['deletedAt'] }) !== 'live') {
-    return;
+    return 'refused';
   }
   const team = store.get('Team', teamId);
   const teamKey = text(team, 'key');
-  if (!team || teamKey === undefined) return;
+  if (!team || teamKey === undefined) return 'refused';
 
   const currentStatusId = text(issue, 'statusId');
   const fromCategory =
@@ -633,26 +650,27 @@ export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePat
   let status: StoreStatus | undefined;
   if (input.status !== undefined) {
     status = findStatus(store, teamId, input.status);
-    if (status === undefined || issueStatusProblem(status.category) !== undefined) return;
+    if (status === undefined || issueStatusProblem(status.category) !== undefined) return 'refused';
   }
 
   const usable = usableLabels(store, teamId);
   const added = labelIdsOf(store, usable, input.addLabels ?? []);
   const removed = (input.removeLabels ?? []).map((ref) => findLabel(store, usable, ref));
-  if (added === undefined || removed.some((l) => l === undefined)) return;
+  if (added === undefined || removed.some((l) => l === undefined)) return 'refused';
   const removedIds = removed.flatMap((l) => (l ? [l.id] : []));
-  if (added.some((l) => removedIds.includes(l.id))) return;
+  if (added.some((l) => removedIds.includes(l.id))) return 'refused';
   const current = idsOf(issue, 'labelIds');
   const facts = withGroups(store, usable, added);
   const fresh = added.filter((l) => !current.includes(l.id));
-  if (fresh.some((l) => issueLabelProblem(l, teamId, teamKey, facts) !== undefined)) return;
+  if (fresh.some((l) => issueLabelProblem(l, teamId, teamKey, facts) !== undefined))
+    return 'refused';
   const merged = mergeLabels(
     current,
     added.map((l) => l.id),
     removedIds,
     facts,
   );
-  if (!merged.ok) return;
+  if (!merged.ok) return 'refused';
 
   const changes: Record<string, unknown> = {};
   const set = (field: string, value: unknown) => {
@@ -669,12 +687,12 @@ export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePat
   if (input.assignee !== undefined) {
     const assigneeId =
       input.assignee === null ? null : text(store.get('User', input.assignee), 'id');
-    if (assigneeId === undefined) return;
+    if (assigneeId === undefined) return 'refused';
     set('assigneeId', assigneeId);
   }
   if (input.estimate !== undefined && input.estimate !== issue['estimate']) {
     if (issueEstimateProblem(estimateConfigOf(team), teamKey, input.estimate) !== undefined) {
-      return;
+      return 'refused';
     }
     set('estimate', input.estimate);
   }
@@ -703,8 +721,9 @@ export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePat
     // A position-only change patches `sortOrder` alone: no `updatedAt` (SPEC-020 §4.3 item 5).
     if (sortOrder !== undefined && sortOrder !== issue['sortOrder']) {
       store.patch('Issue', id, { sortOrder });
+      return 'applied';
     }
-    return;
+    return 'noop';
   }
 
   const at = store.now.toISOString();
@@ -720,6 +739,73 @@ export function predictIssueUpdate(store: OptimisticStore, input: IssueUpdatePat
     ...(sortOrder !== undefined && { sortOrder }),
     updatedAt: at,
   });
+  return 'applied';
+}
+
+/** An action sends at most this many labels per list in one patch (SPEC-022 D33). */
+const INVERSE_LABEL_LIMIT = ISSUE_LABEL_LIMIT;
+
+/**
+ * The patch that puts an issue's fields back, from its pre-state and what the prediction changed
+ * (SPEC-022 §4.3). `fields` is undefined when no field changed. `orderLost` says the action moved
+ * the issue, which a field inverse cannot undo (S21 adds `position`). `lost` says a changed field
+ * cannot be restored (more labels to put back than a patch may hold).
+ */
+export function issueInversePatch(
+  pre: StoreRow,
+  changes: StoreRow | undefined,
+): { fields: Record<string, unknown> | undefined; orderLost: boolean; lost: boolean } {
+  const fields: Record<string, unknown> = {};
+  const c = changes ?? {};
+  const back = (field: string, as: string) => {
+    if (field in c) fields[as] = pre[field] ?? null;
+  };
+  back('title', 'title');
+  back('statusId', 'status');
+  back('priority', 'priority');
+  back('assigneeId', 'assignee');
+  back('estimate', 'estimate');
+  back('dueDate', 'dueDate');
+  back('cycleId', 'cycle');
+  back('projectId', 'project');
+  back('projectMilestoneId', 'milestone');
+  back('parentId', 'parent');
+  let lost = false;
+  if ('labelIds' in c) {
+    const before = idList(pre, 'labelIds');
+    const after = idList(c, 'labelIds');
+    const addLabels = before.filter((id) => !after.includes(id));
+    const removeLabels = after.filter((id) => !before.includes(id));
+    if (addLabels.length > INVERSE_LABEL_LIMIT || removeLabels.length > INVERSE_LABEL_LIMIT) {
+      lost = true;
+    } else {
+      if (addLabels.length > 0) fields['addLabels'] = addLabels;
+      if (removeLabels.length > 0) fields['removeLabels'] = removeLabels;
+    }
+  }
+  return {
+    fields: Object.keys(fields).length === 0 ? undefined : fields,
+    orderLost: 'sortOrder' in c,
+    lost,
+  };
+}
+
+/** `issue.update`'s inverse (SPEC-022 §4.3, S20): one call, `[]` for a no-op, `null` for a barrier. */
+export function issueUpdateInverse(
+  input: IssueUpdatePatch,
+  read: InverseRead,
+): readonly OperationCall[] | null {
+  const pre = read.get('Issue', input.issue);
+  const id = text(pre, 'id');
+  if (pre === undefined || id === undefined) return null;
+  const scratch = scratchStore(read);
+  const outcome = predictIssueUpdateOutcome(scratch, input);
+  if (outcome === 'refused') return null;
+  if (outcome === 'noop') return [];
+  const back = issueInversePatch(pre, scratch.patchesOf(id));
+  if (back.lost) return null;
+  if (back.fields === undefined) return back.orderLost ? null : [];
+  return [{ op: 'issue.update', input: { issue: id, ...back.fields } }];
 }
 
 export const issueUpdateDescription = defineOperation({

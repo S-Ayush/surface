@@ -12,8 +12,8 @@ import { definitionChecks, type AnyOperation } from './define.js';
 import { connectionOf, listInput } from './list.js';
 import { toCompactSchema, toJsonSchema, type CompactField, type JsonSchema } from './schema.js';
 
-// Rule 9 is M2's (SPEC-003 §11). Here it covers lenient references only (PLAN-020 S7); PLAN-022
-// adds the `inverse` / `UNDOABLE_OPERATIONS` half. Rule 10 is SPEC-060 §5.2's.
+// Rule 9 is M2's (SPEC-003 §11): lenient references only where listed (PLAN-020 S7) and `inverse`
+// only on `UNDOABLE_OPERATIONS` (PLAN-022 S20). Rule 10 is SPEC-060 §5.2's.
 export type LintRule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export const LINT_RULES: Readonly<Record<LintRule, string>> = {
@@ -25,7 +25,7 @@ export const LINT_RULES: Readonly<Record<LintRule, string>> = {
   6: 'list conventions',
   7: 'naming and summary',
   8: 'no breaking changes',
-  9: 'lenient references only where listed',
+  9: 'lenient references and inverses only where listed',
   10: 'secret output is session-only',
 };
 
@@ -169,6 +169,19 @@ export function lintOperations(
     destructive(op, add);
     listConventions(op, add);
     secretOutputSessionOnly(op, add);
+    inverseOnlyWhereListed(op, add);
+  }
+  if (options.wholeRegistry === true) {
+    for (const name of UNDOABLE_OPERATIONS) {
+      if (!operations.some((op) => op.name === name)) {
+        problems.push({
+          rule: 9,
+          operation: name,
+          message:
+            'is in UNDOABLE_OPERATIONS but no operation has this name. Remove it, or add the operation',
+        });
+      }
+    }
   }
   problems.push(...lenientRefProblems(operations, lenientEntries(operations, options)));
   problems.push(...checkedIdProblems(operations, checked));
@@ -383,6 +396,35 @@ export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   { operation: 'issue.bulkDelete', path: 'issues[]', form: 'eachOrSkip' },
   { operation: 'issue.bulkRestore', path: 'issues[]', form: 'eachOrSkip' },
 ];
+
+/**
+ * The mutations that go on the undo stack (SPEC-022 §4.3, SPEC-003 §11 rule 9), pinned like
+ * `OPAQUE_ID_OPERATIONS`: each declares `inverse`, and no other operation does. The SPEC-021 and
+ * SPEC-023 families (views, preferences, favorites, recents) never enter the stack (E42).
+ */
+export const UNDOABLE_OPERATIONS: readonly string[] = [
+  'issue.update',
+  'issue.bulkUpdate',
+  'issue.delete',
+  'issue.bulkDelete',
+  'issue.restore',
+  'issue.bulkRestore',
+  'attachment.delete',
+];
+
+function inverseOnlyWhereListed(op: AnyOperation, add: (rule: LintRule, message: string) => void) {
+  const listed = UNDOABLE_OPERATIONS.includes(op.name);
+  if (listed && op.kind !== 'mutation') {
+    add(9, 'is in UNDOABLE_OPERATIONS but is not a mutation. Only mutations can be undone');
+  } else if (listed && op.inverse === undefined) {
+    add(9, 'is in UNDOABLE_OPERATIONS, so it must declare inverse (SPEC-022 §4.3)');
+  } else if (!listed && op.inverse !== undefined) {
+    add(
+      9,
+      'declares inverse but is not in UNDOABLE_OPERATIONS. List it there (and in SPEC-022 §4.3), or remove inverse',
+    );
+  }
+}
 
 /**
  * Rule 9, both ways: every location of `operations` that carries `x-surface-ref-mode` has an entry

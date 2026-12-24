@@ -13,11 +13,22 @@ import { isUiContext, UI_CONTEXTS, type OperationUi } from './ui.js';
 
 export type OperationKind = 'query' | 'mutation';
 
-/** The call that undoes an operation, returned by `inverse()` (implemented in M2). */
-export interface InverseCall {
+/** One call of an inverse (SPEC-003 §3.1, SPEC-022 §4.3): the operation and its raw input. */
+export interface OperationCall {
   readonly op: string;
   readonly input: unknown;
+  /**
+   * The input key the caller fills with a fresh client id (UUIDv7) when it runs the call: an
+   * inverse that creates a row cannot know that row's id (`attachment.delete`'s, S24).
+   */
+  readonly freshId?: string;
 }
+
+/**
+ * What `inverse()` reads: the store as it was before the action was dispatched (base plus the
+ * mutations pending before it). Read-only; the same lookups as `optimistic()`'s store.
+ */
+export type InverseRead = Pick<OptimisticStore, 'get' | 'find' | 'neighbour'>;
 
 /**
  * Declared by an operation that can skip elements of an input array (SPEC-003 §3.1, SPEC-022
@@ -81,8 +92,14 @@ export interface OperationDef<
   readonly ui?: OperationUi;
   /** Client-side prediction over the overlay. Mutations only; pure and deterministic (§8). */
   optimistic?(store: OptimisticStore, input: z.output<In>): void;
-  /** Returns the call that undoes this one, given the pre-state (M2). */
-  inverse?(input: z.output<In>, pre: unknown): InverseCall | null;
+  /**
+   * The calls that undo this action, from the pre-state (SPEC-022 §4.3). Called **once per
+   * action** with the whole action's input (every chunk), before the first chunk is dispatched.
+   * `[]`: the action changed nothing, so there is nothing to undo and no entry. `null`: it changed
+   * something that cannot be restored (no pre-state, or not restorable), a barrier. Pure. Only
+   * the operations in `UNDOABLE_OPERATIONS` (`lint.ts`) declare it (§11 rule 9).
+   */
+  inverse?(input: z.output<In>, read: InverseRead): readonly OperationCall[] | null;
   /**
    * The output holds a secret shown once, such as a link whose hash alone is stored. The executor
    * never stores it for an idempotent replay, and a repeated `clientMutationId` is refused with

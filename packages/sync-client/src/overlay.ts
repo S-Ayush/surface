@@ -205,6 +205,50 @@ export class OverlayEngine {
     mutation: OverlayMutation,
     failed: (error: unknown) => void = () => undefined,
   ): Map<string, DraftRow> | undefined {
+    return this.#execute(
+      draft,
+      dependsOn,
+      mutation.now,
+      (store) => mutation.op.optimistic?.(store, mutation.input),
+      (error) => {
+        failed(error);
+        this.#onError(mutation, error);
+      },
+    );
+  }
+
+  /**
+   * A read-only store over base plus every pending mutation, for `inverse()` (SPEC-022 §4.3): the
+   * state before the next dispatch. Valid until the next dispatch or rebuild; use it at once.
+   */
+  view(now: Date = new Date()): Pick<OptimisticStore, 'get' | 'find' | 'neighbour'> {
+    let seen: OptimisticStore | undefined;
+    this.#execute(
+      this.#draft,
+      noDependencies(),
+      now,
+      (store) => {
+        seen = store;
+      },
+      () => undefined,
+    );
+    if (seen === undefined) throw new Error('The overlay did not hand over a store.');
+    const store = seen;
+    return {
+      get: (model, ref) => store.get(model, ref),
+      find: (model, fields) => store.find(model, fields),
+      neighbour: (model, ref, direction, skip) => store.neighbour(model, ref, direction, skip),
+    };
+  }
+
+  /** Builds the store a mutation sees and runs `body` on it; the writes, or `undefined` if it threw. */
+  #execute(
+    draft: Draft,
+    dependsOn: Dependencies,
+    now: Date,
+    body: (store: OptimisticStore) => void,
+    failed: (error: unknown) => void,
+  ): Map<string, DraftRow> | undefined {
     const layer = new Map<string, DraftRow>();
     const touched = new Set<string>();
     const searched = new Set<string>();
@@ -312,7 +356,7 @@ export class OverlayEngine {
     };
 
     const store: OptimisticStore = {
-      now: mutation.now,
+      now,
       get: (model, ref) => live(model, ref)?.current.row,
       neighbour: (model, ref, direction, skip = NO_IDS) => neighbour(model, ref, direction, skip),
       find: (model, fields) => {
@@ -337,7 +381,7 @@ export class OverlayEngine {
           layer.set(rowKey(model, found.id), { ...found.current, archived: true });
           return;
         }
-        const archivedAt = mutation.now.toISOString();
+        const archivedAt = now.toISOString();
         write(model, { ...found.current.row, archivedAt, id: found.id }, true);
       },
       unarchive: (model, ref) => {
@@ -356,10 +400,9 @@ export class OverlayEngine {
     };
 
     try {
-      mutation.op.optimistic?.(store, mutation.input);
+      body(store);
     } catch (error) {
       failed(error);
-      this.#onError(mutation, error);
       return undefined;
     } finally {
       // A failed mutation still read these rows: a delta to them may change nothing, but
