@@ -22,13 +22,6 @@ import type { Lifecycle } from '../lifecycle.js';
 import { answerMcp, type McpAnswer, type McpCall } from './adapter.js';
 import { INTERNAL_ERROR, INVALID_REQUEST, PARSE_ERROR, classify, rpcError } from './jsonrpc.js';
 
-/**
- * False until PLAN-061 S6 turns MCP on (SPEC-061: no release before the tools, the guide and the
- * switches exist). While it is false both addresses answer `404`, as when MCP is off. It is a code
- * constant on purpose: no setting or variable can turn it on early. Tests pass `released: true`.
- */
-export const MCP_RELEASED = false;
-
 export const MCP_PATH = '/mcp';
 export const MCP_READONLY_PATH = '/mcp/readonly';
 
@@ -39,8 +32,6 @@ export interface McpRoutesDeps {
   /** The origin of `SURFACE_URL`: the only `Origin` that is let through (null is refused). */
   readonly allowedOrigin: string;
   readonly version: string;
-  /** Test-only: see `MCP_RELEASED`. */
-  readonly released?: boolean;
   /** A key's caller, or `INVALID_KEY`, or nobody. Never looks at the cookie for these routes. */
   readonly caller: (request: FastifyRequest) => Promise<Caller | InvalidKey | undefined>;
   /** `Workspace.mcpEnabled`, read from the database on every request (SPEC-061 §4.2). */
@@ -128,7 +119,7 @@ async function guard(
       'Surface is starting. Try again in a few seconds.',
     );
   }
-  if (!(deps.released ?? MCP_RELEASED) || !deps.enabled) {
+  if (!deps.enabled) {
     return refuse(reply, request, 404, 'NOT_FOUND', 'There is nothing at this address.');
   }
   // `Origin` is absent, or exactly this server's origin: `null`, another port, another scheme and a

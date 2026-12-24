@@ -5,7 +5,7 @@ import Fastify, { type FastifyBaseLogger } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
-import { MCP_RELEASED, registerMcpRoutes } from '../src/mcp/routes.js';
+import { registerMcpRoutes } from '../src/mcp/routes.js';
 import { captureLogs } from './helpers.js';
 import { keyApp, type KeyApp } from './key-app.js';
 import { testConfig } from './helpers.js';
@@ -70,40 +70,6 @@ const METHODS = [
   'MKCOL',
   'TRACE',
 ] as const;
-
-describe('before the release (PLAN-061 S6 turns MCP on)', () => {
-  it('answers both addresses with 404 on every method, whatever the key and cookie say', async () => {
-    const k = await make({ released: false });
-    const { token } = k.keys.add();
-    const { cookie } = k.signIn();
-    for (const path of PATHS) {
-      for (const method of METHODS) {
-        const variants: Record<string, string>[] = [{}, bearer(token), { cookie }];
-        for (const headers of variants) {
-          const sent = await send(k, method, path, { headers });
-          expect(sent.status, `${method} ${path}`).toBe(404);
-          if (method !== 'HEAD') expect(codeOf(sent.body)).toBe('NOT_FOUND');
-        }
-      }
-    }
-    expect(k.workspace.reads).toBe(0);
-  });
-});
-
-describe('the release constant (PLAN-061 S2, until S6)', () => {
-  it('is off, so by default both addresses answer 404 even with a valid key and both switches on', async () => {
-    // S6 removes the constant and this test with it.
-    expect(MCP_RELEASED).toBe(false);
-    const k = await make({ releaseDecidedByCode: true });
-    const { token } = k.keys.add();
-    for (const path of PATHS) {
-      const sent = await post(k, path, bearer(token));
-      expect(sent.status).toBe(404);
-      expect(codeOf(sent.body)).toBe('NOT_FOUND');
-    }
-    expect(k.keys.lookups).toEqual([]);
-  });
-});
 
 describe('the order of checks (AC-2)', () => {
   it('1: answers 503 on every method until the server is ready, before any other check', async () => {
@@ -302,7 +268,6 @@ describe('a failure inside the adapter', () => {
       enabled: true,
       allowedOrigin: ORIGIN,
       version: '0.0.0',
-      released: true,
       caller: () => Promise.resolve({ userId: 'u', actor: {} as never }),
       workspaceEnabled: () => Promise.resolve(true),
       answer: () => Promise.reject(new Error('tool secret-tool-name exploded for id leak-id-1')),

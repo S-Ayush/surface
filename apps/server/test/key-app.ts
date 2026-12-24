@@ -151,15 +151,10 @@ const noSetup: SetupStore = {
 export async function keyApp({
   ready = true,
   config: overrides = {},
-  released = true,
-  releaseDecidedByCode = false,
   realCatalog = false,
 }: {
   ready?: boolean;
   config?: Partial<Config>;
-  released?: boolean;
-  /** Leave `released` out of the MCP deps, so the code constant decides (it is false until S6). */
-  releaseDecidedByCode?: boolean;
   /** List the real registry through the real executor's `operations(actor)` (no database needed). */
   realCatalog?: boolean;
 } = {}): Promise<KeyApp> {
@@ -253,7 +248,6 @@ export async function keyApp({
         workspace.reads += 1;
         return Promise.resolve(workspace.mcpEnabled);
       },
-      ...(releaseDecidedByCode ? {} : { released }),
     },
     ops: { registry, resolveActor: credentials.resolveActor, createExecutor: () => executor },
     sync: {

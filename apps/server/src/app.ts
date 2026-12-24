@@ -34,7 +34,7 @@ import { registerSecurityHeaders } from './http/security-headers.js';
 import { readIndexHtml, registerWebApp } from './http/static.js';
 import { registerSetupRoutes, type SetupGate } from './setup/routes.js';
 import type { SetupStore } from './setup/store.js';
-import { registerMcpRoutes, type McpRoutesDeps } from './mcp/routes.js';
+import { registerMcpRoutes } from './mcp/routes.js';
 import { hubMetrics } from './sync/hub.js';
 import { registerSyncRoutes, type SyncRoutesDeps } from './sync/routes.js';
 import type { Lifecycle } from './lifecycle.js';
@@ -72,8 +72,6 @@ export interface AppDeps {
 export interface McpDeps {
   /** `Workspace.mcpEnabled`, read on every request. */
   workspaceEnabled: () => Promise<boolean>;
-  /** Test-only: turns the release constant off (see `MCP_RELEASED`). */
-  released?: McpRoutesDeps['released'];
 }
 
 export interface AuthDeps {
@@ -231,7 +229,6 @@ export async function buildApp({
       workspaceEnabled: mcp.workspaceEnabled,
       ...(executor ? { executor } : {}),
       ...(metrics ? { metrics: mcpMetrics(metrics) } : {}),
-      ...(mcp.released === undefined ? {} : { released: mcp.released }),
     });
   }
   await registerWebApp(app, webDir, indexHtml !== undefined);
