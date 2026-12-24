@@ -25,6 +25,13 @@ import {
 } from './issue-pickers.js';
 import { copyDescription, planCreateUrlCopy } from './prefill.js';
 import { planningRequests } from '../planning/planning-request.js';
+import {
+  bulkAssignToMe,
+  bulkPickerSpec,
+  isBulkKind,
+  RENAME_ONE_AT_A_TIME,
+} from './bulk-pickers.js';
+import { sendBulk } from './bulk-send.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -57,6 +64,11 @@ export interface IssueCommandOptions {
   readonly onOverlayClosed?: () => void;
   /** `Shift+R`: the page focuses its title; a list opens the page with the title in edit mode. */
   readonly rename: () => void;
+  /**
+   * The issues selected in the list, in view order (PLAN-022 S15). When there are some, the
+   * property keys and `I` act on all of them instead of the focused row (SPEC-022 §3.2).
+   */
+  readonly selection?: () => readonly string[];
 }
 
 export function useIssueCommands(
@@ -72,9 +84,61 @@ export function useIssueCommands(
       ? undefined
       : lifecycleReason(current.identifier ?? 'This issue', current.lifecycle);
   };
-  const editing = { when: editable, reason };
+  const selected = (): readonly string[] => options.selection?.() ?? [];
+  /** The selection as the replica holds it; undefined when one of its issues can't be edited. */
+  const selectionFacts = () => {
+    const store = app.readyStore;
+    if (store === null) return undefined;
+    const facts = selected().flatMap((id) => {
+      const one = readIssueFacts(store.pool, id);
+      return one === undefined ? [] : [one];
+    });
+    return facts.length > 0 && facts.every((f) => f.lifecycle === 'live')
+      ? { store, facts }
+      : undefined;
+  };
+  const editing = {
+    when: () => (selected().length > 0 ? selectionFacts() !== undefined : editable()),
+    reason: () =>
+      selected().length > 0
+        ? 'Some of these issues are archived or deleted. Restore them to edit them.'
+        : reason(),
+  };
+  /** Keys that work on one issue only: with a selection they do nothing (PLAN-022 S15). */
+  const oneIssue = {
+    when: () => selected().length === 0 && editable(),
+    reason: () =>
+      selected().length > 0 ? 'Select one issue, or clear the selection, to do this.' : reason(),
+  };
 
   const openFor = (kind: PickerKind | MenuPageKind) => {
+    const chosen = selected();
+    const first = chosen[0];
+    if (first !== undefined && isBulkKind(kind)) {
+      const found = selectionFacts();
+      const me = app.session?.userId;
+      if (found === undefined || me === undefined) return;
+      const spec = bulkPickerSpec(
+        kind,
+        readComposerWorld(found.store.pool, me, null, []),
+        found.facts,
+      );
+      // The estimate key with no scale to offer says why instead of opening an empty picker.
+      if (kind === 'estimate' && spec.kind === 'unavailable') {
+        toast({ message: spec.message });
+        return;
+      }
+      openPicker({
+        kind,
+        issueId: first,
+        issueIds: chosen,
+        anchor: options.anchor(kind),
+        ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
+        ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
+      });
+      return;
+    }
+    if (first !== undefined) return;
     const current = subject();
     const store = app.readyStore;
     const me = app.session?.userId;
@@ -116,13 +180,13 @@ export function useIssueCommands(
   useCommand('issue:labels', () => openFor('labels'), editing);
   useCommand('issue:estimate', () => openFor('estimate'), editing);
   useCommand('issue:due-date', () => openFor('dueDate'), editing);
-  useCommand('issue:project', () => openFor('project'), editing);
-  useCommand('issue:cycle', () => openFor('cycle'), editing);
-  useCommand('issue:set-parent', () => openFor('parent'), editing);
-  useCommand('issue:mark-blocking', () => openFor('blocking'), editing);
-  useCommand('issue:mark-related', () => openFor('related'), editing);
-  useCommand('issue:mark-duplicate', () => openFor('duplicate'), editing);
-  useCommand('issue:move-team', () => openFor('moveTeam'), editing);
+  useCommand('issue:project', () => openFor('project'), oneIssue);
+  useCommand('issue:cycle', () => openFor('cycle'), oneIssue);
+  useCommand('issue:set-parent', () => openFor('parent'), oneIssue);
+  useCommand('issue:mark-blocking', () => openFor('blocking'), oneIssue);
+  useCommand('issue:mark-related', () => openFor('related'), oneIssue);
+  useCommand('issue:mark-duplicate', () => openFor('duplicate'), oneIssue);
+  useCommand('issue:move-team', () => openFor('moveTeam'), oneIssue);
   // `Mod+Shift+O`: the issue page's sub-issue field takes focus (opening the page first from a list).
   useCommand(
     'issue:add-sub-issue',
@@ -131,12 +195,22 @@ export function useIssueCommands(
       if (current === undefined) return;
       planningRequests.open({ kind: 'subIssue', issueId: current.id });
     },
-    editing,
+    oneIssue,
   );
 
   useCommand(
     'issue:assign-to-me',
     () => {
+      const found = selected().length > 0 ? selectionFacts() : undefined;
+      const mine = app.session?.userId;
+      if (found !== undefined && mine !== undefined) {
+        sendBulk(
+          found.store,
+          bulkAssignToMe(readComposerWorld(found.store.pool, mine, null, []), found.facts),
+        );
+        return;
+      }
+      if (selected().length > 0) return;
       const current = subject();
       const store = app.readyStore;
       const me = app.session?.userId;
@@ -154,6 +228,17 @@ export function useIssueCommands(
   useCommand(
     'issue:remove-due-date',
     () => {
+      const found = selected().length > 0 ? selectionFacts() : undefined;
+      if (found !== undefined) {
+        sendBulk(
+          found.store,
+          found.facts
+            .filter((f) => f.dueDate !== null)
+            .map((f) => ({ issue: f.id, dueDate: null })),
+        );
+        return;
+      }
+      if (selected().length > 0) return;
       const current = subject();
       const store = app.readyStore;
       if (current === undefined || store === null) return;
@@ -163,7 +248,15 @@ export function useIssueCommands(
     },
     editing,
   );
-  useCommand('issue:rename', options.rename, editing);
+  useCommand(
+    'issue:rename',
+    () => {
+      // Rename works on one issue (SPEC-022 §3.2): with a selection it says so and opens nothing.
+      if (selected().length > 1) toast({ message: RENAME_ONE_AT_A_TIME });
+      else options.rename();
+    },
+    editing,
+  );
 
   const displayName = (): string => {
     const store = app.readyStore;
@@ -242,7 +335,8 @@ export function useIssueCommands(
     // A pending issue has no number to name in the dialog. An archived issue can be deleted but
     // not edited (SPEC-015 §3.4, SPEC-012 D29); a deleted one only restored.
     {
-      when: () => deletable() && subject()?.identifier != null,
+      // With a selection the key waits for bulk delete (PLAN-022 S16): it must not delete the focused row.
+      when: () => selected().length === 0 && deletable() && subject()?.identifier != null,
       reason: () =>
         subject()?.identifier == null ? 'Wait a moment: ENG-… has no number yet.' : reason(),
     },

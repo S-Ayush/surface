@@ -1,0 +1,198 @@
+// The property pickers for a selection of issues (SPEC-022 §3.2; PLAN-022 S15): the same
+// `PropertyPicker` as the single-issue ones, fed by `bulkPickerSpec` and sending one
+// `issue.bulkUpdate` through `dispatchBulk`. A value the issues don't share has no check; a label
+// on only some of them shows a dash. The outcome is one toast (S14).
+import { parseDueDate } from '@surface/domain';
+import { DatePicker, PropertyPicker, type PropertyPickerOption } from '@surface/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { useApp, useObserved } from '../../../app/context.js';
+import type { BulkPatch } from '../bulk-dispatch.js';
+import {
+  bulkDueDate,
+  bulkLabelChoice,
+  bulkPickerSpec,
+  bulkSingleChoice,
+  type BulkPickerKind,
+  type BulkPickerSpec,
+} from '../bulk-pickers.js';
+import { sendBulk } from '../bulk-send.js';
+import { readComposerWorld } from '../composer-world.js';
+import { readIssueFacts, type IssueFacts } from '../issue-pickers.js';
+import { localToday } from '../useIssueRows.js';
+import { withPickerIcons } from './BoundPickers.js';
+
+export interface BulkPickerProps {
+  readonly kind: BulkPickerKind;
+  readonly issueIds: readonly string[];
+  readonly onClose: () => void;
+  readonly onBack?: () => void;
+  readonly onQueryChange?: (query: string) => void;
+}
+
+function readFacts(
+  pool: Parameters<typeof readIssueFacts>[0],
+  ids: readonly string[],
+): IssueFacts[] {
+  return ids.flatMap((id) => {
+    const facts = readIssueFacts(pool, id);
+    return facts === undefined ? [] : [facts];
+  });
+}
+
+/** The selection as the replica holds it now, with the world and the picker for `kind`. */
+function useBulkSpec(kind: BulkPickerKind, issueIds: readonly string[]) {
+  const app = useApp();
+  const read = useCallback(() => {
+    const store = app.readyStore;
+    const me = app.session?.userId;
+    if (store === null || me === undefined) return undefined;
+    const facts = readFacts(store.pool, issueIds);
+    if (facts.length === 0) return undefined;
+    const world = readComposerWorld(store.pool, me, null, []);
+    return {
+      world,
+      facts,
+      spec: bulkPickerSpec(kind, world, facts),
+      teams: new Set(facts.map((f) => f.teamId)).size,
+    };
+  }, [app, kind, issueIds]);
+  const current = useObserved(read);
+  /** Patches are built from what the replica holds when the choice is made, not when it opened. */
+  const send = (build: (facts: IssueFacts[], teams: number) => BulkPatch[]) => {
+    const store = app.readyStore;
+    if (store === null) return;
+    const facts = readFacts(store.pool, issueIds);
+    const teams = new Set(facts.map((f) => f.teamId)).size;
+    sendBulk(store, build(facts, teams));
+  };
+  return { current, send };
+}
+
+/** The picker closes when the selection left the replica (SPEC-012 E3). */
+function useCloseWhenGone(gone: boolean, onClose: () => void): void {
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+}
+
+const dash = (
+  <span aria-label="On some of the issues" role="img">
+    –
+  </span>
+);
+
+export function BulkPicker({ kind, issueIds, onClose, onBack, onQueryChange }: BulkPickerProps) {
+  const { current, send } = useBulkSpec(kind, issueIds);
+  useCloseWhenGone(current === undefined, onClose);
+  // What the labels picker opened with: the toggles are measured against it (like the single one).
+  const [opened] = useState<readonly string[]>(() => {
+    const spec = current?.spec;
+    return spec?.kind === 'labels'
+      ? Object.entries(spec.states).flatMap(([id, state]) => (state === 'all' ? [id] : []))
+      : [];
+  });
+  if (current === undefined) return null;
+  const { world, spec } = current;
+  const common = {
+    onClose,
+    ...(onBack === undefined ? {} : { onBack }),
+    ...(onQueryChange === undefined ? {} : { onQueryChange }),
+  };
+  return <BulkBody spec={spec} world={world} opened={opened} send={send} {...common} />;
+}
+
+function BulkBody({
+  spec,
+  world,
+  opened,
+  send,
+  onClose,
+  onBack,
+  onQueryChange,
+}: {
+  readonly spec: BulkPickerSpec;
+  readonly world: Parameters<typeof withPickerIcons>[1];
+  readonly opened: readonly string[];
+  readonly send: ReturnType<typeof useBulkSpec>['send'];
+  readonly onClose: () => void;
+  readonly onBack?: () => void;
+  readonly onQueryChange?: (query: string) => void;
+}) {
+  const frame = {
+    onClose,
+    ...(onBack === undefined ? {} : { onBack }),
+    ...(onQueryChange === undefined ? {} : { onQueryChange }),
+  };
+  if (spec.kind === 'unavailable') {
+    // Nothing to choose: the reason takes the list's place.
+    return (
+      <PropertyPicker
+        mode="single"
+        label="Change issues"
+        value={null}
+        options={[]}
+        emptyText={spec.message}
+        onSelect={() => undefined}
+        {...frame}
+      />
+    );
+  }
+  if (spec.mode === 'single') {
+    const single = spec;
+    return (
+      <PropertyPicker
+        mode="single"
+        label={single.label}
+        value={single.value}
+        options={withPickerIcons(
+          {
+            kind: single.kind,
+            mode: 'single',
+            label: single.label,
+            value: single.value,
+            options: single.options,
+          },
+          world,
+        )}
+        onSelect={(id) => {
+          send((facts, teams) =>
+            bulkSingleChoice(single.kind, facts, id, {
+              byName: single.kind === 'status' && teams > 1,
+            }),
+          );
+        }}
+        {...frame}
+      />
+    );
+  }
+  if (spec.mode === 'multi') {
+    const labels: readonly PropertyPickerOption[] = spec.options.map((option) => ({
+      ...option,
+      ...(spec.states[option.id] === 'some' ? { icon: dash } : {}),
+    }));
+    return (
+      <PropertyPicker
+        mode="multi"
+        label={spec.label}
+        values={opened}
+        options={labels}
+        onApply={(ids) => {
+          send((facts) => bulkLabelChoice(facts, opened, ids));
+        }}
+        {...frame}
+      />
+    );
+  }
+  const today = localToday();
+  return (
+    <DatePicker
+      value={null}
+      today={today}
+      parse={(text) => parseDueDate(text, today)}
+      onChange={(date) => {
+        send((facts) => bulkDueDate(facts, date));
+      }}
+      onClose={onClose}
+    />
+  );
+}

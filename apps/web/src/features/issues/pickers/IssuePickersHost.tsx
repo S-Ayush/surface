@@ -4,6 +4,8 @@
 // a click outside) tells the request, so a list can move focus back to its row.
 import { Popover, PopoverAnchor, PopoverContent } from '@surface/ui';
 import { useSyncExternalStore } from 'react';
+import { BulkPicker } from './BulkPickers.js';
+import { isBulkKind } from '../bulk-pickers.js';
 import { DueDatePicker, LIST_PICKERS, type BoundPickerProps } from './BoundPickers.js';
 import { isMenuPageKind, type PickerKind } from '../issue-pickers.js';
 import { pickerRequests } from './picker-request.js';
@@ -48,6 +50,10 @@ export function IssuePickersHost() {
     return null;
   }
   const Picker = PICKERS[request.kind];
+  const bulk =
+    request.issueIds !== undefined && request.issueIds.length > 0 && isBulkKind(request.kind)
+      ? { kind: request.kind, issueIds: request.issueIds }
+      : undefined;
   return (
     <Popover
       open
@@ -59,14 +65,25 @@ export function IssuePickersHost() {
         <span aria-hidden="true" style={anchorStyle(request.anchor)} />
       </PopoverAnchor>
       <PopoverContent aria-label={LABELS[request.kind]}>
-        <Picker
-          // Keyed by request, so a second picker never inherits the first one's search or toggles.
-          key={`${request.kind}:${request.issueId}`}
-          issueId={request.issueId}
-          onClose={() => {
-            pickerRequests.close();
-          }}
-        />
+        {bulk === undefined ? (
+          <Picker
+            // Keyed by request, so a second picker never inherits the first one's search or toggles.
+            key={`${request.kind}:${request.issueId}`}
+            issueId={request.issueId}
+            onClose={() => {
+              pickerRequests.close();
+            }}
+          />
+        ) : (
+          <BulkPicker
+            key={`${bulk.kind}:${bulk.issueIds.join(',')}`}
+            kind={bulk.kind}
+            issueIds={bulk.issueIds}
+            onClose={() => {
+              pickerRequests.close();
+            }}
+          />
+        )}
       </PopoverContent>
     </Popover>
   );

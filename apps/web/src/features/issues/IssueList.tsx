@@ -170,6 +170,22 @@ function RowTarget({ id, label }: { id: string; label: string }) {
   return null;
 }
 
+/**
+ * The selection is the command target while there is one (PLAN-022 S15): the context chip reads
+ * "12 selected issues" and the property commands change all of them. Above the focused row's target.
+ */
+function SelectionTarget({ ids }: { ids: readonly string[] }) {
+  useCommandContext(
+    {
+      kind: 'issues',
+      ids,
+      label: ids.length === 1 ? '1 selected issue' : `${String(ids.length)} selected issues`,
+    },
+    'selection',
+  );
+  return null;
+}
+
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
 export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }: IssueListProps) {
@@ -533,6 +549,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     rename: () => {
       if (focusedRow !== undefined) open(focusedRow, true);
     },
+    selection: () => selected.ids,
   });
   useCommand('list:next', () => {
     move(1);
@@ -837,6 +854,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       onFocus={onFocus}
       onBlur={onBlur}
     >
+      {selected.ids.length > 0 && <SelectionTarget ids={selected.ids} />}
       {archive !== undefined && (
         <ArchiveRowCommands
           subject={() =>

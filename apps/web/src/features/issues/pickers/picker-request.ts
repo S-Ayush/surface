@@ -6,6 +6,8 @@ import type { MenuPageKind, PickerKind } from '../issue-pickers.js';
 export interface PickerRequest {
   readonly kind: PickerKind | MenuPageKind;
   readonly issueId: string;
+  /** A selection of issues (PLAN-022 S15): the picker changes all of them; `issueId` is the first. */
+  readonly issueIds?: readonly string[];
   /** What the popover is anchored to: the pill, the row or the panel. Null: the top left. */
   readonly anchor: Element | null;
   /**

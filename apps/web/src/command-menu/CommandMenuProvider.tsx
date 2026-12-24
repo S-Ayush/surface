@@ -95,10 +95,22 @@ type OpenState =
   | null;
 
 /** The issue a request acts on as the menu's target, whatever was focused when the key went down. */
-const requestTarget = (request: PickerRequest, current: CommandTarget): CommandTarget =>
-  current.kind === 'issue' && current.ids[0] === request.issueId
+const requestTarget = (request: PickerRequest, current: CommandTarget): CommandTarget => {
+  const ids = request.issueIds;
+  if (ids !== undefined && ids.length > 0) {
+    // A selection (PLAN-022 S15): the menu acts on all of it.
+    return current.kind === 'issues' && current.ids.join() === ids.join()
+      ? current
+      : {
+          kind: 'issues',
+          ids,
+          label: ids.length === 1 ? '1 selected issue' : `${String(ids.length)} selected issues`,
+        };
+  }
+  return current.kind === 'issue' && current.ids[0] === request.issueId
     ? current
     : { kind: 'issue', ids: [request.issueId], label: 'Issue' };
+};
 
 function MenuHost({
   actor = NO_ACTOR,

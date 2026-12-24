@@ -57,6 +57,18 @@ export type BulkPickerSpec =
 
 export type BulkPickerKind = 'status' | 'priority' | 'assignee' | 'labels' | 'estimate' | 'dueDate';
 
+const BULK_KINDS: readonly string[] = [
+  'status',
+  'priority',
+  'assignee',
+  'labels',
+  'estimate',
+  'dueDate',
+];
+
+/** The property pickers that work on a selection (project, cycle and the relations don't yet). */
+export const isBulkKind = (kind: string): kind is BulkPickerKind => BULK_KINDS.includes(kind);
+
 const sameConfig = (a: EstimateConfig, b: EstimateConfig): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 

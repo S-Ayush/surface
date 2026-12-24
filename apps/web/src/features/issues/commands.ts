@@ -19,7 +19,9 @@ import {
   type IssueFacts,
   type PickerKind,
 } from './issue-pickers.js';
-import { pickerBody } from './pickers/menu-page.js';
+import { bulkAssignToMe, isBulkKind } from './bulk-pickers.js';
+import { sendBulk } from './bulk-send.js';
+import { bulkPickerBody, pickerBody } from './pickers/menu-page.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -89,8 +91,21 @@ function currentIssue(ctx: CommandContext): { store: SyncStore; facts: IssueFact
   return facts === undefined ? undefined : { store: ctx.store, facts };
 }
 
+/** The ids of a selection target ("12 selected issues"); undefined for one issue. */
+const selectionIds = (ctx: CommandContext): readonly string[] | undefined =>
+  ctx.target.kind === 'issues' ? ctx.target.ids : undefined;
+
+const issuesLabel = (count: number) => (count === 1 ? '1 issue' : `${String(count)} issues`);
+
 /** "ENG-142 · Fix login redirect" and the bound picker, for the issue the menu acts on. */
 function pickerFrame(kind: Exclude<PickerKind, 'dueDate'>, ctx: CommandContext) {
+  const ids = selectionIds(ctx);
+  if (ids !== undefined) {
+    // A selection (SPEC-022 §3.2): the chip counts it, and the picker changes all of it.
+    return isBulkKind(kind)
+      ? { chip: `${issuesLabel(ids.length)} selected`, body: bulkPickerBody(kind, ids) }
+      : {};
+  }
   const found = currentIssue(ctx);
   if (found === undefined) return {};
   const { facts, store } = found;
@@ -109,9 +124,18 @@ function pickerFrame(kind: Exclude<PickerKind, 'dueDate'>, ctx: CommandContext) 
  * SPEC-012 D28 and D32). It owns its options and keys, so the page lists no items of its own;
  * labels keep Space to toggle and Enter to apply one `issue.update`.
  */
-function pickerPage(kind: Exclude<PickerKind, 'dueDate'>, title: string, placeholder: string) {
+function pickerPage(
+  kind: Exclude<PickerKind, 'dueDate'>,
+  title: string,
+  placeholder: string,
+  /** The page's title for a selection: "Change status of 12 issues". */
+  bulkTitle?: string,
+) {
   return (ctx: CommandContext): CommandPage => ({
-    title,
+    title:
+      selectionIds(ctx) === undefined || bulkTitle === undefined
+        ? title
+        : `${bulkTitle} ${issuesLabel(selectionIds(ctx)?.length ?? 0)}`,
     placeholder,
     ...pickerFrame(kind, ctx),
     // Where the picker takes a number key: positions (1 to 9), priority's own values (0 to 4).
@@ -134,10 +158,33 @@ function menuAnchor(kind: PickerKind): Element | null {
 
 const common = {
   section: 'settings',
-  // PLAN-014: multi-issue targets. Until then an `issues` target would update only `ids[0]`.
-  appliesTo: ['issue'],
+  // A selection too (SPEC-022 §3.2, PLAN-022 S15): status, priority, assignee, labels, estimate,
+  // due date and Assign to me change all of it in one `issue.bulkUpdate`.
+  appliesTo: ['issue', 'issues'],
   refs: issueRefs,
 } as const satisfies Pick<PropertyCommand, 'section' | 'appliesTo' | 'refs'>;
+
+/** Project and cycle stay one issue at a time until the bulk pickers grow them. */
+const single = { ...common, appliesTo: ['issue'] } as const satisfies Pick<
+  PropertyCommand,
+  'section' | 'appliesTo' | 'refs'
+>;
+
+/** The issues of a selection target as the replica holds them (for the commands that need no picker). */
+function selectionFacts(
+  ctx: CommandContext,
+): { store: SyncStore; facts: IssueFacts[] } | undefined {
+  const ids = selectionIds(ctx);
+  if (ids === undefined || ctx.store === null) return undefined;
+  const { store } = ctx;
+  return {
+    store,
+    facts: ids.flatMap((id) => {
+      const facts = readIssueFacts(store.pool, id);
+      return facts === undefined ? [] : [facts];
+    }),
+  };
+}
 
 export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
   {
@@ -147,7 +194,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     keywords: ['state', 'move to', 'todo', 'in progress', 'done'],
     shortcut: 'issue:status',
     available: editable,
-    picker: pickerPage('status', 'Change status', 'Change status to…'),
+    picker: pickerPage('status', 'Change status', 'Change status to…', 'Change status of'),
   },
   {
     ...common,
@@ -156,7 +203,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     keywords: ['urgent', 'high', 'medium', 'low'],
     shortcut: 'issue:priority',
     available: editable,
-    picker: pickerPage('priority', 'Set priority', 'Set priority to…'),
+    picker: pickerPage('priority', 'Set priority', 'Set priority to…', 'Set priority of'),
   },
   {
     ...common,
@@ -165,7 +212,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     keywords: ['assignee', 'owner', 'person'],
     shortcut: 'issue:assignee',
     available: editable,
-    picker: pickerPage('assignee', 'Assign', 'Assign to…'),
+    picker: pickerPage('assignee', 'Assign', 'Assign to…', 'Assign'),
   },
   {
     ...common,
@@ -175,8 +222,17 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     shortcut: 'issue:assign-to-me',
     available: editable,
     run: (ctx) => {
-      const found = currentIssue(ctx);
       const me = ctx.actor?.userId;
+      const chosen = selectionFacts(ctx);
+      if (chosen !== undefined) {
+        if (me === undefined) return;
+        sendBulk(
+          chosen.store,
+          bulkAssignToMe(readComposerWorld(chosen.store.pool, me, null, []), chosen.facts),
+        );
+        return;
+      }
+      const found = currentIssue(ctx);
       if (found === undefined || me === undefined) return;
       const world = readComposerWorld(found.store.pool, me, null, []);
       return sendIssueUpdate(found.store, assignToMeInput(world, found.facts));
@@ -189,7 +245,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     keywords: ['label', 'tag', 'add label', 'remove label'],
     shortcut: 'issue:labels',
     available: editable,
-    picker: pickerPage('labels', 'Labels', 'Add or remove a label…'),
+    picker: pickerPage('labels', 'Labels', 'Add or remove a label…', 'Change labels of'),
   },
   {
     ...common,
@@ -198,7 +254,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     keywords: ['points', 'size', 'effort'],
     shortcut: 'issue:estimate',
     available: usesEstimates,
-    picker: pickerPage('estimate', 'Set estimate', 'Set estimate to…'),
+    picker: pickerPage('estimate', 'Set estimate', 'Set estimate to…', 'Set estimate of'),
   },
   {
     ...common,
@@ -210,13 +266,24 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     // A calendar and a typed date don't fit a list page, so the menu closes and the picker opens
     // anchored to the issue (the page's pill, else the focused row).
     run: (ctx) => {
+      const ids = selectionIds(ctx);
+      const first = ids?.[0];
+      if (ids !== undefined && first !== undefined) {
+        openPicker({
+          kind: 'dueDate',
+          issueId: first,
+          issueIds: ids,
+          anchor: menuAnchor('dueDate'),
+        });
+        return;
+      }
       const found = currentIssue(ctx);
       if (found === undefined) return;
       openPicker({ kind: 'dueDate', issueId: found.facts.id, anchor: menuAnchor('dueDate') });
     },
   },
   {
-    ...common,
+    ...single,
     id: 'prop:issue.project',
     title: 'Add to project…',
     keywords: ['project', 'move to project', 'remove from project'],
@@ -225,7 +292,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     picker: pickerPage('project', 'Add to project', 'Add to project…'),
   },
   {
-    ...common,
+    ...single,
     id: 'prop:issue.cycle',
     title: 'Add to cycle…',
     keywords: ['cycle', 'sprint', 'move to cycle', 'remove from cycle'],
@@ -239,10 +306,20 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     title: 'Remove due date',
     keywords: ['clear due date', 'no deadline'],
     shortcut: 'issue:remove-due-date',
-    // Offered only on an issue that has one.
+    // Offered only when an issue has one (any of a selection).
     available: (target, store) =>
-      liveIssues(target, store)?.every((issue) => issue.dueDate !== null) === true,
+      liveIssues(target, store)?.some((issue) => issue.dueDate !== null) === true,
     run: (ctx) => {
+      const chosen = selectionFacts(ctx);
+      if (chosen !== undefined) {
+        sendBulk(
+          chosen.store,
+          chosen.facts
+            .filter((f) => f.dueDate !== null)
+            .map((f) => ({ issue: f.id, dueDate: null })),
+        );
+        return;
+      }
       const found = currentIssue(ctx);
       if (found === undefined || found.facts.dueDate === null) return;
       return sendIssueUpdate(found.store, { issue: found.facts.id, dueDate: null });
