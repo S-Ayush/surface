@@ -13,6 +13,8 @@ export { Avatar, AvatarGroup, avatarHue, initials } from './components/Avatar/Av
 export type { AvatarGroupProps, AvatarProps, AvatarSize } from './components/Avatar/Avatar.js';
 export { Badge } from './components/Badge/Badge.js';
 export type { BadgeProps } from './components/Badge/Badge.js';
+export { BulkActionBar } from './components/BulkActionBar/BulkActionBar.js';
+export type { BulkAction, BulkActionBarProps } from './components/BulkActionBar/BulkActionBar.js';
 export { Button } from './components/Button/Button.js';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './components/Button/Button.js';
 export { Checkbox } from './components/Checkbox/Checkbox.js';

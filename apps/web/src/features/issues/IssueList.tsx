@@ -45,6 +45,7 @@ import {
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
+import { BulkBar } from './BulkBar.js';
 import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
 import type { CommandId } from '../../commands/catalog.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
@@ -896,6 +897,17 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
         }}
         onRangeChange={onRangeChange}
       />
+      {selected.ids.length > 0 && archive === undefined && (
+        <div className={styles.bar}>
+          <BulkBar
+            issueIds={selected.ids}
+            onClear={() => {
+              select(clearSelection());
+            }}
+            onOverlayClosed={refocusRow}
+          />
+        </div>
+      )}
     </div>
   );
 }

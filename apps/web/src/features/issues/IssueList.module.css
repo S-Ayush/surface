@@ -10,8 +10,24 @@
 }
 
 .list {
+  position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* The bulk action bar floats at the list's bottom centre; only the bar takes clicks. */
+.bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--space-16);
+  z-index: var(--z-sticky);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bar > * {
+  pointer-events: auto;
 }
 
 .tabs {

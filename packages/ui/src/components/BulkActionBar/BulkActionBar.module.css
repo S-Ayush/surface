@@ -1,0 +1,42 @@
+/* A floating surface with no backdrop (SPEC-022 §3.3); the host puts it at the list's bottom centre. */
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: fit-content;
+  max-width: calc(100% - var(--space-32));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-e2);
+}
+
+.summary {
+  padding: 0 var(--space-4);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.separator {
+  align-self: stretch;
+  width: var(--hairline);
+  margin: var(--space-4) var(--space-4);
+  background: var(--border-hairline);
+}
+
+.actions,
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Narrow: the count, the menu (`trailing`) and clear; the actions live in that menu. */
+@media (max-width: 767.98px) {
+  .actions,
+  .separator {
+    display: none;
+  }
+}
