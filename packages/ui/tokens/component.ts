@@ -134,6 +134,9 @@ export const componentTokens: Readonly<Record<string, string>> = {
   'row-id-width': px(64),
   'row-estimate-width': px(40),
   'row-date-width': px(64),
+  'row-project-width': px(112),
+  'row-cycle-width': px(72),
+  'row-milestone-width': px(96),
   'row-created-width': px(80),
 
   // Radius (§2.5)

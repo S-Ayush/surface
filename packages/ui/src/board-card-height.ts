@@ -3,7 +3,7 @@
 
 /** One property chip the card shows. A property with no value has no chip (§4.5). */
 export type ChipSpec =
-  | { readonly kind: 'label'; readonly name: string }
+  | { readonly kind: 'label' | 'project' | 'cycle' | 'milestone'; readonly name: string }
   | { readonly kind: 'status' | 'priority' | 'estimate' | 'due' | 'created' | 'updated' };
 
 /** The card's box, in px. They mirror the board tokens (`--board-card-*`, tokens/component.ts). */
@@ -104,7 +104,10 @@ export function chipWidthsForHeight(chips: readonly ChipSpec[]): number[] {
   const labels: number[] = [];
   for (const chip of chips) {
     if (chip.kind === 'label') labels.push(labelChipWidth(chip.name));
-    else widths.push(CHIP_WIDTH[chip.kind]);
+    // A project, cycle or milestone chip is a name, capped like a label's (SPEC-020 §3.8).
+    else if (chip.kind === 'project' || chip.kind === 'cycle' || chip.kind === 'milestone') {
+      widths.push(labelChipWidth(chip.name));
+    } else widths.push(CHIP_WIDTH[chip.kind]);
   }
   labels.sort((a, b) => b - a);
   widths.push(...labels.slice(0, CARD_MAX_LABELS));

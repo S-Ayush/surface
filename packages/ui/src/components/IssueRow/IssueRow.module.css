@@ -128,6 +128,35 @@
   justify-content: flex-end;
 }
 
+/* Project, cycle and milestone: tertiary text that gives way to the title (SPEC-020 §3.8). */
+.project,
+.cycle,
+.milestone {
+  justify-content: flex-end;
+  overflow: hidden;
+  font-weight: var(--weight-regular);
+}
+
+.project > *,
+.cycle > *,
+.milestone > * {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-tertiary);
+}
+
+.project {
+  width: var(--row-project-width);
+}
+
+.cycle {
+  width: var(--row-cycle-width);
+}
+
+.milestone {
+  width: var(--row-milestone-width);
+}
+
 .overdue {
   color: var(--danger);
 }

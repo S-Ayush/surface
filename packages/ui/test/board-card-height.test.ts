@@ -13,7 +13,11 @@ import {
 } from '../src/board-card-height.js';
 
 const chips = (...kinds: ChipSpec['kind'][]): ChipSpec[] =>
-  kinds.map((kind) => (kind === 'label' ? { kind, name: 'Bug' } : { kind }));
+  kinds.map((kind) =>
+    kind === 'label' || kind === 'project' || kind === 'cycle' || kind === 'milestone'
+      ? { kind, name: 'Bug' }
+      : { kind },
+  );
 
 describe('labelChipWidth: min(124, 42 + 7 * name length), SPEC-020 §4.5 item 2', () => {
   it('has the expected widths, written out', () => {
@@ -125,5 +129,28 @@ describe('cardHeight', () => {
     const height = cardHeight({ title: 't', chips: [{ kind: 'label', name: 'n'.repeat(5000) }] });
     expect(height).toBeGreaterThanOrEqual(CARD_MIN_HEIGHT);
     expect(height).toBeLessThanOrEqual(CARD_MAX_HEIGHT);
+  });
+});
+
+describe('project, cycle and milestone chips (SPEC-020 §3.8)', () => {
+  it('are sized like a label of the same name, so a long project name is capped', () => {
+    for (const kind of ['project', 'cycle', 'milestone'] as const) {
+      expect(chipWidthsForHeight([{ kind, name: 'Bug' }])).toEqual([labelChipWidth('Bug')]);
+      expect(chipWidthsForHeight([{ kind, name: 'n'.repeat(500) }])).toEqual([124]);
+    }
+  });
+
+  it('are never collapsed into a "+n" chip, whatever the number of labels', () => {
+    const labels: ChipSpec[] = ['a', 'b', 'c', 'd'].map((name) => ({ kind: 'label', name }));
+    const widths = chipWidthsForHeight([...labels, { kind: 'project', name: 'Alpha' }]);
+    expect(widths).toHaveLength(3 + 1 + 1);
+  });
+
+  it('never lower the height when added (AC-24)', () => {
+    const before = chips('status', 'priority', 'estimate', 'due');
+    const after = [...before, ...chips('project', 'cycle', 'milestone')];
+    expect(cardHeight({ title: 't', chips: after })).toBeGreaterThanOrEqual(
+      cardHeight({ title: 't', chips: before }),
+    );
   });
 });

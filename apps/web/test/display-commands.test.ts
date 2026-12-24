@@ -55,3 +55,30 @@ describe('display commands', () => {
     expect(changes.map((state) => state.ordering.field)).toEqual(['title']);
   });
 });
+
+describe('display properties for planning (SPEC-020 §3.8)', () => {
+  it('lists Project, Cycle and Milestone, off until turned on, and keeps the §3.8 order', () => {
+    const changes: ViewState[] = [];
+    const controls = displayControls(DEFAULT_VIEW_STATE, 'all', [], (next) => changes.push(next));
+    const planning = controls.properties?.filter((p) =>
+      ['project', 'cycle', 'milestone'].includes(p.id),
+    );
+    expect(planning).toEqual([
+      { id: 'project', label: 'Project', shown: false },
+      { id: 'cycle', label: 'Cycle', shown: false },
+      { id: 'milestone', label: 'Milestone', shown: false },
+    ]);
+    controls.onPropertyToggle?.('cycle', true);
+    expect(changes[0]?.properties).toEqual([
+      'priority',
+      'id',
+      'status',
+      'labels',
+      'estimate',
+      'dueDate',
+      'cycle',
+      'assignee',
+      'createdAt',
+    ]);
+  });
+});

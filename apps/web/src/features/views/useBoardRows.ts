@@ -77,6 +77,7 @@ export function useBoardRows(
         canceledAt: i.canceledAt,
         projectId: i.projectId,
         cycleId: i.cycleId,
+        projectMilestoneId: i.projectMilestoneId,
       };
       const row = toRow(fields, 'active', lookups, statuses);
       if (row === undefined) return [];

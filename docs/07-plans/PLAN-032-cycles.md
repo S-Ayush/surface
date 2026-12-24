@@ -70,5 +70,5 @@ Built on branch `m3-build`, 2026-12-16.
 
 - **Done:** domain rules, storage, cycle operations, the `cycles-tick` job, team cycle settings, cycle list and cycle page, cycle on the issue page.
 - **Also done:** the `cycle` filter by id (no `current` / `next` / `previous` values, not in the filter menu), a command menu entry for a team's cycles.
-- **Not built:** `Shift+C` and other shortcuts, cycle chips on rows and cards, bulk set cycle, undo inverses, sim generators.
+- **Not built:** `Shift+C` and other shortcuts, bulk set cycle, undo inverses, sim generators.
 - **Not verified:** a rollover over a real cycle boundary on Postgres (the job's steps have unit coverage and one integration call).

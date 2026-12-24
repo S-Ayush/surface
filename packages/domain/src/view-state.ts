@@ -51,6 +51,9 @@ export const VIEW_PROPERTIES = [
   'labels',
   'estimate',
   'dueDate',
+  'project',
+  'cycle',
+  'milestone',
   'assignee',
   'createdAt',
   'updatedAt',
@@ -156,9 +159,17 @@ export const ViewStateSchema = viewStateObject.superRefine((state, ctx) => {
 });
 export type ViewState = z.infer<typeof viewStateObject>;
 
-/** The "on" set of §3.8: the M1 list's columns, without Updated. */
+/** Properties that are off until a person turns them on (SPEC-020 §3.8). */
+const DEFAULT_OFF: readonly ViewState['properties'][number][] = [
+  'updatedAt',
+  'project',
+  'cycle',
+  'milestone',
+];
+
+/** The "on" set of §3.8: the M1 list's columns, without Updated or the planning properties. */
 const DEFAULT_PROPERTIES: ViewState['properties'] = VIEW_PROPERTIES.filter(
-  (property) => property !== 'updatedAt',
+  (property) => !DEFAULT_OFF.includes(property),
 );
 
 Object.freeze(DEFAULT_PROPERTIES);

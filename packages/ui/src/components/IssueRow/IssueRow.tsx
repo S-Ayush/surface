@@ -12,7 +12,7 @@ import { StatusIcon } from '../StatusIcon/StatusIcon.js';
 import styles from './IssueRow.module.css';
 
 export type IssueRowProperty =
-  'priority' | 'status' | 'labels' | 'estimate' | 'dueDate' | 'assignee';
+  'priority' | 'status' | 'labels' | 'estimate' | 'dueDate' | 'project' | 'cycle' | 'assignee';
 
 /**
  * The display properties that are list columns (SPEC-020 §3.8). Title is always shown and isn't
@@ -25,6 +25,9 @@ export type IssueRowColumn =
   | 'labels'
   | 'estimate'
   | 'dueDate'
+  | 'project'
+  | 'cycle'
+  | 'milestone'
   | 'assignee'
   | 'createdAt'
   | 'updatedAt';
@@ -53,6 +56,10 @@ export type IssueRowProps = {
   /** Hidden when undefined (the team doesn't use estimates); an empty value is null. */
   estimate?: { label: string; offScale?: boolean } | null;
   dueDate?: { label: string; overdue?: boolean } | null;
+  /** The names of the issue's project, cycle and milestone; none when it has none (SPEC-020 §3.8). */
+  project?: string | null;
+  cycle?: string | null;
+  milestone?: string | null;
   assignee?: { name: string; avatarUrl?: string } | null;
   /** The short created date ("Nov 6"). Hidden when undefined. For deleted issues, the deletion day. */
   createdLabel?: string;
@@ -116,6 +123,9 @@ export function IssueRow(props: IssueRowProps) {
     labels = [],
     estimate,
     dueDate,
+    project,
+    cycle,
+    milestone,
     assignee,
     createdLabel,
     updatedLabel,
@@ -276,6 +286,22 @@ export function IssueRow(props: IssueRowProps) {
                   {...pill('dueDate')}
                 />
               )}
+            </div>
+          )}
+          {visible.has('project') && (
+            <div role="gridcell" className={cx(styles.cell, styles.project)}>
+              {project && <PropertyPill property="Project" value={project} {...pill('project')} />}
+            </div>
+          )}
+          {visible.has('cycle') && (
+            <div role="gridcell" className={cx(styles.cell, styles.cycle)}>
+              {cycle && <PropertyPill property="Cycle" value={cycle} {...pill('cycle')} />}
+            </div>
+          )}
+          {visible.has('milestone') && (
+            <div role="gridcell" className={cx(styles.cell, styles.milestone)}>
+              {/* No milestone picker yet, so this pill is text. */}
+              {milestone && <PropertyPill property="Milestone" value={milestone} readOnly />}
             </div>
           )}
         </>

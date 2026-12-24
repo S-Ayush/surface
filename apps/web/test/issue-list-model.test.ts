@@ -8,6 +8,8 @@ import {
   isCollapsed,
   orderedIssueIds,
   selectIssues,
+  type ListIssue,
+  type ListLookups,
 } from '../src/features/issues/list-model.js';
 import {
   DES,
@@ -220,5 +222,48 @@ describe('formatCreated (D2)', () => {
     expect(formatCreated('2026-11-06T12:00:00.000Z', '2026-11-13')).toBe('Nov 6');
     expect(formatCreated('2025-11-06T12:00:00.000Z', '2026-11-13')).toBe('Nov 6, 2025');
     expect(formatCreated('nope', '2026-11-13')).toBe('');
+  });
+});
+
+describe('planning names on a row (SPEC-020 §3.8)', () => {
+  const PROJECT = uuid(901);
+  const CYCLE = uuid(902);
+  const MILESTONE = uuid(903);
+  const lookups = {
+    ...LOOKUPS,
+    planning: {
+      projects: new Map([[PROJECT, 'Alpha']]),
+      cycles: new Map([[CYCLE, 'Cycle 3']]),
+      milestones: new Map([[MILESTONE, 'Beta']]),
+    },
+  };
+  const rowOf = (extra: Partial<ListIssue>, using: ListLookups = lookups) => {
+    const rows = buildGroups(team, 'active', [issue(extra)], using).flatMap((g) => g.rows);
+    return rows[0];
+  };
+
+  it('carries the names of the project, cycle and milestone', () => {
+    const row = rowOf({ projectId: PROJECT, cycleId: CYCLE, projectMilestoneId: MILESTONE });
+    expect(row).toMatchObject({ project: 'Alpha', cycle: 'Cycle 3', milestone: 'Beta' });
+  });
+
+  it('has none for an issue with none, and for an id the replica no longer holds', () => {
+    const none = rowOf({});
+    expect(none).not.toHaveProperty('project');
+    expect(none).not.toHaveProperty('cycle');
+    expect(none).not.toHaveProperty('milestone');
+    const gone = rowOf({ projectId: uuid(999), cycleId: uuid(998) });
+    expect(gone).not.toHaveProperty('project');
+    expect(gone).not.toHaveProperty('cycle');
+  });
+
+  it('hides the milestone of an issue whose project is not readable (INV-12)', () => {
+    const row = rowOf({ projectId: uuid(999), projectMilestoneId: MILESTONE });
+    expect(row).not.toHaveProperty('milestone');
+  });
+
+  it('reads as none where the caller has no planning lookups', () => {
+    const row = rowOf({ projectId: PROJECT }, LOOKUPS);
+    expect(row).not.toHaveProperty('project');
   });
 });

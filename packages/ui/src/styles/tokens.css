@@ -112,6 +112,9 @@
   --row-id-width: 64px;
   --row-estimate-width: 40px;
   --row-date-width: 64px;
+  --row-project-width: 112px;
+  --row-cycle-width: 72px;
+  --row-milestone-width: 96px;
   --row-created-width: 80px;
   --radius-xs: 4px;
   --radius-kbd: 3px;

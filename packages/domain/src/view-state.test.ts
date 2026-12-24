@@ -70,6 +70,15 @@ describe('DEFAULT_VIEW_STATE (AC-1)', () => {
     expect(readViewState({})).toEqual(DEFAULT_VIEW_STATE);
     expect(DEFAULT_VIEW_STATE.properties).not.toContain('updatedAt');
   });
+
+  it('leaves Project, Cycle and Milestone off until a person turns them on (SPEC-020 §3.8)', () => {
+    for (const property of ['project', 'cycle', 'milestone'] as const) {
+      expect(VIEW_PROPERTIES).toContain(property);
+      expect(DEFAULT_VIEW_STATE.properties).not.toContain(property);
+    }
+    const chosen = readViewState({ properties: ['id', 'project', 'cycle', 'milestone'] });
+    expect(chosen.properties).toEqual(['id', 'project', 'cycle', 'milestone']);
+  });
 });
 
 describe('readViewState (AC-1, E22)', () => {
@@ -128,7 +137,7 @@ describe('readViewState (AC-1, E22)', () => {
     const read = readViewState({
       grouping: 'parent',
       subGrouping: 'sprint',
-      properties: ['id', 'project', 'status', 7],
+      properties: ['id', 'sprint', 'status', 7],
     });
     expect(read.grouping).toBe('status');
     expect(read.subGrouping).toBe('none');
@@ -265,8 +274,8 @@ describe('readViewState (AC-1, E22)', () => {
   });
 
   it('reads properties: unknown names are dropped first, a known repeat is invalid (E22, AC-1)', () => {
-    expect(readViewState({ properties: ['project'] }).properties).toEqual([]);
-    expect(readViewState({ properties: ['project', 'id'] }).properties).toEqual(['id']);
+    expect(readViewState({ properties: ['sprint'] }).properties).toEqual([]);
+    expect(readViewState({ properties: ['sprint', 'id'] }).properties).toEqual(['id']);
     expect(readViewState({ properties: ['id', 'status', 'id'] }).properties).toEqual(
       DEFAULT_VIEW_STATE.properties,
     );
@@ -323,7 +332,7 @@ describe('ViewStateSchema (AC-1, AC-28)', () => {
       { ...valid(), completedIssues: 'pastYear' },
       { ...valid(), showEmptyGroups: { list: true } },
       { ...valid(), properties: ['id', 'id'] },
-      { ...valid(), properties: ['project'] },
+      { ...valid(), properties: ['sprint'] },
       { ...valid(), hiddenColumns: { parent: [NONE_KEY] } },
       { ...valid(), extra: true },
     ];

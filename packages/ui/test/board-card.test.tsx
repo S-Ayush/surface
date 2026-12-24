@@ -185,3 +185,32 @@ describe('BoardCard states and role', () => {
     );
   });
 });
+
+describe('BoardCard planning chips (SPEC-020 §3.8)', () => {
+  it('draws the project, cycle and milestone names after the due date, and counts them in the height', () => {
+    const planning = { project: 'Alpha', cycle: 'Cycle 3', milestone: 'Beta' } as const;
+    const html = render({ dueDate: { label: 'Dec 3' }, ...planning });
+    const at = ['Dec 3', 'Project: Alpha', 'Cycle: Cycle 3', 'Milestone: Beta'].map((text) =>
+      html.indexOf(text),
+    );
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(boardCardChips({ dueDate: { label: 'Dec 3' }, ...planning }).map((c) => c.kind)).toEqual(
+      ['due', 'project', 'cycle', 'milestone'],
+    );
+    expect(heightOf(html)).toBe(
+      String(
+        cardHeight({
+          title: 'A title',
+          chips: boardCardChips({ dueDate: { label: 'Dec 3' }, ...planning }),
+        }),
+      ),
+    );
+  });
+
+  it('draws nothing for an issue with no project, cycle or milestone', () => {
+    const html = render({ project: null, cycle: null, milestone: null });
+    expect(html).not.toContain('Project:');
+    expect(boardCardChips({ project: null, cycle: null, milestone: null })).toEqual([]);
+  });
+});

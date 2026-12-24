@@ -1,8 +1,17 @@
 // The list's groups, read from the replica and kept current as deltas land (SPEC-012 §3.3, §3.9).
 // `useObserved` re-runs the read when a MobX observable it touched changes, so a status change
 // from another device moves the row without any polling.
-import { Issue, Label, Team, User, WorkflowStatus } from '@surface/domain/model';
-import type { ViewState } from '@surface/domain';
+import {
+  Cycle,
+  Issue,
+  Label,
+  Project,
+  ProjectMilestone,
+  Team,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
+import { cycleDisplayName, type ViewState } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useCompletedWindowClock } from './completed-window-clock.js';
@@ -111,6 +120,9 @@ export function useIssueRows(
       deletedAt: i.deletedAt,
       createdAt: i.createdAt,
       updatedAt: i.updatedAt,
+      projectId: i.projectId,
+      cycleId: i.cycleId,
+      projectMilestoneId: i.projectMilestoneId,
     }));
     if (custom === undefined) {
       return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
@@ -140,6 +152,7 @@ export function useIssueRows(
       canceledAt: i.canceledAt,
       projectId: i.projectId,
       cycleId: i.cycleId,
+      projectMilestoneId: i.projectMilestoneId,
     }));
     return {
       ready: true,
@@ -183,5 +196,16 @@ export function readListLookups(pool: ReadonlyPool): ListLookups {
       }),
     ),
     today: localToday(),
+    planning: {
+      // A deleted project reads as none (SPEC-033 §4).
+      projects: new Map(
+        pool
+          .all(Project)
+          .filter((project) => project.deletedAt === null)
+          .map((project) => [project.id, project.name]),
+      ),
+      cycles: new Map(pool.all(Cycle).map((cycle) => [cycle.id, cycleDisplayName(cycle)])),
+      milestones: new Map(pool.all(ProjectMilestone).map((m) => [m.id, m.name])),
+    },
   };
 }

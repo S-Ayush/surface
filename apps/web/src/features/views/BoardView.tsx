@@ -79,6 +79,9 @@ function cardProps(row: BoardCardRow, state: ViewState): BoardCardProps {
     ...(shows('labels') ? { labels: row.labels } : {}),
     ...(shows('estimate') && row.estimate !== undefined ? { estimate: row.estimate } : {}),
     ...(shows('dueDate') ? { dueDate: row.dueDate } : {}),
+    ...(shows('project') && row.project !== undefined ? { project: row.project } : {}),
+    ...(shows('cycle') && row.cycle !== undefined ? { cycle: row.cycle } : {}),
+    ...(shows('milestone') && row.milestone !== undefined ? { milestone: row.milestone } : {}),
     ...(shows('createdAt') ? { createdLabel: row.createdLabel } : {}),
     ...(shows('updatedAt') ? { updatedLabel: row.updatedLabel } : {}),
   };

@@ -183,12 +183,15 @@ Display options lists the properties as toggle chips; each shows or hides that p
 | Labels | after the title | property row (up to 3 chips, then "+2") | on |
 | Estimate | after labels (only on teams that use estimates) | property row | on |
 | Due date | after estimate | property row | on |
+| Project | after due date: the project's name | property row, after the due date | off |
+| Cycle | after project: the cycle's name ("Cycle 3") | property row, after project | off |
+| Milestone | after cycle: the milestone's name | property row, after cycle | off |
 | Assignee | after due date | avatar, right end | on |
 | Created | last column | property row | on |
 | Updated | after created ("2h ago", the full time in a tooltip) | property row | off |
 
 - The defaults reproduce the M1 list (SPEC-012 §3.3 item 5, D2), so nothing changes for a user until they change it.
-- M3 adds Project, Cycle and Milestone (and Linear's sub-issue count) as chips when the fields exist; they are not shown before (§3.10).
+- M3 adds Project, Cycle and Milestone as properties, **off by default** so a view nobody changed looks as it did (built 2026-12-25, PLAN-034). A row shows the name as quiet text in its own column and an issue with no value leaves the cell empty; a card shows a chip sized like a label's (at most 120 px). Clicking the Project or Cycle text on a row opens its picker; the Milestone text is not clickable yet (no milestone picker). A project the viewer can't read (deleted) shows nothing, and so does the milestone of an issue with no readable project (INV-12). Linear's sub-issue count is not built.
 - Hiding a property hides its column; the title column takes the space. Hidden properties are still editable with their shortcuts and the row menu.
 
 ### 3.9 Toggles (FR-VIEW-07)
@@ -213,7 +216,7 @@ Display options lists the properties as toggle chips; each shows or hides that p
 - **Cycle:** current cycle first (`active` and `closing`), then upcoming soonest first, then past latest first, **No cycle** last. In a view over several teams a cycle's name carries its team key ("ENG Cycle 3").
 - **Keys:** `id:<uuid>` for a project or cycle, `none` for the No-value group, so `hiddenColumns` can hide them. The scope check (SPEC-021 §4.4) resolves such a key through the project's lead team or the cycle's team.
 - **Drops:** a card dropped on a project or cycle column sets `project` or `cycle` (null for No project or No cycle). A cycle takes only the issue's own team's issues, and only while it is upcoming or active; otherwise the drop is refused with the reason.
-- **Not built:** grouping by Parent issue, and the Project, Cycle and Milestone display properties.
+- **Display properties (2026-12-25):** Project, Cycle and Milestone are built as §3.8 says. **Not built:** grouping by Parent issue, and the sub-issue count property.
 ### 3.11 Shortcut map (M2 keys of this spec)
 
 Every key is in Linear's panel and reserved for this command in shortcuts §3.9. All are registry entries with a command (shortcuts §1 rule 6), show in `?`, and pass the conflict test. "Typing": whether the binding fires while focus is in a text field or the editor (SPEC-012 §4.2).

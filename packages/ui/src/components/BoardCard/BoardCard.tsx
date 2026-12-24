@@ -28,6 +28,10 @@ export type BoardCardProps = {
   /** No value (`null`) has no chip. */
   estimate?: { label: string; offScale?: boolean } | null;
   dueDate?: { label: string; overdue?: boolean } | null;
+  /** The names of the issue's project, cycle and milestone; no value has no chip. */
+  project?: string | null;
+  cycle?: string | null;
+  milestone?: string | null;
   createdLabel?: string;
   updatedLabel?: string;
   /** The identifier line stays reserved when hidden, so the height bounds don't move. */
@@ -58,16 +62,36 @@ type ChipItem = {
 
 /**
  * The card's chips in one list, in SPEC-020 §3.8's order: priority, status, labels, estimate, due
- * date, created, updated. The card draws this list and `cardHeight` counts its `spec`s, so the
+ * date, project, cycle, milestone, created, updated. The card draws this list and `cardHeight` counts its `spec`s, so the
  * two cannot differ (SPEC-020 §4.5).
  */
 function chipItems(
   props: Pick<
     BoardCardProps,
-    'status' | 'priority' | 'labels' | 'estimate' | 'dueDate' | 'createdLabel' | 'updatedLabel'
+    | 'status'
+    | 'priority'
+    | 'labels'
+    | 'estimate'
+    | 'dueDate'
+    | 'project'
+    | 'cycle'
+    | 'milestone'
+    | 'createdLabel'
+    | 'updatedLabel'
   >,
 ): ChipItem[] {
-  const { status, priority, labels = [], estimate, dueDate, createdLabel, updatedLabel } = props;
+  const {
+    status,
+    priority,
+    labels = [],
+    estimate,
+    dueDate,
+    project,
+    cycle,
+    milestone,
+    createdLabel,
+    updatedLabel,
+  } = props;
   const items: ChipItem[] = [];
   if (priority !== undefined && priority !== 0) {
     items.push({
@@ -141,6 +165,26 @@ function chipItems(
           // The visible text stays the date; the accessible value adds "overdue".
           value={dueDate.overdue ? `${dueDate.label}, overdue` : dueDate.label}
           valueContent={dueDate.label}
+        />
+      ),
+    });
+  }
+  const named = [
+    ['project', 'Project', project],
+    ['cycle', 'Cycle', cycle],
+    ['milestone', 'Milestone', milestone],
+  ] as const;
+  for (const [kind, property, name] of named) {
+    if (name === undefined || name === null) continue;
+    items.push({
+      spec: { kind, name },
+      node: (
+        <PropertyPill
+          key={kind}
+          readOnly
+          className={styles.chip}
+          property={property}
+          value={name}
         />
       ),
     });

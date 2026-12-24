@@ -15,6 +15,9 @@ const base: IssueRowProps = {
   labels: [{ id: 'l1', name: 'Bug', color: 'red' }],
   estimate: { label: '3' },
   dueDate: { label: 'Dec 4' },
+  project: 'Alpha',
+  cycle: 'Cycle 3',
+  milestone: 'Beta',
   assignee: { name: 'Ada Lovelace' },
   createdLabel: 'Nov 6',
   updatedLabel: '2h ago',
@@ -38,6 +41,9 @@ const MARKERS: Record<IssueRowColumn, string> = {
   labels: 'Bug',
   estimate: 'Estimate: 3',
   dueDate: 'Dec 4',
+  project: 'Project: Alpha',
+  cycle: 'Cycle: Cycle 3',
+  milestone: 'Milestone: Beta',
   assignee: 'Assignee: Ada Lovelace',
   createdAt: 'Nov 6',
   updatedAt: '2h ago',
@@ -72,6 +78,28 @@ describe('IssueRow columns', () => {
       }
     },
   );
+
+  it('leaves Project, Cycle and Milestone out of the M1 row and shows each name in its own cell', () => {
+    for (const column of ['project', 'cycle', 'milestone'] as const) {
+      expect(DEFAULT_ISSUE_ROW_COLUMNS).not.toContain(column);
+      expect(render()).not.toContain(MARKERS[column]);
+      expect(cellCount(render({ columns: [column] }))).toBe(2);
+    }
+  });
+
+  it('shows an empty cell, not a placeholder, for an issue with no project, cycle or milestone', () => {
+    const html = render({
+      columns: ['project', 'cycle', 'milestone'],
+      project: null,
+      cycle: null,
+      milestone: null,
+    });
+    expect(cellCount(html)).toBe(4);
+    for (const marker of [MARKERS.project, MARKERS.cycle, MARKERS.milestone]) {
+      expect(html).not.toContain(marker);
+    }
+    expect(html).not.toContain('Set project');
+  });
 
   it('never hides the title, even with no columns', () => {
     const html = render({ columns: [] });

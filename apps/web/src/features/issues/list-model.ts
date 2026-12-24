@@ -36,8 +36,15 @@ export type ListScope =
   | { readonly kind: 'assigned'; readonly userId: string }
   | { readonly kind: 'created'; readonly userId: string };
 
+/** The planning fields a row shows by name (SPEC-020 §3.8); a caller that has none leaves them out. */
+export interface PlanningIssueFields {
+  readonly projectId?: string | null;
+  readonly cycleId?: string | null;
+  readonly projectMilestoneId?: string | null;
+}
+
 /** What the list reads of an issue. */
-export interface ListIssue extends GroupableIssue {
+export interface ListIssue extends GroupableIssue, PlanningIssueFields {
   readonly teamId: string;
   readonly title: string;
   readonly assigneeId: string | null;
@@ -66,6 +73,15 @@ export interface ListLookups {
   readonly users: ReadonlyMap<string, { readonly name: string; readonly avatarUrl?: string }>;
   /** `YYYY-MM-DD` in the viewer's zone: overdue, and the year of a short date. */
   readonly today: string;
+  /**
+   * The names the Project, Cycle and Milestone properties show, by id. A deleted project is left
+   * out, so it reads as none (SPEC-033 §4). Absent where a caller has no planning data.
+   */
+  readonly planning?: {
+    readonly projects: ReadonlyMap<string, string>;
+    readonly cycles: ReadonlyMap<string, string>;
+    readonly milestones: ReadonlyMap<string, string>;
+  };
 }
 
 export interface ListRow {
@@ -89,6 +105,10 @@ export interface ListRow {
   /** Undefined while the team doesn't use estimates (the column is hidden); null when empty. */
   readonly estimate: { readonly label: string; readonly offScale: boolean } | null | undefined;
   readonly dueDate: { readonly label: string; readonly overdue: boolean } | null;
+  /** Names, only when the issue has one the viewer can read. */
+  readonly project?: string;
+  readonly cycle?: string;
+  readonly milestone?: string;
   readonly assignee: { readonly name: string; readonly avatarUrl?: string } | null;
   /** The created day; the archive day on the archived variant, the deletion day on the deleted. */
   readonly createdLabel: string;
@@ -210,6 +230,12 @@ export function toRow(
     // A value left from an earlier scale stays visible, as its number (SPEC-010 E5).
     estimate = { label: String(issue.estimate), offScale: true };
   }
+  const planning = lookups.planning;
+  const project = nameOf(planning?.projects, issue.projectId);
+  const cycle = nameOf(planning?.cycles, issue.cycleId);
+  // A milestone belongs to its project, so it is no use without one (INV-12).
+  const milestone =
+    project === undefined ? undefined : nameOf(planning?.milestones, issue.projectMilestoneId);
   return {
     issueId: issue.id,
     teamId: issue.teamId,
@@ -231,9 +257,19 @@ export function toRow(
             label: formatDueDate(issue.dueDate, lookups.today),
             overdue: issue.dueDate < lookups.today && !CLOSED_CATEGORIES.has(status.category),
           },
+    ...(project === undefined ? {} : { project }),
+    ...(cycle === undefined ? {} : { cycle }),
+    ...(milestone === undefined ? {} : { milestone }),
     assignee: assignee ?? null,
     createdLabel: formatCreated(dateShown(issue, variant), lookups.today),
   };
+}
+
+function nameOf(
+  names: ReadonlyMap<string, string> | undefined,
+  id: string | null | undefined,
+): string | undefined {
+  return id === null || id === undefined ? undefined : names?.get(id);
 }
 
 /**
