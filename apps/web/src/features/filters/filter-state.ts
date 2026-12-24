@@ -3,6 +3,7 @@
 // hook only holds them in React state. PLAN-021 S14 adds the URL and the minute tick on top: it
 // reads `chips`, writes them with `setChips`, and calls `refresh` when the clock moves.
 import {
+  expandCycleWords,
   FilterError,
   ISSUE_FILTER_FIELDS,
   chipsFromFilter,
@@ -64,7 +65,8 @@ export function unreadableChips(chips: readonly Chip[], ctx: FilterContext): Rea
     const node = nodeFromChip(chip);
     if (node === undefined) return;
     try {
-      resolveFilter(node, ISSUE_FILTER_FIELDS, ctx);
+      // A cycle word is well formed whatever the cycles are: it becomes an id when rows are read.
+      resolveFilter(expandCycleWords(node, []), ISSUE_FILTER_FIELDS, ctx);
     } catch (error) {
       if (error instanceof FilterError) bad.add(index);
       else throw error;

@@ -177,7 +177,15 @@ describe('project, cycle and milestone values of a filter in the scope check', (
 
   it('leaves `exists` alone and treats a value that is no id as unknown', () => {
     expect(viewScopeReferences(named('project', true as never, 'exists'), null)).toEqual([]);
-    expect(viewScopeReferences(named('cycle', ['current']), null)).toEqual([
+    expect(viewScopeReferences(named('cycle', ['yesterday']), null)).toEqual([
+      { kind: 'unknown', path: 'filters.value[0]' },
+    ]);
+  });
+
+  it('names no row for `current`, `next` and `previous` of a cycle (they follow the cycles)', () => {
+    expect(viewScopeReferences(named('cycle', ['current', 'next', 'previous']), null)).toEqual([]);
+    // Only the cycle field has words: another field's `current` is no id.
+    expect(viewScopeReferences(named('project', ['current']), null)).toEqual([
       { kind: 'unknown', path: 'filters.value[0]' },
     ]);
   });

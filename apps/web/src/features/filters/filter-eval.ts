@@ -3,8 +3,10 @@
 // no combined tree is built and none can pass `FILTER_LIMITS`. A filter that can't be read is an
 // error, never "no filter": the caller shows the error state, not every issue.
 import {
+  expandCycleWords,
   FilterError,
   filterIssues,
+  type CycleWordFacts,
   type Filter,
   type FilterContext,
   type IssueFilterRow,
@@ -31,12 +33,15 @@ export function applyFilterPasses<Row extends IssueFilterRow>(
   rows: readonly Row[],
   passes: FilterPasses,
   categoryOf: StatusCategoryOf,
+  /** The replica's cycles: `current`, `next` and `previous` in a `cycle` filter become their ids. */
+  cycles: readonly CycleWordFacts[] = [],
 ): FilterOutcome<Row> {
   if (passes.kind === 'error') return { ok: false };
   const stages = passes.window === undefined ? passes.parts : [...passes.parts, passes.window];
   let kept: Row[] = [...rows];
   try {
-    for (const stage of stages) kept = filterIssues(kept, stage, passes.ctx, categoryOf);
+    for (const stage of stages)
+      kept = filterIssues(kept, expandCycleWords(stage, cycles), passes.ctx, categoryOf);
   } catch (error) {
     if (error instanceof FilterError) return { ok: false };
     throw error;

@@ -61,6 +61,7 @@ export * from './issue-relation.js';
 export * from './pasted-lines.js';
 export * from './progress.js';
 export * from './cycle-calendar.js';
+export * from './cycle-filter.js';
 export * from './cycle-rules.js';
 export * from './project.js';
 export * from './issue-move.js';

@@ -16,6 +16,7 @@ import {
   ProjectViewStateSchema,
   projectViewScopeProblems,
   projectViewScopeReferences,
+  expandCycleWords,
   resolveFilter,
   viewScopeProblems,
   viewScopeReferences,
@@ -79,12 +80,17 @@ export function checkFilterShape(
   model: ViewModel = 'issue',
 ): void {
   try {
-    resolveFilter(filter, model === 'project' ? PROJECT_FILTER_FIELDS : ISSUE_FILTER_FIELDS, {
-      now: ctx.now().getTime(),
-      // Only to check that a day duration is well formed; nothing is stored from it.
-      timeZone: 'UTC',
-      me: ctx.actor.userId ?? null,
-    });
+    // Cycle words name no id yet: with no cycles they become one no row has, which is well formed.
+    resolveFilter(
+      model === 'project' ? filter : expandCycleWords(filter, []),
+      model === 'project' ? PROJECT_FILTER_FIELDS : ISSUE_FILTER_FIELDS,
+      {
+        now: ctx.now().getTime(),
+        // Only to check that a day duration is well formed; nothing is stored from it.
+        timeZone: 'UTC',
+        me: ctx.actor.userId ?? null,
+      },
+    );
   } catch (error) {
     if (error instanceof FilterError) throw filterInvalid(error);
     throw error;

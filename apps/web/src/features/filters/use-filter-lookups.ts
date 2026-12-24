@@ -2,7 +2,16 @@
 // §5.3). The replica holds only what the user may see, so a private team they aren't in has no
 // row: no choice, no count and no name can come from it, and when a team turns private or the user
 // leaves one, its rows leave the replica and everything built from this read follows at once.
-import { Label, Team, User, WorkflowStatus } from '@surface/domain/model';
+import { cycleDisplayName } from '@surface/domain';
+import {
+  Cycle,
+  Label,
+  Project,
+  ProjectMilestone,
+  Team,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
@@ -41,6 +50,23 @@ export function readFilterLookups(pool: ReadonlyPool, me: string | null): Filter
       archived: l.archivedAt !== null,
     })),
     users: pool.all(User).map((u) => ({ id: u.id, name: u.name, active: u.active })),
+    projects: pool
+      .all(Project)
+      .filter((p) => p.deletedAt === null)
+      .map((p) => ({ id: p.id, name: p.name })),
+    cycles: pool.all(Cycle).map((c) => ({
+      id: c.id,
+      teamId: c.teamId,
+      number: c.number,
+      name: cycleDisplayName(c),
+      state: c.state,
+    })),
+    milestones: pool.all(ProjectMilestone).map((m) => ({
+      id: m.id,
+      projectId: m.projectId,
+      name: m.name,
+      sortOrder: m.sortOrder,
+    })),
   };
 }
 

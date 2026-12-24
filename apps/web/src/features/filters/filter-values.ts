@@ -4,13 +4,17 @@
 // count or a message. A chip keeps ids (D13); a name is looked up each time it is shown, so an id
 // that can't be found reads "Unknown …", never an older name (§3.3 item 3).
 import {
+  CYCLE_REF_WORDS,
   estimateValues,
+  isCycleWord,
   formatEstimate,
   PRIORITIES,
   STATUS_CATEGORIES,
   type Chip,
   type ChipValue,
   type ColorHue,
+  type CycleRefWord,
+  type CycleState,
   type EstimateConfig,
   type Filter,
   type StatusCategory,
@@ -47,6 +51,22 @@ export interface FilterLookups {
     readonly name: string;
     readonly active: boolean;
   }[];
+  /** M3 (SPEC-033, SPEC-032). Optional: a caller that holds none offers none. Live projects only. */
+  readonly projects?: readonly { readonly id: string; readonly name: string }[];
+  readonly cycles?: readonly {
+    readonly id: string;
+    readonly teamId: string;
+    readonly number: number;
+    /** `cycleDisplayName`. */
+    readonly name: string;
+    readonly state: CycleState;
+  }[];
+  readonly milestones?: readonly {
+    readonly id: string;
+    readonly projectId: string;
+    readonly name: string;
+    readonly sortOrder: string;
+  }[];
 }
 
 /** The filterable properties of M2 (§3.2 item 4), in the menu's order. */
@@ -56,6 +76,9 @@ export const FILTER_PROPERTIES = [
   'assignee',
   'creator',
   'labels',
+  'project',
+  'cycle',
+  'milestone',
   'estimate',
   'dueDate',
   'createdAt',
@@ -75,6 +98,9 @@ export const PROPERTY_NAMES: Readonly<Record<FilterProperty, string>> = {
   assignee: 'Assignee',
   creator: 'Created by',
   labels: 'Labels',
+  project: 'Project',
+  cycle: 'Cycle',
+  milestone: 'Milestone',
   estimate: 'Estimate',
   dueDate: 'Due date',
   createdAt: 'Created date',
@@ -253,6 +279,100 @@ export function teamChoices(lookups: FilterLookups, teamIds: readonly string[]):
     .map((t) => ({ id: `team:${t.id}`, label: t.key, values: [t.id], keywords: t.name }));
 }
 
+// ---- Projects, cycles and milestones (M3) ------------------------------------------------
+
+const CYCLE_WORD_NAMES: Readonly<Record<CycleRefWord, string>> = {
+  current: 'Current cycle',
+  next: 'Next cycle',
+  previous: 'Previous cycle',
+};
+
+/** Projects by name, after "No project". Any live project the replica holds may be filtered on. */
+export function projectChoices(lookups: FilterLookups): Choice[] {
+  const projects = [...(lookups.projects ?? [])].sort(
+    (a, b) => a.name.localeCompare(b.name) || byText(a.id, b.id),
+  );
+  if (projects.length === 0) return [];
+  return [
+    { id: 'project:none', label: 'No project', values: [], noValue: true },
+    ...projects.map((p) => ({ id: `project:${p.id}`, label: p.name, values: [p.id] })),
+  ];
+}
+
+/** The cycles of the page's teams: a team key goes first when the page holds several teams. */
+function cyclesIn(lookups: FilterLookups, teamIds: readonly string[]) {
+  return (lookups.cycles ?? []).filter((cycle) => teamIds.includes(cycle.teamId));
+}
+
+function cycleLabel(
+  cycle: NonNullable<FilterLookups['cycles']>[number],
+  lookups: FilterLookups,
+  teamIds: readonly string[],
+): string {
+  if (teamIds.length < 2) return cycle.name;
+  const key = lookups.teams.find((t) => t.id === cycle.teamId)?.key;
+  return key === undefined ? cycle.name : `${key} ${cycle.name}`;
+}
+
+/** Current first, then upcoming (soonest first), then past (latest first): the grouping's order. */
+const CYCLE_STATE_RANK: Readonly<Record<CycleState, number>> = {
+  active: 0,
+  closing: 0,
+  upcoming: 1,
+  completed: 2,
+};
+
+/**
+ * "No cycle", the three moving cycles (`current`, `next`, `previous`, which follow the teams'
+ * cycles as they roll, SPEC-032 §6), then each cycle of the page's teams.
+ */
+export function cycleChoices(lookups: FilterLookups, teamIds: readonly string[]): Choice[] {
+  const cycles = cyclesIn(lookups, teamIds).sort(
+    (a, b) =>
+      CYCLE_STATE_RANK[a.state] - CYCLE_STATE_RANK[b.state] ||
+      (a.state === 'completed' ? b.number - a.number : a.number - b.number) ||
+      byText(a.id, b.id),
+  );
+  if (cycles.length === 0) return [];
+  return [
+    { id: 'cycle:none', label: 'No cycle', values: [], noValue: true },
+    ...CYCLE_REF_WORDS.map((word) => ({
+      id: `cycle:${word}`,
+      label: CYCLE_WORD_NAMES[word],
+      values: [word],
+    })),
+    ...cycles.map((cycle) => ({
+      id: `cycle:${cycle.id}`,
+      label: cycleLabel(cycle, lookups, teamIds),
+      values: [cycle.id],
+    })),
+  ];
+}
+
+/** Milestones under their project's name, in the project's order. */
+export function milestoneChoices(lookups: FilterLookups): Choice[] {
+  const projects = new Map((lookups.projects ?? []).map((p) => [p.id, p.name]));
+  const milestones = (lookups.milestones ?? [])
+    .filter((m) => projects.has(m.projectId))
+    .sort(
+      (a, b) =>
+        (projects.get(a.projectId) ?? '').localeCompare(projects.get(b.projectId) ?? '') ||
+        byText(a.sortOrder, b.sortOrder) ||
+        byText(a.id, b.id),
+    );
+  if (milestones.length === 0) return [];
+  return [
+    { id: 'milestone:none', label: 'No milestone', values: [], noValue: true },
+    ...milestones.map((m) => ({
+      id: `milestone:${m.id}`,
+      label: m.name,
+      values: [m.id],
+      group: projects.get(m.projectId) ?? '',
+      keywords: projects.get(m.projectId) ?? '',
+    })),
+  ];
+}
+
 export function dueDateChoices(): Choice[] {
   return [{ id: 'dueDate:none', label: 'No due date', values: [], noValue: true }];
 }
@@ -280,6 +400,12 @@ export function choicesFor(
       return teamChoices(lookups, teamIds);
     case 'dueDate':
       return dueDateChoices();
+    case 'project':
+      return projectChoices(lookups);
+    case 'cycle':
+      return cycleChoices(lookups, teamIds);
+    case 'milestone':
+      return milestoneChoices(lookups);
     case 'createdAt':
     case 'updatedAt':
     case 'startedAt':
@@ -344,7 +470,17 @@ function isValueProperty(
   property: FilterProperty,
 ): property is Extract<
   FilterProperty,
-  'status' | 'priority' | 'assignee' | 'creator' | 'labels' | 'estimate' | 'team' | 'dueDate'
+  | 'status'
+  | 'priority'
+  | 'assignee'
+  | 'creator'
+  | 'labels'
+  | 'estimate'
+  | 'team'
+  | 'dueDate'
+  | 'project'
+  | 'cycle'
+  | 'milestone'
 > {
   return !['title', 'createdAt', 'updatedAt', 'startedAt', 'completedAt', 'canceledAt'].includes(
     property,
@@ -503,6 +639,9 @@ const UNKNOWN: Readonly<Record<FilterProperty, string>> = {
   assignee: 'Unknown user',
   creator: 'Unknown user',
   labels: 'Unknown label',
+  project: 'Unknown project',
+  cycle: 'Unknown cycle',
+  milestone: 'Unknown milestone',
   estimate: 'Unknown estimate',
   dueDate: 'Unknown date',
   createdAt: 'Unknown date',
@@ -537,6 +676,15 @@ function nameOfValue(
     }
     case 'team':
       return lookups.teams.find((t) => t.id === value)?.key;
+    case 'project':
+      return lookups.projects?.find((p) => p.id === value)?.name;
+    case 'cycle': {
+      if (typeof value === 'string' && isCycleWord(value)) return CYCLE_WORD_NAMES[value];
+      const cycle = lookups.cycles?.find((c) => c.id === value);
+      return cycle === undefined ? undefined : cycleLabel(cycle, lookups, teamIds);
+    }
+    case 'milestone':
+      return lookups.milestones?.find((m) => m.id === value)?.name;
     case 'dueDate':
     case 'createdAt':
     case 'updatedAt':
@@ -622,6 +770,9 @@ function namesOf(
 const NO_VALUE: Partial<Record<FilterProperty, string>> = {
   assignee: 'assignee',
   labels: 'labels',
+  project: 'project',
+  cycle: 'cycle',
+  milestone: 'milestone',
   estimate: 'estimate',
   dueDate: 'due date',
 };

@@ -35,6 +35,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Queryable } from '../db/pool.js';
 import { SurfaceError } from './errors.js';
+import { expandCycleWordsFor } from './cycle-words.js';
 import { compileFilter, type FilterModel } from './filter-sql.js';
 import { lookup } from './refs/sources.js';
 
@@ -309,7 +310,11 @@ async function baseWhere<T extends PgTable, F extends FilterFields>(
     args.filter === undefined
       ? undefined
       : compile(
-          await resolveFilterRefs(ctx, model, args.filter, args.scopeTeam, 'filter'),
+          await withCycleIds(
+            ctx,
+            model,
+            await resolveFilterRefs(ctx, model, args.filter, args.scopeTeam, 'filter'),
+          ),
           model,
           ctx,
           'filter',
@@ -320,7 +325,11 @@ async function baseWhere<T extends PgTable, F extends FilterFields>(
     args.scopeFilter === undefined
       ? undefined
       : compile(
-          await resolveFilterRefs(ctx, model, args.scopeFilter, args.scopeTeam, 'scope'),
+          await withCycleIds(
+            ctx,
+            model,
+            await resolveFilterRefs(ctx, model, args.scopeFilter, args.scopeTeam, 'scope'),
+          ),
           model,
           ctx,
           'scope',
@@ -342,6 +351,17 @@ function compile<F extends FilterFields>(
     if (error instanceof FilterError) throw invalid([root, ...error.path], error.message);
     throw error;
   }
+}
+
+/** A model with a `cycle` filter field reads `current`, `next` and `previous` as cycle ids. */
+async function withCycleIds<F extends FilterFields>(
+  ctx: ListContext,
+  model: ListModel<PgTable, F>,
+  filter: Filter,
+): Promise<Filter> {
+  return Object.hasOwn(model.filter.fields, 'cycle')
+    ? expandCycleWordsFor(ctx.tx, ctx.actor, filter)
+    : filter;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

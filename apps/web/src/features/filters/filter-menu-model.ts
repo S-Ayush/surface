@@ -43,13 +43,33 @@ export interface MenuContext {
 }
 
 /**
- * Exactly §3.2 item 4's M2 properties. Team only when the view can hold several teams. Project,
- * Cycle, Milestone, Parent, Sub-issues, Relations (M3) and Subscriber (M4) are not offered.
+ * §3.2 item 4's properties. Team only when the view can hold several teams. Estimate follows the
+ * scales, and Project, Cycle and Milestone (M3, SPEC-030 to 033) are offered once the replica holds
+ * something to pick (`offersPlanning`). Parent, Sub-issues, Relations (M3) and Subscriber (M4) are
+ * not offered.
  */
-export function filterProperties(multiTeam: boolean, estimates = true): FilterProperty[] {
+export function filterProperties(
+  multiTeam: boolean,
+  estimates = true,
+  planning: ReadonlySet<FilterProperty> = new Set(),
+): FilterProperty[] {
   return FILTER_PROPERTIES.filter(
-    (property) => (multiTeam || property !== 'team') && (estimates || property !== 'estimate'),
+    (property) =>
+      (multiTeam || property !== 'team') &&
+      (estimates || property !== 'estimate') &&
+      (!PLANNING_PROPERTIES.includes(property) || planning.has(property)),
   );
+}
+
+const PLANNING_PROPERTIES: readonly FilterProperty[] = ['project', 'cycle', 'milestone'];
+
+/** The planning properties that have anything to pick for these teams. */
+export function offersPlanning(ctx: MenuContext): ReadonlySet<FilterProperty> {
+  const offered = new Set<FilterProperty>();
+  for (const property of PLANNING_PROPERTIES) {
+    if (choicesFor(property, ctx.lookups, ctx.teamIds).length > 0) offered.add(property);
+  }
+  return offered;
 }
 
 /**
@@ -64,7 +84,16 @@ export function offersEstimate(ctx: MenuContext): boolean {
 }
 
 /** Properties that offer quick filters, in the order they are listed. */
-const QUICK_PROPERTIES = ['priority', 'assignee', 'creator', 'status', 'labels', 'team'] as const;
+const QUICK_PROPERTIES = [
+  'priority',
+  'assignee',
+  'creator',
+  'status',
+  'labels',
+  'project',
+  'cycle',
+  'team',
+] as const;
 
 /** "Priority is High", "Created by Ada", "Labels include Bug", "Team is DES". */
 export function quickLabel(property: FilterProperty, choice: Choice): string {
@@ -113,7 +142,11 @@ export function quickFilters(query: string, ctx: MenuContext, limit = 12): MenuI
  */
 export function menuItems(query: string, ctx: MenuContext): MenuItem[] {
   const needle = query.trim().toLowerCase();
-  const properties: MenuItem[] = filterProperties(ctx.teamIds.length > 1, offersEstimate(ctx))
+  const properties: MenuItem[] = filterProperties(
+    ctx.teamIds.length > 1,
+    offersEstimate(ctx),
+    offersPlanning(ctx),
+  )
     .filter((property) => needle === '' || matches(PROPERTY_NAMES[property], needle))
     .map((property) => ({
       kind: 'property',

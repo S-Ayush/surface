@@ -16,6 +16,10 @@ export const VALUE_CHIP_FIELDS = [
   'estimate',
   'team',
   'dueDate',
+  // M3 (SPEC-030 to 033). A cycle chip may also hold `current`, `next` or `previous`.
+  'project',
+  'cycle',
+  'milestone',
 ] as const;
 export type ValueChipField = (typeof VALUE_CHIP_FIELDS)[number];
 
@@ -73,6 +77,9 @@ const VALUE_FIELD_RULES: Readonly<Record<ValueChipField, ValueFieldRule>> = {
   estimate: { scalar: 'number', noValue: true },
   team: { scalar: 'id', noValue: false },
   dueDate: { scalar: 'none', noValue: true },
+  project: { scalar: 'id', noValue: true },
+  cycle: { scalar: 'id', noValue: true },
+  milestone: { scalar: 'id', noValue: true },
 };
 
 function isValueChipField(field: string): field is ValueChipField {

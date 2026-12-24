@@ -70,7 +70,7 @@ Cycle rows follow statuses: a public team's cycles are in `workspace`, a private
 | `issue.create`, `issue.update`, `issue.bulkUpdate` | New field `cycle: CycleRef \| null`; `CycleRef` is a uuid, a number, or `current` / `next` / `previous`, resolved against the issue's team on the server. Inverse restores the previous cycle **and** the status if the Backlog rule changed it |
 | `cycle.tick` | System-only |
 
-Filter engine: `cycle` (ref, `current`, `next`, `previous`, none). Grouping: cycle. History: `cycle` in `updated`, kind `rolled_over`. Events: `cycle.started`, `cycle.completed`, `cycle.rolled_over`.
+Filter engine: `cycle` (ref, `current`, `next`, `previous`, none). The words are not read by the engine itself: a caller rewrites them into cycle ids first (`expandCycleWords`, `packages/domain/src/cycle-filter.ts`), one cycle per team (`currentCycle`, `nextCycle`, `previousCycle`), so a view of several teams matches each team's own current cycle; a word no team has a cycle for matches nothing (its negation matches everything). *Built 2026-12-24.* Grouping: cycle. History: `cycle` in `updated`, kind `rolled_over`. Events: `cycle.started`, `cycle.completed`, `cycle.rolled_over`.
 
 ## 7. UI
 

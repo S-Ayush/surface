@@ -9,6 +9,7 @@ import {
   WorkflowStatus,
 } from '@surface/domain/model';
 import { compareFractional, cycleDisplayName, issueIdentifier } from './planning-helpers.js';
+import type { CycleWordFacts } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 
 export interface Option {
@@ -105,6 +106,18 @@ export function planningFilterFacts(pool: ReadonlyPool) {
       blocked: blocked.has(issue.id),
     };
   };
+}
+
+/** The cycles of the replica, as `expandCycleWords` reads them (`current`, `next`, `previous`). */
+export function cycleWordFacts(pool: ReadonlyPool): CycleWordFacts[] {
+  return pool.all(Cycle).map((cycle) => ({
+    id: cycle.id,
+    teamId: cycle.teamId,
+    number: cycle.number,
+    state: cycle.state,
+    startsAt: Date.parse(cycle.startsAt),
+    endsAt: Date.parse(cycle.endsAt),
+  }));
 }
 
 export type RelationKind = 'blocks' | 'blocked_by' | 'related' | 'duplicate';

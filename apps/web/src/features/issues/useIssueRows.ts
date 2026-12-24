@@ -9,7 +9,7 @@ import { useCompletedWindowClock } from './completed-window-clock.js';
 import { buildViewGroups, isDefaultViewState, readGroupLookups } from './view-groups.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
-import { planningFilterFacts } from '../planning/planning-data.js';
+import { cycleWordFacts, planningFilterFacts } from '../planning/planning-data.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import {
   buildGroups,
@@ -86,7 +86,12 @@ export function useIssueRows(
         archivedAt: issue.archivedAt,
         ...facts(issue),
       }));
-      const outcome = applyFilterPasses(rows, passes, (id) => statusCategory.get(id));
+      const outcome = applyFilterPasses(
+        rows,
+        passes,
+        (id) => statusCategory.get(id),
+        cycleWordFacts(pool),
+      );
       if (!outcome.ok) return { ready: true, groups: [], filterError: true };
       kept = outcome.rows.map((row) => row.issue);
     }

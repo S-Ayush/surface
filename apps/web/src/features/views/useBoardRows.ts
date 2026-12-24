@@ -4,6 +4,7 @@ import { groupIssues, type ViewState } from '@surface/domain';
 import { Issue } from '@surface/domain/model';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { cycleWordFacts } from '../planning/planning-data.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import { useCompletedWindowClock } from '../issues/completed-window-clock.js';
 import {
@@ -45,7 +46,12 @@ export function useBoardRows(
     let kept = pool.all(Issue);
     if (scope.kind === 'team') kept = kept.filter((issue) => issue.teamId === scope.teamId);
     if (passes !== undefined) {
-      const outcome = applyFilterPasses(kept, passes, (id) => statuses.get(id)?.category);
+      const outcome = applyFilterPasses(
+        kept,
+        passes,
+        (id) => statuses.get(id)?.category,
+        cycleWordFacts(pool),
+      );
       if (!outcome.ok) return null;
       kept = outcome.rows;
     }

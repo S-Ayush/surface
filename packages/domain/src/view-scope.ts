@@ -13,6 +13,7 @@
  *
  * `hiddenColumns` keys are read with `parseGroupKey` (PLAN-020 S1): this file builds no parser.
  */
+import { isCycleWord } from './cycle-filter.js';
 import type { Filter, FilterValue } from './filter/index.js';
 import { ISSUE_FILTER_FIELDS } from './issue.js';
 import { isUuid } from './refs.js';
@@ -133,7 +134,7 @@ function filterRefs(filter: Filter, out: ViewScopeRef[]): void {
       if (!isFilterRefField(node.field)) continue;
       const kind = FILTER_REF_KIND[node.field];
       for (const { raw, segment } of conditionValues(node.op, node.value)) {
-        if (raw === 'me') continue;
+        if (raw === 'me' || (node.field === 'cycle' && isCycleWord(raw))) continue;
         out.push(
           typeof raw === 'string' && isUuid(raw)
             ? { kind, id: raw.toLowerCase(), path: path + segment }
@@ -471,6 +472,7 @@ export function dropUnresolvable(
     const kind = FILTER_REF_KIND[node.field];
     const ok = (raw: unknown): boolean =>
       raw === 'me' ||
+      (node.field === 'cycle' && isCycleWord(raw)) ||
       (typeof raw === 'string' &&
         isUuid(raw) &&
         resolve({ kind, id: raw.toLowerCase(), path }, lookups) !== undefined);
