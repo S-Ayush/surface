@@ -11,6 +11,7 @@ import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askDelete } from './delete-flow.js';
 import { planCopy, runCopy, type CopyKind } from './copy-actions.js';
+import { planCopyMany, type CopyManyKind, type CopyManyTarget } from './copy-selection.js';
 import { estimatesOffMessage } from './picker-options.js';
 import { readComposerWorld } from './composer-world.js';
 import { readPlanningChoices } from './planning-choices.js';
@@ -266,14 +267,40 @@ export function useIssueCommands(
   };
   // Copies work on any issue, archived or deleted too (§3.8).
   const copy = (kind: CopyKind) => () => {
+    const chosen = selected();
+    if (chosen.length > 0) {
+      // A selection: one line per issue, in view order (SPEC-022 §3.5 item 6, PLAN-022 S18).
+      void runCopy(planSelectionCopy(kind), clipboard());
+      return;
+    }
     const current = subject();
     if (current === undefined) return;
-    void runCopy(
-      planCopy(kind, current, window.location.origin, displayName()),
-      typeof navigator === 'undefined' ? undefined : navigator.clipboard,
-    );
+    void runCopy(planCopy(kind, current, window.location.origin, displayName()), clipboard());
   };
-  const anyIssue = { when: () => subject() !== undefined };
+  const clipboard = () => (typeof navigator === 'undefined' ? undefined : navigator.clipboard);
+  /** The selection's issues as the replica holds them, for the many-issue copy builders. */
+  const planSelectionCopy = (kind: CopyManyKind) => {
+    const store = app.readyStore;
+    if (store === null)
+      return { ok: false as const, message: "Couldn't copy. Reload and try again." };
+    const targets: CopyManyTarget[] = [];
+    for (const id of selected()) {
+      const facts = readIssueFacts(store.pool, id);
+      const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
+      if (facts === undefined) continue;
+      targets.push({
+        identifier:
+          key === undefined || facts.number === null ? null : `${key}-${String(facts.number)}`,
+        title: facts.title,
+        ...(kind === 'everything'
+          ? { markdownBody: copyDescription(store.content, id, undefined, window.location.origin) }
+          : {}),
+      });
+    }
+    return planCopyMany(kind, targets, window.location.origin, displayName());
+  };
+  const anyIssue = { when: () => selected().length > 0 || subject() !== undefined };
+  const lone = { when: () => selected().length === 0 && subject() !== undefined };
   useCommand('issue:copy-id', copy('id'), anyIssue);
   useCommand('issue:copy-url', copy('url'), anyIssue);
   useCommand('issue:copy-title', copy('title'), anyIssue);
@@ -317,7 +344,7 @@ export function useIssueCommands(
         typeof navigator === 'undefined' ? undefined : navigator.clipboard,
       );
     },
-    anyIssue,
+    lone,
   );
 
   // The selection as the delete dialog names it; undefined when one of its issues can't be deleted
