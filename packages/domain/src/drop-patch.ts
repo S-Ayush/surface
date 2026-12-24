@@ -4,6 +4,7 @@
  * The answer is the fields of `issue.update`, or the toast text of a refused drop. It is a client
  * check before sending; the server refuses on its own rules (E9).
  */
+import { cycleAcceptsIssues } from './cycle-rules.js';
 import type { DisplayIssue, GroupLookups, GroupingState, LookupLabel } from './issue-groups.js';
 import { isStatusCategory, type StatusCategory } from './status-category.js';
 import { parseGroupKey, type ParsedGroupKey } from './view-state-keys.js';
@@ -27,6 +28,9 @@ export interface DropInput {
   readonly priority?: number;
   readonly addLabels?: readonly string[];
   readonly removeLabels?: readonly string[];
+  /** M3: a drop on a Project or Cycle column (null: the No project / No cycle column). */
+  readonly project?: string | null;
+  readonly cycle?: string | null;
 }
 
 export type DropResult =
@@ -79,7 +83,35 @@ export function dropPatch(
       return priorityDrop(to);
     case 'label':
       return labelDrop(issue, parseGroupKey(fromKey), to, lookups);
+    case 'project':
+      return projectDrop(to, lookups);
+    case 'cycle':
+      return cycleDrop(issue, to, lookups);
   }
+}
+
+function projectDrop(to: ParsedGroupKey, lookups: DropLookups): DropResult {
+  if (to.kind === 'none') return done({ project: null });
+  if (to.kind !== 'id') return refuse(GONE);
+  const project = (lookups.projects ?? []).find((candidate) => candidate.id === to.id);
+  return project === undefined ? refuse(GONE) : done({ project: project.id });
+}
+
+/** A cycle takes the issues of its own team, and only while it is upcoming or active (E-4). */
+function cycleDrop(issue: DropIssue, to: ParsedGroupKey, lookups: DropLookups): DropResult {
+  if (to.kind === 'none') return done({ cycle: null });
+  if (to.kind !== 'id') return refuse(GONE);
+  const cycle = (lookups.cycles ?? []).find((candidate) => candidate.id === to.id);
+  if (cycle === undefined) return refuse(GONE);
+  if (cycle.teamId !== issue.teamId) {
+    return refuse(`${cycle.name} belongs to another team, so ${issue.identifier} can't join it.`);
+  }
+  if (!cycleAcceptsIssues(cycle.state)) {
+    return refuse(
+      `${cycle.name} has ended and takes no new issues. Pick a current or upcoming cycle.`,
+    );
+  }
+  return done({ cycle: cycle.id });
 }
 
 function statusDrop(issue: DropIssue, to: ParsedGroupKey, lookups: DropLookups): DropResult {

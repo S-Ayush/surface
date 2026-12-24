@@ -39,4 +39,56 @@ describe('resolveDrop', () => {
     );
     expect(out.kind).toBe('refused');
   });
+
+  it('sends the project of the column a card is dropped on, and clears it for No project', () => {
+    const PROJECT = '01900000-0000-7000-8000-0000000000c1';
+    const withProject: DropLookups = {
+      ...lookups,
+      projects: [{ id: PROJECT, name: 'Website', teamId: 't1' }],
+    };
+    const grouped = { grouping: 'project', subGrouping: 'none' } as const;
+    const none = { columnKey: 'none', laneKey: null };
+    const web = { columnKey: `id:${PROJECT}`, laneKey: null };
+    expect(resolveDrop('i1', issue, grouped, none, web, withProject)).toEqual({
+      kind: 'update',
+      input: { issue: 'i1', project: PROJECT },
+    });
+    expect(resolveDrop('i1', issue, grouped, web, none, withProject)).toEqual({
+      kind: 'update',
+      input: { issue: 'i1', project: null },
+    });
+  });
+
+  it('sends the cycle of the column, and says why a finished cycle takes nothing', () => {
+    const NOW = '01900000-0000-7000-8000-0000000000d1';
+    const OLD = '01900000-0000-7000-8000-0000000000d2';
+    const withCycles: DropLookups = {
+      ...lookups,
+      cycles: [
+        { id: NOW, teamId: 't1', name: 'Cycle 3', number: 3, state: 'active' },
+        { id: OLD, teamId: 't1', name: 'Cycle 1', number: 1, state: 'completed' },
+      ],
+    };
+    const grouped = { grouping: 'cycle', subGrouping: 'none' } as const;
+    const none = { columnKey: 'none', laneKey: null };
+    expect(
+      resolveDrop(
+        'i1',
+        issue,
+        grouped,
+        none,
+        { columnKey: `id:${NOW}`, laneKey: null },
+        withCycles,
+      ),
+    ).toEqual({ kind: 'update', input: { issue: 'i1', cycle: NOW } });
+    const refused = resolveDrop(
+      'i1',
+      issue,
+      grouped,
+      none,
+      { columnKey: `id:${OLD}`, laneKey: null },
+      withCycles,
+    );
+    expect(refused).toMatchObject({ kind: 'refused' });
+  });
 });

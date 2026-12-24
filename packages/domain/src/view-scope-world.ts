@@ -52,11 +52,36 @@ export const LABELS: readonly WorldLabel[] = [
   { id: uid(27), teamId: DES.id, name: 'Pair' },
 ];
 
+/** A project sits with its lead team; a cycle with its team. */
+export interface WorldPlanning {
+  readonly id: string;
+  readonly teamId: string;
+}
+
+export const PROJECTS: readonly WorldPlanning[] = [
+  { id: uid(40), teamId: ENG.id },
+  { id: uid(41), teamId: DES.id },
+  { id: uid(42), teamId: HR.id },
+];
+
+export const CYCLES: readonly WorldPlanning[] = [
+  { id: uid(50), teamId: ENG.id },
+  { id: uid(51), teamId: OPS.id },
+  { id: uid(52), teamId: DES.id },
+];
+
 /** Users can always be named; deactivated ones too. */
 export const USERS: readonly string[] = [uid(30), uid(31)];
 
 /** The ids the tests use for rows nobody holds. */
-export const UNKNOWN = { team: uid(90), status: uid(91), label: uid(92), user: uid(93) } as const;
+export const UNKNOWN = {
+  team: uid(90),
+  status: uid(91),
+  label: uid(92),
+  user: uid(93),
+  project: uid(94),
+  cycle: uid(95),
+} as const;
 
 /** What an actor who is a member of `memberOf` sees: public teams, plus those private teams. */
 export function visibleTeams(memberOf: readonly string[]): readonly ScopeTeam[] {
@@ -80,6 +105,8 @@ export function scanLookups(memberOf: readonly string[]): ViewScopeLookups {
       return label === undefined ? undefined : { teamId: label.teamId };
     },
     user: (id) => USERS.includes(id),
+    project: (id) => PROJECTS.find((p) => p.id === id && teamOf(p.teamId) !== undefined),
+    cycle: (id) => CYCLES.find((c) => c.id === id && teamOf(c.teamId) !== undefined),
     statusNameTeams: (category, name) =>
       STATUSES.filter(
         (s) => s.category === category && s.name === name && teamOf(s.teamId) !== undefined,
@@ -110,11 +137,15 @@ export function indexedLookups(memberOf: readonly string[]): ViewScopeLookups {
     labelNames.set(l.name, [...(labelNames.get(l.name) ?? []), l.teamId]);
   }
   const users = new Set(USERS);
+  const projects = new Map(PROJECTS.filter((p) => teams.has(p.teamId)).map((p) => [p.id, p]));
+  const cycles = new Map(CYCLES.filter((c) => teams.has(c.teamId)).map((c) => [c.id, c]));
   return {
     team: (id) => teams.get(id),
     status: (id) => statuses.get(id),
     label: (id) => labels.get(id),
     user: (id) => users.has(id),
+    project: (id) => projects.get(id),
+    cycle: (id) => cycles.get(id),
     statusNameTeams: (category, name) => statusNames.get(JSON.stringify([category, name])) ?? [],
     labelNameTeams: (name) => labelNames.get(name) ?? [],
   };

@@ -8,11 +8,12 @@
  * What the lookups answer (the preload note of `viewScopeReferences`):
  * - a team id: the team; a status or label id: the row and its team (`null`: a workspace label);
  * - a user id: the user, deactivated ones too (§4.4 item 3);
+ * - a project id (its lead team; a deleted project is absent) or a cycle id (its team);
  * - a status name with its category, or a label name: every visible match with its team.
  * Everything else is answered "absent", exactly like a row that doesn't exist: this file never
  * reports why something is missing, so a hidden row and an unknown one can't differ.
  *
- * Cost: at most five statements however many references there are, and every list of ids or names
+ * Cost: at most seven statements however many references there are, and every list of ids or names
  * is **one** array parameter (`= ANY($n::uuid[])`), so the filter limits (132 conditions of 500
  * values = 66,000 ids) stay far under Postgres's 65,535 bind parameters: a statement binds at
  * most four parameters. Reads take no lock.
@@ -26,9 +27,9 @@ import {
   type ViewScopeLookups,
   type ViewScopeRef,
 } from '@surface/domain';
-import { and, arrayOverlaps, or, sql, type SQL } from 'drizzle-orm';
+import { and, arrayOverlaps, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { labels, teams, users, workflowStatuses } from '../../db/schema/index.js';
+import { cycles, labels, projects, teams, users, workflowStatuses } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 
 type Tx = HandlerContext['tx'];
@@ -44,6 +45,8 @@ interface Wanted {
   readonly statusIds: Set<string>;
   readonly labelIds: Set<string>;
   readonly userIds: Set<string>;
+  readonly projectIds: Set<string>;
+  readonly cycleIds: Set<string>;
   readonly statusNames: Set<string>;
   readonly labelNames: Set<string>;
   /** `category` and exact name, for the final match. */
@@ -58,6 +61,8 @@ function wantedOf(refs: readonly ViewScopeRef[]): Wanted {
     statusIds: new Set(),
     labelIds: new Set(),
     userIds: new Set(),
+    projectIds: new Set(),
+    cycleIds: new Set(),
     statusNames: new Set(),
     labelNames: new Set(),
     statusPairs: new Set(),
@@ -75,6 +80,12 @@ function wantedOf(refs: readonly ViewScopeRef[]): Wanted {
         break;
       case 'user':
         wanted.userIds.add(ref.id);
+        break;
+      case 'project':
+        wanted.projectIds.add(ref.id);
+        break;
+      case 'cycle':
+        wanted.cycleIds.add(ref.id);
         break;
       case 'statusName':
         wanted.statusNames.add(ref.name);
@@ -167,10 +178,43 @@ export async function loadScopeLookups(
           // item 3), and a key limited to some teams reads users too (permissions §3.5).
           .where(anyOf(users.id, [...wanted.userIds], 'uuid'));
 
+  // A project is as visible as its lead team, a cycle as its team (their `syncGroups` say so); a
+  // limited key needs that team in its list.
+  const projectRows =
+    wanted.projectIds.size === 0
+      ? []
+      : await tx
+          .select({ id: projects.id, teamId: projects.leadTeamId })
+          .from(projects)
+          .where(
+            and(
+              anyOf(projects.id, [...wanted.projectIds], 'uuid'),
+              isNull(projects.deletedAt),
+              seen(projects.syncGroups),
+              keyTeams === null ? undefined : anyOf(projects.leadTeamId, keyTeams, 'uuid'),
+            ),
+          );
+
+  const cycleRows =
+    wanted.cycleIds.size === 0
+      ? []
+      : await tx
+          .select({ id: cycles.id, teamId: cycles.teamId })
+          .from(cycles)
+          .where(
+            and(
+              anyOf(cycles.id, [...wanted.cycleIds], 'uuid'),
+              seen(cycles.syncGroups),
+              keyTeams === null ? undefined : anyOf(cycles.teamId, keyTeams, 'uuid'),
+            ),
+          );
+
   // Teams: the ones named, and the teams of every row and name match found above.
   const teamIds = new Set(wanted.teamIds);
   for (const row of labelRows) if (row.teamId !== null) teamIds.add(row.teamId);
   for (const row of statusRows) teamIds.add(row.teamId);
+  for (const row of projectRows) teamIds.add(row.teamId);
+  for (const row of cycleRows) teamIds.add(row.teamId);
   const teamRows =
     teamIds.size === 0
       ? []
@@ -194,6 +238,8 @@ export async function loadScopeLookups(
   const labelById = new Map(labelRows.map((r) => [r.id.toLowerCase(), { teamId: r.teamId }]));
   const statusById = new Map(statusRows.map((r) => [r.id.toLowerCase(), { teamId: r.teamId }]));
   const userIds = new Set(userRows.map((r) => r.id.toLowerCase()));
+  const projectById = new Map(projectRows.map((r) => [r.id.toLowerCase(), { teamId: r.teamId }]));
+  const cycleById = new Map(cycleRows.map((r) => [r.id.toLowerCase(), { teamId: r.teamId }]));
 
   const statusTeams = new Map<string, string[]>();
   for (const row of statusRows) {
@@ -212,6 +258,8 @@ export async function loadScopeLookups(
     status: (id) => statusById.get(id.toLowerCase()),
     label: (id) => labelById.get(id.toLowerCase()),
     user: (id) => userIds.has(id.toLowerCase()),
+    project: (id) => projectById.get(id.toLowerCase()),
+    cycle: (id) => cycleById.get(id.toLowerCase()),
     statusNameTeams: (category: StatusCategory, name: string) =>
       statusTeams.get(pairKey(category, name)) ?? [],
     labelNameTeams: (name: string) => labelTeams.get(name) ?? [],

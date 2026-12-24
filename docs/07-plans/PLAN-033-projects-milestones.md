@@ -74,5 +74,5 @@ Built on branch `m3-build`, 2026-12-16.
 
 - **Done:** storage, project and milestone operations, project list, project page with milestones and progress, project and milestone on the issue page, private-project leak tests.
 - **Also done:** the overview on the project page (Markdown, online only), the project purge step and auto-archive in `trash-purge`, `project` and `milestone` filters by id (not in the filter menu).
-- **Not built:** `/sync/content` for a project parent, teams and members editing in the UI, project grouping, undo inverses.
+- **Not built:** `/sync/content` for a project parent, teams and members editing in the UI, undo inverses.
 - **Deviations:** `MilestoneRef` takes an id only. Project pages use plain form controls, not Linear-style pickers.

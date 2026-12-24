@@ -26,7 +26,7 @@ import {
 } from './view-state.js';
 
 export const VIEW_SCOPE_UNKNOWN_MESSAGE =
-  "This view names a team, status, label or user that doesn't exist or that you can't see.";
+  "This view names a team, status, label, user, project or cycle that doesn't exist or that you can't see.";
 
 /** The scope a view or default is stored in; `viewPreference.set` checks as `personal`. */
 export type ViewScope =
@@ -52,6 +52,12 @@ export interface ViewScopeLookups {
   /** `teamId` is null for a workspace label. */
   label(id: string): { readonly teamId: string | null } | undefined;
   user(id: string): boolean;
+  /**
+   * A project (by its lead team) or a cycle (by its team), for the Project and Cycle columns a
+   * view can hide (SPEC-020 §3.10). A deleted project is absent.
+   */
+  project(id: string): { readonly teamId: string } | undefined;
+  cycle(id: string): { readonly teamId: string } | undefined;
   /** The ids of the visible teams that have a status of this category and exact name. */
   statusNameTeams(category: StatusCategory, name: string): readonly string[];
   /** The ids of the visible teams (null: a workspace label) that have a label of this exact name. */
@@ -65,7 +71,7 @@ export interface ViewScopeProblem {
   readonly path: string;
 }
 
-type IdKind = 'team' | 'status' | 'label' | 'user';
+type IdKind = 'team' | 'status' | 'label' | 'user' | 'project' | 'cycle';
 
 /** What one id or name needs from the lookups, with the path of the value that holds it. */
 export type ViewScopeRef =
@@ -158,6 +164,10 @@ function idKindOf(groupingKey: string): IdKind | 'unknown' {
       return 'team';
     case 'label':
       return 'label';
+    case 'project':
+      return 'project';
+    case 'cycle':
+      return 'cycle';
     case 'priority':
     case 'statusType':
       // These have no ids: an `id:` key there names nothing.
@@ -269,6 +279,12 @@ function resolve(ref: ViewScopeRef, lookups: ViewScopeLookups): Resolved | undef
       if (label === undefined) return undefined;
       if (label.teamId === null) return { teams: [], open: true };
       const team = lookups.team(label.teamId.toLowerCase());
+      return team === undefined ? undefined : { teams: [team], open: false };
+    }
+    case 'project':
+    case 'cycle': {
+      const row = ref.kind === 'project' ? lookups.project(ref.id) : lookups.cycle(ref.id);
+      const team = row === undefined ? undefined : lookups.team(row.teamId.toLowerCase());
       return team === undefined ? undefined : { teams: [team], open: false };
     }
     case 'statusName':

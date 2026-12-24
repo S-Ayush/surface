@@ -133,6 +133,8 @@ export function useIssueRows(
       sortOrder: i.sortOrder,
       completedAt: i.completedAt,
       canceledAt: i.canceledAt,
+      projectId: i.projectId,
+      cycleId: i.cycleId,
     }));
     return {
       ready: true,

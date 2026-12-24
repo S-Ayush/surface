@@ -69,6 +69,9 @@ function clientLookups(seen: readonly string[]): ViewScopeLookups {
       return l === undefined ? undefined : { teamId: l.teamId };
     },
     user: (id) => id === me,
+    // These worlds hold no projects or cycles.
+    project: () => undefined,
+    cycle: () => undefined,
     statusNameTeams: (category, name) =>
       statuses
         .filter((s) => s.category === category && s.name === name && team(s.teamId))

@@ -43,7 +43,7 @@ export function resolveDrop(
       : dropPatch(issue, state.grouping, from.columnKey, to.columnKey, lookups);
   if (!result.ok) return { kind: 'refused', message: result.message };
   if (isEmptyDrop(result.input)) return { kind: 'same' };
-  const { status, assignee, priority, addLabels, removeLabels } = result.input;
+  const { status, assignee, priority, addLabels, removeLabels, project, cycle } = result.input;
   return {
     kind: 'update',
     input: {
@@ -53,6 +53,8 @@ export function resolveDrop(
       ...(priority !== undefined && isPriority(priority) ? { priority } : {}),
       ...(addLabels === undefined ? {} : { addLabels: [...addLabels] }),
       ...(removeLabels === undefined ? {} : { removeLabels: [...removeLabels] }),
+      ...(project === undefined ? {} : { project }),
+      ...(cycle === undefined ? {} : { cycle }),
     },
   };
 }

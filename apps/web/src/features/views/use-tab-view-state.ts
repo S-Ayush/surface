@@ -64,6 +64,9 @@ export function useStoredViewState(
         return team === undefined ? undefined : { teamId: team };
       },
       user: () => true,
+      // Project and Cycle columns are never reset: a missing one just reads as No project / No cycle.
+      project: () => undefined,
+      cycle: () => undefined,
       statusNameTeams: () => [],
       labelNameTeams: () => [],
     };

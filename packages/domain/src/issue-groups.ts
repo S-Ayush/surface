@@ -12,6 +12,7 @@
  *   labels has two rows), and **once** in any one group. Rows are keyed `(group path, issue id)`.
  */
 import { completedWindowIncludes } from './completed-window.js';
+import type { CycleState } from './cycle-rules.js';
 import { compareIssues, compareNames, compareText, type ComparableIssue } from './issue-compare.js';
 import type { GroupableStatus } from './issue-order.js';
 import { PRIORITIES } from './priority.js';
@@ -25,6 +26,9 @@ export interface DisplayIssue extends ComparableIssue {
   readonly labelIds: readonly string[];
   readonly completedAt: string | null;
   readonly canceledAt: string | null;
+  /** M3 (SPEC-032, SPEC-033). Absent or null reads as No project / No cycle. */
+  readonly projectId?: string | null;
+  readonly cycleId?: string | null;
 }
 
 export interface LookupStatus extends GroupableStatus {
@@ -55,6 +59,22 @@ export interface LookupTeam {
   readonly name: string;
 }
 
+/** A live project the person can see. `teamId` is its lead team. */
+export interface LookupProject {
+  readonly id: string;
+  readonly name: string;
+  readonly teamId: string;
+}
+
+/** A cycle of a team the person can see. `name` is the display name ("Cycle 3" or the custom one). */
+export interface LookupCycle {
+  readonly id: string;
+  readonly teamId: string;
+  readonly name: string;
+  readonly number: number;
+  readonly state: CycleState;
+}
+
 /**
  * What `groupIssues` looks up.
  * - `teamView` is **required and never worked out from `teams`**: true on a team's own pages (the
@@ -75,6 +95,12 @@ export interface GroupLookups {
   readonly users: readonly LookupUser[];
   readonly memberships: readonly { readonly teamId: string; readonly userId: string }[];
   readonly teams: readonly LookupTeam[];
+  /**
+   * Live projects and the cycles the view can use (SPEC-033 §4: a deleted project is "no project"
+   * everywhere, so the caller leaves it out). Left out, every issue reads as No project / No cycle.
+   */
+  readonly projects?: readonly LookupProject[];
+  readonly cycles?: readonly LookupCycle[];
 }
 
 /** The part of the view state grouping reads. */
@@ -113,7 +139,9 @@ export type GroupRef =
       /** Every label the column merges, from all the combined groups, by id. */
       readonly labels: readonly LookupLabel[];
     }
-  | { readonly type: 'team'; readonly team: LookupTeam };
+  | { readonly type: 'team'; readonly team: LookupTeam }
+  | { readonly type: 'project'; readonly project: LookupProject | null }
+  | { readonly type: 'cycle'; readonly cycle: LookupCycle | null };
 
 export interface GroupRow<I> {
   /** `rowKey(path, issue.id)`: unique in the result, even for an issue in several groups. */
@@ -211,6 +239,8 @@ interface Ctx {
   readonly labelById: ReadonlyMap<string, LookupLabel>;
   readonly userById: ReadonlyMap<string, LookupUser>;
   readonly teamById: ReadonlyMap<string, LookupTeam>;
+  readonly projectById: ReadonlyMap<string, LookupProject>;
+  readonly cycleById: ReadonlyMap<string, LookupCycle>;
 }
 
 /** Whether a team's statuses and labels are listed by Show empty groups (workspace labels are). */
@@ -607,6 +637,81 @@ function teamDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
   };
 }
 
+function projectDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
+  const { defs, get } = registry();
+  const none = noValue('No project', { type: 'project', project: null });
+  const define = (project: LookupProject): GroupDef => ({
+    key: idKey(project.id),
+    name: project.name,
+    nameOrder: compareNames,
+    ref: { type: 'project', project },
+    rank: 0,
+    pos: '',
+  });
+  return {
+    place(issue) {
+      // A project the lookups lack (deleted, or not visible) reads as no project (SPEC-033 §4).
+      const project = issue.projectId == null ? undefined : ctx.projectById.get(issue.projectId);
+      return [project === undefined ? none : get(idKey(project.id), () => define(project))];
+    },
+    everything() {
+      const result: GroupDef[] = [none];
+      for (const project of ctx.lookups.projects ?? []) {
+        if (!inView(ctx, project.teamId)) continue;
+        result.push(defs.get(idKey(project.id)) ?? define(project));
+      }
+      return result;
+    },
+  };
+}
+
+/** Zero-padded so the text order of `pos` is the number order. */
+const CYCLE_POS_WIDTH = 10;
+const CYCLE_NUMBER_CEILING = 10 ** CYCLE_POS_WIDTH - 1;
+const padNumber = (n: number): string => String(n).padStart(CYCLE_POS_WIDTH, '0');
+
+/**
+ * Current cycles first, then upcoming (soonest first), then past (latest first), No cycle last.
+ * A plan choice: SPEC-032 doesn't say. Cycles of different teams in one view interleave by number.
+ */
+function cycleOrder(cycle: LookupCycle): { rank: number; pos: string } {
+  switch (cycle.state) {
+    case 'active':
+    case 'closing':
+      return { rank: 0, pos: padNumber(cycle.number) };
+    case 'upcoming':
+      return { rank: 1, pos: padNumber(cycle.number) };
+    case 'completed':
+      return { rank: 2, pos: padNumber(CYCLE_NUMBER_CEILING - cycle.number) };
+  }
+}
+
+function cycleDimension<I extends DisplayIssue>(ctx: Ctx): Dimension<I> {
+  const { defs, get } = registry();
+  const none = noValue('No cycle', { type: 'cycle', cycle: null });
+  const define = (cycle: LookupCycle): GroupDef => ({
+    key: idKey(cycle.id),
+    name: cycle.name,
+    nameOrder: compareNames,
+    ref: { type: 'cycle', cycle },
+    ...cycleOrder(cycle),
+  });
+  return {
+    place(issue) {
+      const cycle = issue.cycleId == null ? undefined : ctx.cycleById.get(issue.cycleId);
+      return [cycle === undefined ? none : get(idKey(cycle.id), () => define(cycle))];
+    },
+    everything() {
+      const result: GroupDef[] = [none];
+      for (const cycle of ctx.lookups.cycles ?? []) {
+        if (!inView(ctx, cycle.teamId)) continue;
+        result.push(defs.get(idKey(cycle.id)) ?? define(cycle));
+      }
+      return result;
+    },
+  };
+}
+
 function noneDimension<I extends DisplayIssue>(): Dimension<I> {
   const only = noValue('', { type: 'none' });
   return { place: () => [only], everything: () => [only] };
@@ -682,6 +787,10 @@ function dimensionOf<I extends DisplayIssue>(grouping: ViewGrouping, ctx: Ctx): 
       return labelDimension(ctx);
     case 'team':
       return teamDimension(ctx);
+    case 'project':
+      return projectDimension(ctx);
+    case 'cycle':
+      return cycleDimension(ctx);
   }
 }
 
@@ -760,6 +869,8 @@ export function groupIssues<I extends DisplayIssue>(
     labelById: new Map(lookups.labels.map((label) => [label.id, label])),
     userById: new Map(lookups.users.map((user) => [user.id, user])),
     teamById: new Map(lookups.teams.map((team) => [team.id, team])),
+    projectById: new Map((lookups.projects ?? []).map((project) => [project.id, project])),
+    cycleById: new Map((lookups.cycles ?? []).map((cycle) => [cycle.id, cycle])),
   };
   const grouping = effectiveGrouping(state.grouping, ctx);
   const requestedSub = effectiveGrouping(state.subGrouping, ctx);

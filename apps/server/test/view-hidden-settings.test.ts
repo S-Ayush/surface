@@ -43,6 +43,9 @@ const lookups: ViewScopeLookups = {
         ? { teamId: null }
         : undefined,
   user: (id) => id === someUser,
+  // No project or cycle in this world: a project or cycle column reads as absent.
+  project: () => undefined,
+  cycle: () => undefined,
   // "Review" (started) is in ENG and also in HR, which the key can't see: only ENG is returned.
   statusNameTeams: (category, name) => (category === 'started' && name === 'Review' ? [ENG] : []),
   labelNameTeams: (name) => (name === 'Bug' ? [ENG] : name === 'Ops' ? [null] : []),

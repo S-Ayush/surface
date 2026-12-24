@@ -15,7 +15,10 @@ import { GROUP_KEY_MAX_LENGTH, isStorableText, parseGroupingKey } from './view-s
 
 export const VIEW_LAYOUTS = ['list', 'board'] as const;
 
-/** Groupings that name no id. M3 adds `project`, `cycle` and `parent` (SPEC-020 §3.10). */
+/**
+ * Groupings that name no id in the state itself. `project` and `cycle` are M3's (SPEC-020 §3.10);
+ * `parent` is still to come.
+ */
 export const VIEW_PLAIN_GROUPINGS = [
   'none',
   'status',
@@ -24,6 +27,8 @@ export const VIEW_PLAIN_GROUPINGS = [
   'priority',
   'label',
   'team',
+  'project',
+  'cycle',
 ] as const;
 
 export const VIEW_ORDERING_FIELDS = [

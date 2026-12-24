@@ -24,6 +24,8 @@ const PLAIN_GROUPINGS = [
   { value: 'assignee', label: 'Assignee' },
   { value: 'priority', label: 'Priority' },
   { value: 'label', label: 'Label' },
+  { value: 'project', label: 'Project' },
+  { value: 'cycle', label: 'Cycle' },
 ] as const;
 
 const ORDERING_LABELS: Readonly<Record<(typeof VIEW_ORDERING_FIELDS)[number], string>> = {

@@ -3,6 +3,7 @@
 // state never comes here: it stays on `buildGroups`, so an M1 list is unchanged.
 import {
   DEFAULT_VIEW_STATE,
+  cycleDisplayName,
   groupIssues,
   rowKey,
   startsCollapsed,
@@ -11,7 +12,15 @@ import {
   type GroupLookups,
   type ViewState,
 } from '@surface/domain';
-import { Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import {
+  Cycle,
+  Label,
+  Project,
+  Team,
+  TeamMembership,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import type { ReadonlyPool } from '@surface/sync-client';
 import {
   selectIssues,
@@ -56,6 +65,23 @@ export function readGroupLookups(pool: ReadonlyPool, scope: ListScope): GroupLoo
     })),
     memberships: pool.all(TeamMembership).map((m) => ({ teamId: m.teamId, userId: m.userId })),
     teams: teams.map((t) => ({ id: t.id, key: t.key, name: t.name })),
+    // A deleted project reads as No project everywhere (SPEC-033 §4). A project sits in the group
+    // of its lead team, so Show empty groups lists a team's page the projects it leads.
+    projects: pool
+      .all(Project)
+      .filter((project) => project.deletedAt === null)
+      .map((project) => ({ id: project.id, name: project.name, teamId: project.leadTeamId })),
+    // Across teams "Cycle 3" is ambiguous, so a view over several teams names the team too.
+    cycles: pool.all(Cycle).map((cycle) => ({
+      id: cycle.id,
+      teamId: cycle.teamId,
+      number: cycle.number,
+      state: cycle.state,
+      name:
+        scope.kind === 'team'
+          ? cycleDisplayName(cycle)
+          : `${pool.get(Team, cycle.teamId)?.key ?? ''} ${cycleDisplayName(cycle)}`.trim(),
+    })),
   };
 }
 

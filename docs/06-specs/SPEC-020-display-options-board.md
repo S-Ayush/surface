@@ -207,6 +207,13 @@ Display options lists the properties as toggle chips; each shows or hides that p
 | Ordering by sub-issue order | M3's `subIssueSortOrder` (domain-model §4.6); not part of this spec. |
 | Dragging into a Project or Cycle column | Arrives with those groupings in M3; the drop patch table (§3.6) gains rows. |
 
+**Built 2026-12-24 (PLAN-034): grouping by Project and by Cycle.** The spec doesn't fix the details, so these are plan choices:
+
+- **Project:** one group per live project, ordered by name, **No project** last. A deleted project, or one the person can't see, reads as No project (SPEC-033 §4). Show empty groups lists the projects the view's teams lead.
+- **Cycle:** current cycle first (`active` and `closing`), then upcoming soonest first, then past latest first, **No cycle** last. In a view over several teams a cycle's name carries its team key ("ENG Cycle 3").
+- **Keys:** `id:<uuid>` for a project or cycle, `none` for the No-value group, so `hiddenColumns` can hide them. The scope check (SPEC-021 §4.4) resolves such a key through the project's lead team or the cycle's team.
+- **Drops:** a card dropped on a project or cycle column sets `project` or `cycle` (null for No project or No cycle). A cycle takes only the issue's own team's issues, and only while it is upcoming or active; otherwise the drop is refused with the reason.
+- **Not built:** grouping by Parent issue, and the Project, Cycle and Milestone display properties.
 ### 3.11 Shortcut map (M2 keys of this spec)
 
 Every key is in Linear's panel and reserved for this command in shortcuts §3.9. All are registry entries with a command (shortcuts §1 rule 6), show in `?`, and pass the conflict test. "Typing": whether the binding fires while focus is in a text field or the editor (SPEC-012 §4.2).
@@ -257,7 +264,7 @@ No new synced model. One new input on `issue.update` (`position`, §4.3). The vi
 |---|---|---|---|
 | `version` | `1` | `1` | Raised only by an incompatible change |
 | `layout` | `list` \| `board` | `list` | |
-| `grouping` | `none` \| `status` \| `statusType` \| `assignee` \| `priority` \| `label` \| `team` \| `{labelGroup: uuid}` | `status` | M3 adds `project`, `cycle`, `parent` |
+| `grouping` | `none` \| `status` \| `statusType` \| `assignee` \| `priority` \| `label` \| `team` \| `{labelGroup: uuid}` | `status` | M3 adds `project` and `cycle` (built 2026-12-24) and `parent` (not built) |
 | `subGrouping` | the same, or `none` | `none` | Never equal to `grouping` (except `none`); a value equal to it reads as `none` |
 | `ordering` | `{field: 'manual' \| 'title' \| 'status' \| 'priority' \| 'assignee' \| 'createdAt' \| 'updatedAt' \| 'dueDate' \| 'estimate', reversed: boolean}` | `{field: 'priority', reversed: false}` | `reversed` is ignored for `manual` |
 | `completedIssues` | `all` \| `pastDay` \| `pastWeek` \| `pastMonth` \| `none` | `all` | |

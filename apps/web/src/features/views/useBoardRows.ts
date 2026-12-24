@@ -69,6 +69,8 @@ export function useBoardRows(
         sortOrder: i.sortOrder,
         completedAt: i.completedAt,
         canceledAt: i.canceledAt,
+        projectId: i.projectId,
+        cycleId: i.cycleId,
       };
       const row = toRow(fields, 'active', lookups, statuses);
       if (row === undefined) return [];
