@@ -73,6 +73,7 @@ function clientLookups(seen: readonly string[]): ViewScopeLookups {
     project: () => undefined,
     cycle: () => undefined,
     milestone: () => undefined,
+    issue: () => undefined,
     statusNameTeams: (category, name) =>
       statuses
         .filter((s) => s.category === category && s.name === name && team(s.teamId))

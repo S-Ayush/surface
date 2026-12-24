@@ -9,6 +9,7 @@ import {
   DES,
   ENG,
   indexedLookups,
+  ISSUES,
   MILESTONES,
   PROJECTS,
   scanLookups,
@@ -110,25 +111,40 @@ describe('hidden Project and Cycle columns in the scope check', () => {
   });
 });
 
-// SPEC-021 §4.4 item 2: the same rules for the `project`, `cycle` and `milestone` values of a filter.
-const FIELDS = ['project', 'cycle', 'milestone'] as const;
+// SPEC-021 §4.4 item 2: the same rules for the `project`, `cycle`, `milestone` and `parent` values
+// of a filter.
+const FIELDS = ['project', 'cycle', 'milestone', 'parent'] as const;
+const rowsOf = (field: (typeof FIELDS)[number]) =>
+  field === 'project'
+    ? PROJECTS
+    : field === 'cycle'
+      ? CYCLES
+      : field === 'milestone'
+        ? MILESTONES
+        : ISSUES;
+const KIND_OF = {
+  project: 'project',
+  cycle: 'cycle',
+  milestone: 'milestone',
+  parent: 'issue',
+} as const;
 const idsOf = (field: (typeof FIELDS)[number], teamId: string): string => {
-  const rows = field === 'project' ? PROJECTS : field === 'cycle' ? CYCLES : MILESTONES;
+  const rows = rowsOf(field);
   const found = rows.find((row) => row.teamId === teamId);
   if (found === undefined) throw new Error(`no ${field} for ${teamId}`);
   return found.id;
 };
 const named = (field: string, value: string | string[], op = 'in'): Filter =>
   ({ field, op, value }) as Filter;
-const unknownOf = (field: (typeof FIELDS)[number]): string => UNKNOWN[field];
+const unknownOf = (field: (typeof FIELDS)[number]): string => UNKNOWN[KIND_OF[field]];
 
-describe('project, cycle and milestone values of a filter in the scope check', () => {
+describe('project, cycle, milestone and parent values of a filter in the scope check', () => {
   it('reads each as a reference of its own kind, with the path of the value', () => {
     for (const field of FIELDS) {
       const id = idsOf(field, ENG.id);
       const filter: Filter = { and: [named(field, [id.toUpperCase()])] };
       expect(viewScopeReferences(filter, null)).toEqual([
-        { kind: field, id, path: 'filters.and[0].value[0]' },
+        { kind: KIND_OF[field], id, path: 'filters.and[0].value[0]' },
       ]);
     }
   });
@@ -193,7 +209,7 @@ describe('project, cycle and milestone values of a filter in the scope check', (
   it('is answered the same by the client scan and the server index', () => {
     for (const memberOf of [[], [DES.id], [DES.id, ENG.id]]) {
       for (const field of FIELDS) {
-        const rows = field === 'project' ? PROJECTS : field === 'cycle' ? CYCLES : MILESTONES;
+        const rows = rowsOf(field);
         const ids = [...rows.map((row) => row.id), unknownOf(field)];
         for (const scope of [{ kind: 'personal' }, { kind: 'workspace' }] as const) {
           const filter = named(field, ids);

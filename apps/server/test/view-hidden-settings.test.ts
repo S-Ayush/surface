@@ -34,6 +34,7 @@ const engProject = randomUUID();
 const hrProject = randomUUID();
 const engCycle = randomUUID();
 const engMilestone = randomUUID();
+const engIssue = randomUUID();
 
 /** What the key sees: ENG, its status and labels, the workspace label. HR does not exist for it. */
 const lookups: ViewScopeLookups = {
@@ -51,6 +52,7 @@ const lookups: ViewScopeLookups = {
   project: (id) => (id === engProject ? { teamId: ENG } : undefined),
   cycle: (id) => (id === engCycle ? { teamId: ENG } : undefined),
   milestone: (id) => (id === engMilestone ? { teamId: ENG } : undefined),
+  issue: (id) => (id === engIssue ? { teamId: ENG } : undefined),
   // "Review" (started) is in ENG and also in HR, which the key can't see: only ENG is returned.
   statusNameTeams: (category, name) => (category === 'started' && name === 'Review' ? [ENG] : []),
   labelNameTeams: (name) => (name === 'Bug' ? [ENG] : name === 'Ops' ? [null] : []),
@@ -103,6 +105,13 @@ describe('what a key limited to some teams is shown of a view (SPEC-021 §5.2)',
     expect(hidden(cond('project', [hrProject]))).toBe(true);
     expect(hidden({ and: [cond('cycle', [engCycle]), cond('milestone', [gone])] })).toBe(true);
     expect(hidden(cond('project', [hrProject]))).toBe(hidden(cond('project', [gone])));
+  });
+
+  it('hides a parent filter the key cannot resolve, and shows one it can', () => {
+    expect(hidden(cond('parent', [engIssue]))).toBe(false);
+    expect(hidden(cond('parent', [gone]))).toBe(true);
+    expect(hidden(cond('parent', [gone]))).toBe(hidden(cond('project', [gone])));
+    expect(hidden({ field: 'parent', op: 'exists', value: true })).toBe(false);
   });
 
   it('shows a filter that names another person, since these keys read users', () => {

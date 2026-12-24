@@ -96,8 +96,8 @@ export function readStoredSettings(stored: {
   };
 }
 
-// `parent` takes an issue id, which the scope check has no lookup for.
-const UNSCOPED_REFS: ReadonlySet<string> = new Set(['parent']);
+// Every id field of an issue filter now has a scope lookup (`parent` through the issue's team).
+const UNSCOPED_REFS: ReadonlySet<string> = new Set();
 
 /** Walks every condition, iteratively, looking for what the scope check would skip. */
 function hasUnexpectedCondition(filter: Filter, model: ViewModel): boolean {

@@ -27,7 +27,7 @@ import {
 } from './view-state.js';
 
 export const VIEW_SCOPE_UNKNOWN_MESSAGE =
-  "This view names a team, status, label, user, project, cycle or milestone that doesn't exist or that you can't see.";
+  "This view names a team, status, label, user, project, cycle, milestone or issue that doesn't exist or that you can't see.";
 
 /** The scope a view or default is stored in; `viewPreference.set` checks as `personal`. */
 export type ViewScope =
@@ -62,6 +62,11 @@ export interface ViewScopeLookups {
   cycle(id: string): { readonly teamId: string } | undefined;
   /** A milestone, by the lead team of its project (SPEC-033): visible when that project is. */
   milestone(id: string): { readonly teamId: string } | undefined;
+  /**
+   * An issue, by its team, for a `parent` filter value. A deleted or archived issue is still a
+   * row, so a view that names one keeps working until it is purged.
+   */
+  issue(id: string): { readonly teamId: string } | undefined;
   /** The ids of the visible teams that have a status of this category and exact name. */
   statusNameTeams(category: StatusCategory, name: string): readonly string[];
   /** The ids of the visible teams (null: a workspace label) that have a label of this exact name. */
@@ -75,7 +80,7 @@ export interface ViewScopeProblem {
   readonly path: string;
 }
 
-type IdKind = 'team' | 'status' | 'label' | 'user' | 'project' | 'cycle' | 'milestone';
+type IdKind = 'team' | 'status' | 'label' | 'user' | 'project' | 'cycle' | 'milestone' | 'issue';
 
 /** What one id or name needs from the lookups, with the path of the value that holds it. */
 export type ViewScopeRef =
@@ -100,6 +105,8 @@ const FILTER_REF_KIND = {
   project: 'project',
   cycle: 'cycle',
   milestone: 'milestone',
+  // A shared view can't name a private team's issue as a parent either.
+  parent: 'issue',
 } as const satisfies Record<string, IdKind>;
 
 type FilterRefField = keyof typeof FILTER_REF_KIND;
@@ -291,13 +298,16 @@ function resolve(ref: ViewScopeRef, lookups: ViewScopeLookups): Resolved | undef
     }
     case 'project':
     case 'cycle':
-    case 'milestone': {
+    case 'milestone':
+    case 'issue': {
       const row =
         ref.kind === 'project'
           ? lookups.project(ref.id)
           : ref.kind === 'cycle'
             ? lookups.cycle(ref.id)
-            : lookups.milestone(ref.id);
+            : ref.kind === 'milestone'
+              ? lookups.milestone(ref.id)
+              : lookups.issue(ref.id);
       const team = row === undefined ? undefined : lookups.team(row.teamId.toLowerCase());
       return team === undefined ? undefined : { teams: [team], open: false };
     }

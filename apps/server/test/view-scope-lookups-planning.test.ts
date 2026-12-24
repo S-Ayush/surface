@@ -114,6 +114,47 @@ describe('loadScopeLookups: projects and cycles', () => {
   });
 });
 
+describe('loadScopeLookups: issues (a parent filter value)', () => {
+  const parent = randomUUID();
+
+  it('answers an issue by its team, lower-casing the id', async () => {
+    const refs: ViewScopeRef[] = [{ kind: 'issue', id: parent, path: 'a' }];
+    const { db } = world({ issues: [[parent, ENG]], teams: [engTeam] });
+    const lookups = await loadScopeLookups(db, actorFor({ id: me }), refs);
+    expect(lookups.issue(parent.toUpperCase())).toEqual({ teamId: ENG });
+    expect(lookups.issue(randomUUID())).toBeUndefined();
+  });
+
+  it("asks only for what the groups see and limits a key's teams", async () => {
+    const refs: ViewScopeRef[] = [{ kind: 'issue', id: parent, path: 'a' }];
+    const plain = world({});
+    await loadScopeLookups(plain.db, actorFor({ id: me }), refs);
+    const text = plain.statements.find((s) => table(s) === 'issues')?.text ?? '';
+    expect(text).toContain('"issues"."sync_groups" &&');
+
+    const limited = world({});
+    const key = actorFor(
+      { id: me },
+      {
+        kind: 'api',
+        apiKey: { id: 'k', permissions: null, teamIds: [ENG], allowDestructive: true },
+      },
+    );
+    await loadScopeLookups(limited.db, key, refs);
+    const keyed = limited.statements.find((s) => table(s) === 'issues')?.text ?? '';
+    expect(keyed).toMatch(/"team_id" = ANY\(\$\d+::uuid\[\]\)/);
+  });
+
+  it("answers a private team's issue as a parent like a missing one", async () => {
+    const filters: Filter = { field: 'parent', op: 'in', value: [parent] };
+    const refs = viewScopeReferences(filters, null);
+    const { db } = world({ issues: [[parent, HR]], teams: [] });
+    const lookups = await loadScopeLookups(db, actorFor({ id: me }), refs);
+    const seen = viewScopeProblems(filters, null, { kind: 'personal' }, lookups);
+    expect(seen.map((p) => p.code)).toEqual(['NOT_FOUND']);
+  });
+});
+
 describe('loadScopeLookups: milestones', () => {
   const milestone = randomUUID();
 

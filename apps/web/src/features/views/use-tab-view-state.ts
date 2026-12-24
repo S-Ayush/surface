@@ -68,6 +68,7 @@ export function useStoredViewState(
       project: () => undefined,
       cycle: () => undefined,
       milestone: () => undefined,
+      issue: () => undefined,
       statusNameTeams: () => [],
       labelNameTeams: () => [],
     };
