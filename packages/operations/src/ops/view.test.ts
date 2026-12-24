@@ -68,6 +68,7 @@ function fakeStore(seed: Record<string, StoreRow[]> = {}): Store {
     rows,
     now: NOW,
     get,
+    neighbour: () => undefined,
     insert: put,
     patch: (model, ref, changes) => {
       const row = get(model, ref);

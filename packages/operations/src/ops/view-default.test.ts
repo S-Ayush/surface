@@ -20,6 +20,7 @@ function fakeStore() {
   };
   const store: OptimisticStore = {
     now: NOW,
+    neighbour: () => undefined,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' ? { id: ME } : undefined;
       if (model === 'Team') return ref === 'ENG' ? { id: ENG, private: false } : undefined;

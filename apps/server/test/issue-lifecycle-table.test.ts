@@ -425,7 +425,9 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
       // `issue.automate` locks a parent and its sub-issues together (SPEC-030 §4.3).
       .filter(
         (name) =>
-          !['relation.create', 'relation.delete', 'issue.automate', 'issue.moveTeam'].includes(name),
+          !['relation.create', 'relation.delete', 'issue.automate', 'issue.moveTeam'].includes(
+            name,
+          ),
       );
     expect(named.length).toBeGreaterThan(0);
     for (const name of named) expect(ISSUE_LIFECYCLE_RULES[name], name).toBeDefined();

@@ -15,6 +15,7 @@ function fakeStore() {
   const rows = new Map<string, StoreRow>();
   const store: OptimisticStore = {
     now: NOW,
+    neighbour: () => undefined,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' ? { id: ME } : undefined;
       if (model === 'Favorite') return rows.get(ref);

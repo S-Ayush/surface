@@ -21,7 +21,7 @@ import {
   type PositionPatch,
 } from '@surface/domain';
 import { RespaceNeeded } from '../../executor/errors.js';
-import type { IssueAccess, IssueWriteContext, OrderRow } from './core.js';
+import type { IssueAccess, IssueWriteContext, OrderRow } from './write-types.js';
 
 /** One issue of a call and where it goes: neighbours are resolved ids, absent when unresolved. */
 export interface Placement {

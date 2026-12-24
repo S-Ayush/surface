@@ -44,6 +44,7 @@ function fakeStore(initial: readonly StoreRow[] = []) {
   ]);
   const store: OptimisticStore = {
     now: NOW,
+    neighbour: () => undefined,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' ? { id: ME } : undefined;
       if (model === 'ViewPreference') return rows.get(ref);

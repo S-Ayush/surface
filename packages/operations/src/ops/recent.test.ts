@@ -15,6 +15,7 @@ function fakeStore(initial: readonly StoreRow[] = []) {
   for (const row of initial) rows.set(String(row['id']), Recent.rowSchema.parse(row));
   const store: OptimisticStore = {
     now: NOW,
+    neighbour: () => undefined,
     get: (model, ref) => {
       if (model === 'User') return ref === 'me' ? { id: ME } : undefined;
       return model === 'Recent' ? rows.get(ref) : undefined;
