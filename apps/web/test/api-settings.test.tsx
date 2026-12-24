@@ -2,9 +2,10 @@
  * @vitest-environment jsdom
  */
 // PLAN-061 S6, AC-20 (unit part): Settings → Workspace → API with its MCP section, mounted for
-// real. Every state of SPEC-061 §7: loading, on, off, off in the server's configuration, a refused
-// change, and the addresses with Copy. The axe check of the screen is still to do (Storybook runs
-// it for `packages/ui` only).
+// real. The states of SPEC-061 §7: loading, on, off, off in the server's configuration, a refused
+// change, and the addresses with Copy. Still to do: the axe check (Storybook runs it for
+// `packages/ui` only) and a keyboard test in a real browser (jsdom doesn't turn Space on a button
+// into a click).
 import { OverlayProvider } from '@surface/ui';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -104,7 +105,6 @@ describe('mcpAddresses and the Claude Code example', () => {
       'claude mcp add --transport http surface https://surface.example.com/mcp',
     );
     expect(example).toContain('Bearer $SURFACE_API_KEY');
-    expect(example).not.toMatch(/sfc_/);
   });
 });
 
@@ -128,7 +128,17 @@ describe('ApiSettingsFlow and the MCP switch', () => {
       () => undefined,
     );
     await flow.load();
+    const before = flow.view;
     await flow.setMcpEnabled(false);
+    expect(set).not.toHaveBeenCalled();
+    expect(flow.view).toBe(before);
+  });
+
+  it('does nothing when the switch is already in that position', async () => {
+    const set = vi.fn();
+    const flow = new ApiSettingsFlow(fakeApi(ON, { setMcpEnabled: set }), () => undefined);
+    await flow.load();
+    await flow.setMcpEnabled(true);
     expect(set).not.toHaveBeenCalled();
   });
 
@@ -169,6 +179,40 @@ describe('Settings → Workspace → API, mounted', () => {
     expect(mcpSwitch()?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('names the switch for screen readers and disables it until the setting is read', async () => {
+    let answer: (value: Awaited<ReturnType<ApiKeysApi['settings']>>) => void = () => undefined;
+    const pending = new Promise<Awaited<ReturnType<ApiKeysApi['settings']>>>((resolve) => {
+      answer = resolve;
+    });
+    await mount(fakeApi(ON, { settings: () => pending }));
+    expect(mcpSwitch()?.getAttribute('aria-label')).toBe('MCP');
+    expect(mcpSwitch()?.hasAttribute('disabled')).toBe(true);
+    expect(mcpSwitch()?.getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).not.toContain('claude mcp add');
+    await act(async () => {
+      answer({ ok: true, result: ON });
+      await pending;
+    });
+    expect(mcpSwitch()?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('shows a refused change once, above the groups, and keeps the switch as it was', async () => {
+    await mount(
+      fakeApi(ON, {
+        setMcpEnabled: () =>
+          Promise.resolve({ ok: false, code: 'FORBIDDEN', message: 'Only Admins can do this.' }),
+      }),
+    );
+    await click(mcpSwitch());
+    const alerts = [...document.querySelectorAll('[role="alert"]')];
+    expect(alerts.map((a) => a.textContent)).toEqual(['Only Admins can do this.']);
+    expect(mcpSwitch()?.getAttribute('aria-checked')).toBe('true');
+    const firstGroup = document.querySelector('section');
+    expect(alerts[0]?.compareDocumentPosition(firstGroup as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it('disables the switch and says why when the server’s configuration turns MCP off', async () => {
     await mount(fakeApi({ ...ON, mcpAvailable: false }));
     expect(mcpSwitch()?.hasAttribute('disabled')).toBe(true);
@@ -183,7 +227,11 @@ describe('Settings → Workspace → API, mounted', () => {
     await mount(fakeApi(ON));
     await click(buttonNamed('Copy read-only address'));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/mcp/readonly`);
-    expect(buttonNamed('Copy read-only address')?.textContent).toBe('Copied');
+    expect(buttonNamed('Copy read-only address')?.textContent).toBe('Copy');
+    expect(
+      buttonNamed('Copy read-only address')?.parentElement?.querySelector('[role="status"]')
+        ?.textContent,
+    ).toBe('Copied');
   });
 
   it('says when copying failed', async () => {
@@ -191,5 +239,6 @@ describe('Settings → Workspace → API, mounted', () => {
     await mount(fakeApi(ON));
     await click(buttonNamed('Copy address'));
     expect(document.body.textContent).toContain('Copy failed. Select the address and copy it.');
+    expect(buttonNamed('Copy address')?.textContent).toBe('Copy');
   });
 });

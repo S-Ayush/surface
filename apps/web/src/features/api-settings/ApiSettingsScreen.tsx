@@ -42,10 +42,14 @@ function CopyAddress({ label, hint, address }: { label: string; hint: string; ad
             )
           }
         >
-          {copied === 'yes' ? 'Copied' : 'Copy'}
+          Copy
         </Button>
         <span role="status" className={styles.note}>
-          {copied === 'failed' ? 'Copy failed. Select the address and copy it.' : ''}
+          {copied === 'yes'
+            ? 'Copied'
+            : copied === 'failed'
+              ? 'Copy failed. Select the address and copy it.'
+              : ''}
         </span>
       </div>
     </SettingsRow>
@@ -90,7 +94,14 @@ function McpSection({
               Claude Code, with a key in $SURFACE_API_KEY. Start with a key that only has the Read
               permission.
             </p>
-            <pre className={styles.example}>{claudeCodeExample(addresses.full)}</pre>
+            <pre
+              className={styles.example}
+              tabIndex={0}
+              role="region"
+              aria-label="Claude Code example"
+            >
+              {claudeCodeExample(addresses.full)}
+            </pre>
           </SettingsPanel>
         </>
       )}
@@ -119,6 +130,18 @@ export function ApiSettingsScreen(_props: ScreenProps) {
 
   return (
     <>
+      {settings.error !== null && (
+        <SettingsPanel>
+          <p role="alert" className={styles.formError}>
+            {settings.error}
+          </p>
+          {settings.memberKeysEnabled === null && (
+            <div className={styles.actions}>
+              <Button onClick={() => void settingsFlow.load()}>Try again</Button>
+            </div>
+          )}
+        </SettingsPanel>
+      )}
       <SettingsGroup title="Member API keys">
         <SettingsRow controlId="member-api-keys" label={MEMBER_KEYS_LABEL} hint={MEMBER_KEYS_HINT}>
           <Switch
@@ -129,16 +152,6 @@ export function ApiSettingsScreen(_props: ScreenProps) {
             onCheckedChange={(checked) => void settingsFlow.setMemberKeysEnabled(checked)}
           />
         </SettingsRow>
-        {settings.error !== null && (
-          <p role="alert" className={styles.formError}>
-            {settings.error}
-          </p>
-        )}
-        {settings.error !== null && settings.memberKeysEnabled === null && (
-          <div className={styles.actions}>
-            <Button onClick={() => void settingsFlow.load()}>Try again</Button>
-          </div>
-        )}
       </SettingsGroup>
       <McpSection settings={settings} flow={settingsFlow} />
       <KeyList

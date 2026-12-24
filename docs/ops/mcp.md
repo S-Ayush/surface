@@ -6,12 +6,14 @@ recorded as you, "via MCP", in the issue's history.
 
 Surface has two addresses on your server. Both use the same keys:
 
-| Address | What it can do |
-|---|---|
-| `/mcp` | Read, and change what the key allows |
+| Address         | What it can do                                                         |
+| --------------- | ---------------------------------------------------------------------- |
+| `/mcp`          | Read, and change what the key allows                                   |
 | `/mcp/readonly` | Read only. Even a key that can make changes can't change anything here |
 
-Both are shown, with a Copy button, in **Settings → Workspace → API** (Admins).
+Both are shown, with a Copy button, in **Settings → Workspace → API** (Admins). They are built
+from the address the Admin's browser used, so if that is an internal address, use the public one
+in its place.
 
 ## Before you connect
 
@@ -82,19 +84,21 @@ Changes through `/mcp` take a `clientMutationId`. Repeating it with the same inp
 nothing twice, for 24 hours. The AI should send a new one for each change.
 
 **A key that can only create** (the Create issues or Create comments permissions) can't look up
-what it made, and after a retry it gets no result. A script that ignores that and creates the item
-again **makes a duplicate**. Ask a person to check first.
+what it made. A retry returns the same short answer, but if the key's access has shrunk since (for
+example its owner left a private team), the retry returns no result. A script that then creates the
+item again **makes a duplicate**. Ask a person to check first.
 
 ## When it doesn't work
 
-| What you see | Why, and what to do |
-|---|---|
-| `401` or "failed to connect" | The key is wrong, revoked, or its owner is deactivated. Check `$SURFACE_API_KEY` and create a new key if needed. Claude Code reports this as a failed connection and doesn't start a sign-in. |
-| `403` "MCP is turned off for this workspace" | An Admin turned MCP off in Settings → Workspace → API. Ask them to turn it on. |
-| `404` | MCP is turned off in this server's configuration (`MCP_ENABLED=false`), or the address is wrong. |
-| `403` for the origin | The client sent a browser `Origin` that isn't this server's. Use a desktop or command-line client. |
-| "This API key needs the Write permission …" | The key lacks a permission. Create a new key with it. |
-| "This is the read-only MCP address" | You used `/mcp/readonly` for a change. Use `/mcp`. |
+| What you see                                 | Why, and what to do                                                                                                                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `401` or "failed to connect"                 | The key is wrong, revoked, or its owner is deactivated. Check `$SURFACE_API_KEY` and create a new key if needed. (Not yet checked with a real client: how each client reports this.) |
+| `403` "MCP is turned off for this workspace" | An Admin turned MCP off in Settings → Workspace → API. Ask them to turn it on.                                                                                                       |
+| `405`                                        | The request wasn't a `POST`. A browser opening the address does this. MCP clients send `POST`.                                                                                       |
+| `404`                                        | MCP is turned off in this server's configuration (`MCP_ENABLED=false`), or the address is wrong.                                                                                     |
+| `403` for the origin                         | The client sent a browser `Origin` that isn't this server's. Use a desktop or command-line client.                                                                                   |
+| "This API key needs the Write permission …"  | The key lacks a permission. Create a new key with it.                                                                                                                                |
+| "This is the read-only MCP address"          | You used `/mcp/readonly` for a change. Use `/mcp`.                                                                                                                                   |
 
 ## Turning MCP off
 
