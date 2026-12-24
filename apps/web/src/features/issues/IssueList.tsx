@@ -371,13 +371,30 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       })),
     );
   const allRows = useMemo(() => rowsOf(groups), [groups]);
-  const [selection, setSelection] = useState(() => ({
-    value: takeSelection(listKey),
-    rows: allRows,
-  }));
+  const [selection, setSelection] = useState<{
+    value: Selection;
+    rows: typeof allRows;
+    /** How many ids the last re-read of the view dropped; said once by the effect below. */
+    left: number;
+  }>(() => ({ value: takeSelection(listKey), rows: allRows, left: 0 }));
   if (selection.rows !== allRows) {
-    setSelection({ value: retain(selection.value, allRows), rows: allRows });
+    const kept = retain(selection.value, allRows);
+    setSelection({
+      value: kept,
+      rows: allRows,
+      left: selection.value.ids.length - kept.ids.length,
+    });
   }
+  useEffect(() => {
+    // One polite announcement per batch of issues that left the view (SPEC-022 §3.1 item 9).
+    if (selection.left > 0) {
+      announce(
+        selection.left === 1
+          ? '1 issue left the selection'
+          : `${String(selection.left)} issues left the selection`,
+      );
+    }
+  }, [selection]);
   const selected = selection.value;
   const selectedIds = useMemo(() => new Set(selected.ids), [selected]);
   const open = useCallback(
@@ -419,7 +436,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     [items],
   );
   const select = (next: Selection) => {
-    setSelection({ value: next, rows: allRows });
+    setSelection({ value: next, rows: allRows, left: 0 });
     if (next.ids.length === 0) announce('Selection cleared');
     else
       announce(
@@ -886,6 +903,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       <VirtualList
         ref={listRef}
         aria-label={ariaLabel}
+        multiselectable={selectable}
         count={items.length}
         itemHeight={itemHeight}
         isHeader={isHeader}

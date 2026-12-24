@@ -51,6 +51,8 @@ export type VirtualListProps = {
   onRangeChange?: (start: number, end: number) => void;
   /** Names the grid ("Issues in ENG"). */
   'aria-label': string;
+  /** `aria-multiselectable` on the treegrid, for a list whose rows can be selected. */
+  multiselectable?: boolean;
   className?: string;
   ref?: Ref<VirtualListHandle>;
 };
@@ -72,6 +74,7 @@ export function VirtualList({
   onScrollTopChange,
   onRangeChange,
   'aria-label': ariaLabel,
+  multiselectable,
   className,
   ref,
 }: VirtualListProps) {
@@ -160,6 +163,7 @@ export function VirtualList({
       <div
         role="treegrid"
         aria-label={ariaLabel}
+        aria-multiselectable={multiselectable === true ? true : undefined}
         aria-rowcount={count}
         className={styles.grid}
         style={{ height: win.totalHeight }}
