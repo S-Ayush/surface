@@ -11,11 +11,14 @@ import type {
   MutationOutcome,
   RecordedAction,
 } from '@surface/sync-client';
+import { changedSinceMessage, expectedAfter, narrowInverse } from './changed-since.js';
 import { actionLabel } from './labels.js';
 import { UndoStack, type ForwardAction, type UndoEntry } from './stack.js';
 
 /** What the controller needs of the store (`SyncStore` has it). */
 export interface UndoSender {
+  /** Present on the real store: the changed-since check reads through it. */
+  readView?(): InverseRead;
   dispatch(op: AnyOperation, input: unknown, options?: DispatchOptions): Promise<MutationOutcome>;
 }
 
@@ -59,7 +62,7 @@ export function forwardCalls(forward: ForwardAction): OperationCall[] {
   return calls;
 }
 
-export type UndoOutcome = 'empty' | 'barrier' | 'failed' | 'done';
+export type UndoOutcome = 'empty' | 'barrier' | 'failed' | 'changed' | 'done';
 
 export class UndoController {
   readonly stack: UndoStack;
@@ -99,6 +102,7 @@ export class UndoController {
       page: this.#deps.page(),
       forward: { op, input: parsed.data },
       inverse,
+      expect: expectedAfter(op.name, parsed.data, read),
       ...(inverse === null
         ? {
             barrier: restoring
@@ -145,7 +149,17 @@ export class UndoController {
       this.#deps.say(`Can't undo: ${entry.barrier ?? entry.label}.`, 'danger');
       return 'barrier';
     }
-    const calls = entry.inverse.map((call) => this.#withFreshId(call));
+    const narrowed = narrowInverse(
+      entry.inverse.map((call) => this.#withFreshId(call)),
+      entry.expect,
+      store.readView?.(),
+    );
+    const calls = narrowed.calls;
+    if (calls.length === 0 && narrowed.changed > 0) {
+      // Everything was changed since: nothing to send, and nothing to redo (E13).
+      this.#deps.say(changedSinceMessage(entry.label, narrowed.total, narrowed.changed), 'danger');
+      return 'changed';
+    }
     const sent = this.#send(store, calls);
     if (sent === undefined) {
       // Nothing was queued: the entry stays where it was.
@@ -154,7 +168,12 @@ export class UndoController {
     }
     // An attachment removal is redone by deleting what the undo created (E46).
     this.stack.pushRedo({ ...entry, forward: this.#redoForward(entry, calls) });
-    this.#say(`Undo ${entry.label}.`, sent);
+    if (narrowed.changed > 0) {
+      this.#deps.say(changedSinceMessage(entry.label, narrowed.total, narrowed.changed));
+      this.#watchSkipped(sent);
+    } else {
+      this.#say(`Undo ${entry.label}.`, sent);
+    }
     return 'done';
   }
 
@@ -169,7 +188,12 @@ export class UndoController {
       this.stack.pushRedo(entry);
       return 'failed';
     }
-    const next: UndoEntry = { ...entry, inverse, state: 'pending' };
+    const next: UndoEntry = {
+      ...entry,
+      inverse,
+      expect: expectedAfter(forward.op.name, forward.input, store.readView()),
+      state: 'pending',
+    };
     if (inverse === null) {
       this.stack.pushUndo({ ...next, barrier: `${entry.label} (it wasn't loaded here)` });
     } else if (inverse.length > 0) {
@@ -240,6 +264,11 @@ export class UndoController {
   /** The toast comes at once (the change shows at once); skipped parts follow with the answer. */
   #say(message: string, sent: { readonly outcomes: Promise<MutationOutcome>[] }): void {
     this.#deps.say(message);
+    this.#watchSkipped(sent);
+  }
+
+  /** Parts the server skipped follow the toast with their count. */
+  #watchSkipped(sent: { readonly outcomes: Promise<MutationOutcome>[] }): void {
     void Promise.all(sent.outcomes).then(
       (results) => {
         const skipped = results.reduce(

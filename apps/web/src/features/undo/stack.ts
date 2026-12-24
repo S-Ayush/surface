@@ -2,6 +2,7 @@
 // cleared on reload, sign-out and resync. A new undoable action clears the redo side. Pure data:
 // `controller.ts` runs the calls.
 import type { AnyOperation, OperationCall } from '@surface/operations';
+import type { Expected } from './changed-since.js';
 
 export const UNDO_LIMIT = 100;
 
@@ -22,6 +23,8 @@ export interface UndoEntry {
   /** Null: nothing can be taken back (a barrier); `barrier` says why. */
   readonly inverse: readonly OperationCall[] | null;
   readonly barrier?: string;
+  /** What the forward set, per issue, for the "changed since" check (S23). */
+  readonly expect?: Expected;
   /** The server has not yet answered the forward (undo then queues after it, E10). */
   state: 'pending' | 'confirmed';
 }
