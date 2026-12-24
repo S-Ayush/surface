@@ -382,13 +382,24 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M1',
   }),
+  // PLAN-022 S22: the undo stack replaces M1's last-delete memory. A text field keeps its own undo
+  // (`editor.undo` shadows this one), and the keys are not read while typing.
   shortcut({
-    id: 'issue.restoreLastDeleted',
+    id: 'undo.undo',
     keys: 'Mod+Z',
     scope: 'global',
-    command: 'issue:restore-last-deleted',
+    command: 'undo:undo',
     group: 'Issues',
-    milestone: 'M1',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'undo.redo',
+    keys: 'Mod+Shift+Z',
+    scope: 'global',
+    command: 'undo:redo',
+    group: 'Issues',
+    milestone: 'M2',
     whileTyping: false,
   }),
   shortcut({
@@ -1123,7 +1134,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     native: true,
     whileTyping: false,
-    shadows: ['issue.restoreLastDeleted'],
+    shadows: ['undo.undo'],
   }),
   shortcut({
     id: 'editor.redo',
@@ -1134,6 +1145,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     native: true,
     whileTyping: false,
+    shadows: ['undo.redo'],
   }),
   shortcut({
     id: 'settingsRow.edit',

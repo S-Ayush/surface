@@ -8,7 +8,6 @@ import type { ContentPeek } from '@surface/sync-client';
 import { act } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OperationAnswer } from '../src/features/files/operation.js';
-import { lastDelete } from '../src/features/issues/delete-flow.js';
 import type { IssueOutput } from '../src/features/issues/issue-view.js';
 import {
   FakeApp,
@@ -166,7 +165,6 @@ beforeAll(() => {
 afterEach(async () => {
   await page?.unmount();
   page = undefined;
-  lastDelete.take();
 });
 
 describe('an archived or deleted issue opens read-only from the server (AC-26)', () => {
@@ -376,8 +374,6 @@ describe('an open issue that leaves the replica (E3)', () => {
     const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], users: [IRIS], content: store.api });
     // The server hasn't answered yet: the page shows the last row.
     const api = { get: () => new Promise<OperationAnswer<IssueOutput>>(() => undefined) };
-    // Deleted earlier in the session, then restored: the undo slot still names it.
-    lastDelete.set({ id: ISSUE_A, identifier: 'ENG-42' });
     page = await mountIssuePage({ app, ref: 'ENG-42', api });
     // Auto-archived by the server while open: it leaves the replica, with no delete queued.
     app.removeIssue(ISSUE_A);

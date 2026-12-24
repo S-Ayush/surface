@@ -4,7 +4,14 @@
 // move (each issue's own position) share it. Each chunk is optimistic. Nothing here talks to the
 // network: the store's queue does.
 import { issueBulkUpdate, type InputOf } from '@surface/operations';
-import type { DispatchOptions, MutationOutcome, QueueResult } from '@surface/sync-client';
+import type { InverseRead } from '@surface/operations';
+import type {
+  DispatchOptions,
+  MutationOutcome,
+  QueueResult,
+  RecordedAction,
+} from '@surface/sync-client';
+import { undoController } from '../undo/runtime.js';
 import { bulkAggregator, type BulkOutcome } from './bulk-outcome.js';
 import { chunkSelection } from './bulk-chunks.js';
 
@@ -12,6 +19,8 @@ export type BulkPatch = InputOf<typeof issueBulkUpdate>['updates'][number];
 
 /** The part of the store a bulk change needs. */
 export interface BulkStore {
+  /** The store before the change, for the undo entry (absent: no entry is made). */
+  readView?(): InverseRead;
   dispatch(
     op: typeof issueBulkUpdate,
     input: InputOf<typeof issueBulkUpdate>,
@@ -33,6 +42,19 @@ export interface BulkOptions {
   readonly onOutcome?: (outcome: BulkOutcome) => void;
   /** Called once after the user's own change is confirmed, to read the page's server part again. */
   readonly refreshServerPart?: () => void;
+  /** Records the action for undo once, with the whole input; default: the tab's undo controller. */
+  readonly record?: (store: BulkStore, patches: readonly BulkPatch[]) => RecordedAction | undefined;
+}
+
+/** The undo entry of a whole selection's change, made before its first chunk is dispatched. */
+export function recordBulkUpdate(
+  store: BulkStore,
+  patches: readonly BulkPatch[],
+): RecordedAction | undefined {
+  const read = store.readView?.();
+  return read === undefined
+    ? undefined
+    : undoController.beginAction(issueBulkUpdate, { updates: patches }, read);
 }
 
 /**
@@ -47,6 +69,9 @@ export function dispatchBulk(
   const split = chunkSelection(patches);
   if ('refused' in split) return { refused: split.refused };
   const { chunks } = split;
+  // One undo entry for all chunks, from the store as it is before the first one (SPEC-022 §4.3).
+  const recorded =
+    chunks.length === 0 ? undefined : (options.record ?? recordBulkUpdate)(store, patches);
   if (chunks.length === 0) {
     return {
       chunks: 0,
@@ -65,6 +90,7 @@ export function dispatchBulk(
     const hear = bulkAggregator(
       chunks.map((chunk) => chunk.map((patch) => patch.issue)),
       (result) => {
+        recorded?.settle(result.confirmed.length > 0 ? { status: 'confirmed' } : undefined);
         options.onOutcome?.(result);
         if (result.changed > 0) options.refreshServerPart?.();
         resolve(result);
@@ -77,7 +103,11 @@ export function dispatchBulk(
       });
       try {
         void store
-          .dispatch(issueBulkUpdate, { updates: chunk }, { onResult: (result) => hear(at, result) })
+          .dispatch(
+            issueBulkUpdate,
+            { updates: chunk },
+            { unrecorded: true, onResult: (result) => hear(at, result) },
+          )
           .catch((error: unknown) =>
             hear(at, refuse(error instanceof Error ? error.message : 'That change failed.')),
           );

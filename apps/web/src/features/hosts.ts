@@ -1,6 +1,7 @@
 // Feature components the shell mounts (shared, append-only: docs/07-plans/sessions/README.md §7).
 // A feature keeps its components in `features/<feature>/` and adds one line here, so the shell
 // doesn't need to change for each feature.
+import { UndoHost } from './undo/UndoHost.js';
 import type { ComponentType } from 'react';
 import { AnnouncerHost } from './issues/AnnouncerHost.js';
 import { IssueDeleteHost } from './issues/IssueDeleteHost.js';
@@ -31,6 +32,7 @@ export const SHELL_HOSTS: readonly ComponentType[] = [
   ContentPrefetchHost,
   ArchiveHost,
   PlanningRequestHost,
+  UndoHost,
 ];
 
 /**

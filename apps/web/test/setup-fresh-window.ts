@@ -9,7 +9,7 @@
 //   fails below;
 // - `focusMemory`: the focused row each list restores (a group header's id is the same in every
 //   file, so a later list opened with focus on it);
-// - `announcer` (the live region's text), `lastDelete`, `deleteRequests`, `purgeRequests`,
+// - `announcer` (the live region's text), the undo stack, `deleteRequests`, `purgeRequests`,
 //   `pickerRequests`, `INVITE_REQUESTS`, the label and status add-intents, the composer request
 //   and the remembered My issues tab.
 // Their listener sets hold mounted components only: `setup-react-roots.ts` fails a file that
@@ -35,7 +35,8 @@ import { purgeRequests } from '../src/features/archive/purge-flow.js';
 import { INVITE_REQUESTS } from '../src/features/invites/requests.js';
 import { announcer } from '../src/features/issues/announcer.js';
 import { takeComposerRequest } from '../src/features/issues/composer-request.js';
-import { deleteRequests, lastDelete } from '../src/features/issues/delete-flow.js';
+import { deleteRequests } from '../src/features/issues/delete-flow.js';
+import { undoController } from '../src/features/undo/runtime.js';
 import { focusMemory } from '../src/features/issues/focus-model.js';
 import { rememberMyIssuesTab } from '../src/features/issues/my-issues-tab.js';
 import { pickerRequests } from '../src/features/issues/pickers/picker-request.js';
@@ -49,7 +50,7 @@ overlayManager.clear();
 focusMemory.clear();
 // An empty announcement is what the live region starts with.
 if (announcer.snapshot().text !== '') announcer.announce('');
-lastDelete.take();
+undoController.stack.clear();
 deleteRequests.close();
 purgeRequests.close();
 pickerRequests.close();

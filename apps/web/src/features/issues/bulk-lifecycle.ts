@@ -2,7 +2,9 @@
 // named by id, in view order, in chunks of at most 250 (`issue.bulkDelete`, `issue.bulkRestore`),
 // dispatched in that order; the outcome is one for all chunks, in the delete or restore wording.
 import { issueBulkDelete, issueBulkRestore, type InputOf } from '@surface/operations';
+import type { InverseRead } from '@surface/operations';
 import type { DispatchOptions, MutationOutcome, QueueResult } from '@surface/sync-client';
+import { undoController } from '../undo/runtime.js';
 import { chunkSelection } from './bulk-chunks.js';
 import { bulkAggregator, type BulkOutcome, type BulkWords } from './bulk-outcome.js';
 
@@ -21,6 +23,8 @@ export const RESTORE_WORDS: BulkWords = {
 type LifecycleOp = typeof issueBulkDelete | typeof issueBulkRestore;
 
 export interface BulkLifecycleStore {
+  /** The store before the change, for the undo entry (absent: no entry is made). */
+  readView?(): InverseRead;
   dispatch(
     op: LifecycleOp,
     input: InputOf<LifecycleOp>,
@@ -44,10 +48,15 @@ export function dispatchBulkLifecycle(
   const { chunks } = split;
   const op = kind === 'delete' ? issueBulkDelete : issueBulkRestore;
   const words = kind === 'delete' ? DELETE_WORDS : RESTORE_WORDS;
+  // One undo entry for all chunks, from the store before the first (SPEC-022 §4.3).
+  const read = chunks.length === 0 ? undefined : store.readView?.();
+  const recorded =
+    read === undefined ? undefined : undoController.beginAction(op, { issues: [...issues] }, read);
   const outcome = new Promise<BulkOutcome>((resolve) => {
     const hear = bulkAggregator(
       chunks,
       (result) => {
+        recorded?.settle(result.confirmed.length > 0 ? { status: 'confirmed' } : undefined);
         onOutcome?.(result);
         resolve(result);
       },
@@ -60,7 +69,11 @@ export function dispatchBulkLifecycle(
       });
       try {
         void store
-          .dispatch(op, { issues: chunk }, { onResult: (result) => hear(at, result) })
+          .dispatch(
+            op,
+            { issues: chunk },
+            { unrecorded: true, onResult: (result) => hear(at, result) },
+          )
           .catch((error: unknown) =>
             hear(at, refuse(error instanceof Error ? error.message : 'That change failed.')),
           );

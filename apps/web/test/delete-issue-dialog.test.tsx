@@ -10,7 +10,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppContext } from '../src/app/context.js';
-import { askDelete, deleteRequests, lastDelete } from '../src/features/issues/delete-flow.js';
+import { askDelete, deleteRequests } from '../src/features/issues/delete-flow.js';
 import { DELETE_BODY } from '../src/features/issues/DeleteIssueDialog.js';
 import { IssueDeleteHost } from '../src/features/issues/IssueDeleteHost.js';
 import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
@@ -28,7 +28,6 @@ afterEach(() => {
   });
   host?.remove();
   deleteRequests.close();
-  lastDelete.take();
   overlayManager.clear();
 });
 
@@ -90,8 +89,7 @@ describe('the delete dialog', () => {
     expect(app.dispatched).toEqual([{ op: 'issue.delete', input: { issue: ISSUE_A } }]);
     expect(dialog()).toBeNull();
     expect(closed).toBe(1);
-    expect(lastDelete.get()).toEqual({ id: ISSUE_A, identifier: 'ENG-42' });
-    expect(overlayManager.getSnapshot().visibleToasts).toEqual([]);
+    expect(JSON.stringify(overlayManager.getSnapshot().visibleToasts)).toContain('Deleted ENG-42');
   });
 
   it('Mod+Enter submits it like any dialog', async () => {
@@ -127,6 +125,5 @@ describe('the delete dialog', () => {
     });
     expect(app.dispatched).toEqual([]);
     expect(closed).toBe(2);
-    expect(lastDelete.get()).toBeUndefined();
   });
 });

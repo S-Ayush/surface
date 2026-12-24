@@ -137,6 +137,11 @@ export interface DispatchOptions {
    * call `dispatch`; a throw is ignored. Not kept across a reload (SPEC-022 §6.2 item 4).
    */
   readonly onResult?: (result: QueueResult) => void;
+  /**
+   * The undo stack is not told of this dispatch (SPEC-022 §4.3): it is an undo or a redo, or one
+   * chunk of an action the caller recorded once with the whole input (`recordAction`).
+   */
+  readonly unrecorded?: boolean;
 }
 
 /** A mutation the server rejected (SPEC-002 §3.5): for the toast, the inspector and forms. */

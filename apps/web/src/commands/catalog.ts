@@ -44,7 +44,9 @@ export const COMMANDS = {
   'nav:team-7': { title: 'Go to issues of team 7' },
   'nav:team-8': { title: 'Go to issues of team 8' },
   'nav:team-9': { title: 'Go to issues of team 9' },
-  'issue:restore-last-deleted': { title: 'Restore the issue you just deleted' },
+  // The undo stack (SPEC-022 §4.3, PLAN-022 S22): `Mod+Z` and `Mod+Shift+Z`, and `Mod+K`.
+  'undo:undo': { title: 'Undo' },
+  'undo:redo': { title: 'Redo' },
   'list:next': { title: 'Next issue' },
   'list:previous': { title: 'Previous issue' },
   'list:open': { title: 'Open issue' },

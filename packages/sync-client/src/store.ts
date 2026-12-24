@@ -217,6 +217,16 @@ export interface ReplicaPosition {
   readonly generation: string | undefined;
 }
 
+/** One recorded dispatch: told how it ended (`undefined`: it was never queued, or failed). */
+export interface RecordedAction {
+  settle(outcome: MutationOutcome | undefined): void;
+}
+
+/** The undo stack's side of `setActionRecorder`. `read` is the store before the dispatch. */
+export interface ActionRecorder {
+  begin(op: AnyOperation, input: unknown, read: InverseRead): RecordedAction | undefined;
+}
+
 export class SyncStore {
   readonly #pool: ObjectPool;
   readonly schemaHash: string;
@@ -246,6 +256,7 @@ export class SyncStore {
   #rejected: { at: number; count: number } | undefined;
   readonly #error = observable.box<string | undefined>(undefined);
   readonly #overlay: OverlayEngine;
+  #recorder: ActionRecorder | undefined;
   readonly #refs: ClientRefResolver;
   /** The queue this tab owns; set by a start, cleared by `close`. */
   readonly #mutations: IObservableValue<MutationQueue | undefined> = observable.box(undefined, {
@@ -385,6 +396,42 @@ export class SyncStore {
    * promise instead, with nothing queued and no seq used.
    */
   dispatch<Op extends AnyOperation>(
+    op: Op,
+    input: InputOf<Op>,
+    options?: DispatchOptions,
+  ): Promise<MutationOutcome> {
+    const recorded =
+      options?.unrecorded === true || op.inverse === undefined
+        ? undefined
+        : this.#recorder?.begin(op, input, this.readView());
+    if (recorded === undefined) return this.#dispatch(op, input, options);
+    let outcome: Promise<MutationOutcome>;
+    try {
+      outcome = this.#dispatch(op, input, options);
+    } catch (error) {
+      recorded.settle(undefined);
+      throw error;
+    }
+    void outcome.then(
+      (result) => {
+        recorded.settle(result);
+      },
+      () => {
+        recorded.settle(undefined);
+      },
+    );
+    return outcome;
+  }
+
+  /**
+   * Tells `recorder` of every dispatch of an operation that declares `inverse`, before its
+   * optimistic effect shows (SPEC-022 §4.3): the undo stack's way in. One recorder at a time.
+   */
+  setActionRecorder(recorder: ActionRecorder | undefined): void {
+    this.#recorder = recorder;
+  }
+
+  #dispatch<Op extends AnyOperation>(
     op: Op,
     input: InputOf<Op>,
     options?: DispatchOptions,
