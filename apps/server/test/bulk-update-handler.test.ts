@@ -466,4 +466,20 @@ describe('issue.bulkUpdate: its SQL (the real access over a recording connection
     );
     expect(text).toContain('sync_groups');
   });
+
+  // Found on real Postgres by M6's leak tests: an unwrapped array became `ANY(($1)::uuid[])`
+  // (SQLSTATE 22P02). The ids must travel as one array parameter, for one id and for several.
+  it.each([
+    ['one id', ['0192f0c1-0000-7000-8000-000000000001']],
+    ['two ids', ['0192f0c1-0000-7000-8000-000000000001', '0192f0c1-0000-7000-8000-000000000002']],
+    ['no id', []],
+  ])('checks visibility with the ids as one array parameter (%s)', async (_name, ids) => {
+    const { db, statements } = recordingDb();
+    const access = issueAccess({ tx: db, actor } as unknown as HandlerContext);
+    await access.visibleIds(ids);
+    expect(statements).toHaveLength(1);
+    const { text, params } = statements[0] ?? { text: '', params: [] };
+    expect(text).toContain('= ANY($1::uuid[])');
+    expect(params[0]).toEqual(ids);
+  });
 });

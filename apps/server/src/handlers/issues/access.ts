@@ -138,7 +138,7 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .from(issues)
         .where(
           and(
-            sql`${issues.id} = ANY(${[...issueIds]}::uuid[])`,
+            sql`${issues.id} = ANY(${sql.param([...issueIds])}::uuid[])`,
             visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
           ),
         );
