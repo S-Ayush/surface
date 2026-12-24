@@ -6,6 +6,7 @@ import {
   isBlocked,
   isSourceOpen,
   normalizeRelation,
+  openBlockerIds,
   relationHistorySides,
   relationSyncGroups,
   type BlockingRelation,
@@ -83,6 +84,24 @@ describe('isBlocked', () => {
   ])('is %s → %s', (id, expected) => {
     expect(isBlocked(id, rows)).toBe(expected);
     expect(blockedIssueIds(rows).has(id)).toBe(expected);
+  });
+});
+
+describe("openBlockerIds (the blocked icon's blockers)", () => {
+  const rows = [
+    { type: 'blocks', sourceId: 'x', targetId: 'a', sourceOpen: true },
+    { type: 'blocks', sourceId: 'y', targetId: 'a', sourceOpen: true },
+    { type: 'blocks', sourceId: 'z', targetId: 'a', sourceOpen: false },
+    { type: 'blocks', sourceId: 'x', targetId: 'b', sourceOpen: false },
+    { type: 'related', sourceId: 'x', targetId: 'c', sourceOpen: true },
+  ] as const;
+
+  it('lists the open blockers of each blocked issue and leaves out a closed one', () => {
+    expect(openBlockerIds(rows)).toEqual(new Map([['a', ['x', 'y']]]));
+  });
+
+  it('has exactly the issues that blockedIssueIds has, so the icon and the filter agree (AC-10)', () => {
+    expect(new Set(openBlockerIds(rows).keys())).toEqual(blockedIssueIds(rows));
   });
 });
 

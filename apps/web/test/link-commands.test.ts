@@ -5,6 +5,7 @@ import type { SyncStore } from '@surface/sync-client';
 import { describe, expect, it } from 'vitest';
 import type { CommandContext } from '../src/command-menu/model.js';
 import { descendantsOf, LINK_PROPERTY_COMMANDS } from '../src/features/planning/link-commands.js';
+import { ancestorLinks, liveSubIssueCount } from '../src/features/planning/planning-data.js';
 import { planningRequests } from '../src/features/planning/planning-request.js';
 
 type Row = Record<string, unknown> & { id: string };
@@ -68,6 +69,40 @@ describe('descendantsOf', () => {
   it('is the issue and everything under it, at any depth', () => {
     expect([...descendantsOf(store.pool, 'i1')].sort()).toEqual(['i1', 'i2', 'i3']);
     expect([...descendantsOf(store.pool, 'i4')]).toEqual(['i4']);
+  });
+});
+
+describe('liveSubIssueCount (the delete dialog)', () => {
+  it('counts the sub-issues at any depth, not the issue itself', () => {
+    expect(liveSubIssueCount(store.pool, 'i1')).toBe(2);
+    expect(liveSubIssueCount(store.pool, 'i2')).toBe(1);
+    expect(liveSubIssueCount(store.pool, 'i4')).toBe(0);
+  });
+
+  it('does not count a sub-issue that is already deleted', () => {
+    const rowsOf = tables['Issue'];
+    const i3 = rowsOf?.find((row) => row.id === 'i3');
+    if (i3 === undefined) throw new Error('i3');
+    i3['deletedAt'] = '2026-12-20T00:00:00.000Z';
+    try {
+      expect(liveSubIssueCount(store.pool, 'i1')).toBe(1);
+    } finally {
+      i3['deletedAt'] = null;
+    }
+  });
+});
+
+describe('ancestorLinks (the breadcrumb)', () => {
+  it('lists the parents above an issue, outermost first', () => {
+    expect(ancestorLinks(store.pool, 'i3').map((link) => link.identifier)).toEqual([
+      'ENG-1',
+      'ENG-2',
+    ]);
+    expect(ancestorLinks(store.pool, 'i2').map((link) => link.identifier)).toEqual(['ENG-1']);
+  });
+
+  it('is empty for a top-level issue', () => {
+    expect(ancestorLinks(store.pool, 'i4')).toEqual([]);
   });
 });
 

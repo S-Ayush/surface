@@ -230,7 +230,7 @@ The files of an archived or deleted issue stay downloadable by everyone who can 
 
 > *Changed 2026-12-16 (M3 gate; not built yet; [SPEC-030](SPEC-030-sub-issues-relations.md) §6):* the cascade deletes the descendants the actor can see, detaches the ones it can't, and a restore brings back exactly the rows that delete took.
 
-Copy Linear (D13): deleting a parent deletes its sub-issues. The delete dialog says so: `Delete "ENG-28 – <title>" and 3 sub-issues?`. Restore and purge of the group follow the same lifecycle; M3 states the details. M1 has no sub-issues.
+Copy Linear (D13): deleting a parent deletes its sub-issues. The delete dialog says so: `Delete "ENG-28 – <title>" and 3 sub-issues?` (built 2026-12-25: `1 sub-issue` for one; the count is the live descendants in the replica, PLAN-030). Restore and purge of the group follow the same lifecycle; M3 states the details. M1 has no sub-issues.
 
 ### 4.8 History
 

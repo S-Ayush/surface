@@ -1,5 +1,6 @@
 import type { Priority, StatusCategory } from '@surface/domain';
 import { priorityLabel } from '@surface/domain';
+import { Ban } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { cx } from '../../internal/cx.js';
 import { VisuallyHidden } from '../../visually-hidden.js';
@@ -60,6 +61,11 @@ export type IssueRowProps = {
   project?: string | null;
   cycle?: string | null;
   milestone?: string | null;
+  /**
+   * Set when an open issue blocks this one (SPEC-030 §4.2): the text of the icon's tooltip and
+   * accessible name, "Blocked by ENG-4 Fix the loop". The icon shows whatever the columns are.
+   */
+  blocked?: string;
   assignee?: { name: string; avatarUrl?: string } | null;
   /** The short created date ("Nov 6"). Hidden when undefined. For deleted issues, the deletion day. */
   createdLabel?: string;
@@ -126,6 +132,7 @@ export function IssueRow(props: IssueRowProps) {
     project,
     cycle,
     milestone,
+    blocked,
     assignee,
     createdLabel,
     updatedLabel,
@@ -230,6 +237,11 @@ export function IssueRow(props: IssueRowProps) {
       )}
       <div role="gridcell" className={cx(styles.cell, styles.title)}>
         <span className={styles.titleText}>{title}</span>
+        {blocked !== undefined && (
+          <span role="img" aria-label={blocked} title={blocked} className={styles.blocked}>
+            <Ban size={14} aria-hidden="true" />
+          </span>
+        )}
       </div>
       {compact ? (
         <div role="gridcell" className={cx(styles.cell, styles.status)}>

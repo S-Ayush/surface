@@ -82,6 +82,14 @@
   white-space: nowrap;
 }
 
+/* The blocked icon sits after the title and never takes room from it (SPEC-030 §4.2). */
+.blocked {
+  display: inline-flex;
+  flex: none;
+  margin-left: var(--space-8);
+  color: var(--danger);
+}
+
 .labels {
   justify-content: flex-end;
   max-width: 30%;

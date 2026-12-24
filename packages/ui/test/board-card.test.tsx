@@ -214,3 +214,14 @@ describe('BoardCard planning chips (SPEC-020 §3.8)', () => {
     expect(boardCardChips({ project: null, cycle: null, milestone: null })).toEqual([]);
   });
 });
+
+describe('BoardCard blocked icon (SPEC-030 §4.2)', () => {
+  it('names the blockers, keeps the height and shows even when the identifier is hidden', () => {
+    const blocked = 'Blocked by ENG-9 Fix the loop';
+    const plain = render({ dueDate: { label: 'Dec 3' } });
+    const withIcon = render({ dueDate: { label: 'Dec 3' }, blocked, showIdentifier: false });
+    expect(withIcon).toContain(`aria-label="${blocked}"`);
+    expect(heightOf(withIcon)).toBe(heightOf(plain));
+    expect(plain).not.toContain('Blocked by');
+  });
+});

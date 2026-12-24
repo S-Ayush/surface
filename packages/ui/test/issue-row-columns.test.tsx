@@ -101,6 +101,17 @@ describe('IssueRow columns', () => {
     expect(html).not.toContain('Set project');
   });
 
+  it('shows the blocked icon with the blockers as its name, whatever the columns are', () => {
+    const blocked = 'Blocked by ENG-9 Fix the loop';
+    for (const columns of [[], DEFAULT_ISSUE_ROW_COLUMNS] as const) {
+      const html = render({ blocked, columns });
+      expect(html).toContain(`aria-label="${blocked}"`);
+      expect(html).toContain(`title="${blocked}"`);
+    }
+    expect(render({ blocked, compact: true })).toContain('role="img"');
+    expect(render()).not.toContain('Blocked by');
+  });
+
   it('never hides the title, even with no columns', () => {
     const html = render({ columns: [] });
     expect(html).toContain('Fix the sync loop');

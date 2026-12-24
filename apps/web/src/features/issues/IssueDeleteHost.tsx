@@ -5,6 +5,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useSyncExternalStore } from 'react';
 import { useApp } from '../../app/context.js';
+import { liveSubIssueCount } from '../planning/planning-data.js';
 import { DeleteIssueDialog } from './DeleteIssueDialog.js';
 import { teamArchivePath } from '../archive/paths.js';
 import { deleteIssue, deleteIssues, deleteRequests, type DeleteExtras } from './delete-flow.js';
@@ -43,6 +44,9 @@ export function IssueDeleteHost() {
       identifier={request.identifier}
       title={request.title}
       {...(many === undefined ? {} : { count: many.length })}
+      subIssues={
+        app.readyStore === null ? 0 : liveSubIssueCount(app.readyStore.pool, request.issueId)
+      }
       onConfirm={() => {
         const store = app.readyStore;
         deleteRequests.close();

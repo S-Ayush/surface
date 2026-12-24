@@ -118,6 +118,24 @@ export function blockedIssueIds(relations: Iterable<BlockingRelation>): Set<stri
 }
 
 /**
+ * For each blocked issue, the ids of the open issues that block it, in one pass over `relations`:
+ * the same rows `blockedIssueIds` reads, so an issue is a key here exactly when it is in that set.
+ * The blocked icon's tooltip names them (SPEC-030 §4.2).
+ */
+export function openBlockerIds(
+  relations: Iterable<BlockingRelation & { readonly sourceId: string }>,
+): Map<string, string[]> {
+  const byTarget = new Map<string, string[]>();
+  for (const relation of relations) {
+    if (!blocks(relation)) continue;
+    const list = byTarget.get(relation.targetId);
+    if (list === undefined) byTarget.set(relation.targetId, [relation.sourceId]);
+    else list.push(relation.sourceId);
+  }
+  return byTarget;
+}
+
+/**
  * The final canonical issue when marking something a duplicate of `targetId` (SPEC-030 §4.2: a
  * duplicate of a duplicate is rewritten). `canonicalOf` gives the target of an issue's own
  * `duplicate` row. A loop in the data ends at the first repeated id.

@@ -1,6 +1,7 @@
 // PLAN-012 S3 (SPEC-012 §3.3, §3.9; AC-4, AC-25 list model): the list's groups and rows as data.
 import { describe, expect, it } from 'vitest';
 import {
+  blockedText,
   buildGroups,
   flattenGroups,
   formatCreated,
@@ -265,5 +266,34 @@ describe('planning names on a row (SPEC-020 §3.8)', () => {
   it('reads as none where the caller has no planning lookups', () => {
     const row = rowOf({ projectId: PROJECT }, LOOKUPS);
     expect(row).not.toHaveProperty('project');
+  });
+});
+
+describe('the blocked icon on a row (SPEC-030 §4.2)', () => {
+  it('names the blockers, at most three, and counts the rest', () => {
+    const b = (n: number) => ({ identifier: `ENG-${String(n)}`, title: `Fix ${String(n)}` });
+    expect(blockedText([b(1)], 0)).toBe('Blocked by ENG-1 Fix 1');
+    expect(blockedText([b(1), b(2), b(3)], 0)).toBe(
+      'Blocked by ENG-1 Fix 1, ENG-2 Fix 2, ENG-3 Fix 3',
+    );
+    expect(blockedText([b(1), b(2), b(3), b(4)], 2)).toBe(
+      'Blocked by ENG-1 Fix 1, ENG-2 Fix 2, ENG-3 Fix 3 and 3 more',
+    );
+  });
+
+  it('says only Blocked when the replica holds none of the blocking issues', () => {
+    expect(blockedText([], 2)).toBe('Blocked');
+  });
+
+  it('is on the row of a blocked issue and on no other', () => {
+    const blocked = issue({});
+    const free = issue({});
+    const lookups: ListLookups = {
+      ...LOOKUPS,
+      blocked: new Map([[blocked.id, 'Blocked by ENG-9 X']]),
+    };
+    const rows = buildGroups(team, 'active', [blocked, free], lookups).flatMap((g) => g.rows);
+    expect(rows.find((r) => r.issueId === blocked.id)?.blocked).toBe('Blocked by ENG-9 X');
+    expect(rows.find((r) => r.issueId === free.id)).not.toHaveProperty('blocked');
   });
 });

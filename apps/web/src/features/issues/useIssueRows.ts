@@ -4,6 +4,7 @@
 import {
   Cycle,
   Issue,
+  IssueRelation,
   Label,
   Project,
   ProjectMilestone,
@@ -11,7 +12,7 @@ import {
   User,
   WorkflowStatus,
 } from '@surface/domain/model';
-import { cycleDisplayName, type ViewState } from '@surface/domain';
+import { cycleDisplayName, issueIdentifier, openBlockerIds, type ViewState } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useCompletedWindowClock } from './completed-window-clock.js';
@@ -21,6 +22,7 @@ import { fileUrl } from '../files/url.js';
 import { cycleWordFacts, planningFilterFacts } from '../planning/planning-data.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import {
+  blockedText,
   buildGroups,
   type ListGroup,
   type ListLookups,
@@ -162,6 +164,21 @@ export function useIssueRows(
   return useObserved(read);
 }
 
+/** The icon's text for every blocked issue: the open blockers this replica holds, and a count of the rest. */
+function blockedTexts(pool: ReadonlyPool): ReadonlyMap<string, string> {
+  const texts = new Map<string, string>();
+  for (const [target, sourceIds] of openBlockerIds(pool.all(IssueRelation))) {
+    const known = sourceIds.flatMap((id) => {
+      const blocker = pool.get(Issue, id);
+      const team = blocker === undefined ? undefined : pool.get(Team, blocker.teamId);
+      if (blocker === undefined || team === undefined || blocker.number === null) return [];
+      return [{ identifier: issueIdentifier(team.key, blocker.number), title: blocker.title }];
+    });
+    texts.set(target, blockedText(known, sourceIds.length - known.length));
+  }
+  return texts;
+}
+
 /**
  * What a list row reads from the replica besides the issue: statuses, teams, labels and users.
  * The archive page (PLAN-015 S4) reads it too, for rows that come from the server.
@@ -196,6 +213,7 @@ export function readListLookups(pool: ReadonlyPool): ListLookups {
       }),
     ),
     today: localToday(),
+    blocked: blockedTexts(pool),
     planning: {
       // A deleted project reads as none (SPEC-033 §4).
       projects: new Map(

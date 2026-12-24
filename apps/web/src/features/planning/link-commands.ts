@@ -9,7 +9,7 @@ import type { CommandContext, CommandPage, PageItem } from '../../command-menu/m
 import type { PropertyCommand } from '../../command-menu/sources/properties.js';
 import { readIssueFacts, type IssueFacts } from '../issues/issue-pickers.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
-import { issueLink } from './planning-data.js';
+import { descendantsOf, issueLink } from './planning-data.js';
 import { planningRequests } from './planning-request.js';
 
 /** The most issues a page lists; a longer list is found by typing the identifier or a title. */
@@ -33,26 +33,7 @@ const editable: NonNullable<PropertyCommand['available']> = (target, store) =>
   target.ids.length === 1 &&
   target.ids.every((id) => readIssueFacts(store.pool, id)?.lifecycle === 'live');
 
-/** The issue and everything under it: none of these can become its parent (INV-09). */
-export function descendantsOf(pool: ReadonlyPool, rootId: string): Set<string> {
-  const seen = new Set<string>([rootId]);
-  const children = new Map<string, string[]>();
-  for (const issue of pool.all(Issue)) {
-    if (issue.parentId === null) continue;
-    const list = children.get(issue.parentId) ?? [];
-    list.push(issue.id);
-    children.set(issue.parentId, list);
-  }
-  const queue = [rootId];
-  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
-    for (const child of children.get(id) ?? []) {
-      if (seen.has(child)) continue;
-      seen.add(child);
-      queue.push(child);
-    }
-  }
-  return seen;
-}
+export { descendantsOf };
 
 /** Live issues the replica holds, newest first, minus `skip`; `ok` narrows further. */
 export function issueChoices(

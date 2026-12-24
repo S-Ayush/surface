@@ -35,6 +35,7 @@ import { parseIssueRef, type DocNodeJSON } from '@surface/domain';
 import type { ContentPeek } from '@surface/sync-client';
 import { SyncStoreProvider, usePrefetchContent } from '@surface/sync-react';
 import { Issue, User } from '@surface/domain/model';
+import { ancestorLinks } from '../planning/planning-data.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
 import { useApp, useObserved } from '../../app/context.js';
@@ -639,6 +640,13 @@ function IssueBody({
   };
 
   const label = view.identifier ?? 'New issue';
+  // The parents above this issue, when the replica holds them (SPEC-030 §1).
+  const ancestors = useObserved(
+    useCallback(
+      () => (app.readyStore === null ? [] : ancestorLinks(app.readyStore.pool, view.id)),
+      [app, view.id],
+    ),
+  );
   const badge =
     view.lifecycle === 'archived' ? 'Archived' : view.lifecycle === 'deleted' ? 'Deleted' : null;
   const listCrumb =
@@ -683,6 +691,11 @@ function IssueBody({
               Issues
             </Link>
           ),
+          ...ancestors.map((ancestor) => (
+            <Link key={ancestor.id} to="/issue/$ref" params={{ ref: ancestor.identifier }}>
+              {`${ancestor.identifier} ${ancestor.title}`}
+            </Link>
+          )),
           `${label} ${view.title}`,
         ]}
         actions={

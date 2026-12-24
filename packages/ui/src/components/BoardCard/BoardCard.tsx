@@ -1,4 +1,5 @@
 import { priorityLabel, type Priority, type StatusCategory } from '@surface/domain';
+import { Ban } from 'lucide-react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import {
   cardHeight,
@@ -34,6 +35,8 @@ export type BoardCardProps = {
   milestone?: string | null;
   createdLabel?: string;
   updatedLabel?: string;
+  /** Set when an open issue blocks this one: the icon's tooltip and accessible name (SPEC-030 §4.2). */
+  blocked?: string;
   /** The identifier line stays reserved when hidden, so the height bounds don't move. */
   showIdentifier?: boolean;
   /** Shown at the right end; its width is reserved either way. */
@@ -235,6 +238,7 @@ export function BoardCard(props: BoardCardProps) {
     title,
     showIdentifier = true,
     assignee,
+    blocked,
     pending = false,
     focused = false,
     showFocus = true,
@@ -274,8 +278,13 @@ export function BoardCard(props: BoardCardProps) {
       onClick={onOpen}
       onContextMenu={onContextMenu}
     >
-      <div className={cx(styles.identifier, !showIdentifier && styles.identifierHidden)}>
-        {identifier}
+      <div className={styles.identifier}>
+        <span className={cx(!showIdentifier && styles.identifierHidden)}>{identifier}</span>
+        {blocked !== undefined && (
+          <span role="img" aria-label={blocked} title={blocked} className={styles.blocked}>
+            <Ban size={12} aria-hidden="true" />
+          </span>
+        )}
       </div>
       <div className={styles.titleBlock}>
         <span className={styles.title}>{title}</span>

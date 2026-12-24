@@ -123,6 +123,10 @@ describe('the delete dialog wording (SPEC-015 §3.1)', () => {
     expect(deleteTitle('ENG-42', 'Fix login redirect')).toBe(
       'Delete "ENG-42 – Fix login redirect"?',
     );
+    // The number is the live sub-issues the replica shows (SPEC-015 §4.7).
+    expect(deleteTitle('ENG-28', 'Parent', 1)).toBe('Delete "ENG-28 – Parent" and 1 sub-issue?');
+    expect(deleteTitle('ENG-28', 'Parent', 3)).toBe('Delete "ENG-28 – Parent" and 3 sub-issues?');
+    expect(deleteTitle('ENG-28', 'Parent', 0)).toBe('Delete "ENG-28 – Parent"?');
     expect(DELETE_BODY).toBe(
       'Deleted issues are available in the "Recently deleted" view for 30 days, before they are permanently deleted.',
     );

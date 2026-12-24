@@ -77,6 +77,11 @@ export interface ListLookups {
    * The names the Project, Cycle and Milestone properties show, by id. A deleted project is left
    * out, so it reads as none (SPEC-033 §4). Absent where a caller has no planning data.
    */
+  /**
+   * Why an issue shows the blocked icon: its tooltip, "Blocked by ENG-4 Fix the loop", by issue
+   * id. Only blocked issues are in it (SPEC-030 §4.2).
+   */
+  readonly blocked?: ReadonlyMap<string, string>;
   readonly planning?: {
     readonly projects: ReadonlyMap<string, string>;
     readonly cycles: ReadonlyMap<string, string>;
@@ -109,6 +114,8 @@ export interface ListRow {
   readonly project?: string;
   readonly cycle?: string;
   readonly milestone?: string;
+  /** Set while an open issue blocks this one: the icon's text. */
+  readonly blocked?: string;
   readonly assignee: { readonly name: string; readonly avatarUrl?: string } | null;
   /** The created day; the archive day on the archived variant, the deletion day on the deleted. */
   readonly createdLabel: string;
@@ -230,6 +237,7 @@ export function toRow(
     // A value left from an earlier scale stays visible, as its number (SPEC-010 E5).
     estimate = { label: String(issue.estimate), offScale: true };
   }
+  const blockedText = lookups.blocked?.get(issue.id);
   const planning = lookups.planning;
   const project = nameOf(planning?.projects, issue.projectId);
   const cycle = nameOf(planning?.cycles, issue.cycleId);
@@ -260,9 +268,28 @@ export function toRow(
     ...(project === undefined ? {} : { project }),
     ...(cycle === undefined ? {} : { cycle }),
     ...(milestone === undefined ? {} : { milestone }),
+    ...(blockedText === undefined ? {} : { blocked: blockedText }),
     assignee: assignee ?? null,
     createdLabel: formatCreated(dateShown(issue, variant), lookups.today),
   };
+}
+
+/** At most this many blockers are named in the icon's text; the rest are counted. */
+const BLOCKERS_NAMED = 3;
+
+/**
+ * The text of the blocked icon (SPEC-030 §4.2). The blockers are the open ones the replica holds
+ * an issue for, `unknown` counts those it doesn't (a client needs no blocker row to know it is
+ * blocked).
+ */
+export function blockedText(
+  blockers: readonly { readonly identifier: string; readonly title: string }[],
+  unknown: number,
+): string {
+  const named = blockers.slice(0, BLOCKERS_NAMED).map((b) => `${b.identifier} ${b.title}`);
+  const more = blockers.length - named.length + unknown;
+  if (named.length === 0) return 'Blocked';
+  return `Blocked by ${named.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
 }
 
 function nameOf(

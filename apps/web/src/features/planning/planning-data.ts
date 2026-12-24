@@ -9,7 +9,7 @@ import {
   WorkflowStatus,
 } from '@surface/domain/model';
 import { compareFractional, cycleDisplayName, issueIdentifier } from './planning-helpers.js';
-import type { CycleWordFacts } from '@surface/domain';
+import { ancestorChain, blockedIssueIds, type CycleWordFacts } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 
 export interface Option {
@@ -67,6 +67,58 @@ export function milestoneOptions(pool: ReadonlyPool, projectId: string): Option[
     .map((m) => ({ id: m.id, label: m.name }));
 }
 
+/** The issue and everything under it: none of these can become its parent (INV-09). */
+export function descendantsOf(pool: ReadonlyPool, rootId: string): Set<string> {
+  const seen = new Set<string>([rootId]);
+  const children = new Map<string, string[]>();
+  for (const issue of pool.all(Issue)) {
+    if (issue.parentId === null) continue;
+    const list = children.get(issue.parentId) ?? [];
+    list.push(issue.id);
+    children.set(issue.parentId, list);
+  }
+  const queue = [rootId];
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    for (const child of children.get(id) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      queue.push(child);
+    }
+  }
+  return seen;
+}
+
+/**
+ * How many sub-issues, at any depth, a delete of `rootId` takes along as this replica sees them
+ * (SPEC-015 §4.7: the cascade deletes the descendants the actor can see). An already deleted one
+ * is not counted: the cascade doesn't touch it.
+ */
+export function liveSubIssueCount(pool: ReadonlyPool, rootId: string): number {
+  let count = 0;
+  for (const id of descendantsOf(pool, rootId)) {
+    if (id !== rootId && pool.get(Issue, id)?.deletedAt === null) count += 1;
+  }
+  return count;
+}
+
+/**
+ * The issue's ancestors the replica holds, outermost first: the breadcrumb's middle (SPEC-030 §1,
+ * "a breadcrumb to the parent"). The chain stops at a parent that isn't here or is deleted, so
+ * the crumbs never name an issue the viewer can't open.
+ */
+export function ancestorLinks(pool: ReadonlyPool, issueId: string): IssueLink[] {
+  const parents = new Map<string, string | null>();
+  for (const issue of pool.all(Issue)) parents.set(issue.id, issue.parentId);
+  const links: IssueLink[] = [];
+  // The chain starts with the issue itself.
+  for (const id of ancestorChain(parents, issueId).slice(1)) {
+    const link = issueLink(pool, id);
+    if (link === undefined) break;
+    links.unshift(link);
+  }
+  return links;
+}
+
 export function subIssues(pool: ReadonlyPool, parentId: string): IssueLink[] {
   return pool
     .all(Issue)
@@ -80,10 +132,8 @@ export function subIssues(pool: ReadonlyPool, parentId: string): IssueLink[] {
  * replica doesn't hold, or to a deleted project or parent, is none, as in the server's SQL.
  */
 export function planningFilterFacts(pool: ReadonlyPool) {
-  const blocked = new Set<string>();
-  for (const r of pool.all(IssueRelation)) {
-    if (r.type === 'blocks' && r.sourceOpen) blocked.add(r.targetId);
-  }
+  // The one definition of blocked, shared with the row's icon (SPEC-030 §4.2, AC-10).
+  const blocked = blockedIssueIds(pool.all(IssueRelation));
   return (issue: {
     readonly id: string;
     readonly cycleId: string | null;

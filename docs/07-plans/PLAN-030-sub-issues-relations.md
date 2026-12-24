@@ -81,7 +81,13 @@ Built on branch `m3-build`, 2026-12-16.
 
 - **Done:** S1, S2, S3 (`issue.bulkCreate`), S4, S5 (including the Postgres leak tests), S6.
 - **Partly:** S7 (`parent` and `blocked` filters on client and SQL, lists honour "show sub-issues"; neither the filters nor the toggle are in a menu yet). S8 (issue page has parent, sub-issues with paste-to-create, and relations, with plain selects and inputs; no breadcrumb or delete-dialog count).
-- **Not built:** S9 (shortcuts, context menu, blocked icon), sim generators of S10, bulk set parent, undo inverses.
+- **Not built:** sim generators of S10, bulk set parent, undo inverses. (The S9 shortcuts are built, see PLAN-034 "Issue keys"; the blocked icon, the breadcrumb and the delete-dialog count are built, see below.)
 - **Deviations:** `parentAutoComplete` completes the parent when one sub-issue at least is completed; `autoCloseParent` cancels it when all are closed and none is completed. Relation operations and `issue.automate` have their own locking and are excluded from the single-issue lock-order harness.
+
+- **Blocked icon, breadcrumb and delete-dialog count (later, 2026-12-25):**
+  - A row and a card show a red "blocked" icon next to the title (card: in the identifier line, so the height is unchanged) whatever the display properties are. Its tooltip and accessible name are "Blocked by ENG-4 Fix the loop", up to three blockers named, then "and N more"; "Blocked" alone when the replica holds none of the blocking issues. The rows come from `openBlockerIds` (domain, same `blocks` rule as `blockedIssueIds`, so the icon and the filter agree, AC-10) read in `readListLookups` (`blocked`), and `planningFilterFacts` now uses `blockedIssueIds` too.
+  - The issue page's breadcrumb has the parents above the issue (`ancestorLinks`, outermost first), each a link; the chain stops at a parent the replica doesn't hold or has deleted.
+  - The delete dialog reads `Delete "ENG-28 – title" and 3 sub-issues?` (`1 sub-issue` for one): `liveSubIssueCount` counts the live descendants at any depth in the replica. That is what the actor can see; a replica that holds only part of a team's issues can show a smaller number than the server deletes (the server's cascade is the authority).
+  - **Not verified:** no browser check or visual snapshot of the icon.
 
 **Open for the owner:** with the M3 columns, the average Issue replica row measures 748 bytes against SPEC-011 AC-14's 650-byte budget.

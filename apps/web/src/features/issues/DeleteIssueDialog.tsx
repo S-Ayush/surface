@@ -8,8 +8,13 @@ import { useEffect, useId, useRef } from 'react';
 export const DELETE_BODY =
   'Deleted issues are available in the "Recently deleted" view for 30 days, before they are permanently deleted.';
 
-export const deleteTitle = (identifier: string, title: string) =>
-  `Delete "${identifier} – ${title}"?`;
+/** `Delete "ENG-28 – title" and 3 sub-issues?`: the count is what the replica shows (SPEC-015 §4.7). */
+export const deleteTitle = (identifier: string, title: string, subIssues = 0) =>
+  `Delete "${identifier} – ${title}"${
+    subIssues === 0
+      ? ''
+      : ` and ${String(subIssues)} ${subIssues === 1 ? 'sub-issue' : 'sub-issues'}`
+  }?`;
 
 /** `Delete 12 issues?`: the dialog for a selection (SPEC-022 §3.2 item 6). */
 export const deleteManyTitle = (count: number) => `Delete ${String(count)} issues?`;
@@ -20,6 +25,8 @@ export interface DeleteIssueDialogProps {
   readonly title: string;
   /** More than one issue: the title counts them instead of naming one. */
   readonly count?: number;
+  /** Live sub-issues the delete takes along; the title says so when there are any. */
+  readonly subIssues?: number;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
   /** After the dialog has closed and focus is restored. */
@@ -31,6 +38,7 @@ export function DeleteIssueDialog({
   identifier,
   title,
   count,
+  subIssues = 0,
   onConfirm,
   onCancel,
   onClosed,
@@ -43,7 +51,9 @@ export function DeleteIssueDialog({
         if (!next) onCancel();
       }}
       title={
-        count !== undefined && count > 1 ? deleteManyTitle(count) : deleteTitle(identifier, title)
+        count !== undefined && count > 1
+          ? deleteManyTitle(count)
+          : deleteTitle(identifier, title, subIssues)
       }
       size="sm"
       {...(onClosed === undefined ? {} : { onClosed })}

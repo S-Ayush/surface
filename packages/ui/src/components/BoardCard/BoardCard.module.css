@@ -50,6 +50,9 @@
 }
 
 .identifier {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   height: var(--board-card-id-height);
   margin-bottom: var(--space-4);
   color: var(--text-tertiary);
@@ -63,6 +66,13 @@
 
 .identifierHidden {
   visibility: hidden;
+}
+
+/* The blocked icon stays in the identifier line, so it never changes the card's height. */
+.blocked {
+  display: inline-flex;
+  flex: none;
+  color: var(--danger);
 }
 
 /* The avatar's width is always reserved (SPEC-020 §4.5), so an assignee change never moves a height. */
