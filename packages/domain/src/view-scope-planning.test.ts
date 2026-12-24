@@ -2,12 +2,14 @@
 // other. A project or cycle of a team the actor can't see is NOT_FOUND, never FORBIDDEN, and a
 // shared view can't name one that only some of its viewers see.
 import { describe, expect, it } from 'vitest';
-import { viewScopeProblems, viewScopeReferences } from './view-scope.js';
+import type { Filter } from './filter/index.js';
+import { dropUnresolvable, viewScopeProblems, viewScopeReferences } from './view-scope.js';
 import {
   CYCLES,
   DES,
   ENG,
   indexedLookups,
+  MILESTONES,
   PROJECTS,
   scanLookups,
   UNKNOWN,
@@ -104,6 +106,104 @@ describe('hidden Project and Cycle columns in the scope check', () => {
           );
         }
       }
+    }
+  });
+});
+
+// SPEC-021 §4.4 item 2: the same rules for the `project`, `cycle` and `milestone` values of a filter.
+const FIELDS = ['project', 'cycle', 'milestone'] as const;
+const idsOf = (field: (typeof FIELDS)[number], teamId: string): string => {
+  const rows = field === 'project' ? PROJECTS : field === 'cycle' ? CYCLES : MILESTONES;
+  const found = rows.find((row) => row.teamId === teamId);
+  if (found === undefined) throw new Error(`no ${field} for ${teamId}`);
+  return found.id;
+};
+const named = (field: string, value: string | string[], op = 'in'): Filter =>
+  ({ field, op, value }) as Filter;
+const unknownOf = (field: (typeof FIELDS)[number]): string => UNKNOWN[field];
+
+describe('project, cycle and milestone values of a filter in the scope check', () => {
+  it('reads each as a reference of its own kind, with the path of the value', () => {
+    for (const field of FIELDS) {
+      const id = idsOf(field, ENG.id);
+      const filter: Filter = { and: [named(field, [id.toUpperCase()])] };
+      expect(viewScopeReferences(filter, null)).toEqual([
+        { kind: field, id, path: 'filters.and[0].value[0]' },
+      ]);
+    }
+  });
+
+  it('accepts a value of a public team in a workspace view', () => {
+    for (const field of FIELDS) {
+      const filter = named(field, [idsOf(field, ENG.id)]);
+      expect(viewScopeProblems(filter, null, { kind: 'workspace' }, scanLookups([]))).toEqual([]);
+    }
+  });
+
+  it("answers NOT_FOUND for a private team's value the actor can't see, like a missing one", () => {
+    for (const field of FIELDS) {
+      for (const lookups of [scanLookups([]), indexedLookups([])]) {
+        const seen = viewScopeProblems(
+          named(field, [idsOf(field, DES.id)]),
+          null,
+          { kind: 'personal' },
+          lookups,
+        );
+        const missing = viewScopeProblems(
+          named(field, [unknownOf(field)]),
+          null,
+          { kind: 'personal' },
+          lookups,
+        );
+        expect(seen.map((p) => p.code)).toEqual(['NOT_FOUND']);
+        expect(seen).toEqual(missing);
+      }
+    }
+  });
+
+  it("refuses a private team's value in a workspace view even for a member, and allows it in a personal one", () => {
+    for (const field of FIELDS) {
+      const filter = named(field, [idsOf(field, DES.id)]);
+      const lookups = scanLookups([DES.id]);
+      expect(viewScopeProblems(filter, null, { kind: 'personal' }, lookups)).toEqual([]);
+      expect(viewScopeProblems(filter, null, { kind: 'workspace' }, lookups)).toMatchObject([
+        { code: 'INVALID_INPUT', path: 'filters.value[0]' },
+      ]);
+      expect(viewScopeProblems(filter, null, { kind: 'team', teamId: DES.id }, lookups)).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('leaves `exists` alone and treats a value that is no id as unknown', () => {
+    expect(viewScopeReferences(named('project', true as never, 'exists'), null)).toEqual([]);
+    expect(viewScopeReferences(named('cycle', ['current']), null)).toEqual([
+      { kind: 'unknown', path: 'filters.value[0]' },
+    ]);
+  });
+
+  it('is answered the same by the client scan and the server index', () => {
+    for (const memberOf of [[], [DES.id], [DES.id, ENG.id]]) {
+      for (const field of FIELDS) {
+        const rows = field === 'project' ? PROJECTS : field === 'cycle' ? CYCLES : MILESTONES;
+        const ids = [...rows.map((row) => row.id), unknownOf(field)];
+        for (const scope of [{ kind: 'personal' }, { kind: 'workspace' }] as const) {
+          const filter = named(field, ids);
+          expect(viewScopeProblems(filter, null, scope, scanLookups(memberOf))).toEqual(
+            viewScopeProblems(filter, null, scope, indexedLookups(memberOf)),
+          );
+        }
+      }
+    }
+  });
+
+  it("drops a value the actor can't resolve and keeps the rest", () => {
+    for (const field of FIELDS) {
+      const keep = idsOf(field, ENG.id);
+      const filter = named(field, [keep, idsOf(field, DES.id), unknownOf(field)]);
+      const dropped = dropUnresolvable(filter, null, scanLookups([]));
+      expect(dropped.filters).toEqual(named(field, [keep]));
+      expect(dropped.removed).toBe(2);
     }
   });
 });

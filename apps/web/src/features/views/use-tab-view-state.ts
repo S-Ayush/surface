@@ -67,6 +67,7 @@ export function useStoredViewState(
       // Project and Cycle columns are never reset: a missing one just reads as No project / No cycle.
       project: () => undefined,
       cycle: () => undefined,
+      milestone: () => undefined,
       statusNameTeams: () => [],
       labelNameTeams: () => [],
     };

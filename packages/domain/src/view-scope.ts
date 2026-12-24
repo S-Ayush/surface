@@ -26,7 +26,7 @@ import {
 } from './view-state.js';
 
 export const VIEW_SCOPE_UNKNOWN_MESSAGE =
-  "This view names a team, status, label, user, project or cycle that doesn't exist or that you can't see.";
+  "This view names a team, status, label, user, project, cycle or milestone that doesn't exist or that you can't see.";
 
 /** The scope a view or default is stored in; `viewPreference.set` checks as `personal`. */
 export type ViewScope =
@@ -54,10 +54,13 @@ export interface ViewScopeLookups {
   user(id: string): boolean;
   /**
    * A project (by its lead team) or a cycle (by its team), for the Project and Cycle columns a
-   * view can hide (SPEC-020 §3.10). A deleted project is absent.
+   * view can hide (SPEC-020 §3.10) and for `project`, `cycle` and `milestone` filter values. A
+   * deleted project is absent.
    */
   project(id: string): { readonly teamId: string } | undefined;
   cycle(id: string): { readonly teamId: string } | undefined;
+  /** A milestone, by the lead team of its project (SPEC-033): visible when that project is. */
+  milestone(id: string): { readonly teamId: string } | undefined;
   /** The ids of the visible teams that have a status of this category and exact name. */
   statusNameTeams(category: StatusCategory, name: string): readonly string[];
   /** The ids of the visible teams (null: a workspace label) that have a label of this exact name. */
@@ -71,7 +74,7 @@ export interface ViewScopeProblem {
   readonly path: string;
 }
 
-type IdKind = 'team' | 'status' | 'label' | 'user' | 'project' | 'cycle';
+type IdKind = 'team' | 'status' | 'label' | 'user' | 'project' | 'cycle' | 'milestone';
 
 /** What one id or name needs from the lookups, with the path of the value that holds it. */
 export type ViewScopeRef =
@@ -92,6 +95,10 @@ const FILTER_REF_KIND = {
   assignee: 'user',
   creator: 'user',
   labels: 'label',
+  // SPEC-021 §4.4 item 2: a shared view can't name a private team's project, cycle or milestone.
+  project: 'project',
+  cycle: 'cycle',
+  milestone: 'milestone',
 } as const satisfies Record<string, IdKind>;
 
 type FilterRefField = keyof typeof FILTER_REF_KIND;
@@ -282,8 +289,14 @@ function resolve(ref: ViewScopeRef, lookups: ViewScopeLookups): Resolved | undef
       return team === undefined ? undefined : { teams: [team], open: false };
     }
     case 'project':
-    case 'cycle': {
-      const row = ref.kind === 'project' ? lookups.project(ref.id) : lookups.cycle(ref.id);
+    case 'cycle':
+    case 'milestone': {
+      const row =
+        ref.kind === 'project'
+          ? lookups.project(ref.id)
+          : ref.kind === 'cycle'
+            ? lookups.cycle(ref.id)
+            : lookups.milestone(ref.id);
       const team = row === undefined ? undefined : lookups.team(row.teamId.toLowerCase());
       return team === undefined ? undefined : { teams: [team], open: false };
     }

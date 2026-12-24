@@ -70,6 +70,13 @@ export const CYCLES: readonly WorldPlanning[] = [
   { id: uid(52), teamId: DES.id },
 ];
 
+/** A milestone sits with its project's lead team. */
+export const MILESTONES: readonly WorldPlanning[] = [
+  { id: uid(60), teamId: ENG.id },
+  { id: uid(61), teamId: DES.id },
+  { id: uid(62), teamId: HR.id },
+];
+
 /** Users can always be named; deactivated ones too. */
 export const USERS: readonly string[] = [uid(30), uid(31)];
 
@@ -81,6 +88,7 @@ export const UNKNOWN = {
   user: uid(93),
   project: uid(94),
   cycle: uid(95),
+  milestone: uid(96),
 } as const;
 
 /** What an actor who is a member of `memberOf` sees: public teams, plus those private teams. */
@@ -107,6 +115,7 @@ export function scanLookups(memberOf: readonly string[]): ViewScopeLookups {
     user: (id) => USERS.includes(id),
     project: (id) => PROJECTS.find((p) => p.id === id && teamOf(p.teamId) !== undefined),
     cycle: (id) => CYCLES.find((c) => c.id === id && teamOf(c.teamId) !== undefined),
+    milestone: (id) => MILESTONES.find((m) => m.id === id && teamOf(m.teamId) !== undefined),
     statusNameTeams: (category, name) =>
       STATUSES.filter(
         (s) => s.category === category && s.name === name && teamOf(s.teamId) !== undefined,
@@ -139,6 +148,9 @@ export function indexedLookups(memberOf: readonly string[]): ViewScopeLookups {
   const users = new Set(USERS);
   const projects = new Map(PROJECTS.filter((p) => teams.has(p.teamId)).map((p) => [p.id, p]));
   const cycles = new Map(CYCLES.filter((c) => teams.has(c.teamId)).map((c) => [c.id, c]));
+  const milestones = new Map(
+    MILESTONES.filter((m) => teams.has(m.teamId)).map((m) => [m.id, m]),
+  );
   return {
     team: (id) => teams.get(id),
     status: (id) => statuses.get(id),
@@ -146,6 +158,7 @@ export function indexedLookups(memberOf: readonly string[]): ViewScopeLookups {
     user: (id) => users.has(id),
     project: (id) => projects.get(id),
     cycle: (id) => cycles.get(id),
+    milestone: (id) => milestones.get(id),
     statusNameTeams: (category, name) => statusNames.get(JSON.stringify([category, name])) ?? [],
     labelNameTeams: (name) => labelNames.get(name) ?? [],
   };
