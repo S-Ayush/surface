@@ -127,6 +127,9 @@ describe('issue.bulkUpdate part C: the chain runs through failed elements', () =
       [failedAt(1, 'ENG-98', { hasPosition: true, afterId: hiddenRun.a.id })],
     );
     const unknownRun = await board();
+    // The hidden issue is invisible to the caller, so the same board without it is the same board
+    // to them: the unknown id is the one the caller names, and A is not there for either.
+    unknownRun.m.issues.delete(unknownRun.a.id);
     await applyBulkUpdate(
       unknownRun.m.ctx,
       [item(0, unknownRun.mv, { beforeId: unknownRun.b.id })],

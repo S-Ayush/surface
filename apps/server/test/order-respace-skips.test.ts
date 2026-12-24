@@ -109,8 +109,10 @@ describe('skips (AC-34)', () => {
     const order = orderOf(m);
     expect(order.indexOf(id(p, 2))).toBe(order.indexOf(id(r, 11)) + 1);
     expect(order.indexOf(id(p, 0))).toBe(order.indexOf(id(r, 10)) + 1);
-    // The skipped issue was not moved.
-    expect(m.issues.get(id(p, 1))?.sortOrder).toBe('a0zyJ');
+    // The skipped issue was not moved: it still sorts after every other row. Its key may be
+    // renumbered, because it lies in the re-space window like any own row (SPEC-020 §4.3 item 2,
+    // D24: own rows in the window take slots), so only its place in the order is pinned.
+    expect(order.at(-1)).toBe(id(p, 1));
     expect(m.rowLockBatches).toHaveLength(1);
   });
 
