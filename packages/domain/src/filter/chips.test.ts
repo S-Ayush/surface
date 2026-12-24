@@ -179,3 +179,43 @@ describe('chip grammar (SPEC-021 §3.2 item 6)', () => {
     expect(filterFromChips([{ kind: 'all', field: 'labels', values: [] }])).toBeUndefined();
   });
 });
+
+describe('the Parent issue and Blocked chips (SPEC-030 §6)', () => {
+  it('writes "No parent issue" as exists false and "is not No parent issue" as exists true', () => {
+    const none = values('parent', [], { noValue: true });
+    const has = values('parent', [], { noValue: true, negate: true });
+    expect(filterFromChips([none])).toEqual({
+      and: [{ field: 'parent', op: 'exists', value: false }],
+    });
+    expect(filterFromChips([has])).toEqual({
+      and: [{ field: 'parent', op: 'exists', value: true }],
+    });
+    for (const chip of [none, has]) {
+      const filter = filterFromChips([chip]);
+      expect(filter === undefined ? [] : chipsFromFilter(filter)).toEqual([chip]);
+    }
+  });
+
+  it('writes Blocked as eq true, and "is not Yes" as eq false, and reads both back', () => {
+    const blocked = values('blocked', [], { noValue: true });
+    const free = values('blocked', [], { noValue: true, negate: true });
+    expect(filterFromChips([blocked])).toEqual({
+      and: [{ field: 'blocked', op: 'eq', value: true }],
+    });
+    expect(filterFromChips([free])).toEqual({
+      and: [{ field: 'blocked', op: 'eq', value: false }],
+    });
+    for (const chip of [blocked, free]) {
+      const filter = filterFromChips([chip]);
+      expect(filter === undefined ? [] : chipsFromFilter(filter)).toEqual([chip]);
+    }
+  });
+
+  it('leaves a Blocked condition no chip writes as an advanced chip', () => {
+    const odd: Filter = { field: 'blocked', op: 'neq', value: true };
+    expect(isChipShaped(odd)).toBe(false);
+    expect(chipsFromFilter(odd)).toEqual([{ kind: 'advanced', filter: odd }]);
+    // Blocked takes no value, so a chip with one is not written.
+    expect(filterFromChips([values('blocked', [A], { noValue: false })])).toBeUndefined();
+  });
+});

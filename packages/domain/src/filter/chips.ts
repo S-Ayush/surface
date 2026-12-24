@@ -20,6 +20,9 @@ export const VALUE_CHIP_FIELDS = [
   'project',
   'cycle',
   'milestone',
+  // "No parent" and "is not No parent" (has one), and the yes-or-no `blocked` (SPEC-030 §6).
+  'parent',
+  'blocked',
 ] as const;
 export type ValueChipField = (typeof VALUE_CHIP_FIELDS)[number];
 
@@ -80,7 +83,13 @@ const VALUE_FIELD_RULES: Readonly<Record<ValueChipField, ValueFieldRule>> = {
   project: { scalar: 'id', noValue: true },
   cycle: { scalar: 'id', noValue: true },
   milestone: { scalar: 'id', noValue: true },
+  parent: { scalar: 'none', noValue: true },
+  // A yes-or-no field: the chip holds no value, and `negate` is "is not Yes" (`blocked` is false).
+  blocked: { scalar: 'none', noValue: true },
 };
+
+/** `blocked` is a boolean, not a reference: its chip is written `eq true` or `eq false`. */
+const isFlagField = (field: string): boolean => field === 'blocked';
 
 function isValueChipField(field: string): field is ValueChipField {
   return VALUE_CHIP_FIELDS.some((f) => f === field);
@@ -133,6 +142,11 @@ export function nodeFromChip(chip: Chip): Filter | undefined {
     case 'values': {
       const rule = VALUE_FIELD_RULES[chip.field];
       if (chip.noValue && !rule.noValue) return undefined;
+      if (isFlagField(chip.field)) {
+        return chip.noValue && chip.values.length === 0
+          ? { field: chip.field, op: 'eq', value: !chip.negate }
+          : undefined;
+      }
       if (!chip.values.every((v) => scalarFits(chip.field, v))) return undefined;
       if (chip.values.length === 0) {
         return chip.noValue ? { field: chip.field, op: 'exists', value: chip.negate } : undefined;
@@ -156,6 +170,11 @@ function chipOfCondition(node: FilterCondition): Chip | undefined {
     return { kind: 'title', value };
   }
   if (!isValueChipField(field)) return undefined;
+  if (isFlagField(field)) {
+    return op === 'eq' && typeof value === 'boolean'
+      ? { kind: 'values', field, negate: !value, noValue: true, values: [] }
+      : undefined;
+  }
   if (op === 'exists') {
     if (typeof value !== 'boolean' || !VALUE_FIELD_RULES[field].noValue) return undefined;
     return { kind: 'values', field, negate: value, noValue: true, values: [] };

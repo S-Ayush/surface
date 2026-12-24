@@ -79,6 +79,8 @@ export const FILTER_PROPERTIES = [
   'project',
   'cycle',
   'milestone',
+  'parent',
+  'blocked',
   'estimate',
   'dueDate',
   'createdAt',
@@ -101,6 +103,8 @@ export const PROPERTY_NAMES: Readonly<Record<FilterProperty, string>> = {
   project: 'Project',
   cycle: 'Cycle',
   milestone: 'Milestone',
+  parent: 'Parent issue',
+  blocked: 'Blocked',
   estimate: 'Estimate',
   dueDate: 'Due date',
   createdAt: 'Created date',
@@ -406,6 +410,10 @@ export function choicesFor(
       return cycleChoices(lookups, teamIds);
     case 'milestone':
       return milestoneChoices(lookups);
+    case 'parent':
+      return [{ id: 'parent:none', label: 'No parent issue', values: [], noValue: true }];
+    case 'blocked':
+      return [{ id: 'blocked:yes', label: 'Yes', values: [], noValue: true }];
     case 'createdAt':
     case 'updatedAt':
     case 'startedAt':
@@ -481,6 +489,8 @@ function isValueProperty(
   | 'project'
   | 'cycle'
   | 'milestone'
+  | 'parent'
+  | 'blocked'
 > {
   return !['title', 'createdAt', 'updatedAt', 'startedAt', 'completedAt', 'canceledAt'].includes(
     property,
@@ -642,6 +652,8 @@ const UNKNOWN: Readonly<Record<FilterProperty, string>> = {
   project: 'Unknown project',
   cycle: 'Unknown cycle',
   milestone: 'Unknown milestone',
+  parent: 'Unknown issue',
+  blocked: 'Unknown',
   estimate: 'Unknown estimate',
   dueDate: 'Unknown date',
   createdAt: 'Unknown date',
@@ -685,6 +697,9 @@ function nameOfValue(
     }
     case 'milestone':
       return lookups.milestones?.find((m) => m.id === value)?.name;
+    case 'parent':
+    case 'blocked':
+      return undefined;
     case 'dueDate':
     case 'createdAt':
     case 'updatedAt':
@@ -736,6 +751,10 @@ export function chipText(
       return done('Labels', 'includes all of', text, unknown);
     }
     case 'values': {
+      // Blocked is yes or no: "Blocked is Yes", "Blocked is not Yes" (not blocked).
+      if (chip.field === 'blocked') {
+        return done('Blocked', chip.negate ? 'is not' : 'is', 'Yes', false);
+      }
       const { text, unknown } = namesOf(chip.field, chip.values, lookups, teamIds, chip.noValue);
       const count = chip.values.length + (chip.noValue ? 1 : 0);
       return done(
@@ -773,6 +792,7 @@ const NO_VALUE: Partial<Record<FilterProperty, string>> = {
   project: 'project',
   cycle: 'cycle',
   milestone: 'milestone',
+  parent: 'parent issue',
   estimate: 'estimate',
   dueDate: 'due date',
 };

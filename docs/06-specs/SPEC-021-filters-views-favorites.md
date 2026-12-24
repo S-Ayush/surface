@@ -84,7 +84,9 @@ Linear's behaviour is copied and cited as [Linear: Filters](https://linear.app/d
    | Project | `project` | **No project**, then the live projects by name | as Assignee (*Built 2026-12-24*) |
    | Cycle | `cycle` | **No cycle**, **Current cycle**, **Next cycle**, **Previous cycle**, then each cycle of the page's teams (current, upcoming, past; the team key first on a multi-team page) | as Assignee. The three words are stored as `current`, `next`, `previous` and follow each team's cycles as they roll (SPEC-032 §6); the client and the server turn them into ids with one function before the filter is resolved. Linear's docs today name them "Active" and "Upcoming"; the words here are SPEC-032's (*Built 2026-12-24*) |
    | Milestone | `milestone` | **No milestone**, then each milestone under its project's name | as Assignee. Linear asks for a project first; here the list shows every milestone of a live project (*Built 2026-12-24*) |
-   | *Parent, Sub-issues, Relations ("has blockers")* | — | — | **M3**, not built yet. Not shown. |
+   | Parent issue | "No parent issue" (`exists` false); "is not" it has a parent (`exists` true) | — | M3, built 2026-12-25. Offered where the page has planning data. A particular parent isn't picked in the menu yet (a saved filter or the Advanced filter can name one; the scope check covers it, §4.4). |
+| Blocked | "Blocked is Yes" (`blocked` eq true); "is not Yes" (eq false) | — | M3, built 2026-12-25 ("has blockers"). A bool chip with one choice: it stores no value. |
+| *Sub-issues, other relations* | — | — | **Not built.** Not shown. |
    | *Subscriber* | — | — | **M4**. Not shown. |
 
 

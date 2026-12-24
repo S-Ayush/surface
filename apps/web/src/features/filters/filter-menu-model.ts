@@ -61,13 +61,27 @@ export function filterProperties(
   );
 }
 
-const PLANNING_PROPERTIES: readonly FilterProperty[] = ['project', 'cycle', 'milestone'];
+const PLANNING_PROPERTIES: readonly FilterProperty[] = [
+  'project',
+  'cycle',
+  'milestone',
+  'parent',
+  'blocked',
+];
 
-/** The planning properties that have anything to pick for these teams. */
+/**
+ * The planning properties that have anything to pick for these teams. Parent issue and Blocked
+ * have one fixed choice each, so they are offered wherever the caller supplies planning data (a
+ * page with the replica); a caller with none keeps the M2 list.
+ */
 export function offersPlanning(ctx: MenuContext): ReadonlySet<FilterProperty> {
   const offered = new Set<FilterProperty>();
   for (const property of PLANNING_PROPERTIES) {
-    if (choicesFor(property, ctx.lookups, ctx.teamIds).length > 0) offered.add(property);
+    if (choicesFor(property, ctx.lookups, ctx.teamIds).length === 0) continue;
+    if ((property === 'parent' || property === 'blocked') && ctx.lookups.projects === undefined) {
+      continue;
+    }
+    offered.add(property);
   }
   return offered;
 }

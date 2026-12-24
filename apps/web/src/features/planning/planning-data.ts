@@ -10,7 +10,7 @@ import {
 } from '@surface/domain/model';
 import { compareFractional, cycleDisplayName, issueIdentifier } from './planning-helpers.js';
 import { ancestorChain, blockedIssueIds, type CycleWordFacts } from '@surface/domain';
-import type { ReadonlyPool } from '@surface/sync-client';
+import type { InstanceOf, ReadonlyPool } from '@surface/sync-client';
 
 export interface Option {
   readonly id: string;
@@ -117,6 +117,37 @@ export function ancestorLinks(pool: ReadonlyPool, issueId: string): IssueLink[] 
     links.unshift(link);
   }
   return links;
+}
+
+/**
+ * The row a filter reads for a replica issue: the fields of the issue and the planning facts
+ * (`planningFilterFacts`), with the issue itself kept for the caller. The list and the board both
+ * filter through this, so they agree on `blocked`, `parent`, `project` and `milestone`.
+ */
+export function issueFilterRow(
+  issue: InstanceOf<typeof Issue>,
+  facts: ReturnType<typeof planningFilterFacts>,
+) {
+  return {
+    issue,
+    teamId: issue.teamId,
+    number: issue.number,
+    title: issue.title,
+    statusId: issue.statusId,
+    priority: issue.priority,
+    assigneeId: issue.assigneeId,
+    creatorId: issue.creatorId,
+    labelIds: issue.labelIds,
+    estimate: issue.estimate,
+    dueDate: issue.dueDate,
+    createdAt: issue.createdAt,
+    updatedAt: issue.updatedAt,
+    startedAt: issue.startedAt,
+    canceledAt: issue.canceledAt,
+    completedAt: issue.completedAt,
+    archivedAt: issue.archivedAt,
+    ...facts(issue),
+  };
 }
 
 export function subIssues(pool: ReadonlyPool, parentId: string): IssueLink[] {

@@ -19,7 +19,7 @@ import { useCompletedWindowClock } from './completed-window-clock.js';
 import { buildViewGroups, isDefaultViewState, readGroupLookups } from './view-groups.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
-import { cycleWordFacts, planningFilterFacts } from '../planning/planning-data.js';
+import { cycleWordFacts, issueFilterRow, planningFilterFacts } from '../planning/planning-data.js';
 import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
 import {
   blockedText,
@@ -77,26 +77,7 @@ export function useIssueRows(
       // still resolved once per pass, so an unreadable one is an error whatever the rows).
       const scoped = scope.kind === 'team' ? all.filter((i) => i.teamId === scope.teamId) : all;
       const facts = planningFilterFacts(pool);
-      const rows = scoped.map((issue) => ({
-        issue,
-        teamId: issue.teamId,
-        number: issue.number,
-        title: issue.title,
-        statusId: issue.statusId,
-        priority: issue.priority,
-        assigneeId: issue.assigneeId,
-        creatorId: issue.creatorId,
-        labelIds: issue.labelIds,
-        estimate: issue.estimate,
-        dueDate: issue.dueDate,
-        createdAt: issue.createdAt,
-        updatedAt: issue.updatedAt,
-        startedAt: issue.startedAt,
-        canceledAt: issue.canceledAt,
-        completedAt: issue.completedAt,
-        archivedAt: issue.archivedAt,
-        ...facts(issue),
-      }));
+      const rows = scoped.map((issue) => issueFilterRow(issue, facts));
       const outcome = applyFilterPasses(
         rows,
         passes,

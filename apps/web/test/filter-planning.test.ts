@@ -57,7 +57,13 @@ describe('the planning properties in the menu', () => {
   it('are offered only when there is something to pick', () => {
     expect(filterProperties(false)).not.toContain('project');
     expect(offersPlanning({ lookups: LOOKUPS, teamIds: [ENG] }).size).toBe(0);
-    expect([...offersPlanning(single)].sort()).toEqual(['cycle', 'milestone', 'project']);
+    expect([...offersPlanning(single)].sort()).toEqual([
+      'blocked',
+      'cycle',
+      'milestone',
+      'parent',
+      'project',
+    ]);
     expect(filterProperties(false, true, offersPlanning(single))).toEqual(
       expect.arrayContaining(['project', 'cycle', 'milestone']),
     );
@@ -197,5 +203,56 @@ describe('filtering the page by a cycle', () => {
       ok: true,
       rows: [],
     });
+  });
+});
+
+describe('the Parent issue and Blocked filters (SPEC-030 §6)', () => {
+  const noParent = (): Chip => {
+    const choices = choicesFor('parent', single.lookups, single.teamIds);
+    const chip = chipFromChoices('parent', choices.slice(0, 1), choices);
+    if (chip === undefined) throw new Error('no chip');
+    return chip;
+  };
+  const blocked = (negate = false): Chip => {
+    const choices = choicesFor('blocked', single.lookups, single.teamIds);
+    const chip = chipFromChoices('blocked', choices.slice(0, 1), choices);
+    if (chip?.kind !== 'values') throw new Error('no chip');
+    return { ...chip, negate };
+  };
+
+  it('are listed in the menu and found by name', () => {
+    const names = menuItems('', single).flatMap((item) =>
+      item.kind === 'property' ? [item.label] : [],
+    );
+    expect(names).toContain('Parent issue');
+    expect(names).toContain('Blocked');
+    expect(
+      menuItems('block', single).flatMap((item) => (item.kind === 'property' ? [item.label] : [])),
+    ).toEqual(['Blocked']);
+  });
+
+  it('read "Parent issue is No parent issue", "Blocked is Yes" and "Blocked is not Yes"', () => {
+    const text = (chip: Chip) => {
+      const { property, operator, values } = chipText(chip, WITH_PLANNING);
+      return `${property} ${operator} ${values}`;
+    };
+    expect(text(noParent())).toBe('Parent issue is No parent issue');
+    expect(text(blocked())).toBe('Blocked is Yes');
+    expect(text(blocked(true))).toBe('Blocked is not Yes');
+  });
+
+  it('keep the issues with no parent, and the blocked ones', () => {
+    const top = row({});
+    const child = row({ parentId: id(900) });
+    const stuck = row({ blocked: true });
+    const rows = [top, child, stuck];
+    const run = (chip: Chip) => {
+      const filter = filterFromChips([chip]);
+      if (filter === undefined) throw new Error('no filter');
+      return applyFilterPasses(rows, { kind: 'ok', parts: [filter], ctx: CTX }, CATEGORY_OF, []);
+    };
+    expect(run(noParent())).toEqual({ ok: true, rows: [top, stuck] });
+    expect(run(blocked())).toEqual({ ok: true, rows: [stuck] });
+    expect(run(blocked(true))).toEqual({ ok: true, rows: [top, child] });
   });
 });
