@@ -15,9 +15,13 @@ import { actionLabel } from './labels.js';
 import { UndoStack, type ForwardAction, type UndoEntry } from './stack.js';
 
 /** What the controller needs of the store (`SyncStore` has it). */
-export interface UndoStore {
-  readView(): InverseRead;
+export interface UndoSender {
   dispatch(op: AnyOperation, input: unknown, options?: DispatchOptions): Promise<MutationOutcome>;
+}
+
+/** Redo reads the store again to recompute the inverse. */
+export interface UndoStore extends UndoSender {
+  readView(): InverseRead;
 }
 
 export interface UndoDeps {
@@ -118,9 +122,25 @@ export class UndoController {
   nextRedo = (): UndoEntry | undefined => this.stack.peekRedo();
 
   /** `Mod+Z`: takes the newest entry back. A barrier says why it can't and is dropped (§3.6 item 7). */
-  undo(store: UndoStore): UndoOutcome {
+  undo(store: UndoSender): UndoOutcome {
     const entry = this.stack.popUndo();
-    if (entry === undefined) return 'empty';
+    return entry === undefined ? 'empty' : this.#undoEntry(entry, store);
+  }
+
+  /**
+   * A toast's Undo (E41): on the newest entry it is `Mod+Z`; on an older one it takes back only
+   * that entry and leaves the newer entries and the redo side alone. 'empty' when it is no longer
+   * on the stack (already undone, or the action was refused).
+   */
+  undoEntry(id: string, store: UndoSender): UndoOutcome {
+    const entry = this.stack.takeUndo(id);
+    return entry === undefined ? 'empty' : this.#undoEntry(entry, store);
+  }
+
+  /** The id of the newest entry, for a sender that shows a toast right after dispatching. */
+  newestId = (): string | undefined => this.stack.peekUndo()?.id;
+
+  #undoEntry(entry: UndoEntry, store: UndoSender): UndoOutcome {
     if (entry.inverse === null) {
       this.#deps.say(`Can't undo: ${entry.barrier ?? entry.label}.`, 'danger');
       return 'barrier';
@@ -195,7 +215,7 @@ export class UndoController {
 
   /** Dispatches each call, unrecorded, in order. Undefined when the store did not take one. */
   #send(
-    store: UndoStore,
+    store: UndoSender,
     calls: readonly OperationCall[],
   ): { readonly outcomes: Promise<MutationOutcome>[] } | undefined {
     const outcomes: Promise<MutationOutcome>[] = [];

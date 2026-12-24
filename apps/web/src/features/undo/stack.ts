@@ -75,6 +75,15 @@ export class UndoStack {
     this.#emit();
   }
 
+  /** Takes one entry off the undo side wherever it is (the toast's Undo on an older entry, E41). */
+  takeUndo(id: string): UndoEntry | undefined {
+    const entry = this.#undo.find((candidate) => candidate.id === id);
+    if (entry === undefined) return undefined;
+    this.#undo = this.#undo.filter((candidate) => candidate.id !== id);
+    this.#emit();
+    return entry;
+  }
+
   peekUndo = (): UndoEntry | undefined => this.#undo.at(-1);
   peekRedo = (): UndoEntry | undefined => this.#redo.at(-1);
   get size(): { readonly undo: number; readonly redo: number } {

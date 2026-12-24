@@ -14,6 +14,7 @@ import {
 } from '@surface/operations';
 import type { MutationOutcome, SyncStore } from '@surface/sync-client';
 import type { ToastOptions } from '@surface/ui';
+import { undoController } from '../undo/runtime.js';
 import type { AttachmentItem } from './model.js';
 import type { UploadAnswer } from './transport.js';
 
@@ -108,12 +109,24 @@ export class AttachmentActions {
    * re-creates the attachment.
    */
   remove(issueId: string, item: AttachmentItem): Promise<boolean> {
+    const before = undoController.newestId();
     const removed = this.#run(attachmentDelete, { attachment: item.id });
+    // The store's recorder made the entry when the dispatch started (PLAN-022 S24): the toast's
+    // Undo takes back that entry, through the stack, so Redo follows (E46). With no entry (a store
+    // that records nothing) it re-creates the attachment directly.
+    const recorded = undoController.newestId();
+    const entry = recorded !== before ? recorded : undefined;
     this.#deps.toast({
       message: REMOVED_MESSAGE,
       action: {
         label: UNDO_LABEL,
         onAction: () => {
+          if (
+            entry !== undefined &&
+            undoController.undoEntry(entry, this.#deps.store) !== 'empty'
+          ) {
+            return;
+          }
           void this.undo(issueId, item);
         },
       },
