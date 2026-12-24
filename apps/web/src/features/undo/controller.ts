@@ -13,6 +13,7 @@ import type {
 } from '@surface/sync-client';
 import { changedSinceMessage, expectedAfter, narrowInverse } from './changed-since.js';
 import { actionLabel } from './labels.js';
+import { withSummaryRows } from './summary-rows.js';
 import { UndoStack, type ForwardAction, type UndoEntry } from './stack.js';
 
 /** What the controller needs of the store (`SyncStore` has it). */
@@ -83,7 +84,8 @@ export class UndoController {
    * `[]` (the action changes nothing) adds no entry; `null` adds a barrier. The handle says how
    * the forward ended: a refused or never-queued forward removes its entry.
    */
-  beginAction(op: AnyOperation, input: unknown, read: InverseRead): RecordedAction | undefined {
+  beginAction(op: AnyOperation, input: unknown, held: InverseRead): RecordedAction | undefined {
+    const read = withSummaryRows(held);
     if (op.inverse === undefined) return undefined;
     const parsed = op.input.safeParse(input);
     if (!parsed.success) return undefined;

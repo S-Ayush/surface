@@ -17,6 +17,7 @@ import {
   type ArchiveState,
   type ArchiveTab,
 } from './archive-source.js';
+import { registerSummaryRows } from '../undo/summary-rows.js';
 import { lifecycleEvents } from './lifecycle-events.js';
 
 const NO_API: OperationAnswer<never> = {
@@ -119,5 +120,8 @@ export function useArchiveSource(
     () => source?.getState() ?? LOADING,
     () => LOADING,
   );
+  // The rows on screen are the pre-state an undo of a restore or a delete reads (PLAN-022 S25).
+  const shown = state.status === 'ready' ? state.issues : undefined;
+  useEffect(() => (shown === undefined ? undefined : registerSummaryRows(() => shown)), [shown]);
   return { state, source };
 }
