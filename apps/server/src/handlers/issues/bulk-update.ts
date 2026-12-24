@@ -17,7 +17,12 @@
  * a database error, `RespaceNeeded`, a bug) is not about one element and fails the whole call.
  * Skips are added to `ctx.skips` last, after every write, so a failure leaves none behind.
  */
-import { issueIdentifier, lifecycleRefusal, type ResolvedRef } from '@surface/domain';
+import {
+  issueIdentifier,
+  lifecycleRefusal,
+  parseIssueRef,
+  type ResolvedRef,
+} from '@surface/domain';
 import { issueBulkUpdate } from '@surface/operations';
 import type { z } from 'zod';
 import { handler } from '../../executor/context.js';
@@ -76,6 +81,32 @@ export interface BulkItem {
   readonly teamId: string;
   readonly statusId: string | undefined;
   readonly input: UpdateIssueInput;
+  /** The neighbours as the caller wrote them: the key of one that did not resolve (part C). */
+  readonly positionText?: SentPosition | undefined;
+}
+
+/** The neighbours of a `position`, as the caller wrote them (absent: not given). */
+export interface SentPosition {
+  readonly after?: string | null | undefined;
+  readonly before?: string | null | undefined;
+}
+
+/**
+ * An element whose references did not all resolve (part C, SPEC-020 §4.3 item 2, decision 36). It is
+ * skipped, but a neighbour that names it follows its own neighbours, and it counts for the order
+ * lock and the check. It never reaches `PendingSkip`, `ctx.skips`, the answer or a log.
+ */
+export interface BulkFailed {
+  readonly index: number;
+  readonly sent: string;
+  /** Its issue, when the lookup found it (the failure was another reference). */
+  readonly issueId: string | undefined;
+  /** From the parsed input, whatever the lookup found: the order lock follows it. */
+  readonly hasPosition: boolean;
+  /** Its own neighbours as the lookup left them. */
+  readonly afterId: string | undefined;
+  readonly beforeId: string | undefined;
+  readonly positionText: SentPosition | undefined;
 }
 
 const idOf = (ref: ResolvedRef | null | undefined): string | undefined =>
@@ -91,15 +122,30 @@ type Patch = z.output<typeof issueBulkUpdate.input>['updates'][number];
 export function bulkItems(
   updates: readonly Patch[],
   results: readonly ElementResult[],
-): { readonly items: BulkItem[]; readonly skipped: PendingSkip[] } {
+): {
+  readonly items: BulkItem[];
+  readonly skipped: PendingSkip[];
+  readonly failed: BulkFailed[];
+} {
   const items: BulkItem[] = [];
   const skipped: PendingSkip[] = [];
+  const failed: BulkFailed[] = [];
   updates.forEach((patch, index) => {
     const result = results[index];
     if (result === undefined) throw new Error(`issue.bulkUpdate: element ${index} has no result`);
     if (!result.ok) {
       const { code, message, path } = result.error;
       skipped.push({ index, error: new SurfaceError(errorCodeOf(code), message), path });
+      const known = result.known ?? {};
+      failed.push({
+        index,
+        sent: patch.issue,
+        issueId: idOf(known['issue']),
+        hasPosition: patch.position !== undefined,
+        afterId: patch.position === undefined ? undefined : idOf(known['position.after']),
+        beforeId: patch.position === undefined ? undefined : idOf(known['position.before']),
+        positionText: patch.position,
+      });
       return;
     }
     const issue = result.refs['issue'];
@@ -113,6 +159,7 @@ export function bulkItems(
     items.push({
       index,
       sent: patch.issue,
+      positionText: patch.position,
       issueId,
       teamId,
       statusId,
@@ -139,12 +186,12 @@ export function bulkItems(
       },
     });
   });
-  return { items, skipped };
+  return { items, skipped, failed };
 }
 
 export default handler(issueBulkUpdate, async (ctx, input) => {
-  const { items, skipped } = bulkItems(input.updates, ctx.elementRefs('updates'));
-  const done = await applyBulkUpdate(issueWriteContext(ctx), items);
+  const { items, skipped, failed } = bulkItems(input.updates, ctx.elementRefs('updates'));
+  const done = await applyBulkUpdate(issueWriteContext(ctx), items, failed);
   skipped.push(...done.skipped);
   // The skips go in last, in input order, after every write has been made.
   for (const { index, error, path } of [...skipped].sort((a, b) => a.index - b.index)) {
@@ -155,17 +202,81 @@ export default handler(issueBulkUpdate, async (ctx, input) => {
   return { updated: done.updated };
 });
 
+/** A reference text as `parseIssueRef` reads it, so `ENG-42` and `eng-42` are one key. */
+function normalised(text: string): string {
+  const parsed = parseIssueRef(text);
+  if (parsed?.by === 'id') return parsed.id;
+  if (parsed?.by === 'identifier') return `${parsed.key}-${parsed.number}`;
+  return text.trim();
+}
+
+/** One element of the call, an item or a failed one, as the chains read it. */
+interface ChainElement {
+  readonly index: number;
+  readonly sent: string;
+  readonly issueId: string | undefined;
+  readonly afterId: string | undefined;
+  readonly beforeId: string | undefined;
+  readonly text: SentPosition | undefined;
+  readonly hasPosition: boolean;
+}
+
+const chainElements = (items: readonly BulkItem[], failed: readonly BulkFailed[]): ChainElement[] =>
+  [
+    ...items.map((i) => ({
+      index: i.index,
+      sent: i.sent,
+      issueId: i.issueId,
+      afterId: i.input.position?.afterId,
+      beforeId: i.input.position?.beforeId,
+      text: i.positionText,
+      hasPosition: i.input.position !== undefined,
+    })),
+    ...failed.map((f) => ({
+      index: f.index,
+      sent: f.sent,
+      issueId: f.issueId,
+      afterId: f.afterId,
+      beforeId: f.beforeId,
+      text: f.positionText,
+      hasPosition: f.hasPosition,
+    })),
+  ].sort((a, b) => a.index - b.index);
+
+const REF = 'ref:';
+
 /**
- * The placement of each element, in input order: its issue and the neighbours it named, as
- * resolved ids (absent when a neighbour did not resolve). An element with no `position` is a
- * placement with no neighbour, so a block move can still follow through it when it is skipped.
+ * The placements that apply once `skipped` (indexes of the call) are left out, with the neighbours
+ * the skips leave them (SPEC-020 §4.3 item 2), also through failed elements (decision 36). Every
+ * reference gets one key: the issue's id when `usable` says it counts, otherwise `ref:` and the
+ * text as the caller wrote it, so two forms of one issue that does not count are two unrelated
+ * keys, exactly like an unknown issue. A key of the second kind is never an anchor in the answer.
+ * Planning uses the rule "counts when the lookup resolved it" (`usable` is always true, nothing is
+ * known yet); the final chain "counts when it is a locked item, or the check and K allow it".
  */
-function placementsOf(items: readonly BulkItem[]): Placement[] {
-  return items.map((item) => ({
-    id: item.issueId,
-    after: item.input.position?.afterId,
-    before: item.input.position?.beforeId,
+function chainPlacements(
+  elements: readonly ChainElement[],
+  usable: (id: string) => boolean,
+  skipped: ReadonlySet<number>,
+): Placement[] {
+  const keyOf = (id: string | undefined, text: string | null | undefined, unique: string) => {
+    if (id !== undefined && usable(id)) return id;
+    if (typeof text === 'string') return `${REF}${normalised(text)}`;
+    return id === undefined ? undefined : `${REF}${unique}`;
+  };
+  const placements: Placement[] = elements.map((e) => ({
+    id: keyOf(e.issueId, e.sent, `${e.index}`) ?? `${REF}${e.index}`,
+    after: keyOf(e.afterId, e.text?.after, `${e.index}:after`),
+    before: keyOf(e.beforeId, e.text?.before, `${e.index}:before`),
   }));
+  const skippedAt = new Set(elements.flatMap((e, at) => (skipped.has(e.index) ? [at] : [])));
+  return effectivePlacements(placements, skippedAt).flatMap((p) => {
+    // A key of the second kind is no anchor, and no issue to place.
+    const after = p.after?.startsWith(REF) === true ? null : (p.after ?? null);
+    const before = p.before?.startsWith(REF) === true ? null : (p.before ?? null);
+    if (p.id.startsWith(REF) || (after === null && before === null)) return [];
+    return [{ id: p.id, after, before }];
+  });
 }
 
 /**
@@ -176,6 +287,7 @@ function placementsOf(items: readonly BulkItem[]): Placement[] {
 export async function applyBulkUpdate(
   wctx: IssueWriteContext,
   items: readonly BulkItem[],
+  failed: readonly BulkFailed[] = [],
 ): Promise<{
   readonly updated: { id: string; identifier: string }[];
   readonly skipped: PendingSkip[];
@@ -185,9 +297,11 @@ export async function applyBulkUpdate(
   const skip = (index: number, error: SurfaceError) =>
     void skipped.push({ index, error, path: error.details.issues?.[0]?.path });
 
-  // Phase 1: locks. The order lock first, shared, when any patch moves an issue; exclusive in the
-  // re-space rerun (SPEC-011 §4.8, SPEC-020 §4.3 item 6).
-  const moves = items.some((i) => i.input.position !== undefined);
+  // Phase 1: locks. The order lock first, shared, when any patch of the parsed input has a
+  // `position` (an element whose lookup failed too: hidden, unknown and outside-key look alike);
+  // exclusive in the re-space rerun (SPEC-011 §4.8, SPEC-022 §5, SPEC-020 §4.3 item 6).
+  const moves =
+    items.some((i) => i.input.position !== undefined) || failed.some((f) => f.hasPosition);
   const respace = moves && wctx.order.respace;
   if (moves) await access.lockOrder(respace);
   // Plain team reads next (a plain read takes no lock, §4.8), then the key locks of every patch,
@@ -206,31 +320,52 @@ export async function applyBulkUpdate(
   // Re-space rerun: the runs are planned with plain reads and locked together with the chunk's own
   // issues in ONE ascending-id statement, so the plan's rows come before any issue lock. The
   // chunk's issues are then read in the same statement as everywhere else; they are already held.
-  const plan = respace ? await planRespace(wctx, placementsOf(items)) : undefined;
-  if (plan !== undefined) {
-    await lockPlan(
-      wctx,
-      plan,
-      items.map((i) => i.issueId),
-    );
-  }
+  // The planning chain: a neighbour that names an element whose lookup failed is replaced by that
+  // element's own neighbour, on what the lookup knows (nothing of the check exists yet).
+  const elements = chainElements(items, failed);
+  const failedIndexes = new Set(failed.map((f) => f.index));
+  const ownIds = items.map((i) => i.issueId);
+  const plan = respace
+    ? await planRespace(
+        wctx,
+        chainPlacements(elements, () => true, failedIndexes),
+        ownIds,
+      )
+    : undefined;
+  if (plan !== undefined) await lockPlan(wctx, plan, ownIds);
   const locked = new Map<string, LockedIssue>(
     (await access.lockIssues(items.map((i) => i.issueId))).map((row) => [row.id, row]),
   );
 
-  // Two elements naming one visible issue (by identifier and by UUID) fail the whole call and
-  // write nothing. An issue the actor can no longer see is not counted (it is skipped below).
+  // The check (part C): one plain query in every call, after all the locks, which of the issues the
+  // call names (its elements' and the neighbours of those with a `position`) the caller can still
+  // use. A failed element's issue and a neighbour are never locked, so this is the only look.
+  const lockedItems = new Set(items.filter((i) => locked.has(i.issueId)).map((i) => i.issueId));
   const named = new Set<string>();
-  for (const item of items) {
-    if (!locked.has(item.issueId)) continue;
-    if (named.has(item.issueId)) {
+  for (const e of elements) {
+    if (e.issueId !== undefined) named.add(e.issueId);
+    if (e.hasPosition) {
+      if (e.afterId !== undefined) named.add(e.afterId);
+      if (e.beforeId !== undefined) named.add(e.beforeId);
+    }
+  }
+  const allowed = await access.visibleIds([...named]);
+
+  // Two elements naming one visible issue (by identifier and by UUID) fail the whole call and
+  // write nothing, failed elements included (E55). Only what the check allowed is compared (an item
+  // must also be locked): a hidden, unknown or lost issue is compared as given and skipped.
+  const seen = new Set<string>();
+  for (const e of elements) {
+    const id = e.issueId;
+    if (id === undefined) continue;
+    const counts = failedIndexes.has(e.index) ? allowed.has(id) : lockedItems.has(id);
+    if (!counts) continue;
+    if (seen.has(id)) {
       throw new SurfaceError('INVALID_INPUT', 'Each issue can be named once.', {
-        issues: [
-          { path: ['updates', item.index, 'issue'], message: 'Each issue can be named once.' },
-        ],
+        issues: [{ path: ['updates', e.index, 'issue'], message: 'Each issue can be named once.' }],
       });
     }
-    named.add(item.issueId);
+    seen.add(id);
   }
 
   // Phase 2: every check, in input order, with no write.
@@ -296,10 +431,21 @@ export async function applyBulkUpdate(
   // write: normal mode throws `RespaceNeeded` here, which nothing catches (the executor reruns the
   // call once in re-space mode); the re-space rerun lays out the gaps and returns the keys.
   const passed = new Set(planned.map((p) => p.item.index));
-  const chain = items.filter((i) => locked.has(i.issueId));
-  const applied = effectivePlacements(
-    placementsOf(chain),
-    new Set(chain.flatMap((item, at) => (passed.has(item.index) ? [] : [at]))),
+  // K (K0, design v8 2.1): after the checks, one plain read of which of the issues the check allowed
+  // are still there; an anchor or a skipped element that is not a locked item counts only if both
+  // say so. It runs whenever the parsed input has a `position`, with no ids if need be.
+  const kAllowed = moves
+    ? await access.visibleIds([...allowed].filter((id) => !lockedItems.has(id)))
+    : new Set<string>();
+  const usable = (id: string) => lockedItems.has(id) || (allowed.has(id) && kAllowed.has(id));
+  // The final chain: every element that did not pass (failed lookups, lost issues, skips) is
+  // skipped, and a neighbour naming one follows its own, computed in memory before any write:
+  // normal mode throws `RespaceNeeded` here, which nothing catches (the executor reruns the call
+  // once in re-space mode); the re-space rerun lays out the gaps and returns the keys.
+  const applied = chainPlacements(
+    elements,
+    usable,
+    new Set(elements.filter((e) => !passed.has(e.index)).map((e) => e.index)),
   );
   // A re-space renumbers every planned stretch even when nothing is placed (SPEC-020 §4.3 item 6),
   // and returns the new key of each edited issue that lies in one and stays put (part E).

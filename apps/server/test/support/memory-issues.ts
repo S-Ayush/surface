@@ -338,6 +338,10 @@ export function memoryIssues(): MemoryIssues {
       const row = issues.get(issueId);
       return Promise.resolve(row === undefined || hidden.has(issueId) ? undefined : row.sortOrder);
     },
+    visibleIds(issueIds) {
+      calls.push('visibleIds');
+      return Promise.resolve(new Set(issueIds.filter((id) => issues.has(id) && !hidden.has(id))));
+    },
     visibleKeyAbove(key, excluding) {
       calls.push('visibleKeyAbove');
       const keys = liveVisibleKeys(excluding).filter((k) => k > key);

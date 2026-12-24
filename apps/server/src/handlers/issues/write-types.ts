@@ -97,6 +97,13 @@ export interface IssueAccess extends HistoryAccess {
    */
   neighbourKey(issueId: string): Promise<string | undefined>;
   /**
+   * Which of these issues the actor can use now (their sync groups, then an API key's teams): one
+   * plain read, no lock, always one statement even for no ids. Archived and deleted issues answer.
+   * It is part C's check, after the locks, and K0's existence read after the checks (PLAN-022 S10,
+   * design v8 4.4): an issue the actor lost since the lookup is left out, like an unknown one.
+   */
+  visibleIds(issueIds: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
    * The smallest key above `key` (byte order) among the live issues the actor can see, the issues
    * in `excluding` (the call's moved issues) left out; undefined when none (SPEC-020 §4.3 item 3).
    * The same visibility as `neighbourKey`, so a private issue never moves the answer.

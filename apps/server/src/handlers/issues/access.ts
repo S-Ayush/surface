@@ -131,6 +131,19 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .where(and(eq(issues.id, issueId), visibleTo(ctx.actor, issues.syncGroups, issues.teamId)));
       return row?.sortOrder;
     },
+    async visibleIds(issueIds) {
+      // One statement whatever the number of ids, so its count says nothing about them.
+      const rows = await tx
+        .select({ id: issues.id })
+        .from(issues)
+        .where(
+          and(
+            sql`${issues.id} = ANY(${[...issueIds]}::uuid[])`,
+            visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+          ),
+        );
+      return new Set(rows.map((row) => row.id));
+    },
     async visibleKeyAbove(key, excluding) {
       const [row] = await tx
         .select({ sortOrder: issues.sortOrder })
