@@ -489,6 +489,28 @@ describe('bulk changes with skipped items, through MCP (SPEC-061 §4.6, E20, E21
     expect(answer.text).not.toMatch(/"skipped"|"skippedTotal"|"skippedOmitted"|"index"/);
   };
 
+  /** The same call again with the same key, by someone who has lost the team (E21). */
+  const expectReplayShowsNothing = async (
+    owner: Actor,
+    now: Actor,
+    args: object,
+    references: string[],
+  ) => {
+    for (const fields of [undefined, ['skipped'], ['updated']]) {
+      const replay = await call(sameKey(now, owner), {
+        ...args,
+        ...(fields === undefined ? {} : { fields }),
+      });
+      expect(replay.body).toMatchObject({
+        ok: true,
+        replayed: true,
+        resultOmitted: { reason: 'access_changed' },
+      });
+      expectNoList(replay);
+      for (const reference of references) expect(replay.text).not.toContain(reference);
+    }
+  };
+
   const bulk = (updates: { issue: string; priority: number }[], extra: object = {}) => ({
     operation: 'issue.bulkUpdate',
     input: { updates },
@@ -497,30 +519,45 @@ describe('bulk changes with skipped items, through MCP (SPEC-061 §4.6, E20, E21
 
   it('words a hidden issue as an unknown one in `skipped`, and changes nothing in it', async () => {
     const outsider = await asKey(iris(false));
+    const priorityOf = async (identifier: string) =>
+      (
+        await db.pool.query<{ priority: number }>(
+          `SELECT i.priority FROM issues i JOIN teams t ON t.id = i.team_id
+           WHERE t.key || '-' || i.number = $1`,
+          [identifier],
+        )
+      ).rows[0]?.priority;
+    const before = await priorityOf(secIssue);
+    expect(before).toBeDefined();
+    // Three kinds of reference the outsider can't use: hidden, missing in a team they can't see,
+    // and in a team that doesn't exist at all (probing team keys must tell nothing either).
+    const elsewhere = 'ZZZ-1';
     const answer = await call(
       outsider,
       bulk([
         { issue: engIssues[0] ?? '', priority: 2 },
         { issue: secIssue, priority: 1 },
         { issue: secMissing, priority: 1 },
+        { issue: elsewhere, priority: 1 },
       ]),
     );
     expect(answer.body.ok, answer.text.slice(0, 600)).toBe(true);
     const skipped = answer.body.result?.skipped ?? [];
-    expect(skipped.map((s) => s.index)).toEqual([1, 2]);
-    const [hidden, unknown] = skipped;
-    // The two differ only in the reference they name: the same code, the same words.
-    expect(hidden?.code).toBe(unknown?.code);
-    expect(hidden?.message.replaceAll(secIssue, 'ID')).toBe(
-      unknown?.message.replaceAll(secMissing, 'ID'),
-    );
+    expect(skipped.map((s) => s.index)).toEqual([1, 2, 3]);
+    const normal = (entry: SkippedShown | undefined) => ({
+      code: entry?.code,
+      // The missing number first: `SEC-5` is a prefix of `SEC-505`.
+      message: entry?.message
+        .replaceAll(secMissing, 'ID')
+        .replaceAll(secIssue, 'ID')
+        .replaceAll(elsewhere, 'ID'),
+    });
+    expect(normal(skipped[0]).code).toBeDefined();
+    expect(normal(skipped[1])).toEqual(normal(skipped[0]));
+    expect(normal(skipped[2])).toEqual(normal(skipped[0]));
     expect(answer.text).not.toContain('Bulk probe in the private team');
     expect(answer.body.result?.updated?.map((u) => u.identifier)).toEqual([engIssues[0]]);
-    const { rows } = await db.pool.query<{ priority: number }>(
-      'SELECT priority FROM issues WHERE team_id = $1',
-      [secId],
-    );
-    expect(rows.every((row) => row.priority !== 1)).toBe(true);
+    expect(await priorityOf(secIssue)).toBe(before);
   });
 
   it('shows the reference as it was sent, and keeps `skipped` whatever `fields` names (E20)', async () => {
@@ -556,29 +593,15 @@ describe('bulk changes with skipped items, through MCP (SPEC-061 §4.6, E20, E21
     expect(first.body.ok, first.text.slice(0, 600)).toBe(true);
     expect(first.body.result?.skipped).toHaveLength(1);
 
-    for (const fields of [undefined, ['skipped'], ['updated']]) {
-      const replay = await call(sameKey(iris(false), owner), {
-        ...args,
-        ...(fields === undefined ? {} : { fields }),
-      });
-      expect(replay.body).toMatchObject({
-        ok: true,
-        replayed: true,
-        resultOmitted: { reason: 'access_changed' },
-      });
-      expectNoList(replay);
-      expect(replay.text).not.toContain(secIssue);
-      expect(replay.text).not.toContain(secMissing);
-    }
+    await expectReplayShowsNothing(owner, iris(false), args, [secIssue, secMissing]);
   });
 
   it('is the same for an Admin outside the private team (E21)', async () => {
     const args = bulk([{ issue: secMissing, priority: 4 }], { clientMutationId: 'bulk-leak-2' });
     const owner = await asKey(iris(true, 'admin'));
     const first = await call(owner, args);
+    expect(first.body.ok, first.text.slice(0, 600)).toBe(true);
     expect(first.body.result?.skipped).toHaveLength(1);
-    const replay = await call(sameKey(iris(false, 'admin'), owner), args);
-    expect(replay.body.resultOmitted?.reason).toBe('access_changed');
-    expectNoList(replay);
+    await expectReplayShowsNothing(owner, iris(false, 'admin'), args, [secMissing]);
   });
 });
