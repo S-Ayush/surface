@@ -5,7 +5,7 @@
 // run the same handlers. A command whose subject isn't editable is unavailable, and its key shows
 // the reason ("ENG-42 is archived. Restore it to edit it.").
 import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
-import { User } from '@surface/domain/model';
+import { Team, User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
@@ -320,9 +320,40 @@ export function useIssueCommands(
     anyIssue,
   );
 
+  // The selection as the delete dialog names it; undefined when one of its issues can't be deleted
+  // (not held, or still without a number).
+  const deletions = () => {
+    const store = app.readyStore;
+    if (store === null) return undefined;
+    const targets: { issueId: string; identifier: string; title: string }[] = [];
+    for (const id of selected()) {
+      const facts = readIssueFacts(store.pool, id);
+      const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
+      if (facts === undefined || key === undefined || facts.number === null) return undefined;
+      if (facts.lifecycle !== 'live') return undefined;
+      targets.push({
+        issueId: id,
+        identifier: `${key}-${String(facts.number)}`,
+        title: facts.title,
+      });
+    }
+    return targets.length === 0 ? undefined : targets;
+  };
   useCommand(
     'issue:delete',
     () => {
+      // A selection: one dialog for all of it (SPEC-022 §3.2 item 6); the command routes by target.
+      if (selected().length > 0) {
+        const targets = deletions();
+        const [first] = targets ?? [];
+        if (targets === undefined || first === undefined) return;
+        askDelete({
+          ...first,
+          issues: targets,
+          ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
+        });
+        return;
+      }
       const current = subject();
       if (current?.identifier == null) return;
       askDelete({
@@ -335,10 +366,16 @@ export function useIssueCommands(
     // A pending issue has no number to name in the dialog. An archived issue can be deleted but
     // not edited (SPEC-015 §3.4, SPEC-012 D29); a deleted one only restored.
     {
-      // With a selection the key waits for bulk delete (PLAN-022 S16): it must not delete the focused row.
-      when: () => selected().length === 0 && deletable() && subject()?.identifier != null,
+      when: () =>
+        selected().length > 0
+          ? deletions() !== undefined
+          : deletable() && subject()?.identifier != null,
       reason: () =>
-        subject()?.identifier == null ? 'Wait a moment: ENG-… has no number yet.' : reason(),
+        selected().length > 0
+          ? 'Some of these issues are archived, deleted or have no number yet.'
+          : subject()?.identifier == null
+            ? 'Wait a moment: ENG-… has no number yet.'
+            : reason(),
     },
   );
 }

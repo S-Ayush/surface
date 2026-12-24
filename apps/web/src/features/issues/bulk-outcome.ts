@@ -48,7 +48,26 @@ function reasons(skipped: readonly SkippedLine[]): string {
   return `${shown.join(', ')}, and ${rest} more`;
 }
 
-export function summariseBulk(chunks: readonly ChunkReport[]): BulkOutcome {
+/** The verb of the toast's text: "Updated 12 issues" for a property change, "Deleted 12 issues". */
+export interface BulkWords {
+  /** "Updated" */
+  readonly past: string;
+  /** "changed": "3 weren't changed". */
+  readonly notDone: string;
+  /** The text of a result that was lost (E52). */
+  readonly lost: string;
+}
+
+export const UPDATE_WORDS: BulkWords = {
+  past: 'Updated',
+  notDone: 'changed',
+  lost: 'Updated. Some issues may not have changed.',
+};
+
+export function summariseBulk(
+  chunks: readonly ChunkReport[],
+  words: BulkWords = UPDATE_WORDS,
+): BulkOutcome {
   const total = chunks.reduce((sum, c) => sum + c.issues.length, 0);
   const skipped: SkippedLine[] = [];
   const confirmed: string[][] = [];
@@ -82,14 +101,16 @@ export function summariseBulk(chunks: readonly ChunkReport[]): BulkOutcome {
       changed,
       skipped,
       confirmed,
-      message: 'Updated. Some issues may not have changed.',
+      message: words.lost,
       undoable: false,
     };
   }
   if (changed === 0) {
     const why = skipped.length > 0 ? `: ${reasons(skipped)}.` : '.';
     const head =
-      total === 1 ? 'The issue was not changed' : `None of the ${total} issues were changed`;
+      total === 1
+        ? `The issue was not ${words.notDone}`
+        : `None of the ${total} issues were ${words.notDone}`;
     return {
       kind: 'none',
       total,
@@ -107,19 +128,20 @@ export function summariseBulk(chunks: readonly ChunkReport[]): BulkOutcome {
       changed,
       skipped,
       confirmed,
-      message: `Updated ${plural(total, 'issue', 'issues')}`,
+      message: `${words.past} ${plural(total, 'issue', 'issues')}`,
       undoable: true,
     };
   }
   const left = skipped.length > 0 ? ` ${reasons(skipped)}.` : '';
-  const count = notChanged === 1 ? "1 wasn't changed" : `${notChanged} weren't changed`;
+  const count =
+    notChanged === 1 ? `1 wasn't ${words.notDone}` : `${notChanged} weren't ${words.notDone}`;
   return {
     kind: 'partial',
     total,
     changed,
     skipped,
     confirmed,
-    message: `Updated ${changed} of ${plural(total, 'issue', 'issues')}. ${count}${skipped.length > 0 ? ':' : '.'}${left}`,
+    message: `${words.past} ${changed} of ${plural(total, 'issue', 'issues')}. ${count}${skipped.length > 0 ? ':' : '.'}${left}`,
     undoable: true,
   };
 }
@@ -131,6 +153,7 @@ export function summariseBulk(chunks: readonly ChunkReport[]): BulkOutcome {
 export function bulkAggregator(
   issuesByChunk: readonly (readonly string[])[],
   done: (outcome: BulkOutcome) => void,
+  words: BulkWords = UPDATE_WORDS,
 ): (chunk: number, result: QueueResult) => void {
   const heard = new Map<number, QueueResult>();
   let finished = false;
@@ -145,6 +168,7 @@ export function bulkAggregator(
           issues,
           result: heard.get(at) ?? { status: 'ok', skipped: [] },
         })),
+        words,
       ),
     );
   };

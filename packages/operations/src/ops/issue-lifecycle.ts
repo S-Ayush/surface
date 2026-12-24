@@ -75,7 +75,8 @@ export const issueDelete = defineOperation({
   ui: {
     title: 'Delete issue',
     icon: 'trash',
-    contexts: ['issue'],
+    // A selection too (SPEC-022 §3.2 item 6): the command routes by target, `issue.bulkDelete`.
+    contexts: ['issue', 'issues'],
     // `Mod+Backspace` (SPEC-015 §6.1) is bound to the app command `issue:delete`, which this
     // entry opens; the hint joins now that the build reaches M1 (PLAN-012 S7b).
     shortcut: 'Mod+Backspace',

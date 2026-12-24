@@ -33,13 +33,20 @@ function targetTeamRefs({ target }: CommandContext) {
 
 /** The focused issue (anyone who can see an issue may delete or restore it). */
 function targetIssueRefs({ target }: CommandContext) {
-  const id = target.kind === 'issue' ? target.ids[0] : undefined;
+  const id = target.kind === 'issue' || target.kind === 'issues' ? target.ids[0] : undefined;
   return id === undefined ? {} : { issue: { id } };
 }
 
 export const ISSUE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   'issue.create': { opens: 'issue:create', refs: targetTeamRefs },
-  'issue.delete': { opens: 'issue:delete', refs: targetIssueRefs },
+  'issue.delete': {
+    opens: 'issue:delete',
+    refs: targetIssueRefs,
+    title: (ctx) =>
+      ctx.target.kind === 'issues' && ctx.target.ids.length > 1
+        ? `Delete ${String(ctx.target.ids.length)} issues…`
+        : 'Delete issue',
+  },
   'issue.restore': { opens: 'issue:restore', refs: targetIssueRefs },
   // Admin only (the pre-check hides it from Members); the dialog is PLAN-015 S4's.
   'issue.purge': { opens: 'issue:purge', refs: targetIssueRefs },

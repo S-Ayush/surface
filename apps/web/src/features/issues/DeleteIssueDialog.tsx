@@ -11,10 +11,15 @@ export const DELETE_BODY =
 export const deleteTitle = (identifier: string, title: string) =>
   `Delete "${identifier} – ${title}"?`;
 
+/** `Delete 12 issues?`: the dialog for a selection (SPEC-022 §3.2 item 6). */
+export const deleteManyTitle = (count: number) => `Delete ${String(count)} issues?`;
+
 export interface DeleteIssueDialogProps {
   readonly open: boolean;
   readonly identifier: string;
   readonly title: string;
+  /** More than one issue: the title counts them instead of naming one. */
+  readonly count?: number;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
   /** After the dialog has closed and focus is restored. */
@@ -25,6 +30,7 @@ export function DeleteIssueDialog({
   open,
   identifier,
   title,
+  count,
   onConfirm,
   onCancel,
   onClosed,
@@ -36,7 +42,9 @@ export function DeleteIssueDialog({
       onOpenChange={(next) => {
         if (!next) onCancel();
       }}
-      title={deleteTitle(identifier, title)}
+      title={
+        count !== undefined && count > 1 ? deleteManyTitle(count) : deleteTitle(identifier, title)
+      }
       size="sm"
       {...(onClosed === undefined ? {} : { onClosed })}
       footer={<DeleteButtons formId={formId} />}

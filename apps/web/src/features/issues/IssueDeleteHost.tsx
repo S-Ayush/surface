@@ -7,7 +7,22 @@ import { useSyncExternalStore } from 'react';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { DeleteIssueDialog } from './DeleteIssueDialog.js';
-import { deleteIssue, deleteRequests, lastDelete, restoreLastDeleted } from './delete-flow.js';
+import { teamArchivePath } from '../archive/paths.js';
+import {
+  deleteIssue,
+  deleteIssues,
+  deleteRequests,
+  lastDelete,
+  restoreLastDeleted,
+  type DeleteExtras,
+} from './delete-flow.js';
+
+/** The team key an identifier names (`ENG-42` gives `ENG`); a selection across teams has none. */
+function commonTeamKey(identifiers: readonly string[]): string | undefined {
+  const keys = new Set(identifiers.map((identifier) => identifier.replace(/-\d+$/, '')));
+  const [only] = [...keys];
+  return keys.size === 1 && only !== '' ? only : undefined;
+}
 
 export function IssueDeleteHost() {
   const app = useApp();
@@ -43,15 +58,29 @@ export function IssueDeleteHost() {
   );
 
   if (request === undefined) return null;
+  const many =
+    request.issues !== undefined && request.issues.length > 1 ? request.issues : undefined;
+  const key = commonTeamKey(many?.map((issue) => issue.identifier) ?? [request.identifier]);
+  const extras: DeleteExtras =
+    key === undefined
+      ? {}
+      : {
+          onView: () => {
+            void navigate({ href: teamArchivePath(key, 'deleted') });
+          },
+        };
   return (
     <DeleteIssueDialog
       open
       identifier={request.identifier}
       title={request.title}
+      {...(many === undefined ? {} : { count: many.length })}
       onConfirm={() => {
         const store = app.readyStore;
         deleteRequests.close();
-        if (store !== null) void deleteIssue(store, request);
+        if (store === null) return;
+        if (many === undefined) void deleteIssue(store, request, lastDelete, extras);
+        else deleteIssues(store, many, extras);
       }}
       onCancel={() => {
         deleteRequests.close();

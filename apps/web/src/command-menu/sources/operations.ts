@@ -25,6 +25,8 @@ export type OperationCommand = {
   readonly section?: Command['section'];
   /** `false` keeps it out of Suggested with an empty query (team administration; see Command). */
   readonly suggest?: false;
+  /** The command's title for this target ("Delete 12 issues…"); the operation's `ui.title` when absent. */
+  readonly title?: (ctx: CommandContext) => string;
   /** References for the permission pre-check, from the target: `{ team: row }`. */
   readonly refs?: (ctx: CommandContext) => ResolvedRefs;
 } & (
@@ -83,14 +85,14 @@ export function operationSource(
   commands: CommandRegistry,
   implementations: Readonly<Record<string, OperationCommand>>,
 ): CommandSource {
-  return () =>
+  return (ctx) =>
     menuOperations(registry).flatMap((op): Command[] => {
       const ui = op.ui;
       const impl = implementations[op.name];
       if (ui === undefined || impl === undefined) return [];
       const command: Command = {
         id: `op:${op.name}`,
-        title: ui.title,
+        title: impl.title?.(ctx) ?? ui.title,
         section: impl.section ?? (op.name.endsWith('.create') ? 'create' : 'settings'),
         keywords: op.keywords,
         // Delete issue and the like never rank first for a keyword match (SPEC-012 §3.8, AC-16).
