@@ -282,6 +282,8 @@ These were accepted on 2026-11-30 but aren't built yet. This spec links to them 
 
 ## 7. UI
 
+> **Built 2026-12-24 (PLAN-061 S6):** the section is in `ApiSettingsScreen.tsx` and covered by `apps/web/test/api-settings.test.tsx`. When MCP is off in the configuration, the addresses and example are hidden, not only the switch. The axe check is still to do.
+
 Settings → Workspace → API 🛡 (SPEC-060 §7) gains an **MCP** section with the switch, both addresses with **Copy** (the second labelled "Read-only"), and a short Claude Code example. The example uses `$SURFACE_API_KEY` and never a real key. When `MCP_ENABLED` is off, the switch is disabled and says why. The loading, error, offline and small-screen rules are SPEC-060's. The switch's label and state are announced, and it works from the keyboard.
 
 Issue history and comments already show "via MCP" (SPEC-011, SPEC-013), so they don't change.

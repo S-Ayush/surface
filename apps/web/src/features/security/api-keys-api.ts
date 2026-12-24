@@ -21,7 +21,13 @@ import { postOperation, type OperationAnswer } from '../files/operation.js';
 
 export type ApiKey = z.output<typeof ApiKeySchema>;
 export type WorkspaceApiKey = z.output<typeof WorkspaceApiKeySchema>;
-export type ApiSettings = { readonly memberKeysEnabled: boolean };
+export type ApiSettings = {
+  readonly memberKeysEnabled: boolean;
+  /** `Workspace.mcpEnabled`: the Admin's MCP switch (SPEC-061 §3.3). */
+  readonly mcpEnabled: boolean;
+  /** `MCP_ENABLED`: false when the server's configuration turns MCP off. */
+  readonly mcpAvailable: boolean;
+};
 
 /** The most keys a list shows. A person has at most 50 (SPEC-060 §4.1); the workspace list may have more. */
 export const KEYS_PAGE = LIST_LIMIT_MAX;
@@ -63,6 +69,7 @@ export interface ApiKeysApi {
   revoke(keyId: string): Promise<OperationAnswer<ApiKey>>;
   settings(): Promise<OperationAnswer<ApiSettings>>;
   setMemberKeysEnabled(enabled: boolean): Promise<OperationAnswer<ApiSettings>>;
+  setMcpEnabled(enabled: boolean): Promise<OperationAnswer<ApiSettings>>;
 }
 
 const CREATE_FIELDS: readonly CreateKeyField[] = [
@@ -114,6 +121,7 @@ export function httpApiKeysApi(fetchFn: FetchLike, cookies: () => string): ApiKe
     settings: () => postOperation(send, apiSettingsGet, {}),
     setMemberKeysEnabled: (enabled) =>
       postOperation(send, apiSettingsUpdate, { memberKeysEnabled: enabled }),
+    setMcpEnabled: (enabled) => postOperation(send, apiSettingsUpdate, { mcpEnabled: enabled }),
   };
 }
 
@@ -133,6 +141,7 @@ const lazyBrowserApi: ApiKeysApi = {
   revoke: (keyId) => browserApi().revoke(keyId),
   settings: () => browserApi().settings(),
   setMemberKeysEnabled: (enabled) => browserApi().setMemberKeysEnabled(enabled),
+  setMcpEnabled: (enabled) => browserApi().setMcpEnabled(enabled),
 };
 
 export function useApiKeysApi(): ApiKeysApi {

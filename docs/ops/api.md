@@ -47,6 +47,10 @@ Resetting your password through a link revokes every key you own.
 Responses to a request with a key are never cached (`Cache-Control: no-store`) and carry
 `Vary: Authorization, Cookie`. File downloads keep `private, no-cache`.
 
+## Using a key from an AI client
+
+An AI client such as Claude Code can use a key through MCP. See [mcp.md](mcp.md).
+
 ## Before anyone creates keys
 
 Replace **every** replica with this version first (see [upgrade.md](upgrade.md#several-replicas)).

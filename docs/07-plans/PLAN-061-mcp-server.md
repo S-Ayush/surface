@@ -143,6 +143,13 @@ Implements: [SPEC-061](../06-specs/SPEC-061-mcp-server.md) · Status: **Ready** 
 - **Evals:** write about 30 tasks to run by hand before each release. They need the tester's own AI client, so they never run in CI. The target is at least 90%.
 - **ACs:** AC-20, 21 (by hand). AC-22 waits for M3.
 
+> **◐ Built 2026-12-24 (screen, guide, evals). Still to do: the demo and turning MCP on. As built:**
+> - **Screen:** Settings → Workspace → API has an **MCP** section (`ApiSettingsScreen.tsx`): the switch (`apiSettings.update { mcpEnabled }`), both addresses from `window.location.origin` with **Copy** (the second labelled "Read-only address"), and the Claude Code example with `$SURFACE_API_KEY`. When `mcpAvailable` is false the switch is disabled, says "MCP is turned off in this server’s configuration.", and the addresses and example are hidden. The two switches on the page share one "saving" flag, so only one change is in flight. The logic is in `api-settings.ts` (`ApiSettingsFlow`, `mcpAddresses`, `claudeCodeExample`), and `ApiSettings` in the web client now has `mcpEnabled` and `mcpAvailable`.
+> - **Guide:** `docs/ops/mcp.md` (safety notes of §3.1, the duplicates warning, errors, switches, metrics), linked from `docs/ops/api.md`. **The client documentation was not read again** (it needs network use that nobody approved yet), so the Claude Code command is the one in SPEC-061 §3.1, and Cursor and Claude Desktop are described as **not tested**, with no invented configuration.
+> - **Evals:** `docs/ops/mcp-evals.md`, 30 tasks to run by hand, target 27 of 30. Never run in CI.
+> - **Tests:** `apps/web/test/api-settings.test.tsx` (9 tests, jsdom: loading, on, off, off in the configuration, a refused change, Copy, Copy failed), and the two older web test files updated for the new shape. `tsc`, `eslint` and `stylelint` are clean on `apps/web`.
+> - **Not done:** the axe check of this screen (Storybook has stories for `packages/ui` only, as with PLAN-060 S5's screens); the by-hand demo (AC-21) and the wrong-key check with a real client, which **need the user's go-ahead** before any data goes to an AI provider; the two timings in §10; and **removing `MCP_RELEASED`** from `mcp/routes.ts` (plus the two `released` test overrides in `mcp-routes.test.ts` and the `released` field in `app.ts`). It stays until the demo has been seen, so no release can turn MCP on untried. Real bulk operations (S5) aren't on `main` either.
+
 ## 2. Order
 
 ```mermaid

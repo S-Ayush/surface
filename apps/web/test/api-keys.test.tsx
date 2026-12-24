@@ -116,6 +116,7 @@ const FILLED: KeyForm = { ...EMPTY_KEY_FORM, name: 'Deploy script', currentPassw
 
 // What `apiSettings.get` answers now: the MCP fields came with PLAN-061 S2.
 const SETTINGS_OFF = { memberKeysEnabled: false, mcpEnabled: true, mcpAvailable: true };
+const SETTINGS_ON = { memberKeysEnabled: true, mcpEnabled: true, mcpAvailable: true };
 
 describe('httpApiKeysApi', () => {
   it('lists keys with apiKey.list and the workspace’s with apiKey.listWorkspace', async () => {
@@ -228,13 +229,16 @@ describe('httpApiKeysApi', () => {
     expect(await api.revoke(key().id)).toMatchObject({ ok: true });
     expect(await api.settings()).toEqual({ ok: true, result: SETTINGS_OFF });
     expect(await api.setMemberKeysEnabled(false)).toMatchObject({ ok: true });
+    expect(await api.setMcpEnabled(false)).toMatchObject({ ok: true });
     expect(sent.map((s) => s.url)).toEqual([
       '/api/ops/apiKey.revoke',
       '/api/ops/apiSettings.get',
       '/api/ops/apiSettings.update',
+      '/api/ops/apiSettings.update',
     ]);
     expect(inputOf(0)).toEqual({ input: { key: key().id } });
     expect(inputOf(2)).toEqual({ input: { memberKeysEnabled: false } });
+    expect(inputOf(3)).toEqual({ input: { mcpEnabled: false } });
   });
 });
 
@@ -244,9 +248,11 @@ function fakeApi(over: Partial<ApiKeysApi> = {}): ApiKeysApi {
     workspaceKeys: () => Promise.resolve({ ok: true, result: { keys: [], more: false } }),
     create: () => Promise.resolve({ ok: true, key: key(), secret: SECRET }),
     revoke: () => Promise.resolve({ ok: true, result: key() }),
-    settings: () => Promise.resolve({ ok: true, result: { memberKeysEnabled: true } }),
+    settings: () => Promise.resolve({ ok: true, result: SETTINGS_ON }),
     setMemberKeysEnabled: (enabled) =>
-      Promise.resolve({ ok: true, result: { memberKeysEnabled: enabled } }),
+      Promise.resolve({ ok: true, result: { ...SETTINGS_ON, memberKeysEnabled: enabled } }),
+    setMcpEnabled: (enabled) =>
+      Promise.resolve({ ok: true, result: { ...SETTINGS_ON, mcpEnabled: enabled } }),
     ...over,
   };
 }
@@ -603,7 +609,10 @@ describe('Settings → Workspace → API', () => {
 
   it('turns Members creating keys on or off, one change at a time, and shows a refusal', async () => {
     const set = vi.fn((enabled: boolean) =>
-      Promise.resolve({ ok: true as const, result: { memberKeysEnabled: enabled } }),
+      Promise.resolve({
+        ok: true as const,
+        result: { ...SETTINGS_ON, memberKeysEnabled: enabled },
+      }),
     );
     const flow = new ApiSettingsFlow(fakeApi({ setMemberKeysEnabled: set }), () => undefined);
     await flow.load();

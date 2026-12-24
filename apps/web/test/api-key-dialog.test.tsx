@@ -40,14 +40,18 @@ const key: ApiKey = {
   revokedAt: null,
 };
 
+const SETTINGS = { memberKeysEnabled: true, mcpEnabled: true, mcpAvailable: true };
+
 const api: ApiKeysApi = {
   list: () => Promise.resolve({ ok: true, result: { keys: [], more: false } }),
   workspaceKeys: () => Promise.resolve({ ok: true, result: { keys: [], more: false } }),
   create: () => Promise.resolve({ ok: true, key, secret: SECRET }),
   revoke: () => Promise.resolve({ ok: true, result: key }),
-  settings: () => Promise.resolve({ ok: true, result: { memberKeysEnabled: true } }),
+  settings: () => Promise.resolve({ ok: true, result: SETTINGS }),
   setMemberKeysEnabled: (enabled) =>
-    Promise.resolve({ ok: true, result: { memberKeysEnabled: enabled } }),
+    Promise.resolve({ ok: true, result: { ...SETTINGS, memberKeysEnabled: enabled } }),
+  setMcpEnabled: (enabled) =>
+    Promise.resolve({ ok: true, result: { ...SETTINGS, mcpEnabled: enabled } }),
 };
 
 // The dialog reads only `isAdmin()` and `store` from the app.
