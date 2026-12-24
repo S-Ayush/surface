@@ -11,6 +11,7 @@ import { TeamMenu } from './teams/TeamMenu.js';
 import { TeamsHost } from './teams/TeamsHost.js';
 import { ContentPrefetchHost } from './issues/ContentPrefetchHost.js';
 import { ArchiveHost } from './archive/ArchiveHost.js';
+import { PlanningRequestHost } from './planning/PlanningRequestHost.js';
 
 /** The team a team ⋯ menu acts on. */
 export type TeamRef = { readonly id: string; readonly key: string; readonly name: string };
@@ -29,6 +30,7 @@ export const SHELL_HOSTS: readonly ComponentType[] = [
   IssueDeleteHost,
   ContentPrefetchHost,
   ArchiveHost,
+  PlanningRequestHost,
 ];
 
 /**

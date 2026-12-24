@@ -1,10 +1,10 @@
 // One picker is open at a time (SPEC-012 §3.5). Whoever opens it (a pill, the `S` key, a row
 // menu item) leaves a request here and `IssuePickersHost` shows it: a plain module store, like
 // `composer-request.ts`, so a key handler needs no component to hang the popover on.
-import type { PickerKind } from '../issue-pickers.js';
+import type { MenuPageKind, PickerKind } from '../issue-pickers.js';
 
 export interface PickerRequest {
-  readonly kind: PickerKind;
+  readonly kind: PickerKind | MenuPageKind;
   readonly issueId: string;
   /** What the popover is anchored to: the pill, the row or the panel. Null: the top left. */
   readonly anchor: Element | null;

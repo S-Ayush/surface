@@ -5,12 +5,13 @@
 import { Popover, PopoverAnchor, PopoverContent } from '@surface/ui';
 import { useSyncExternalStore } from 'react';
 import { DueDatePicker, LIST_PICKERS, type BoundPickerProps } from './BoundPickers.js';
-import { pickerRequests, type PickerRequest } from './picker-request.js';
+import { isMenuPageKind, type PickerKind } from '../issue-pickers.js';
+import { pickerRequests } from './picker-request.js';
 
 const PICKERS = {
   ...LIST_PICKERS,
   dueDate: DueDatePicker,
-} as const satisfies Record<PickerRequest['kind'], (props: BoundPickerProps) => React.ReactNode>;
+} as const satisfies Record<PickerKind, (props: BoundPickerProps) => React.ReactNode>;
 
 const LABELS = {
   status: 'Change status',
@@ -21,7 +22,7 @@ const LABELS = {
   dueDate: 'Set due date',
   project: 'Add to project',
   cycle: 'Add to cycle',
-} as const satisfies Record<PickerRequest['kind'], string>;
+} as const satisfies Record<PickerKind, string>;
 
 /** An invisible box over the anchor's rectangle: the popover positions against it. */
 function anchorStyle(anchor: Element | null) {
@@ -43,7 +44,9 @@ export function IssuePickersHost() {
     pickerRequests.snapshot,
   );
   // A keyboard request is shown by the command menu (command-menu.md §3.5), not here.
-  if (request === undefined || request.frame === 'menu') return null;
+  if (request === undefined || request.frame === 'menu' || isMenuPageKind(request.kind)) {
+    return null;
+  }
   const Picker = PICKERS[request.kind];
   return (
     <Popover

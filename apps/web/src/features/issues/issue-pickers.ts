@@ -31,6 +31,23 @@ export const PICKER_KINDS = [
 ] as const;
 export type PickerKind = (typeof PICKER_KINDS)[number];
 
+/**
+ * Choices that have no popover: a page of the command menu lists issues or teams (SPEC-030 §3,
+ * SPEC-031 §3). A key still asks for them through a picker request, so the menu opens the page.
+ */
+export const MENU_PAGE_KINDS = [
+  'parent',
+  'blocking',
+  'blockedBy',
+  'related',
+  'duplicate',
+  'moveTeam',
+] as const;
+export type MenuPageKind = (typeof MENU_PAGE_KINDS)[number];
+
+export const isMenuPageKind = (kind: PickerKind | MenuPageKind): kind is MenuPageKind =>
+  MENU_PAGE_KINDS.some((k) => k === kind);
+
 export type IssueUpdateInput = InputOf<typeof issueUpdate>;
 
 /** What a picker reads of an issue in the replica. */
@@ -48,6 +65,7 @@ export interface IssueFacts {
   /** SPEC-033, SPEC-031: the project and cycle the issue belongs to, if any. */
   readonly projectId?: string | null;
   readonly cycleId?: string | null;
+  readonly parentId?: string | null;
   readonly lifecycle: IssueLifecycle;
 }
 
@@ -75,6 +93,7 @@ export function readIssueFacts(pool: ReadonlyPool, id: string): IssueFacts | und
     dueDate: issue.dueDate,
     projectId: issue.projectId,
     cycleId: issue.cycleId,
+    parentId: issue.parentId,
     lifecycle: lifecycleOf(issue),
   };
 }

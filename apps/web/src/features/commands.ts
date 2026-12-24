@@ -14,6 +14,7 @@ import { ATTACHMENT_COMMANDS } from './attachments/commands.js';
 import { LABEL_COMMANDS } from './labels/commands.js';
 import { STATUS_COMMANDS } from './statuses/commands.js';
 import { PLANNING_COMMANDS } from './planning/commands.js';
+import { LINK_PROPERTY_COMMANDS } from './planning/link-commands.js';
 import { TEAM_COMMANDS } from './teams/commands.js';
 import { SECURITY_COMMANDS } from './security/commands.js';
 
@@ -35,4 +36,5 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
  */
 export const PROPERTY_COMMANDS: readonly PropertyCommand[] = [
   ...ISSUE_PROPERTY_COMMANDS,
+  ...LINK_PROPERTY_COMMANDS,
 ];

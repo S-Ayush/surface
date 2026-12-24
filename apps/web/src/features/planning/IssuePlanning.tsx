@@ -12,7 +12,14 @@ import {
 import { Issue, WorkflowStatus } from '@surface/domain/model';
 import { Link } from '@tanstack/react-router';
 import { X } from 'lucide-react';
-import { useCallback, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { MoveToTeam } from './MoveToTeam.js';
@@ -29,6 +36,7 @@ import {
   type RelationKind,
 } from './planning-data.js';
 import { pastedTitles } from './planning-helpers.js';
+import { planningRequests } from './planning-request.js';
 import styles from './planning.module.css';
 
 const RELATION_LABELS: Readonly<Record<RelationKind, string>> = {
@@ -253,6 +261,17 @@ function SubIssues({
   const app = useApp();
   const [title, setTitle] = useState('');
   const [pasted, setPasted] = useState<readonly string[] | null>(null);
+  // `Mod+Shift+O` lands here: the title field takes focus (SPEC-030 §3).
+  const field = useRef<HTMLInputElement>(null);
+  const request = useSyncExternalStore(
+    planningRequests.subscribe,
+    planningRequests.snapshot,
+    planningRequests.snapshot,
+  );
+  useEffect(() => {
+    if (request?.kind !== 'subIssue') return;
+    if (planningRequests.take('subIssue', issueId) !== undefined) field.current?.focus();
+  }, [request, issueId]);
   const createAll = () => {
     const store = app.store;
     if (store === null || pasted === null) return;
@@ -289,6 +308,7 @@ function SubIssues({
       )}
       <form className={styles.row} onSubmit={submit}>
         <input
+          ref={field}
           className={`${styles.control} ${styles.grow}`}
           value={title}
           aria-label="New sub-issue title"

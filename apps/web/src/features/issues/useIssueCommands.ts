@@ -16,12 +16,15 @@ import { readComposerWorld } from './composer-world.js';
 import { readPlanningChoices } from './planning-choices.js';
 import {
   assignToMeInput,
+  isMenuPageKind,
   lifecycleReason,
   pickerSpec,
   readIssueFacts,
+  type MenuPageKind,
   type PickerKind,
 } from './issue-pickers.js';
 import { copyDescription, planCreateUrlCopy } from './prefill.js';
+import { planningRequests } from '../planning/planning-request.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
@@ -71,13 +74,24 @@ export function useIssueCommands(
   };
   const editing = { when: editable, reason };
 
-  const openFor = (kind: PickerKind) => {
+  const openFor = (kind: PickerKind | MenuPageKind) => {
     const current = subject();
     const store = app.readyStore;
     const me = app.session?.userId;
     if (current === undefined || store === null || me === undefined) return;
     const facts = readIssueFacts(store.pool, current.id);
     if (facts === undefined) return;
+    // A page of the command menu (parent, relations, move to team): nothing to anchor to.
+    if (isMenuPageKind(kind)) {
+      openPicker({
+        kind,
+        issueId: current.id,
+        anchor: null,
+        frame: 'menu',
+        ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
+      });
+      return;
+    }
     // `Shift+E` on a team without estimates shows the hint and opens nothing (§3.5).
     const planning =
       kind === 'project' || kind === 'cycle' ? readPlanningChoices(store.pool) : undefined;
@@ -104,6 +118,21 @@ export function useIssueCommands(
   useCommand('issue:due-date', () => openFor('dueDate'), editing);
   useCommand('issue:project', () => openFor('project'), editing);
   useCommand('issue:cycle', () => openFor('cycle'), editing);
+  useCommand('issue:set-parent', () => openFor('parent'), editing);
+  useCommand('issue:mark-blocking', () => openFor('blocking'), editing);
+  useCommand('issue:mark-related', () => openFor('related'), editing);
+  useCommand('issue:mark-duplicate', () => openFor('duplicate'), editing);
+  useCommand('issue:move-team', () => openFor('moveTeam'), editing);
+  // `Mod+Shift+O`: the issue page's sub-issue field takes focus (opening the page first from a list).
+  useCommand(
+    'issue:add-sub-issue',
+    () => {
+      const current = subject();
+      if (current === undefined) return;
+      planningRequests.open({ kind: 'subIssue', issueId: current.id });
+    },
+    editing,
+  );
 
   useCommand(
     'issue:assign-to-me',

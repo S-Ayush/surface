@@ -1,12 +1,13 @@
 // "Move to team" on the issue page (SPEC-031 §3): pick a team, read what the move drops, confirm.
 import { issueMoveTeam, issueMoveTeamPreview, type OutputOf } from '@surface/operations';
 import { Button, Dialog, toast } from '@surface/ui';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useApp } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { postOperation } from '../files/operation.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import type { Option } from './planning-data.js';
+import { planningRequests } from './planning-request.js';
 import styles from './planning.module.css';
 
 type Preview = OutputOf<typeof issueMoveTeamPreview>;
@@ -35,8 +36,6 @@ function changes(preview: Preview, team: string): string[] {
 export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonly Option[] }) {
   const app = useApp();
   const [review, setReview] = useState<{ team: Option; preview: Preview } | null>(null);
-  if (teams.length === 0) return null;
-
   const open = async (id: string) => {
     const team = teams.find((t) => t.id === id);
     if (team === undefined) return;
@@ -52,6 +51,20 @@ export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonl
     if (answer.ok) setReview({ team, preview: answer.result });
     else toast({ tone: 'danger', message: answer.message });
   };
+  // `Mod+Shift+M` and "Move to team…" pick the team in the menu, then ask this page to review it.
+  const request = useSyncExternalStore(
+    planningRequests.subscribe,
+    planningRequests.snapshot,
+    planningRequests.snapshot,
+  );
+  useEffect(() => {
+    if (request?.kind !== 'moveTeam') return;
+    const taken = planningRequests.take('moveTeam', issueId);
+    // A hand-over from an external store (the request): `open` sets state only after its fetch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (taken?.kind === 'moveTeam') void open(taken.teamId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request
+  }, [request]);
   const confirm = () => {
     const store = app.store;
     if (store === null || review === null) return;
@@ -62,6 +75,8 @@ export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonl
       expect: review.preview.digest,
     }).then(toastIfFailed);
   };
+
+  if (teams.length === 0) return null;
 
   return (
     <>
