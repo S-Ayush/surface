@@ -7,7 +7,8 @@
  * 1. Locks (§5): team reads (plain), the status and label keys of every patch (union, ascending),
  *    then the chunk's issues `FOR UPDATE`, one statement, ascending id.
  * 2. Checks, in input order, **no write**: an element that fails goes to the skip list.
- * 3. Keys: nothing here yet (`position` is PLAN-022 S10).
+ * 3. Keys: the placements of the elements that passed, in memory; a re-space also renumbers its
+ *    stretches (PLAN-022 S10).
  * 4. Writes, in input order, only for elements that passed.
  *
  * Which errors can become a skip, and why: the three codes a single `issue.update` gives for one
@@ -300,12 +301,15 @@ export async function applyBulkUpdate(
     placementsOf(chain),
     new Set(chain.flatMap((item, at) => (passed.has(item.index) ? [] : [at]))),
   );
+  // A re-space renumbers every planned stretch even when nothing is placed (SPEC-020 §4.3 item 6),
+  // and returns the new key of each edited issue that lies in one and stays put (part E).
+  const edited = new Set(planned.map((p) => p.item.issueId));
   const keysByIssue: ReadonlyMap<string, string> =
-    applied.length === 0
-      ? new Map()
-      : plan === undefined
-        ? await placeKeys(wctx, applied)
-        : await placeInRespace(wctx, plan, applied);
+    plan !== undefined
+      ? await placeInRespace(wctx, plan, applied, edited)
+      : applied.length === 0
+        ? new Map()
+        : await placeKeys(wctx, applied);
 
   // Phase 4: writes, in input order, only for elements that passed. A no-op writes nothing; a
   // position-only change writes the key alone, without `updatedAt`, history or event (§4.3 item 5).

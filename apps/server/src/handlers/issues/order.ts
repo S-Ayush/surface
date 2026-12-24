@@ -12,6 +12,11 @@
  *   call's own issues in ONE ascending-id statement, and `placeInRespace` (after the caller's own
  *   checks and skips) rewrites each run in one gap with `keysBetween` through `repo.updateEach`,
  *   and returns the call's own keys. It never throws `RespaceNeeded`.
+ *
+ * Own issues of the call (PLAN-022 S10 part E, the user's approval of 2026-12-24) are rows like any
+ * other in a re-space: they take slots in the window, and one that stays put inside a renumbered
+ * stretch gets a new key with the rest of it. Which placements get a key (G) is chosen once, and
+ * the bounds of a key leave out exactly G.
  */
 import {
   keyBetween,
@@ -65,54 +70,97 @@ export function effectivePlacements(
 
 /**
  * `lo` and `hi` of SPEC-020 §4.3 item 3, or `[undefined, null]` when both neighbours are absent.
- * Only live issues the actor can see count when a bound is looked up; the call's own issues are
- * left out (`excluding`).
+ * Only live issues the actor can see count when a bound is looked up; the issues in `excluding` are
+ * left out of the read. `held` are keys assigned in memory and not saved yet (out-of-plan keys
+ * and the new keys of edited rows): they bound too, at their new key.
  */
 async function bounds(
   access: IssueAccess,
   excluding: readonly string[],
+  held: readonly string[],
   afterKey: string | undefined,
   beforeKey: string | undefined,
 ): Promise<[string | null | undefined, string | null]> {
+  const above = async (key: string): Promise<string | null> => {
+    const stored = (await access.visibleKeyAbove(key, excluding)) ?? null;
+    const near = held.filter((k) => k > key && (stored === null || k < stored)).sort()[0];
+    return near ?? stored;
+  };
+  const below = async (key: string): Promise<string | null> => {
+    const stored = (await access.visibleKeyBelow(key, excluding)) ?? null;
+    const near = held
+      .filter((k) => k < key && (stored === null || k > stored))
+      .sort()
+      .at(-1);
+    return near ?? stored;
+  };
   if (afterKey !== undefined) {
     // `lo >= hi`: someone moved a neighbour meanwhile, so the issue goes directly after `after` (E4).
-    const hi =
-      beforeKey !== undefined && beforeKey > afterKey
-        ? beforeKey
-        : ((await access.visibleKeyAbove(afterKey, excluding)) ?? null);
+    const hi = beforeKey !== undefined && beforeKey > afterKey ? beforeKey : await above(afterKey);
     return [afterKey, hi];
   }
-  if (beforeKey !== undefined) {
-    return [(await access.visibleKeyBelow(beforeKey, excluding)) ?? null, beforeKey];
-  }
+  if (beforeKey !== undefined) return [await below(beforeKey), beforeKey];
   return [undefined, null];
 }
 
+/** How `provisionalKeys` reads bounds. */
+interface KeyOptions {
+  /** Keys already final but not saved (placed in a run, or an edited run row): anchors and bounds. */
+  readonly known?: ReadonlyMap<string, string>;
+  /**
+   * Planning only: the issues left out of every bound (the call's own ids, SPEC-020 §4.3 item 3).
+   * Without it the bounds leave out exactly the placements that get a key (G) and `known`.
+   */
+  readonly excluding?: readonly string[];
+  /** Keys assigned during this pass bound the later ones too (out-of-plan placement). */
+  readonly assignedBound?: boolean;
+}
+
 /**
- * The key each placement would get, in input order, whatever its length: a neighbour that is an
- * earlier placement of the call counts at its new key, any other at its stored key; one that is
- * gone or invisible is absent, exactly like an unknown id. A placement with both neighbours absent
- * has no key (its `position` is ignored). `known` seeds keys already final (out-of-plan placement).
+ * The key each placement would get, in input order, whatever its length. **G**, the placements that
+ * get a key, is chosen once, in input order: a placement joins G when at least one neighbour exists,
+ * an earlier member of G or an issue the actor can see (a later placement counts at its stored key).
+ * A neighbour that is gone or invisible is absent, exactly like an unknown id. A placement outside G
+ * has no key (its `position` is ignored) and, staying put, still bounds the others at its stored key.
  */
 async function provisionalKeys(
   ctx: IssueWriteContext,
   placements: readonly Placement[],
-  known: ReadonlyMap<string, string> = new Map(),
+  options: KeyOptions = {},
 ): Promise<Map<string, string>> {
   const { access } = ctx;
-  const excluding = placements.map((p) => p.id);
-  const keys = new Map(known);
+  const known = options.known ?? new Map<string, string>();
   const neighbours = new Map<string, Promise<string | undefined>>();
   const stored = (id: string) => {
     let key = neighbours.get(id);
     if (key === undefined) neighbours.set(id, (key = access.neighbourKey(id)));
     return key;
   };
+  // Pass 1: who gets a key.
+  const group = new Set<string>();
+  const exists = async (ref: string | null | undefined) =>
+    ref !== null &&
+    ref !== undefined &&
+    (group.has(ref) || known.has(ref) || (await stored(ref)) !== undefined);
+  for (const p of placements) {
+    if ((await exists(p.after)) || (await exists(p.before))) group.add(p.id);
+  }
+  // Pass 2: the keys, bounded by everything that stays where it is.
+  const excluding = options.excluding ?? [...group, ...known.keys()];
+  const keys = new Map(known);
   const keyOf = async (ref: string | null | undefined) =>
     ref === null || ref === undefined ? undefined : (keys.get(ref) ?? (await stored(ref)));
   const result = new Map<string, string>();
   for (const p of placements) {
-    const [lo, hi] = await bounds(access, excluding, await keyOf(p.after), await keyOf(p.before));
+    if (!group.has(p.id)) continue;
+    const held = options.assignedBound === true || known.size > 0 ? [...keys.values()] : [];
+    const [lo, hi] = await bounds(
+      access,
+      excluding,
+      held,
+      await keyOf(p.after),
+      await keyOf(p.before),
+    );
     if (lo === undefined) continue;
     const key = keyBetween(lo, hi, ctx.order.jitter());
     keys.set(p.id, key);
@@ -152,7 +200,7 @@ export interface RespacePlan {
   readonly runs: Run[];
   /** True when the 1,000-row cap stopped the growth: keys may stay over the limit. */
   readonly capped: boolean;
-  /** Every row to lock, ascending: the runs' rows and the call's own issues. */
+  /** Every row to lock, ascending: the runs' rows (own rows included) and the call's own issues. */
   readonly lockIds: string[];
 }
 
@@ -164,14 +212,17 @@ const sortRows = (rows: OrderRow[]) =>
  * provisional key would sort among **every** row (hidden rows and any lifecycle state included);
  * the run takes up to `width` rows each side, doubling `width` until `keysBetween` fits the limit,
  * with at most 1,000 run rows for the call (then the keys may stay over the limit). Runs that
- * touch merge. The call's own issues are never in a run: they get their keys from it.
+ * touch merge. The call's own issues (`ownIds`) are rows of a run like any other, and every one of
+ * them is locked.
  */
 export async function planRespace(
   ctx: IssueWriteContext,
   placements: readonly Placement[],
+  ownIds: readonly string[] = placements.map((p) => p.id),
 ): Promise<RespacePlan> {
-  const provisional = await provisionalKeys(ctx, placements);
-  const own = placements.map((p) => p.id);
+  // Planning's bounds leave every own issue out, as before (the in-plan rule is not changed).
+  const provisional = await provisionalKeys(ctx, placements, { excluding: ownIds });
+  const own = ownIds;
   const points = [...provisional.values()].sort();
   const limit = ctx.order.maxKeyLength;
   let width = Math.max(
@@ -181,7 +232,7 @@ export async function planRespace(
   let best: Run[] = [];
   let capped = false;
   for (;;) {
-    const runs = await buildRuns(ctx.access, points, width, own);
+    const runs = await buildRuns(ctx.access, points, width);
     const total = runs.reduce((sum, run) => sum + run.rows.length, 0);
     if (total > MAX_RUN_ROWS && best.length > 0) {
       capped = true;
@@ -218,7 +269,6 @@ async function buildRuns(
   access: IssueAccess,
   points: readonly string[],
   width: number,
-  own: readonly string[],
 ): Promise<Run[]> {
   const runs: Run[] = [];
   for (const point of points) {
@@ -236,7 +286,8 @@ async function buildRuns(
         continue;
       }
     }
-    const { below, above } = await access.keysAround(point, width, own);
+    // Own issues are rows of the window too (part E): none is left out.
+    const { below, above } = await access.keysAround(point, width, []);
     const nearBelow = below.slice(0, width);
     const nearAbove = above.slice(0, width);
     const run: Run = {
@@ -278,16 +329,20 @@ export async function lockPlan(
 
 /**
  * Re-space mode, step 3 (after the caller's own checks and the skip rule): assign `keysBetween` to
- * each run and the placements that sort into it, write the run rows through `repo.updateEach`
- * (only `sortOrder`, no history, no event, no `updatedAt`), and return the call's own keys for the
- * caller to write as in normal mode. A placement that falls outside every planned run (a skip moved
- * its anchor) is written last, in input order, with `keyBetween` over the final keys, over the limit
- * if need be, with no extra lock. At most one `warn` line for keys over the limit.
+ * each run and the placements that sort into it, and write the run rows through `repo.updateEach`
+ * (only `sortOrder`, no history, no event, no `updatedAt`). **Every run is renumbered, also when no
+ * placement is left** (SPEC-020 §4.3 item 6, "for every gap"). The returned map holds the keys the
+ * caller saves with the issue's own write: the placements, and the rows in `edited` (own issues
+ * that passed their checks) that lie in a run and stay put. An own row that was skipped is written
+ * here like any other. A placement that falls outside every planned run (a skip moved its anchor)
+ * is written last, in input order, with `keyBetween` over the final keys, over the limit if need
+ * be, with no extra lock. At most one `warn` line for keys over the limit.
  */
 export async function placeInRespace(
   ctx: IssueWriteContext,
   plan: RespacePlan,
   placements: readonly Placement[],
+  edited: ReadonlySet<string> = new Set(),
 ): Promise<Map<string, string>> {
   const limit = ctx.order.maxKeyLength;
   const result = new Map<string, string>();
@@ -298,14 +353,14 @@ export async function placeInRespace(
   let longest = 0;
   const assigned = new Set<string>();
   for (const run of plan.runs) {
-    const items: { key: string; id: string; own: boolean }[] = run.rows.map((r) => ({
-      key: r.sortOrder,
-      id: r.id,
-      own: false,
-    }));
+    type Item = { key: string; id: string; kind: 'placed' | 'edited' | 'other' };
+    // A placement that gets a key leaves the run it was read in: it is placed where it now sorts.
+    const items: Item[] = run.rows
+      .filter((r) => !provisional.has(r.id))
+      .map((r) => ({ key: r.sortOrder, id: r.id, kind: edited.has(r.id) ? 'edited' : 'other' }));
     for (const p of placements) {
       const key = provisional.get(p.id);
-      if (key !== undefined && inside(run, key)) items.push({ key, id: p.id, own: true });
+      if (key !== undefined && inside(run, key)) items.push({ key, id: p.id, kind: 'placed' });
     }
     items.sort((a, b) => cmp(a.key, a.id, b.key, b.id));
     const keys = keysBetween(run.lo, run.hi, items.length, limit, (bound) =>
@@ -315,19 +370,21 @@ export async function placeInRespace(
       const key = keys[i];
       if (key === undefined) return;
       longest = Math.max(longest, key.length);
-      if (item.own) {
+      if (item.kind === 'other') rewritten.push({ id: item.id, patch: { sortOrder: key } });
+      else {
         result.set(item.id, key);
-        assigned.add(item.id);
-      } else rewritten.push({ id: item.id, patch: { sortOrder: key } });
+        if (item.kind === 'placed') assigned.add(item.id);
+      }
     });
   }
   if (rewritten.length > 0) {
     await ctx.repo.updateEach('Issue', rewritten, { touchUpdatedAt: false });
   }
-  // Out-of-plan placements: the final keys of what this call re-spaced are in the database now.
+  // Out-of-plan placements: the final keys of what this call re-spaced are in the database now,
+  // except those of the call's own rows, which are saved with their writes: they are held here.
   const rest = placements.filter((p) => provisional.has(p.id) && !assigned.has(p.id));
   if (rest.length > 0) {
-    const placed = await provisionalKeys(ctx, rest, result);
+    const placed = await provisionalKeys(ctx, rest, { known: result, assignedBound: true });
     for (const [id, key] of placed) {
       result.set(id, key);
       longest = Math.max(longest, key.length);

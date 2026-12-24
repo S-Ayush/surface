@@ -351,8 +351,9 @@ export interface UpdateIssueInput {
 
 /**
  * The order key of a move, or undefined when there is no position or both neighbours are absent
- * (SPEC-020 §4.3 items 2-4). Normal mode throws `RespaceNeeded` for a key over the limit, before
- * any write; the re-space rerun writes the runs (`order.ts`) and returns this issue's key.
+ * and the issue lies in no renumbered stretch (SPEC-020 §4.3 items 2-4). Normal mode throws
+ * `RespaceNeeded` for a key over the limit, before any write; the re-space rerun writes the runs
+ * (`order.ts`) and returns this issue's key, also when it stays put inside a run.
  */
 async function placedKey(
   ctx: IssueWriteContext,
@@ -363,7 +364,7 @@ async function placedKey(
   const keys =
     plan === undefined
       ? await placeKeys(ctx, [placement])
-      : await placeInRespace(ctx, plan, [placement]);
+      : await placeInRespace(ctx, plan, [placement], new Set([placement.id]));
   return keys.get(placement.id);
 }
 
