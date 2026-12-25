@@ -13,7 +13,7 @@ import type {
 } from '@surface/sync-client';
 import { undoController } from '../undo/runtime.js';
 import { bulkAggregator, type BulkOutcome } from './bulk-outcome.js';
-import { chunkSelection } from './bulk-chunks.js';
+import { BULK_MAX_ISSUES, BULK_TOO_MANY, chunkSelection } from './bulk-chunks.js';
 
 export type BulkPatch = InputOf<typeof issueBulkUpdate>['updates'][number];
 
@@ -68,7 +68,21 @@ export function dispatchBulk(
 ): BulkDispatch {
   const split = chunkSelection(patches);
   if ('refused' in split) return { refused: split.refused };
-  const { chunks } = split;
+  return dispatchChunks(store, split.chunks, options);
+}
+
+/**
+ * Chunks the caller has built, dispatched in the order given: a block move with no anchor below
+ * sends its chunks in reverse view order so a skipped or rejected one never moves the rest
+ * (SPEC-022 S19, SPEC-020 §3.6 item 6). Over the limit is refused before anything is sent.
+ */
+export function dispatchChunks(
+  store: BulkStore,
+  chunks: readonly (readonly BulkPatch[])[],
+  options: BulkOptions = {},
+): BulkDispatch {
+  const patches = chunks.flat();
+  if (patches.length > BULK_MAX_ISSUES) return { refused: BULK_TOO_MANY };
   // One undo entry for all chunks, from the store as it is before the first one (SPEC-022 §4.3).
   const recorded =
     chunks.length === 0 ? undefined : (options.record ?? recordBulkUpdate)(store, patches);
@@ -105,7 +119,7 @@ export function dispatchBulk(
         void store
           .dispatch(
             issueBulkUpdate,
-            { updates: chunk },
+            { updates: [...chunk] },
             { unrecorded: true, onResult: (result) => hear(at, result) },
           )
           .catch((error: unknown) =>

@@ -9,6 +9,7 @@ import {
   isPriority,
   type DropIssue,
   type DropLookups,
+  type DropResult,
   type ViewState,
 } from '@surface/domain';
 import type { issueUpdate, InputOf } from '@surface/operations';
@@ -24,6 +25,24 @@ export type DropOutcome =
   | { readonly kind: 'same' }
   | { readonly kind: 'refused'; readonly message: string };
 
+/** The fields a drop changes for one issue, from its own source cell (SPEC-020 §3.6). */
+export function resolveDropFields(
+  issue: DropIssue,
+  state: Pick<ViewState, 'grouping' | 'subGrouping'>,
+  from: BoardCell,
+  to: BoardCell,
+  lookups: DropLookups,
+): DropResult {
+  return from.laneKey !== null && to.laneKey !== null
+    ? dropPatchInSwimlane(
+        issue,
+        { grouping: state.grouping, fromKey: from.columnKey, toKey: to.columnKey },
+        { grouping: state.subGrouping, fromKey: from.laneKey, toKey: to.laneKey },
+        lookups,
+      )
+    : dropPatch(issue, state.grouping, from.columnKey, to.columnKey, lookups);
+}
+
 export function resolveDrop(
   issueId: string,
   issue: DropIssue,
@@ -32,15 +51,7 @@ export function resolveDrop(
   to: BoardCell,
   lookups: DropLookups,
 ): DropOutcome {
-  const result =
-    from.laneKey !== null && to.laneKey !== null
-      ? dropPatchInSwimlane(
-          issue,
-          { grouping: state.grouping, fromKey: from.columnKey, toKey: to.columnKey },
-          { grouping: state.subGrouping, fromKey: from.laneKey, toKey: to.laneKey },
-          lookups,
-        )
-      : dropPatch(issue, state.grouping, from.columnKey, to.columnKey, lookups);
+  const result = resolveDropFields(issue, state, from, to, lookups);
   if (!result.ok) return { kind: 'refused', message: result.message };
   if (isEmptyDrop(result.input)) return { kind: 'same' };
   const { status, assignee, priority, addLabels, removeLabels, project, cycle } = result.input;
