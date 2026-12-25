@@ -203,6 +203,9 @@ describe('the permission of every public operation that is not session-only (SPE
     'favorite.list': 'read',
     'favorite.remove': 'write',
     'favorite.reorder': 'write',
+    // SPEC-023 §5.2: Write, and the user's own recents only (PLAN-023 S10; checked in PLAN-060 S7).
+    'recent.record': 'write',
+    'recent.remove': 'write',
   };
 
   const actual = (op: AnyOperation): string => {
@@ -312,11 +315,78 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     'issue.bulkRestore': 'allowed',
   };
 
+  // PLAN-060 S7: operations whose references aren't team-bound by the list above, so their answer
+  // for a limited key isn't a predicate's. Each is limited another way, named here:
+  // - ProjectRef, MilestoneRef: the executor's lookup finds a project only through a ProjectTeam
+  //   row of an allowed team (SPEC-033 §5.4; `lookupProject` and `lookupMilestone`).
+  // - ViewRef: `view.delete`'s own permission refuses personal and workspace views for a limited
+  //   key (SPEC-021 §5.2).
+  // - FavoriteRef: the handler hides a favorite whose target a limited key can't see (SPEC-021 §5.2).
+  // - RecentRef: not limited by team at all. It resolves only the actor's own rows (SPEC-023 §5.2).
+  // This is the coordinator's reading of the specs, not a decision by the user. The proof for
+  // projects and milestones is `api-key-planning-leak.int.test.ts` (written 2026-12-25, see
+  // PLAN-060 S7 for whether it has run); the other leak files test private teams for sessions.
+  const LEFT_TO_REFERENCE: Readonly<Record<string, string>> = {
+    'milestone.create': 'ProjectRef',
+    'milestone.delete': 'MilestoneRef',
+    'milestone.update': 'MilestoneRef',
+    'project.addMember': 'ProjectRef',
+    'project.delete': 'ProjectRef',
+    'project.removeMember': 'ProjectRef',
+    'project.restore': 'ProjectRef',
+    'project.update': 'ProjectRef',
+    'project.updateOverview': 'ProjectRef',
+    'view.delete': 'ViewRef',
+    'favorite.reorder': 'FavoriteRef',
+    'recent.remove': 'RecentRef',
+  };
+
+  const refTypesOf = (input: z.ZodType): Set<string> => {
+    const found = new Set<string>();
+    const visit = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (typeof node !== 'object' || node === null) return;
+      const schema = node as JsonSchema;
+      const type = schema[SURFACE_REF_KEY];
+      if (typeof type === 'string') found.add(type);
+      Object.values(schema).forEach(visit);
+    };
+    visit(toJsonSchema(input, 'input'));
+    return found;
+  };
+
   it('lists every public, non-session-only mutation with no team reference, and nothing else', () => {
     const found = publicOps.filter(
-      (op) => op.kind === 'mutation' && op.sessionOnly !== true && !hasTeamBoundRef(op),
+      (op) =>
+        op.kind === 'mutation' &&
+        op.sessionOnly !== true &&
+        !hasTeamBoundRef(op) &&
+        LEFT_TO_REFERENCE[op.name] === undefined,
     );
     expect(names(found)).toEqual(Object.keys(NO_TEAM_REFERENCE).sort());
+  });
+
+  // A new reference type must be argued for here, not copied: only these have a known limit.
+  const NARROWED_REFERENCE_TYPES = new Set([
+    'ProjectRef',
+    'MilestoneRef',
+    'ViewRef',
+    'FavoriteRef',
+    'RecentRef',
+  ]);
+
+  it('leaves an operation to its reference only when it has that reference, and no team-bound one', () => {
+    expect([...new Set(Object.values(LEFT_TO_REFERENCE))].sort()).toEqual(
+      [...NARROWED_REFERENCE_TYPES].sort(),
+    );
+    for (const [name, type] of Object.entries(LEFT_TO_REFERENCE)) {
+      const op = byName(name);
+      expect(op.kind, name).toBe('mutation');
+      expect(op.sessionOnly, name).not.toBe(true);
+      expect(hasTeamBoundRef(op), name).toBe(false);
+      expect(refTypesOf(op.input), name).toContain(type);
+      expect(Object.keys(NO_TEAM_REFERENCE), name).not.toContain(name);
+    }
   });
 
   const limited: ApiKeyScope = {
