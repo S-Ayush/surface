@@ -99,6 +99,13 @@ import {
 } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 import {
+  templateCreate,
+  templateDelete,
+  templateGet,
+  templateList,
+  templateUpdate,
+} from './template.js';
+import {
   cycleGet,
   cycleList,
   cycleProgress,
@@ -153,6 +160,7 @@ export * from './view-preference.js';
 export * from './cycle.js';
 export * from './relation.js';
 export * from './project.js';
+export * from './template.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -321,6 +329,12 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   favoriteList,
   recentRecord,
   recentRemove,
+  // Read the seed's template, then create, change and delete (SPEC-044 §6).
+  templateGet,
+  templateList,
+  templateCreate,
+  templateUpdate,
+  templateDelete,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

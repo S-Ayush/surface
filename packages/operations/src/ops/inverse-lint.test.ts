@@ -17,6 +17,8 @@ describe('inverse and UNDOABLE_OPERATIONS', () => {
       'issue.update',
       'relation.create',
       'relation.delete',
+      'template.delete',
+      'template.update',
     ]);
   });
 
