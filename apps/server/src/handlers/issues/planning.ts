@@ -292,6 +292,9 @@ export async function planIssueWrite(
     }
   }
 
+  // On a create `null` only says "don't inherit": the team's own auto-add still applies.
+  if (creating && input.cycleId === null) input = { ...input, cycleId: undefined };
+
   let promoted: string | undefined;
   if (input.cycleId !== undefined && input.cycleId !== null) {
     const target = teamCycles.find((c) => c.id === input.cycleId);
