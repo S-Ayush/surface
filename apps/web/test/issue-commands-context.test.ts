@@ -26,7 +26,8 @@ function storeWith(row: Record<string, unknown> | undefined): SyncStore {
 
 const live = { id: 'i1', archivedAt: null, deletedAt: null };
 const archived = { ...live, archivedAt: '2026-11-01T00:00:00.000Z' };
-const deleted = { ...live, deletedAt: '2026-11-10T00:00:00.000Z' };
+// Yesterday: a deleted issue can be restored for 30 days only (SPEC-015 §7), so a fixed date ages out.
+const deleted = { ...live, deletedAt: new Date(Date.now() - 86_400_000).toISOString() };
 
 const actor = userActor({
   userId: ME,
