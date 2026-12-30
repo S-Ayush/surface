@@ -12,6 +12,8 @@ export interface MentionScope {
   readonly issueId?: string;
   readonly teamId?: string;
   readonly projectId?: string;
+  /** Written in a dialog over the page: a click must not move that page (SPEC-041 §7). */
+  readonly stayOnPage?: boolean;
 }
 
 export interface ProviderDeps {
@@ -130,7 +132,7 @@ export function mentionProvider(deps: ProviderDeps, scope: MentionScope): Mentio
     render: (mention) => <MentionChip mention={mention} linked={false} />,
     open: (mention, { newTab }) => {
       const view = resolver.view(mention);
-      if (!('href' in view)) return false;
+      if (!('href' in view) || (scope.stayOnPage === true && !newTab)) return false;
       deps.go(view.href, newTab);
       return true;
     },

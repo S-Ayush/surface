@@ -1,9 +1,10 @@
 import { priorityLabel, type Priority, type StatusCategory } from '@surface/domain';
 import { Ban } from 'lucide-react';
-import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { Fragment, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import {
   cardHeight,
   CARD_MAX_LABELS,
+  chipRowBreak,
   chipRowCount,
   titleLineCount,
   type ChipSpec,
@@ -103,7 +104,7 @@ function chipItems(
         <PropertyPill
           key="priority"
           readOnly
-          className={styles.chip}
+          className={cx(styles.chip, styles.bare)}
           property="Priority"
           value={priorityLabel(priority)}
           iconOnly
@@ -114,12 +115,12 @@ function chipItems(
   }
   if (status) {
     items.push({
-      spec: { kind: 'status' },
+      spec: { kind: 'status', text: status.name },
       node: (
         <PropertyPill
           key="status"
           readOnly
-          className={styles.chip}
+          className={cx(styles.chip, styles.bare)}
           property="Status"
           value={status.name}
           icon={<StatusIcon category={status.category} color={status.color} />}
@@ -144,12 +145,12 @@ function chipItems(
   });
   if (estimate) {
     items.push({
-      spec: { kind: 'estimate' },
+      spec: { kind: 'estimate', text: estimate.label },
       node: (
         <PropertyPill
           key="estimate"
           readOnly
-          className={cx(styles.chip, estimate.offScale && styles.offScale)}
+          className={cx(styles.chip, styles.bare, estimate.offScale && styles.offScale)}
           property="Estimate"
           value={estimate.label}
         />
@@ -158,12 +159,12 @@ function chipItems(
   }
   if (dueDate) {
     items.push({
-      spec: { kind: 'due' },
+      spec: { kind: 'due', text: dueDate.label },
       node: (
         <PropertyPill
           key="due"
           readOnly
-          className={cx(styles.chip, dueDate.overdue && styles.overdue)}
+          className={cx(styles.chip, styles.bare, dueDate.overdue && styles.overdue)}
           property="Due date"
           // The visible text stays the date; the accessible value adds "overdue".
           value={dueDate.overdue ? `${dueDate.label}, overdue` : dueDate.label}
@@ -185,7 +186,7 @@ function chipItems(
         <PropertyPill
           key={kind}
           readOnly
-          className={styles.chip}
+          className={cx(styles.chip, styles.bare)}
           property={property}
           value={name}
         />
@@ -194,12 +195,12 @@ function chipItems(
   }
   if (createdLabel !== undefined) {
     items.push({
-      spec: { kind: 'created' },
+      spec: { kind: 'created', text: createdLabel },
       node: (
         <PropertyPill
           key="created"
           readOnly
-          className={styles.chip}
+          className={cx(styles.chip, styles.bare)}
           property="Created"
           value={createdLabel}
         />
@@ -208,12 +209,12 @@ function chipItems(
   }
   if (updatedLabel !== undefined) {
     items.push({
-      spec: { kind: 'updated' },
+      spec: { kind: 'updated', text: updatedLabel },
       node: (
         <PropertyPill
           key="updated"
           readOnly
-          className={styles.chip}
+          className={cx(styles.chip, styles.bare)}
           property="Updated"
           value={updatedLabel}
         />
@@ -255,6 +256,7 @@ export function BoardCard(props: BoardCardProps) {
   const chips = items.map((item) => item.spec);
   const height = cardHeight({ title, chips });
   const rows = chipRowCount(chips);
+  const breakAt = chipRowBreak(chips);
   const cardStyle: CSSProperties & Record<`--${string}`, number> = {
     ...style,
     height,
@@ -292,7 +294,16 @@ export function BoardCard(props: BoardCardProps) {
           {assignee && <Avatar name={assignee.name} src={assignee.avatarUrl} size={20} />}
         </span>
       </div>
-      {rows > 0 && <div className={styles.chips}>{items.map((item) => item.node)}</div>}
+      {rows > 0 && (
+        <div className={styles.chips}>
+          {items.map((item, index) => (
+            <Fragment key={index}>
+              {index === breakAt && <span aria-hidden="true" className={styles.break} />}
+              {item.node}
+            </Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -193,6 +193,7 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
             href={myIssuesPath(tab)}
             returning={returning}
             groups={rows.groups}
+            move={{ scope, viewState }}
             {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
             {...(groupCount === undefined ? {} : { groupCount })}
           />

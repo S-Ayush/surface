@@ -253,6 +253,59 @@ describe('notifications of a private team', () => {
     if (!hidden.ok && !unknown.ok) expect(hidden.error.code).toBe(unknown.error.code);
   });
 
+  // From the operation through the fan-out: the mention itself must be what finds nobody outside
+  // (SPEC-041 AC-4, SPEC-040 §4.2, §5.2). Pat has no other part in the issue, so the rows he gets
+  // are the mention's.
+  it.each<[string, (issue: string) => Promise<unknown>]>([
+    [
+      'comment.create',
+      (issue) => ok('comment.create', { issue, body: 'ask @ana and @pat' }, samActor),
+    ],
+    [
+      'issue.updateDescription',
+      (issue) =>
+        ok(
+          'issue.updateDescription',
+          { issue, baseVersion: 1, description: 'ask @ana and @pat' },
+          samActor,
+        ),
+    ],
+  ])('subscribes and notifies only the member a %s mentions', async (operation, mention) => {
+    const issue = uuidv7();
+    await ok('issue.create', { id: issue, team: 'SEC', title: SECRET }, samActor);
+    await fanOut();
+    expect(await rowsOf('subscriptions', pat, issue)).toBe(0);
+
+    await mention(issue);
+    // Both were read as mentions, so Ana's absence below is the visibility check's doing.
+    const events = await h.pool.query<{ mentioned: string[] }>(
+      `SELECT data -> 'mentioned' AS mentioned FROM event_outbox
+        WHERE data ? 'mentioned' AND notified_at IS NULL`,
+    );
+    expect(events.rows.map((row) => [...row.mentioned].sort())).toEqual([[ana, pat].sort()]);
+    await fanOut();
+
+    const of = async (userId: string) => ({
+      subscriptions: (
+        await h.pool.query<{ reason: string }>(
+          'SELECT reason FROM subscriptions WHERE user_id = $1 AND issue_id = $2',
+          [userId, issue],
+        )
+      ).rows.map((row) => row.reason),
+      notifications: (
+        await h.pool.query<{ type: string }>(
+          'SELECT type FROM notifications WHERE user_id = $1 AND issue_id = $2',
+          [userId, issue],
+        )
+      ).rows.map((row) => row.type),
+    });
+    expect(await of(ana), operation).toEqual({ subscriptions: [], notifications: [] });
+    expect(await of(pat), operation).toEqual({
+      subscriptions: ['mention'],
+      notifications: ['mentioned'],
+    });
+  });
+
   it.each(['removal first', 'fan-out first'])(
     'leaves a removed member nothing: %s (E-1, AC-8, E-11)',
     async (order) => {
