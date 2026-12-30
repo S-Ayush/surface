@@ -131,10 +131,6 @@
   user-select: none;
 }
 
-.board {
-  margin-inline-start: var(--space-8);
-}
-
 /* The row under the drag keeps its place, faded (SPEC-020 §3.6). */
 .rowFrame[data-dragging] {
   opacity: 0.4;

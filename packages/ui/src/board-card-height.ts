@@ -4,7 +4,11 @@
 /** One property chip the card shows. A property with no value has no chip (§4.5). */
 export type ChipSpec =
   | { readonly kind: 'label' | 'project' | 'cycle' | 'milestone'; readonly name: string }
-  | { readonly kind: 'status' | 'priority' | 'estimate' | 'due' | 'created' | 'updated' };
+  | {
+      readonly kind: 'status' | 'priority' | 'estimate' | 'due' | 'created' | 'updated';
+      /** The text the chip draws; without it the chip is sized by `CHIP_WIDTH`. */
+      readonly text?: string;
+    };
 
 /** The card's box, in px. They mirror the board tokens (`--board-card-*`, tokens/component.ts). */
 export const CARD_MIN_HEIGHT = 72;
@@ -39,12 +43,12 @@ export const CARD_AVATAR_RESERVED = 28;
 export const CARD_TITLE_CHARS_PER_LINE = 40;
 
 /**
- * Estimated width of each chip, its 4 px gap to the next one included. Settled against the real
+ * Width of each chip whose text isn't known, its gap to the next one included. Settled against the real
  * font in PLAN-020 S15 (see "As built").
  */
 export const CHIP_WIDTH = {
   status: 104,
-  priority: 34,
+  priority: 22,
   estimate: 32,
   due: 56,
   created: 56,
@@ -65,6 +69,41 @@ export function labelChipWidth(name: string): number {
     CARD_LABEL_MAX_WIDTH + CHIP_GAP,
     LABEL_BASE + CHIP_GAP + LABEL_PER_CHAR * Array.from(name).length,
   );
+}
+
+/** A text chip has no border or padding: 7 px a character (at most) and 8 px to the next chip. */
+const TEXT_PER_CHAR = 7;
+const TEXT_GAP = 8;
+const DIGIT_PER_CHAR = 6;
+const DIGIT_FIXED = 5;
+/** A status chip's icon and the 6 px after it. */
+const STATUS_ICON = 20;
+
+function textChipWidth(text: string): number {
+  return Math.min(CARD_LABEL_MAX_WIDTH, TEXT_PER_CHAR * Array.from(text).length) + TEXT_GAP;
+}
+
+function chipWidth(chip: ChipSpec): number {
+  switch (chip.kind) {
+    case 'label':
+      return labelChipWidth(chip.name);
+    case 'project':
+    case 'cycle':
+    case 'milestone':
+      return textChipWidth(chip.name);
+    case 'priority':
+      return CHIP_WIDTH.priority;
+    case 'status':
+    case 'estimate':
+    case 'due':
+    case 'created':
+    case 'updated': {
+      if (chip.text === undefined) return CHIP_WIDTH[chip.kind];
+      if (chip.kind === 'status') return textChipWidth(chip.text) + STATUS_ICON;
+      // Dates and estimates are mostly digits and short: "Jan 18, 2027" measured 72 px.
+      return DIGIT_PER_CHAR * Array.from(chip.text).length + DIGIT_FIXED + TEXT_GAP;
+    }
+  }
 }
 
 /** A word's width in average characters: thin glyphs take about 0.6 of one, the widest 1.5. */
@@ -114,11 +153,7 @@ export function chipWidthsForHeight(chips: readonly ChipSpec[]): number[] {
   const widths: number[] = [];
   const labels: number[] = [];
   for (const chip of chips) {
-    if (chip.kind === 'label') labels.push(labelChipWidth(chip.name));
-    // A project, cycle or milestone chip is a name, capped like a label's (SPEC-020 §3.8).
-    else if (chip.kind === 'project' || chip.kind === 'cycle' || chip.kind === 'milestone') {
-      widths.push(labelChipWidth(chip.name));
-    } else widths.push(CHIP_WIDTH[chip.kind]);
+    (chip.kind === 'label' ? labels : widths).push(chipWidth(chip));
   }
   labels.sort((a, b) => b - a);
   widths.push(...labels.slice(0, CARD_MAX_LABELS));
@@ -134,6 +169,30 @@ export function chipRowCount(chips: readonly ChipSpec[]): number {
   if (chips.length === 0) return 0;
   const sum = chipWidthsForHeight(chips).reduce((total, width) => total + width, 0);
   return Math.min(CARD_MAX_CHIP_ROWS, Math.max(1, Math.ceil(sum / CARD_INNER_WIDTH)));
+}
+
+/**
+ * The index of the chip that starts the second row, or null for a card with one row or none. The
+ * card breaks there, so a reserved second row is always drawn (SPEC-020 §4.5).
+ */
+export function chipRowBreak(chips: readonly ChipSpec[]): number | null {
+  if (chipRowCount(chips) < 2) return null;
+  let used = 0;
+  let labels = 0;
+  let last: number | null = null;
+  for (const [index, chip] of chips.entries()) {
+    let width = chipWidth(chip);
+    if (chip.kind === 'label') {
+      labels += 1;
+      // Past the third label one "+n" chip is drawn, and nothing for the rest.
+      if (labels > CARD_MAX_LABELS + 1) continue;
+      if (labels > CARD_MAX_LABELS) width = CHIP_WIDTH.overflow;
+    }
+    if (used > 0 && used + width - CHIP_GAP > CARD_INNER_WIDTH) return index;
+    used += width;
+    last = index;
+  }
+  return last;
 }
 
 export type CardHeightInput = {

@@ -5,6 +5,7 @@ import {
   CARD_MIN_HEIGHT,
   cardHeight,
   CHIP_WIDTH,
+  chipRowBreak,
   chipRowCount,
   chipWidthsForHeight,
   labelChipWidth,
@@ -133,10 +134,10 @@ describe('cardHeight', () => {
 });
 
 describe('project, cycle and milestone chips (SPEC-020 §3.8)', () => {
-  it('are sized like a label of the same name, so a long project name is capped', () => {
+  it('are sized by their text, with a long project name capped', () => {
     for (const kind of ['project', 'cycle', 'milestone'] as const) {
-      expect(chipWidthsForHeight([{ kind, name: 'Bug' }])).toEqual([labelChipWidth('Bug')]);
-      expect(chipWidthsForHeight([{ kind, name: 'n'.repeat(500) }])).toEqual([124]);
+      expect(chipWidthsForHeight([{ kind, name: 'Bug' }])).toEqual([29]);
+      expect(chipWidthsForHeight([{ kind, name: 'n'.repeat(500) }])).toEqual([128]);
     }
   });
 
@@ -152,5 +153,36 @@ describe('project, cycle and milestone chips (SPEC-020 §3.8)', () => {
     expect(cardHeight({ title: 't', chips: after })).toBeGreaterThanOrEqual(
       cardHeight({ title: 't', chips: before }),
     );
+  });
+});
+
+describe('the second chip row (SPEC-020 §4.5 item 2)', () => {
+  const project: ChipSpec = { kind: 'project', name: 'Onboarding redo' };
+
+  it('is not reserved for values that fit one line', () => {
+    const short: ChipSpec[] = [
+      { kind: 'priority' },
+      { kind: 'label', name: 'Bug' },
+      project,
+      { kind: 'due', text: '3 Jan' },
+    ];
+    expect(chipRowCount(short)).toBe(1);
+    expect(chipRowBreak(short)).toBeNull();
+  });
+
+  it('starts at the first chip that does not fit', () => {
+    const wide: ChipSpec[] = [project, project, project];
+    expect(chipRowCount(wide)).toBe(2);
+    expect(chipRowBreak(wide)).toBe(2);
+  });
+
+  it('is drawn even when only the widest-label sum asks for it', () => {
+    const labels: ChipSpec[] = ['a', 'b', 'c', 'a very long label name'].map((name) => ({
+      kind: 'label',
+      name,
+    }));
+    const chips: ChipSpec[] = [...labels, project];
+    expect(chipRowCount(chips)).toBe(2);
+    expect(chipRowBreak(chips)).not.toBeNull();
   });
 });

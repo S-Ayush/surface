@@ -178,7 +178,7 @@ export function VirtualGrid({
             width: element.clientWidth,
             height: element.clientHeight,
           },
-          LANE_HEADER_HEIGHT,
+          LANE_HEADER_HEIGHT + GRID_GAP,
         );
         element.scrollTop = next.scrollTop;
         element.scrollLeft = next.scrollLeft;
@@ -195,11 +195,15 @@ export function VirtualGrid({
         ) {
           return null;
         }
-        const x = clientX - box.left + element.scrollLeft;
+        // The board is inset by one gap on the sides and under the headers.
+        const x = Math.max(0, clientX - box.left + element.scrollLeft - GRID_GAP);
         // The column headers are above the body, inside the same scroller.
-        const y = Math.max(0, clientY - box.top + element.scrollTop - LANE_HEADER_HEIGHT);
+        const y = Math.max(
+          0,
+          clientY - box.top + element.scrollTop - LANE_HEADER_HEIGHT - GRID_GAP,
+        );
         const column = Math.floor(x / (COLUMN_WIDTH + GRID_GAP));
-        if (column < 0 || column >= layout.columns) return null;
+        if (column >= layout.columns) return null;
         const found = layout.lanes.findIndex((candidate) => y < candidate.top + candidate.height);
         // Below the last card of the board still drops into the last lane.
         const lane = found < 0 ? layout.lanes.length - 1 : found;

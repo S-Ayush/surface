@@ -13,6 +13,7 @@
   gap: var(--space-8);
   width: max-content;
   min-width: 100%;
+  padding-inline: var(--space-8);
   height: var(--lane-header-height);
   background: var(--bg-app);
 }
@@ -24,6 +25,7 @@
 
 .body {
   position: relative;
+  margin: var(--space-8) var(--space-8) 0;
 }
 
 .lane {

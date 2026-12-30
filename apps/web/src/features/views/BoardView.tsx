@@ -32,7 +32,7 @@ import { useSyncStore } from '@surface/sync-react';
 import { announce } from '../issues/announcer.js';
 import { BulkBar } from '../issues/BulkBar.js';
 import { browserStorage, readCollapse, writeCollapse } from '../issues/collapse-state.js';
-import { PeekHost } from '../issues/Peek.js';
+import { PeekHost, usePointerPlace } from '../issues/Peek.js';
 import {
   clear as clearSelection,
   extendTo,
@@ -153,18 +153,22 @@ const scrolls = new Map<string, { top: number; left: number }>();
 
 type GroupRefOf = BoardRows['groups'][number]['ref'];
 
-/** The new key of a card that changed column or lane: focus follows its issue (SPEC-020 §3.5). */
-function movedKey(key: string | null, lanes: readonly FocusLane[]): string | null {
+/**
+ * The new key of a card that changed column or lane: focus follows its issue (SPEC-020 §3.5).
+ * Under Label grouping the copy that wasn't there before is the one that moved.
+ */
+function movedKey(
+  key: string | null,
+  lanes: readonly FocusLane[],
+  before: readonly FocusLane[],
+): string | null {
   if (key === null || findCard(lanes, key) !== null) return null;
   // A card key is `[lane, column, issue]`; ids hold no commas or quotes.
   const end = key.slice(key.lastIndexOf(','));
-  for (const lane of lanes) {
-    for (const keys of lane.columns) {
-      const found = keys.find((candidate) => candidate.endsWith(end));
-      if (found !== undefined) return found;
-    }
-  }
-  return null;
+  const copies = lanes.flatMap((lane) =>
+    lane.columns.flatMap((keys) => keys.filter((candidate) => candidate.endsWith(end))),
+  );
+  return copies.find((copy) => findCard(before, copy) === null) ?? copies[0] ?? null;
 }
 
 /** What a column's or lane's value gives a new issue; undefined when it takes none. */
@@ -199,7 +203,7 @@ export function BoardView(props: BoardViewProps) {
   const grid = useRef<VirtualGridHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const hasFocus = useRef(true);
-  const hoveredCard = useRef<string | null>(null);
+  const pointerPlace = usePointerPlace();
   const data = useBoardRows(scope, props.passes, viewState);
   const board = data?.board;
   const store = useSyncStore();
@@ -265,7 +269,7 @@ export function BoardView(props: BoardViewProps) {
           ? findCard(focusLanes, focus.key) === null
             ? firstCard(focusLanes)
             : focus.key
-          : (movedKey(focus.key, focusLanes) ??
+          : (movedKey(focus.key, focusLanes, focus.lanes) ??
             resolveBoardFocus(focus.lanes, focusLanes, focus.key)),
       lanes: focusLanes,
     });
@@ -529,7 +533,7 @@ export function BoardView(props: BoardViewProps) {
         ref: group.ref,
         ids: group.issues.map((issue) => issue.id),
       })),
-      categoryOf: (id) => data?.statuses.get(id)?.category,
+      statusOf: (id) => data?.statuses.get(id),
     };
     return setTopMoves({
       one: (input) => (rowByKey.size === 0 ? undefined : topPosition(input, top)),
@@ -638,11 +642,15 @@ export function BoardView(props: BoardViewProps) {
     );
   }
 
+  const laneGroup = (key: string) =>
+    data.groups.flatMap((g) => g.subGroups ?? []).find((g) => g.key === key);
+
   /** The `+` of a column, or of a column within a lane (SPEC-020 §3.5). */
   const addIn = (column: number, lane?: string): (() => void) | undefined => {
     const group = data.groups.find((g) => g.key === board.columns[column]?.key);
     if (!addAvailable || scope.kind !== 'team' || group === undefined) return undefined;
-    const sub = lane === undefined ? undefined : group.subGroups?.find((g) => g.key === lane);
+    // From any column: an empty cell has no sub-group of its own.
+    const sub = lane === undefined ? undefined : laneGroup(lane);
     const add: AddTarget = {
       teamId: scope.teamId,
       statusId: '',
@@ -673,7 +681,7 @@ export function BoardView(props: BoardViewProps) {
   };
 
   const laneIcon = (key: string) => {
-    const ref = data.groups.flatMap((g) => g.subGroups ?? []).find((g) => g.key === key)?.ref;
+    const ref = laneGroup(key)?.ref;
     if (ref?.type === 'status' || ref?.type === 'namedStatus') {
       const status = data.statuses.get(ref.status.id);
       return status === undefined ? null : (
@@ -728,12 +736,9 @@ export function BoardView(props: BoardViewProps) {
         role="presentation"
         className={styles.cardFrame}
         data-card-key={key}
-        onPointerEnter={() => {
-          hoveredCard.current = key;
-        }}
-        onPointerLeave={() => {
-          hoveredCard.current = null;
-        }}
+        onPointerEnter={pointerPlace.track}
+        onPointerMove={pointerPlace.track}
+        onPointerLeave={pointerPlace.leave}
         data-shortcut-scope="issue"
         data-dragging={drag.dragging?.ids.has(row.issueId) === true || undefined}
         onPointerDown={(event) => {
@@ -827,8 +832,8 @@ export function BoardView(props: BoardViewProps) {
       {focusedRow !== undefined && (
         <PeekHost
           focusHovered={() => {
-            const key = hoveredCard.current;
-            if (key === null || key === focusedKey || !rowByKey.has(key)) return false;
+            const key = pointerPlace.under('[data-card-key]')?.dataset['cardKey'];
+            if (key === undefined || key === focusedKey || !rowByKey.has(key)) return false;
             focusOn(key);
             return true;
           }}
