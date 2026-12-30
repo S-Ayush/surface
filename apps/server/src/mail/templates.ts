@@ -31,7 +31,14 @@ export interface InviteEmail {
   readonly link: string;
 }
 
-export type EmailContent = MagicLinkEmail | PasswordResetEmail | InviteEmail;
+/** `system.sendTestEmail` (SPEC-072 §6): the link opens the System page. */
+export interface TestEmail {
+  readonly template: 'test';
+  readonly workspaceName: string;
+  readonly link: string;
+}
+
+export type EmailContent = MagicLinkEmail | PasswordResetEmail | InviteEmail | TestEmail;
 
 export interface RenderedEmail {
   readonly subject: string;
@@ -85,6 +92,14 @@ function layout(email: EmailContent): Layout {
         action: 'Accept the invite',
         link: email.link,
         after: [`The invite works for ${LINK_LIFETIME_TEXT.invite}.`],
+      };
+    case 'test':
+      return {
+        subject: `Test email from ${workspace}`,
+        lead: [`Email from ${workspace} on Surface works.`],
+        action: 'Open system status',
+        link: email.link,
+        after: ['An Admin of this workspace asked for it, to this address only.'],
       };
   }
 }

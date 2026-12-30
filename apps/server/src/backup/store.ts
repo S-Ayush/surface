@@ -10,6 +10,7 @@ import type { PoolClient } from 'pg';
 import type { BackupKind } from '../db/schema/system.js';
 import { LOCKS } from '../db/locks.js';
 import type { Pool } from '../db/pool.js';
+import { readManifest } from './manifest-file.js';
 import type { BackupHistory } from './schedule.js';
 
 export const backupsDir = (dataDir: string) => path.join(dataDir, 'backups');
@@ -103,6 +104,8 @@ export interface BackupDb {
   /** Deletes rows older than 90 days, except the newest success. */
   pruneRuns(): Promise<void>;
   sizes(): Promise<{ databaseBytes: number; uploadsBytes: number }>;
+  /** The live workspace's id, outside any snapshot; `null` before setup. */
+  workspaceId(): Promise<string | null>;
   serverMajor(): Promise<number>;
 }
 
@@ -285,6 +288,12 @@ export function pgBackupDb(pool: Pool, { pollMs }: { pollMs?: number } = {}): Ba
         uploadsBytes: Number(rows[0]?.uploads),
       };
     },
+    async workspaceId() {
+      const found = await unlessMissing(() =>
+        pool.query<{ id: string }>('SELECT id FROM workspace LIMIT 1'),
+      );
+      return found?.rows[0]?.id ?? null;
+    },
     async serverMajor() {
       const { rows } = await pool.query<{ num: string }>(
         "SELECT current_setting('server_version_num') AS num",
@@ -297,7 +306,7 @@ export function pgBackupDb(pool: Pool, { pollMs }: { pollMs?: number } = {}): Ba
 /** What the schedule, the overdue rule and doctor need to know (§4.5). */
 export async function backupHistory(pool: Pick<Pool, 'query'>): Promise<BackupHistory> {
   const workspace = await unlessMissing(() =>
-    pool.query<{ created_at: Date }>('SELECT created_at FROM workspace LIMIT 1'),
+    pool.query<{ id: string; created_at: Date }>('SELECT id, created_at FROM workspace LIMIT 1'),
   );
   const success = await unlessMissing(() =>
     pool.query<{ at: Date; skipped: number }>(
@@ -310,6 +319,7 @@ export async function backupHistory(pool: Pick<Pool, 'query'>): Promise<BackupHi
     lastSuccess: success?.rows[0]?.at,
     lastSkipped: success?.rows[0]?.skipped ?? 0,
     workspaceCreatedAt: workspace?.rows[0]?.created_at,
+    workspaceId: workspace?.rows[0]?.id,
   };
 }
 
@@ -318,18 +328,36 @@ export const stampTime = (stamp: string) =>
   new Date(stamp.replace(/^(....)(..)(..)T(..)(..)(..)Z$/, '$1-$2-$3T$4:$5:$6Z'));
 
 /**
- * The history with the folder's newest automatic file counted too, so a run that could not be
- * recorded is not made again at every start. A file from the future says nothing.
+ * The newest backup file that is this workspace's, going by its manifest. A damaged or foreign file
+ * (a volume kept from an earlier install) says nothing about this workspace's backups, and neither
+ * does one named for the future.
+ */
+export async function newestOwnBackup(
+  dir: string,
+  workspaceId: string | undefined,
+  now: Date,
+  kind?: BackupKind,
+) {
+  if (!workspaceId) return undefined;
+  for (const file of (await listBackups(dir)).reverse()) {
+    const at = stampTime(file.stamp);
+    if ((kind && file.kind !== kind) || at > now) continue;
+    const manifest = await readManifest(path.join(dir, file.name));
+    if (manifest?.workspaceId === workspaceId) return { ...file, at, manifest };
+  }
+  return undefined;
+}
+
+/**
+ * The history with the newest automatic file of this workspace counted too, so a run that could
+ * not be recorded is not made again at every start.
  */
 export async function withFiles(
   history: BackupHistory,
   dir: string,
   now: Date,
 ): Promise<BackupHistory> {
-  const newest = (await listBackups(dir))
-    .filter((file) => file.kind === 'auto' && stampTime(file.stamp) <= now)
-    .at(-1);
-  const at = newest && stampTime(newest.stamp);
+  const at = (await newestOwnBackup(dir, history.workspaceId, now, 'auto'))?.at;
   if (!at || (history.lastSuccess && history.lastSuccess >= at)) return history;
   return { ...history, lastSuccess: at };
 }

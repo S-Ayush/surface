@@ -62,6 +62,8 @@ export function useIssueRows(
   viewState?: ViewState,
   /** Narrows the page to one cycle's issues, before the filters (SPEC-032 §3). */
   cycleId?: string,
+  /** Adds rows the replica lacks (the Subscribed tab's). Memoize it. */
+  source?: (pool: ReadonlyPool) => ReadonlyPool,
 ) {
   const app = useApp();
   const custom = viewState !== undefined && !isDefaultViewState(viewState) ? viewState : undefined;
@@ -69,7 +71,7 @@ export function useIssueRows(
   const read = useCallback((): IssueRows => {
     const store = app.readyStore;
     if (store === null) return { ready: false };
-    const { pool } = store;
+    const pool = source === undefined ? store.pool : source(store.pool);
     const lookups = readListLookups(pool);
     const all =
       cycleId === undefined
@@ -155,7 +157,7 @@ export function useIssueRows(
         selectIssues(scope, variant, shown, lookups.statuses).length,
       groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
     };
-  }, [app, scope, variant, passes, custom, now, cycleId]);
+  }, [app, scope, variant, passes, custom, now, cycleId, source]);
   return useObserved(read);
 }
 

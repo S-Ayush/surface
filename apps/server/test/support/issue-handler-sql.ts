@@ -91,6 +91,8 @@ export const HANDLER_INPUTS: Readonly<Record<string, Record<string, unknown>>> =
   'attachment.update': { attachment: ATTACHMENT_ID, title: 'Login spec' },
   'attachment.delete': { attachment: ATTACHMENT_ID },
   'attachment.setPreview': { attachment: ATTACHMENT_ID, previewFile: PREVIEW_ID },
+  // Leaving, which every state allows; ENG-1's creator is subscribed with no row.
+  'subscription.set': { issue: 'ENG-1', subscribed: false },
 };
 
 /**
@@ -111,7 +113,7 @@ export const OWN_SQL_TEST = new Set([
 ]);
 
 const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-const snakeRow = (row: Record<string, unknown>) =>
+export const snakeRow = (row: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(row).map(([key, value]) => [snake(key), value]));
 
 /**

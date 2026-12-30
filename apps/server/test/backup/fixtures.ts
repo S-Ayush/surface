@@ -95,6 +95,7 @@ export function fakeDb({
     pruneRuns: () => Promise.resolve(),
     sizes: () => Promise.resolve({ databaseBytes: 1000, uploadsBytes: 1000 }),
     serverMajor: () => Promise.resolve(17),
+    workspaceId: () => Promise.resolve('01930000-0000-7000-8000-000000000001'),
     ...overrides,
   };
   return { db, runs, state };

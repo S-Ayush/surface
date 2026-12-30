@@ -509,3 +509,21 @@
 .team .item[data-open][aria-current='page'] {
   background: transparent;
 }
+
+/* A sidebar item's number, at its end (the Inbox's unread rows). */
+.count {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+/* SPEC-072 §7: backups need attention. */
+.attention {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin-inline-start: auto;
+  border-radius: var(--radius-full);
+  background: var(--warning);
+}

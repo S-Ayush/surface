@@ -218,7 +218,7 @@ About **25 ideal days**. S1 comes first, then S2 and S3a in parallel. PLAN-061 Â
 ## 4. Migration & rollback
 
 - One migration, in S3a. **Ask the M2 coordinator before generating it.** Only one branch generates migrations at a time across both milestones, and nobody reserves a number: it takes the next free one on `main`. If another migration merges first, generate it again on top. Never edit one that has merged.
-- **Migrations are forward-only.** After the upgrade, an older version refuses to start ([upgrade.md](../ops/upgrade.md#rolling-back)). Going back means restoring the backup made before the upgrade, and anything changed since is lost. Fixing forward is better.
+- **Migrations are forward-only.** After the upgrade, an older version refuses to start ([upgrade.md](../ops/upgrade.md#going-back-after-a-failed-upgrade)). Going back means restoring the backup made before the upgrade, and anything changed since is lost. Fixing forward is better.
 - **A restore also brings back revoked keys and old passwords** (SPEC-060 E17). After any restore, Admins review every key. If a password was changed or reset because an account was at risk, do that again. S4's restore note says so.
 - **Several replicas:** an older replica can still handle requests until it is replaced. A password reset on it wouldn't revoke keys. Replace every replica before anyone creates keys.
 

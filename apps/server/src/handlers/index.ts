@@ -91,6 +91,8 @@ import apiKeyListWorkspace from './api-keys/list-workspace.js';
 import apiKeyRevoke from './api-keys/revoke.js';
 import apiSettingsGet from './api-settings/get.js';
 import apiSettingsUpdate from './api-settings/update.js';
+import systemGet from './system/get.js';
+import systemSendTestEmail from './system/send-test-email.js';
 import viewCreate from './views/create.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
@@ -113,6 +115,7 @@ import recentRemove from './recents/remove.js';
 import favoriteRemove from './favorites/remove.js';
 import favoriteReorder from './favorites/reorder.js';
 import viewPreferenceSet from './view-preferences/set.js';
+import { TEMPLATE_HANDLERS } from './templates/index.js';
 import issueLookup from './issues/lookup.js';
 import subscriptionSet from './subscriptions/set.js';
 import notificationList from './notifications/list.js';
@@ -161,6 +164,8 @@ export const HANDLERS: readonly Handler[] = [
   apiKeyListWorkspace,
   apiSettingsGet,
   apiSettingsUpdate,
+  systemGet,
+  systemSendTestEmail,
   sessionList,
   sessionRevoke,
   sessionRevokeOthers,
@@ -237,6 +242,7 @@ export const HANDLERS: readonly Handler[] = [
   favoriteList,
   recentRecord,
   recentRemove,
+  ...TEMPLATE_HANDLERS,
   issueLookup,
   notificationList,
   notificationMarkRead,

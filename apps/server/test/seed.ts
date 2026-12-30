@@ -43,7 +43,13 @@
  * password from `SEED_PASSWORD`.
  */
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_VIEW_STATE, EMPTY_DOC, reactionId, type Actor } from '@surface/domain';
+import {
+  EMPTY_TEMPLATE_DATA,
+  DEFAULT_VIEW_STATE,
+  EMPTY_DOC,
+  reactionId,
+  type Actor,
+} from '@surface/domain';
 import { docToText, markdownToDoc } from '@surface/editor/schema';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { seedTeamWorkflow, teamWorkflow } from '../src/handlers/teams/seed.js';
@@ -113,6 +119,8 @@ export const SEED_VIEWS = {
   team: '01930000-0000-7000-8000-000000000902',
   personal: '01930000-0000-7000-8000-000000000903',
 } as const;
+export const SEED_TEMPLATE_ID = '01930000-0000-7000-8000-000000000911';
+
 /** argon2id of `SEED_PASSWORD`, computed once so seeding does no hashing. */
 const SEED_PASSWORD_HASH =
   '$argon2id$v=19$m=19456,t=2,p=1$ILoquvZtUDFkYznV2ZZTVQ$vmKgU2G0VG8bHpy7GgrQJQrob4gcMjEAK3amW3vJvaQ';
@@ -368,6 +376,16 @@ async function seed(db: TestDatabase): Promise<SeedFixture> {
         syncGroups: [],
       });
     }
+    // PLAN-044 S2: the template `template.get`, `.update` and `.delete`'s examples name.
+    await repo.insert('Template', {
+      id: SEED_TEMPLATE_ID,
+      teamId: teams.eng,
+      name: 'Bug report',
+      note: 'Use for defects',
+      kind: 'issue',
+      data: { ...EMPTY_TEMPLATE_DATA, title: 'Bug: ' },
+      creatorId: users.me,
+    });
     // PLAN-040 S4: a row of the actor's inbox, unread.
     const firstIssue = issueIds[0] ?? '';
     await repo.insert('Notification', {

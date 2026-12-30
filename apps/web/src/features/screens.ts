@@ -15,6 +15,8 @@ import { InviteScreen } from './invites/InviteScreen.js';
 import { TeamLabelsScreen, WorkspaceLabelsScreen } from './labels/LabelsScreen.js';
 import { MembersScreen } from './members/MembersScreen.js';
 import { WorkflowScreen } from './statuses/WorkflowScreen.js';
+import { TeamTemplateScreen } from './templates/settings/TemplateEditorScreen.js';
+import { TeamTemplatesScreen } from './templates/settings/TemplatesScreen.js';
 import { TeamAutomationsScreen } from './teams/TeamAutomationsScreen.js';
 import { TeamGeneralScreen } from './teams/TeamGeneralScreen.js';
 import { TeamMembersScreen } from './teams/TeamMembersScreen.js';
@@ -25,6 +27,7 @@ import { ProfileScreen } from './profile/ProfileScreen.js';
 import { SecurityScreen } from './security/SecurityScreen.js';
 import { ApiSettingsScreen } from './api-settings/ApiSettingsScreen.js';
 import { AuditLogScreen } from './audit/AuditLogScreen.js';
+import { SystemScreen } from './system/SystemScreen.js';
 
 export const SCREENS: ScreenRegistry = {
   'settings/account/preferences': PreferencesScreen,
@@ -38,6 +41,7 @@ export const SCREENS: ScreenRegistry = {
   'settings/members': MembersScreen,
   'settings/workspace': WorkspaceScreen,
   'settings/workspace/api': ApiSettingsScreen,
+  'settings/workspace/system': SystemScreen,
   invite: InviteScreen,
   'settings/account/profile': ProfileScreen,
   'settings/account/security': SecurityScreen,
@@ -47,5 +51,7 @@ export const SCREENS: ScreenRegistry = {
   'settings/teams/estimates': EstimatesScreen,
   'settings/teams/automations': TeamAutomationsScreen,
   'settings/teams/cycles': TeamCyclesScreen,
+  'settings/teams/templates': TeamTemplatesScreen,
+  'settings/teams/template': TeamTemplateScreen,
   'settings/workspace/audit-log': AuditLogScreen,
 };

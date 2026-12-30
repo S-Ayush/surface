@@ -10,6 +10,7 @@ import {
   Label,
   Team,
   TeamMembership,
+  Template,
   User,
   UserPreferences,
   WorkflowStatus,
@@ -152,6 +153,8 @@ export interface ComposerAppOptions {
   readonly homeTeamId?: string;
   readonly drafts?: readonly DraftRowFixture[];
   readonly issues?: readonly Record<string, unknown>[];
+  /** PLAN-044: `Template` rows. */
+  readonly templates?: readonly Record<string, unknown>[];
 }
 
 export class ComposerApp extends AppModel {
@@ -258,6 +261,7 @@ export class ComposerApp extends AppModel {
         ],
       ],
       [Issue, () => this.issueRows.get()],
+      [Template, () => options.templates ?? []],
       [Draft, () => this.drafts.get()],
     ]);
     const connection = this.#connection;

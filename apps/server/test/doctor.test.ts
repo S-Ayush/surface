@@ -283,6 +283,7 @@ describe('backups check (SPEC-072 AC-15)', () => {
     neededBytes: 100 * MiB,
     lastSkipped: 0,
     skippedKeys: [],
+    stranded: { count: 0, bytes: 0 },
     lastSuccess: new Date('2026-12-30T02:00:00Z'),
     overdue: false,
   };
@@ -310,6 +311,15 @@ describe('backups check (SPEC-072 AC-15)', () => {
       status: 'fail',
       message: expect.stringContaining('left out 3') as string,
     });
+  });
+
+  it('warns about backups it will never delete', () => {
+    const stranded = { count: 3, bytes: 300 * MiB };
+    expect(backupsCheck({ ...healthy, stranded })).toMatchObject({
+      status: 'warn',
+      message: expect.stringMatching(/3 automatic backups \(300 MB\)/) as string,
+    });
+    expect(backupsCheck({ ...healthy, stranded, times: null }).message).toContain('3 automatic');
   });
 
   it('lists the files left out, ten at most', () => {
