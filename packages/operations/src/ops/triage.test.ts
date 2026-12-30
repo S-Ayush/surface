@@ -2,7 +2,9 @@
 // inverses. A small replica stands in for the store.
 import { describe, expect, it } from 'vitest';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
+import { issueBulkUpdate } from './issue-bulk.js';
 import { issueCreate, issueUpdate } from './issue.js';
+import { relationCreate } from './relation.js';
 import { triageAccept, triageDecline } from './triage.js';
 
 type Rows = Record<string, Record<string, Record<string, unknown>>>;
@@ -119,5 +121,68 @@ describe('leaving Triage', () => {
     triageAccept.optimistic?.(store, { issue: 'i' });
     issueUpdate.optimistic?.(store, { issue: 'i', status: 's-back' });
     expect(rows['Issue']?.['i']).toMatchObject({ statusId: 's-triage' });
+  });
+});
+
+describe('a cycle on a Triage issue (INV-14)', () => {
+  const CYCLE = '01930000-0000-7000-8000-0000000000c1';
+  const cycled = () => {
+    const found = replica();
+    found.rows['Cycle'] = { [CYCLE]: { id: CYCLE, teamId: TEAM } };
+    return found;
+  };
+  const patch = (extra: object) => ({ issue: 'i', ...extra });
+
+  it('is refused by issue.update, and nothing is predicted', () => {
+    const { store, rows } = cycled();
+    expect(() => issueUpdate.optimistic?.(store, patch({ cycle: CYCLE }) as never)).toThrow(
+      'Accept this issue before adding it to a cycle.',
+    );
+    expect(rows['Issue']?.['i']).toMatchObject({ cycleId: null, statusId: 's-triage' });
+  });
+
+  it('is not predicted by a bulk change', () => {
+    const { store, rows } = cycled();
+    issueBulkUpdate.optimistic?.(store, { updates: [patch({ cycle: CYCLE })] });
+    expect(rows['Issue']?.['i']?.['cycleId']).toBeNull();
+  });
+
+  it('is predicted for an issue the same patch accepts', () => {
+    const { store, rows } = cycled();
+    issueUpdate.optimistic?.(store, patch({ cycle: CYCLE, status: 's-back' }));
+    expect(rows['Issue']?.['i']).toMatchObject({ cycleId: CYCLE });
+  });
+});
+
+describe('undoing a duplicate marked again from Triage (AC-10)', () => {
+  it('puts the issue back into Triage', () => {
+    const { store, rows } = replica();
+    (rows['Issue'] ??= {})['j'] = { id: 'j', teamId: TEAM, statusId: 's-back' };
+    rows['IssueRelation'] = {
+      r: { id: 'r', type: 'duplicate', sourceId: 'i', targetId: 'j' },
+    };
+    const input = { issue: 'i', type: 'duplicate', target: 'j' } as const;
+    expect(relationCreate.inverse?.(input as never, store as never)).toEqual([
+      { op: 'issue.update', input: { issue: 'i', status: 's-triage' } },
+    ]);
+  });
+});
+
+describe('undoing a decline or a duplicate (AC-10)', () => {
+  it('puts a declined issue back into Triage', () => {
+    const { store } = replica();
+    expect(triageDecline.inverse?.({ issue: 'i' }, store as never)).toEqual([
+      { op: 'issue.update', input: { issue: 'i', status: 's-triage' } },
+    ]);
+  });
+
+  it('removes the relation, then puts a new duplicate back into Triage', () => {
+    const { store, rows } = replica();
+    (rows['Issue'] ??= {})['j'] = { id: 'j', teamId: TEAM, statusId: 's-back' };
+    const input = { issue: 'i', type: 'duplicate', target: 'j' } as const;
+    expect(relationCreate.inverse?.(input as never, store as never)).toEqual([
+      { op: 'relation.delete', input: { issue: 'i', type: 'duplicate', target: 'j' } },
+      { op: 'issue.update', input: { issue: 'i', status: 's-triage' } },
+    ]);
   });
 });

@@ -126,6 +126,7 @@ async function gather(ctx: HandlerContext, issue: IssueRow, targetId: string) {
     targetTriage: target.triageEnabled,
     member: ctx.actor.memberOf.includes(target.id),
     fromTriage,
+    duplicate: current.category === 'duplicate',
   });
   const landing = statusRows.find(
     (s) =>

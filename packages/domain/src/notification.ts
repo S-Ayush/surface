@@ -130,7 +130,8 @@ export function recipientsOf(
 
   for (const userId of mentionedIn(event)) add(userId, 'mentioned');
   add(newAssigneeOf(event), 'assigned');
-  if (isIssue && data['triage'] === true) {
+  // `returned`: back in Triage straight after leaving it, which its members already know.
+  if (isIssue && data['triage'] === true && data['returned'] !== true) {
     for (const userId of facts.triageMembers) add(userId, 'triage_new');
   }
   if (event.type === 'issue.triaged') add(facts.creatorId, 'triage_outcome');
@@ -175,13 +176,23 @@ export interface NotificationContent {
 }
 
 /**
- * Whether a triage entry only says again what the row already says (SPEC-042 §6): an undone and
- * redone action, read or not. A different outcome is news.
+ * How long an action can be undone and done again, or an issue can be out of Triage and back,
+ * before it counts as news (SPEC-040 §4.3).
+ */
+export const TRIAGE_REPEAT_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Whether a triage entry only says again what the row just said (SPEC-042 §6): the same stay, or
+ * an action undone and done again, read or not. A different outcome is news.
  */
 function repeatsTriage(row: NotificationContent, entry: NotificationEntry): boolean {
   if (entry.type !== 'triage_new' && entry.type !== 'triage_outcome') return false;
   const last = row.entries.findLast((old) => old.type === entry.type);
-  return last !== undefined && last.outcome === entry.outcome;
+  return (
+    last !== undefined &&
+    last.outcome === entry.outcome &&
+    Math.abs(Date.parse(entry.at) - Date.parse(last.at)) < TRIAGE_REPEAT_WINDOW_MS
+  );
 }
 
 /**

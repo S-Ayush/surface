@@ -74,6 +74,8 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | `webhook.created` / `webhook.updated` / `webhook.disabled` | Webhook change | — | — | Admins (on auto-disable) | — | ✓ |
 | `workspace.updated` | Settings change | — | — | — | — | ✓ |
 
+`issue.created` and `issue.updated` carry `data.triage = true` when the issue enters Triage; `issue.updated` also carries `data.returned = true` when it left Triage less than 10 minutes before (SPEC-040 §4.3), and `data.triaged = true` when it leaves.
+
 **Rules**
 - **Notification recipients (M4):** [SPEC-040](../06-specs/SPEC-040-subscriptions-inbox-notifications.md) §4.3 is the rule, over the N column above. No notification in M4 for `issue.moved_team`, `issue.archived`, `relation.created`, `team.member_added`, `user.joined`, `user.role_changed`, or `project.*` except mentions. Auto-subscribe runs as an executor check in the change's transaction.
 - **Actor suppression:** the actor is never notified of their own event.

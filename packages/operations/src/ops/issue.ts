@@ -656,9 +656,28 @@ export const issueUpdate = defineOperation({
     { issue: 'ENG-1', priority: 2, dueDate: '2026-12-01' },
     { issue: 'ENG-2', position: { after: 'ENG-1' } },
   ],
-  optimistic: (store, input) => predictIssueUpdate(store, input),
+  optimistic: (store, input) => {
+    const problem = cycleOnTriage(store, input);
+    if (problem !== undefined) throw new OptimisticRefusal(problem);
+    predictIssueUpdate(store, input);
+  },
   inverse: (input, read) => issueUpdateInverse(input, read),
 });
+
+/** INV-14: the refusal of a cycle given to an issue that would be in Triage. */
+function cycleOnTriage(store: OptimisticStore, input: IssueUpdatePatch): string | undefined {
+  if (typeof input.cycle !== 'string') return undefined;
+  const issue = store.get('Issue', input.issue);
+  const teamId = text(issue, 'teamId');
+  if (teamId === undefined) return undefined;
+  const statusId =
+    input.status === undefined
+      ? text(issue, 'statusId')
+      : findStatus(store, teamId, input.status)?.id;
+  return statusId !== undefined && categoryOf(store, statusId) === 'triage'
+    ? TRIAGE_MESSAGES.cycleOnTriage
+    : undefined;
+}
 
 /** Whether the signed-in user may triage for the team, as far as the replica shows. */
 export function reviews(store: OptimisticStore, teamId: string): boolean {
@@ -701,6 +720,7 @@ export function predictIssueUpdateOutcome(
   const team = store.get('Team', teamId);
   const teamKey = text(team, 'key');
   if (!team || teamKey === undefined) return 'refused';
+  if (cycleOnTriage(store, input) !== undefined) return 'refused';
 
   const currentStatusId = text(issue, 'statusId');
   const fromCategory =

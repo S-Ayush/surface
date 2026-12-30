@@ -27,8 +27,8 @@ describe('triageSideEffects', () => {
   });
 
   it('leaves them alone when Triage is on neither side, or on both', () => {
-    expect(triageSideEffects('backlog', 'started', 'now', BOTH)).toBe(BOTH);
-    expect(triageSideEffects('triage', 'triage', 'now', BOTH)).toBe(BOTH);
+    expect(triageSideEffects('backlog', 'started', 'now', BOTH)).toEqual(BOTH);
+    expect(triageSideEffects('triage', 'triage', 'now', BOTH)).toEqual(BOTH);
   });
 });
 
@@ -107,5 +107,31 @@ describe('Triage in progress (SPEC-042 §4.6)', () => {
       { category: 'unstarted', points: 2 },
     ]);
     expect(totals.scope).toEqual({ count: 1, points: 2 });
+  });
+});
+
+describe('review fixes', () => {
+  it('shows Triage sub-issues to a filter that names a parent (§4.6)', () => {
+    expect(showsTriage({ field: 'parent', op: 'eq', value: 'ENG-1' }, [])).toBe(true);
+    expect(showsTriage({ field: 'parent', op: 'in', value: ['ENG-1'] }, [])).toBe(true);
+    expect(showsTriage({ field: 'parent', op: 'neq', value: 'ENG-1' }, [])).toBe(false);
+  });
+
+  it('keeps a moved duplicate out of Triage (INV-11)', () => {
+    const facts = { targetTriage: true, member: false, fromTriage: false, duplicate: true };
+    expect(triageMoveEntry(facts)).toBe('plan');
+  });
+});
+
+describe('triageSideEffects given a whole row', () => {
+  it.each([
+    ['backlog', 'backlog'],
+    ['backlog', 'unstarted'],
+  ] as const)('answers only the two timestamps, from %s to %s', (from, to) => {
+    const row = { statusId: 'old', teamId: 'old', triagedAt: null, snoozedUntil: null };
+    expect(triageSideEffects<string>(from, to, 'now', row)).toStrictEqual({
+      triagedAt: null,
+      snoozedUntil: null,
+    });
   });
 });

@@ -4,7 +4,7 @@
  * `lockIssues`, `checkUpdate`, `writeUpdate`), so an element is judged exactly as `issue.update`
  * would judge it.
  *
- * 1. Locks (§5): team reads (plain), the status and label keys of every patch (union, ascending),
+ * 1. Locks (§5): the planning locks, team reads (plain), the status and label keys of every patch (union, ascending),
  *    then the chunk's issues `FOR UPDATE`, one statement, ascending id.
  * 2. Checks, in input order, **no write**: an element that fails goes to the skip list.
  * 3. Keys: the placements of the elements that passed, in memory; a re-space also renumbers its
@@ -300,14 +300,15 @@ export async function applyBulkUpdate(
     items.some((i) => i.input.position !== undefined) || failed.some((f) => f.hasPosition);
   const respace = moves && wctx.order.respace;
   if (moves) await access.lockOrder(respace);
-  // Plain team reads next (a plain read takes no lock, §4.8), then the key locks of every patch,
-  // then the chunk's issues in one ascending-id statement.
+  // The planning locks, then plain team reads (a plain read takes no lock, §4.8), then the key
+  // locks of every patch, then the chunk's issues in one ascending-id statement. The reads follow
+  // the planning locks, which share the team row of a patch into Triage (SPEC-042 §5, E-2).
+  const planStatuses = (await hooks?.lock(items)) ?? [];
   const teams = new Map<string, IssueTeam>();
   for (const teamId of new Set(items.map((i) => i.teamId))) {
     const team = await access.readTeam(teamId);
     if (team !== undefined) teams.set(teamId, team);
   }
-  const planStatuses = (await hooks?.lock(items)) ?? [];
   const keys = await lockUpdateKeys(
     access,
     [...items.flatMap((i) => (i.statusId === undefined ? [] : [i.statusId])), ...planStatuses],

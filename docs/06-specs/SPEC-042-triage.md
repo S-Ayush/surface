@@ -35,6 +35,7 @@ New invariant **INV-27** (kept by the handlers; the category isn't on the issue 
 | Created by a member | The status given, else the team's default. `Triage` may be given when triage is on. The composer opened on the Triage page starts with it |
 | Moved to Triage by a status change | Any member of the team, or an Admin, when triage is on |
 | Moved from another team (`issue.moveTeam`) by a non-member of the target team, triage on | Triage. By a member: a Triage issue keeps Triage when the target has triage on, else the default status |
+| A duplicate moved from another team, whoever moves it | It stays a Duplicate, in the target's Duplicate status, and keeps its relation (INV-11) |
 
 An API key follows its owner's membership. An Admin who isn't a member is a non-member here: their issues go to Triage, though they may act on them (§5). Sub-issues and `issue.bulkCreate` follow the same rules per issue.
 
@@ -66,7 +67,7 @@ The team's Triage issues, archived and deleted ones included, move to the defaul
 
 ### 4.6 Hidden from normal views
 
-One domain function, `showsTriage(filter, statuses)`, used by the client lists and by `issue.list`, `issue.count` and `issue.groupBy`: Triage issues are left out **unless the filter names Triage**, by an `eq` or `in` condition, at any depth, on `status` (the Triage status, by id or name) or `status.category` (`triage`). A negative condition doesn't count. The three operations also take `includeTriage?: boolean`.
+One domain function, `showsTriage(filter, statuses)`, used by the client lists and by `issue.list`, `issue.count` and `issue.groupBy`: Triage issues are left out **unless the filter names Triage**, by an `eq` or `in` condition, at any depth, on `status` (the Triage status, by id or name) or `status.category` (`triage`), or asks for an issue's sub-issues with such a condition on `parent`. A negative condition doesn't count. The three operations also take `includeTriage?: boolean`.
 
 | Leaves them out | Shows them |
 |---|---|

@@ -1,5 +1,6 @@
-// SPEC-042 §4.6, AC-4: the client's lists and the server's `list`, `count` and `groupBy` leave
-// Triage issues out, and put them back, for the same filters.
+// SPEC-042 §4.6, AC-4: the client's lists leave Triage issues out, and put them back, for the
+// filters the server does. The server half runs the real `listModel`:
+// `apps/server/test/shows-triage.prop.test.ts` (the web may not import the server).
 import { propertyParameters } from '@surface/config/properties';
 import { filterIssues, showsTriage, type Filter } from '@surface/domain';
 import fc from 'fast-check';
@@ -17,23 +18,32 @@ const STATUSES = [
   { id: DONE, name: 'Done', category: 'completed' as const, position: 'a2' },
 ];
 
+// The client filters on ids: a name is resolved before it gets there.
+const statusRef = fc.constantFrom(TRIAGE, TODO, DONE);
+const categoryName = fc.constantFrom('triage', 'unstarted', 'completed');
+const negated = fc.constantFrom('eq' as const, 'neq' as const);
 const condition: fc.Arbitrary<Filter> = fc.oneof(
+  fc.record({ field: fc.constant('status.category' as const), op: negated, value: categoryName }),
   fc.record({
     field: fc.constant('status.category' as const),
-    op: fc.constantFrom('eq' as const, 'neq' as const),
-    value: fc.constantFrom('triage', 'unstarted', 'completed'),
+    op: fc.constant('in' as const),
+    value: fc.array(categoryName, { minLength: 1, maxLength: 2 }),
   }),
+  fc.record({ field: fc.constant('status' as const), op: negated, value: statusRef }),
   fc.record({
     field: fc.constant('status' as const),
-    op: fc.constantFrom('eq' as const, 'neq' as const),
-    value: fc.constantFrom(TRIAGE, TODO, DONE),
+    op: fc.constant('in' as const),
+    value: fc.array(statusRef, { minLength: 1, maxLength: 2 }),
   }),
 );
-const filter: fc.Arbitrary<Filter> = fc.oneof(
-  condition,
-  fc.array(condition, { minLength: 1, maxLength: 3 }).map((and) => ({ and })),
-  fc.array(condition, { minLength: 1, maxLength: 3 }).map((or) => ({ or })),
-);
+const { filter } = fc.letrec<{ filter: Filter }>((tie) => ({
+  filter: fc.oneof(
+    { depthSize: 'small', withCrossShrink: true },
+    condition,
+    fc.array(tie('filter'), { minLength: 1, maxLength: 3 }).map((and) => ({ and })),
+    fc.array(tie('filter'), { minLength: 1, maxLength: 3 }).map((or) => ({ or })),
+  ),
+}));
 
 const issue = (id: number, statusId: string): ListIssue => ({
   id: `i${String(id)}`,
@@ -91,7 +101,7 @@ describe('Triage issues in lists (SPEC-042 §4.6)', () => {
             STATUSES,
             passesShowTriage(passes, STATUSES),
           );
-          // The server's rule (`listModel`): the hiding model unless the filter names Triage.
+          // The shared rule, which the server's `listModel` follows too.
           const server = showsTriage(chosen, STATUSES)
             ? matching
             : matching.filter((row) => categoryOf(row.statusId) !== 'triage');

@@ -23,10 +23,10 @@ export function triageSideEffects<T>(
   now: T,
   current: TriageTimestamps<T>,
 ): TriageTimestamps<T> {
-  if (from === to) return current;
-  if (to === 'triage') return { triagedAt: null, snoozedUntil: null };
-  if (from === 'triage') return { triagedAt: now, snoozedUntil: null };
-  return current;
+  if (from !== to && to === 'triage') return { triagedAt: null, snoozedUntil: null };
+  if (from !== to && from === 'triage') return { triagedAt: now, snoozedUntil: null };
+  // Only the two fields, never `current` itself: callers spread the result into a patch.
+  return { triagedAt: current.triagedAt, snoozedUntil: current.snoozedUntil };
 }
 
 /** What leaving Triage for a status of `to` is called (§4.3). */
@@ -63,7 +63,10 @@ export function triageMoveEntry(facts: {
   readonly targetTriage: boolean;
   readonly member: boolean;
   readonly fromTriage: boolean;
+  /** A duplicate stays one (INV-11). */
+  readonly duplicate?: boolean | undefined;
 }): 'triage' | 'default' | 'plan' {
+  if (facts.duplicate === true) return 'plan';
   if (facts.targetTriage && (!facts.member || facts.fromTriage)) return 'triage';
   return facts.fromTriage ? 'default' : 'plan';
 }
@@ -77,7 +80,8 @@ export interface TriageStatusFacts {
 
 /**
  * Whether a list with this filter shows Triage issues (§4.6): only when the filter names Triage by
- * an `eq` or `in` condition, at any depth, on `status` (by id or name) or `status.category`.
+ * an `eq` or `in` condition, at any depth, on `status` (by id or name) or `status.category`, or
+ * asks for an issue's sub-issues (`parent`).
  */
 export function showsTriage(
   filter: Filter | undefined,
@@ -90,6 +94,7 @@ export function showsTriage(
   const values = (Array.isArray(filter.value) ? filter.value : [filter.value]).map((value) =>
     String(value).toLowerCase(),
   );
+  if (filter.field === 'parent') return true;
   if (filter.field === 'status.category') return values.includes('triage');
   if (filter.field !== 'status') return false;
   return statuses.some(

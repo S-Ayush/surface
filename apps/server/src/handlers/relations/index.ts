@@ -308,6 +308,21 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
     });
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
   if (!linked) await recordHistory(ctx, 'relation_added', type, source, target);
+  // Marked again, no relation is added: the status change is the history.
+  else if (statusChange !== undefined) {
+    const [own] = await ctx.tx
+      .select({ defaultStatusId: teams.defaultStatusId })
+      .from(teams)
+      .where(eq(teams.id, source.teamId));
+    if (own?.defaultStatusId) {
+      await writeUpdatedHistory(
+        historyWriteContext(ctx),
+        source,
+        issueChangeSet(source, { ...source, statusId: statusChange.to }),
+        { defaultStatusId: own.defaultStatusId },
+      );
+    }
+  }
   // SPEC-040 §6: marking a duplicate closes the source issue, which its subscribers hear about.
   // For a duplicate the source is the issue the caller named, so one event says both things.
   ctx.emit({

@@ -27,10 +27,18 @@ function targetOf(ctx: HandlerContext): TriageTarget {
   return { issueId: row.id, teamId, teamKey };
 }
 
+/** The locks `issue.update` takes before the issue row (SPEC-011 §4.8), for a status change. */
+const planFor = (ctx: HandlerContext, { issueId, teamId }: TriageTarget, statusId: string) =>
+  planIssueWrite(ctx, { teamId, issueId, statusId, input: {} });
+
 /** The status change both actions make, with what follows it in `issue.update`. */
-async function leaveFor(ctx: HandlerContext, target: TriageTarget, statusId: string) {
-  const { issueId, teamId } = target;
-  const plan = await planIssueWrite(ctx, { teamId, issueId, statusId, input: {} });
+async function leaveFor(
+  ctx: HandlerContext,
+  target: TriageTarget,
+  statusId: string,
+  plan: Awaited<ReturnType<typeof planIssueWrite>>,
+) {
+  const { issueId } = target;
   const { row } = await leaveTriage(issueWriteContext(ctx), target, plan.statusId ?? statusId);
   await refreshSourceOpen(ctx, issueId);
   await ctx.enqueueIssueAutomation(issueId);
@@ -62,12 +70,15 @@ const list = handler(ops.triageList, async (ctx, input) => {
 const accept = handler(ops.triageAccept, async (ctx) => {
   const target = targetOf(ctx);
   const statusId = await acceptStatus(issueWriteContext(ctx), target, optionalId(ctx, 'status'));
-  return leaveFor(ctx, target, statusId);
+  return leaveFor(ctx, target, statusId, await planFor(ctx, target, statusId));
 });
 
 const decline = handler(ops.triageDecline, async (ctx, input) => {
   const target = targetOf(ctx);
   const statusId = await declineStatus(issueWriteContext(ctx), target);
+  // The comment locks the issue row, so every lock that comes before it is taken now.
+  const plan = await planFor(ctx, target, statusId);
+  await issueWriteContext(ctx).access.shareStatus(plan.statusId ?? statusId);
   // The comment first (§6), in this transaction: a refused status change takes it back.
   if (input.comment !== undefined) {
     await createComment(commentWriteContext(ctx), {
@@ -76,7 +87,7 @@ const decline = handler(ops.triageDecline, async (ctx, input) => {
       body: input.comment,
     });
   }
-  return leaveFor(ctx, target, statusId);
+  return leaveFor(ctx, target, statusId, plan);
 });
 
 const snooze = handler(ops.triageSnooze, async (ctx, input) => {

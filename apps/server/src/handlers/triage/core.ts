@@ -90,6 +90,10 @@ export async function snoozeIssue(
     });
   }
   const issue = await ctx.access.lockIssue(target.issueId, issueLockModeOf('issue.update'));
+  // The reviewer check was for the team the issue was resolved in.
+  if (issue.teamId !== target.teamId) {
+    throw new SurfaceError('CONFLICT', 'This issue moved to another team. Reload and try again.');
+  }
   if ((await ctx.access.statusCategory(issue.statusId)) !== 'triage') {
     throw new SurfaceError('CONFLICT', TRIAGE_MESSAGES.gone);
   }

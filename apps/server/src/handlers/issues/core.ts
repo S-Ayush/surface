@@ -34,6 +34,7 @@ import {
   sameDocJson,
   statusSideEffects,
   TRIAGE_MESSAGES,
+  TRIAGE_REPEAT_WINDOW_MS,
   triageEntry,
   triageOutcome,
   triageSideEffects,
@@ -558,12 +559,18 @@ export async function writeUpdate(
     ...(sortOrder !== undefined && { sortOrder }),
   };
   let triage: 'entered' | 'left' | undefined;
+  // Back into Triage straight after leaving it (an undo): no second notification (SPEC-040 §4.3).
+  let returned = false;
   if (status !== undefined && changes.statusId !== undefined) {
     const from = await access.statusCategory(issue.statusId);
     if (from !== status.category) {
       if (status.category === 'triage') triage = 'entered';
       else if (from === 'triage') triage = 'left';
     }
+    returned =
+      triage === 'entered' &&
+      issue.triagedAt !== null &&
+      now.getTime() - issue.triagedAt.getTime() < TRIAGE_REPEAT_WINDOW_MS;
     if (triage !== undefined) {
       const stamped = triageSideEffects<Date>(from ?? null, status.category, now, issue);
       patch.triagedAt = stamped.triagedAt;
@@ -585,7 +592,7 @@ export async function writeUpdate(
     type: 'issue.updated',
     subject,
     changes,
-    ...(triage === 'entered' && { data: { triage: true } }),
+    ...(triage === 'entered' && { data: { triage: true, ...(returned && { returned }) } }),
     ...(triage === 'left' && { data: { triaged: true } }),
   });
   if (triage === 'left' && status !== undefined) {

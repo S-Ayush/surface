@@ -6,6 +6,7 @@ import type { HandlerContext } from '../src/executor/context.js';
 import automate from '../src/handlers/issues/automate.js';
 import { MOVE_HANDLERS } from '../src/handlers/issues/move-team.js';
 import { RELATION_HANDLERS } from '../src/handlers/relations/index.js';
+import * as history from '../src/issues/history.js';
 import * as lifecycle from '../src/issues/lifecycle.js';
 
 vi.mock('../src/issues/lifecycle.js', () => ({ lockIssueForWrite: vi.fn() }));
@@ -14,6 +15,10 @@ vi.mock('../src/issues/numbering.js', () => ({
   firstSortKey: () => Promise.resolve('a0'),
 }));
 vi.mock('../src/issues/planning-history.js', () => ({ writePlanningHistory: vi.fn() }));
+vi.mock('../src/issues/history.js', () => ({
+  historyWriteContext: () => ({}),
+  writeUpdatedHistory: vi.fn(),
+}));
 vi.mock('../src/issues/relations.js', () => ({ refreshSourceOpen: vi.fn() }));
 
 const ENG = '01930000-0000-7000-8000-00000000000e';
@@ -232,5 +237,60 @@ describe('Triage and the other writers (SPEC-042 AC-3)', () => {
     expect(events().find((e) => e.type === 'issue.triaged')?.data).toEqual({
       outcome: 'duplicate',
     });
+  });
+
+  it('records history when a duplicate left in Triage is marked again', async () => {
+    const found = RELATION_HANDLERS.find((h) => h.op.name === 'relation.create');
+    if (found === undefined) throw new Error('no handler');
+    vi.mocked(history.writeUpdatedHistory).mockClear();
+    vi.mocked(lifecycle.lockIssueForWrite).mockImplementation((_tx, id) =>
+      Promise.resolve({ ...issueRow, id, state: 'live' } as never),
+    );
+    const { ctx } = recording(
+      {
+        ...TABLES,
+        issue_relations: [{ id: 'r1', targetId: TARGET }],
+        workflow_statuses: (fields) => [
+          'category' in fields
+            ? status('s-triage', ENG, 'triage')
+            : status('s-dup', ENG, 'duplicate'),
+        ],
+      },
+      { issue: { id: SOURCE }, target: { id: TARGET } },
+    );
+    const input = found.op.input.parse({ issue: SOURCE, type: 'duplicate', target: TARGET });
+    // The canonical walk stops at the target, which is no duplicate itself.
+    await (found.run as Run)(ctx, input);
+    expect(history.writeUpdatedHistory).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a duplicate a Duplicate when a non-member moves it to a triage team', async () => {
+    vi.mocked(lifecycle.lockIssueForWrite).mockResolvedValue({
+      ...issueRow,
+      statusId: 's-dup',
+      state: 'live',
+    } as never);
+    const { ctx, repo } = recording(
+      {
+        ...TABLES,
+        issues: [{ ...issueRow, statusId: 's-dup' }],
+        labels: [],
+        issue_relations: [],
+        workflow_statuses: [
+          status('s-dup', ENG, 'duplicate'),
+          status('s-back-OPS', OPS, 'backlog'),
+          status('s-triage-OPS', OPS, 'triage'),
+          status('s-dup-OPS', OPS, 'duplicate'),
+        ],
+      },
+      { issue: { id: SOURCE }, team: { id: OPS } },
+    );
+    Object.assign(ctx, { actor: { ...ctx.actor, memberOf: [ENG] } });
+    const move = MOVE_HANDLERS[1];
+    await (move.run as Run)(ctx, move.op.input.parse({ issue: SOURCE, team: 'OPS' }));
+    expect(repo.moveIssue).toHaveBeenCalledExactlyOnceWith(
+      SOURCE,
+      expect.objectContaining({ statusId: 's-dup-OPS' }),
+    );
   });
 });
