@@ -44,6 +44,10 @@ import {
   STATUS_CATEGORIES,
   StatusRef,
   statusSideEffects,
+  canTriage,
+  TRIAGE_MESSAGES,
+  triageEntry,
+  triageSideEffects,
   TeamRef,
   UserRef,
   type CategoryTimestamps,
@@ -57,7 +61,7 @@ import { z } from 'zod';
 import { defineOperation, type InverseRead, type OperationCall } from '../define.js';
 import { idList, orderInverse, scratchStore } from './inverse-support.js';
 import { connectionOf, countInput, CountOutput, listInput } from '../list.js';
-import type { OptimisticStore, StoreRow } from '../optimistic.js';
+import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
 import { AttachmentSummarySchema } from './attachment.js';
 import { ReactionSummariesSchema } from './reaction.js';
 import { Timestamp } from './shared.js';
@@ -487,15 +491,29 @@ export const issueCreate = defineOperation({
     const creatorId = text(store.get('User', 'me'), 'id');
     if (!team || teamId === undefined || teamKey === undefined || creatorId === undefined) return;
 
+    const triage = { key: teamKey, triageEnabled: team['triageEnabled'] === true };
+    const member = store.find('TeamMembership', { teamId, userId: creatorId }).length > 0;
+    // SPEC-042 §4.2: a non-member's issue goes to Triage, and can't name anything else.
+    const filed = triageEntry({ triageEnabled: triage.triageEnabled, member }) === 'triage';
+    const queue = filed
+      ? store.find('WorkflowStatus', { teamId }).find((row) => row['category'] === 'triage')
+      : undefined;
+    const wanted = input.status ?? (filed ? text(queue, 'id') : undefined);
     const status =
-      input.status === undefined
+      wanted === undefined
         ? (() => {
             const id = text(team, 'defaultStatusId');
             const category = id === undefined ? undefined : categoryOf(store, id);
             return id !== undefined && category !== undefined ? { id, category } : undefined;
           })()
-        : findStatus(store, teamId, input.status);
-    if (status === undefined || issueStatusProblem(status.category) !== undefined) return;
+        : findStatus(store, teamId, wanted);
+    if (filed && status !== undefined && status.category !== 'triage') {
+      throw new OptimisticRefusal(TRIAGE_MESSAGES.statusGiven(teamKey));
+    }
+    if (filed && typeof input.cycle === 'string') {
+      throw new OptimisticRefusal(TRIAGE_MESSAGES.cycleGiven(teamKey));
+    }
+    if (status === undefined || issueStatusProblem(status.category, triage) !== undefined) return;
 
     const usable = usableLabels(store, teamId);
     const added = labelIdsOf(store, usable, input.labels ?? []);
@@ -545,6 +563,8 @@ export const issueCreate = defineOperation({
       sortOrder: keyBefore(lowestSortOrder(store, teamId), jitterFromId(input.id)),
       creatorId,
       ...stamps,
+      triagedAt: null,
+      snoozedUntil: null,
       archivedAt: null,
       deletedAt: null,
       deletedById: null,
@@ -640,6 +660,15 @@ export const issueUpdate = defineOperation({
   inverse: (input, read) => issueUpdateInverse(input, read),
 });
 
+/** Whether the signed-in user may triage for the team, as far as the replica shows. */
+export function reviews(store: OptimisticStore, teamId: string): boolean {
+  const me = store.get('User', 'me');
+  const userId = text(me, 'id');
+  if (userId === undefined) return false;
+  const member = store.find('TeamMembership', { teamId, userId }).length > 0;
+  return canTriage({ role: text(me, 'role'), memberOf: member ? [teamId] : [] }, teamId);
+}
+
 /**
  * The prediction of one issue edit, shared by `issue.update` and every patch of
  * `issue.bulkUpdate` (SPEC-022 §4.2, AC-7), so a bulk change and N single changes predict the
@@ -679,7 +708,15 @@ export function predictIssueUpdateOutcome(
   let status: StoreStatus | undefined;
   if (input.status !== undefined) {
     status = findStatus(store, teamId, input.status);
-    if (status === undefined || issueStatusProblem(status.category) !== undefined) return 'refused';
+    const triage = { key: teamKey, triageEnabled: team['triageEnabled'] === true };
+    if (status === undefined || issueStatusProblem(status.category, triage) !== undefined) {
+      return 'refused';
+    }
+    // SPEC-042 §5: only reviewers move an issue into or out of Triage.
+    const crossing = fromCategory === 'triage' || status.category === 'triage';
+    if (crossing && status.id !== currentStatusId && triage.triageEnabled) {
+      if (!reviews(store, teamId)) return 'refused';
+    }
   }
 
   const usable = usableLabels(store, teamId);
@@ -772,6 +809,18 @@ export function predictIssueUpdateOutcome(
     const after = statusSideEffects(fromCategory, status.category, at, before);
     for (const field of ['startedAt', 'completedAt', 'canceledAt'] as const) {
       if (after[field] !== before[field]) changes[field] = after[field];
+    }
+    const held = {
+      triagedAt: nullableText(issue, 'triagedAt'),
+      snoozedUntil: nullableText(issue, 'snoozedUntil'),
+    };
+    const triaged = triageSideEffects<string>(fromCategory, status.category, at, held);
+    for (const field of ['triagedAt', 'snoozedUntil'] as const) {
+      if (triaged[field] !== held[field]) changes[field] = triaged[field];
+    }
+    // INV-14: entering Triage leaves the cycle.
+    if (status.category === 'triage' && typeof issue['cycleId'] === 'string') {
+      changes['cycleId'] = null;
     }
   }
   store.patch('Issue', id, {

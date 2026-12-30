@@ -418,11 +418,17 @@ export async function applyBulkUpdate(
         row,
         { status, labels: keys.labels },
         element.input,
+        wctx.actor,
       );
       hooks?.accept(element);
       planned.push({ item: element, row, team, status, check });
     } catch (error) {
-      if (error instanceof SurfaceError && SKIPPABLE.has(error.code)) skip(item.index, error);
+      // FORBIDDEN here is the issue's own: a Triage issue only its team may move (SPEC-042 §5).
+      if (
+        error instanceof SurfaceError &&
+        (SKIPPABLE.has(error.code) || error.code === 'FORBIDDEN')
+      )
+        skip(item.index, error);
       else throw error;
     }
   }

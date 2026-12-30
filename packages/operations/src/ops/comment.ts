@@ -172,6 +172,10 @@ export const commentCreate = defineOperation({
       parentCommentId = parentId;
     }
     const at = store.now.toISOString();
+    // SPEC-042 §4.4: a new comment ends a triage snooze.
+    if (text(issue, 'snoozedUntil') !== undefined) {
+      store.patch('Issue', issueId, { snoozedUntil: null });
+    }
     store.insert('Comment', {
       id: input.id,
       issueId,

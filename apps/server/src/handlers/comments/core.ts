@@ -169,6 +169,11 @@ export async function createComment(
     resolvedById: null,
   });
   await ctx.access.setSearchText(row.id, docToText(body));
+  // SPEC-042 §4.4: a new comment ends a triage snooze, in this transaction.
+  if (issue.snoozedUntil) {
+    const patch = { snoozedUntil: null };
+    await ctx.repo.updateWhere('Issue', [issue.id], patch, { touchUpdatedAt: false });
+  }
   ctx.emit({
     type: 'comment.created',
     subject: { type: 'comment', id: row.id },

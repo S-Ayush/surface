@@ -49,6 +49,8 @@ async function close(
     .where(eq(workflowStatuses.teamId, issue.teamId));
   const from = statuses.find((s) => s.id === issue.statusId)?.category;
   if (from === undefined || !isStatusCategory(from) || CLOSED_CATEGORIES.has(from)) return false;
+  // Only its team takes an issue out of Triage (SPEC-042 §5), never a cascade.
+  if (from === 'triage') return false;
   const status = statuses
     .filter((s) => s.category === target)
     .sort((a, b) => comparePositions(a.position, b.position))[0];

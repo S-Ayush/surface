@@ -157,7 +157,9 @@ describe('single issue.update: the order of the refusals', () => {
       removeLabelIds: [bug.id],
       estimate: 3,
     };
-    expect(await message(everything)).toBe('Triage and Duplicate are set by their own actions.');
+    expect(await message(everything)).toBe(
+      'Triage is off for ENG. Turn it on in team settings, or pick another status.',
+    );
     // 3. Both lists, before the labels and the estimate.
     const noStatus = { ...everything, statusId: undefined };
     expect(await message(noStatus)).toBe("A label can't be in both addLabels and removeLabels.");

@@ -12,6 +12,9 @@ import {
   relationSyncGroups,
   RELATION_MESSAGES,
   statusSideEffects,
+  canTriage,
+  TRIAGE_MESSAGES,
+  triageSideEffects,
   isSourceOpen,
   isStatusCategory,
   type RelationType,
@@ -242,8 +245,24 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
     .select()
     .from(issueRelations)
     .where(and(eq(issueRelations.sourceId, source.id), eq(issueRelations.type, type)));
-  if (existing.some((row) => row.targetId === target.id)) return relationList(ctx, locked.issue.id);
-  if (type === 'duplicate' && existing.length > 0) {
+  const linked = existing.some((row) => row.targetId === target.id);
+  const [status] = await ctx.tx
+    .select({ category: workflowStatuses.category })
+    .from(workflowStatuses)
+    .where(eq(workflowStatuses.id, source.statusId));
+  if (status === undefined || !isStatusCategory(status.category))
+    throw new Error(`Issue ${source.id} has no status`);
+  // Put back into Triage by hand, a duplicate is marked again: the link stands, the status moves.
+  const fromTriage = type === 'duplicate' && status.category === 'triage';
+  if (linked && !fromTriage) return relationList(ctx, locked.issue.id);
+  if (fromTriage && !canTriage(ctx.actor, source.teamId)) {
+    const [own] = await ctx.tx
+      .select({ key: teams.key })
+      .from(teams)
+      .where(eq(teams.id, source.teamId));
+    throw new SurfaceError('FORBIDDEN', TRIAGE_MESSAGES.notReviewer(own?.key ?? 'this team'));
+  }
+  if (type === 'duplicate' && !linked && existing.length > 0) {
     // An issue is the source of at most one duplicate row.
     await ctx.repo.deleteWhere(
       'IssueRelation',
@@ -251,12 +270,6 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
       existing.map((row) => row.id),
     );
   }
-  const [status] = await ctx.tx
-    .select({ category: workflowStatuses.category })
-    .from(workflowStatuses)
-    .where(eq(workflowStatuses.id, source.statusId));
-  if (status === undefined || !isStatusCategory(status.category))
-    throw new Error(`Issue ${source.id} has no status`);
   let category = status.category;
   let statusChange: { from: string; to: string } | undefined;
   if (type === 'duplicate') {
@@ -272,34 +285,44 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
       await ctx.repo.update('Issue', source.id, {
         statusId: duplicate.id,
         ...statusSideEffects<Date>(category, 'duplicate', ctx.now(), source),
+        ...(fromTriage && triageSideEffects<Date>(category, 'duplicate', ctx.now(), source)),
       });
       category = 'duplicate';
       statusChange = { from: source.statusId, to: duplicate.id };
     }
   }
-  await ctx.repo.insert('IssueRelation', {
-    id: input.id ?? uuidv7(),
-    type,
-    sourceId: source.id,
-    targetId: target.id,
-    sourceTeamId: source.teamId,
-    targetTeamId: target.teamId,
-    sourceOpen: isSourceOpen({
-      category,
-      archivedAt: source.archivedAt,
-      deletedAt: source.deletedAt,
-    }),
-    creatorId: ctx.actor.userId ?? source.creatorId,
-  });
+  if (!linked)
+    await ctx.repo.insert('IssueRelation', {
+      id: input.id ?? uuidv7(),
+      type,
+      sourceId: source.id,
+      targetId: target.id,
+      sourceTeamId: source.teamId,
+      targetTeamId: target.teamId,
+      sourceOpen: isSourceOpen({
+        category,
+        archivedAt: source.archivedAt,
+        deletedAt: source.deletedAt,
+      }),
+      creatorId: ctx.actor.userId ?? source.creatorId,
+    });
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
-  await recordHistory(ctx, 'relation_added', type, source, target);
+  if (!linked) await recordHistory(ctx, 'relation_added', type, source, target);
   // SPEC-040 §6: marking a duplicate closes the source issue, which its subscribers hear about.
   // For a duplicate the source is the issue the caller named, so one event says both things.
   ctx.emit({
     type: 'issue.updated',
     subject: { type: 'issue', id: locked.issue.id },
     ...(statusChange === undefined ? {} : { changes: { statusId: statusChange } }),
+    ...(fromTriage && statusChange !== undefined && { data: { triaged: true } }),
   });
+  if (fromTriage && statusChange !== undefined) {
+    ctx.emit({
+      type: 'issue.triaged',
+      subject: { type: 'issue', id: source.id },
+      data: { outcome: 'duplicate' },
+    });
+  }
   return relationList(ctx, locked.issue.id);
 });
 
