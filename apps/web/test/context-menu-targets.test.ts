@@ -94,13 +94,13 @@ const ONE = [
   'prop:issue.assign-to-me',
   'issue:rename',
   'issue:add-sub-issue',
-  'issue:set-parent',
-  'issue:move-team',
+  'prop:issue.parent',
+  'prop:issue.moveTeam',
   'issue:copy-id',
   'issue:copy-branch',
   'op:issue.delete',
 ];
-const ONE_ONLY = ['issue:rename', 'issue:set-parent', 'issue:move-team', 'prop:issue.project'];
+const ONE_ONLY = ['issue:rename', 'prop:issue.parent', 'prop:issue.moveTeam', 'prop:issue.project'];
 
 const TABLE: readonly {
   name: string;
@@ -159,6 +159,17 @@ const TABLE: readonly {
     excludes: ['issue:copy-id', 'attachment:open'],
   },
 ];
+
+it('lists no command twice under one title', () => {
+  const ctx: CommandContext = context({
+    target: issues(a.id),
+    actor: admin,
+    store,
+    navigate: vi.fn(),
+  });
+  const titles = contextMenuCommands(sources, ctx).regular.map((command) => command.title);
+  expect(titles).toEqual([...new Set(titles)]);
+});
 
 describe('each item’s menu, with the app’s own sources (AC-31, AC-35)', () => {
   for (const row of TABLE) {

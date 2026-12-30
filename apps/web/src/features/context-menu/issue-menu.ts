@@ -275,10 +275,21 @@ const PROPERTIES: Readonly<Record<string, readonly [string, typeof Tag, Property
 
 const RELATED = [
   'issue:add-sub-issue',
-  'issue:set-parent',
-  'issue:mark-blocking',
-  'issue:mark-related',
-  'issue:mark-duplicate',
+  'prop:issue.parent',
+  'prop:issue.blocking',
+  'prop:issue.blockedBy',
+  'prop:issue.related',
+  'prop:issue.duplicate',
+];
+
+/** The move commands (PLAN-020, PLAN-022 S27), listed once their source registers them. */
+const MOVES = [
+  'issue:move-up',
+  'issue:move-down',
+  'issue:move-top',
+  'issue:move-bottom',
+  'board:move-left',
+  'board:move-right',
 ];
 
 const COPIES: Readonly<Record<string, string>> = {
@@ -299,7 +310,8 @@ export const ISSUE_MENU_ORDER: readonly string[] = [
   'prop:issue.remove-due-date',
   'issue:rename',
   ...RELATED,
-  'issue:move-team',
+  'prop:issue.moveTeam',
+  ...MOVES,
   'issue:favorite',
   'op:issue.restore',
   ...Object.keys(COPIES),
@@ -329,6 +341,7 @@ export function presentIssue(
   if (RELATED.includes(command.id)) {
     return { group: { label: 'Create related', icon: icon(Spline) } };
   }
+  if (MOVES.includes(command.id)) return { group: { label: 'Move' } };
   const copy = COPIES[command.id];
   if (copy !== undefined) {
     return {
@@ -337,7 +350,7 @@ export function presentIssue(
     };
   }
   if (command.id === 'issue:rename') return { label: 'Rename…', icon: icon(Pencil) };
-  if (command.id === 'issue:move-team') return { icon: icon(Users) };
+  if (command.id === 'prop:issue.moveTeam') return { icon: icon(Users) };
   if (command.id === 'issue:favorite') {
     const [first = ''] = ids;
     return {

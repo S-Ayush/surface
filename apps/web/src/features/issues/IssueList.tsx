@@ -783,19 +783,6 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      {selected.ids.length > 0 && archive !== undefined && (
-        <ArchiveBulkBar
-          subjects={selected.ids.flatMap((id) => {
-            const subject = archive.subjectOf(id);
-            return subject === undefined ? [] : [subject];
-          })}
-          hasMore={archive.hasMore === true}
-          onClear={() => {
-            select(clearSelection());
-          }}
-          onOverlayClosed={refocusRow}
-        />
-      )}
       {selected.ids.length > 0 && <SelectionTarget ids={selected.ids} />}
       {archive !== undefined && (
         <ArchiveRowCommands
@@ -837,6 +824,21 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
         }}
         onRangeChange={onRangeChange}
       />
+      {selected.ids.length > 0 && archive !== undefined && (
+        <div className={styles.bar}>
+          <ArchiveBulkBar
+            subjects={selected.ids.flatMap((id) => {
+              const subject = archive.subjectOf(id);
+              return subject === undefined ? [] : [subject];
+            })}
+            hasMore={archive.hasMore === true}
+            onClear={() => {
+              select(clearSelection());
+            }}
+            onOverlayClosed={refocusRow}
+          />
+        </div>
+      )}
       {selected.ids.length > 0 && archive === undefined && (
         <div className={styles.bar}>
           <BulkBar

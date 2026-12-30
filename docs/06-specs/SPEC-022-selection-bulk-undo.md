@@ -220,7 +220,7 @@ The PRD says "right-click on any item, mirroring the command menu" (FR-NAV-11), 
 
 **Where the browser's menu wins** (added 2026-12-30; defaults the user can change): inside an item, a right-click keeps the browser's own menu on a link (the item itself being a link doesn't count; issue, favorite and member rows are one item as a whole), on an image, on selected text, and whenever `Shift` is held. If the target disappears while its menu is open, the menu just closes, with no toast.
 
-**As built differences** (2026-12-30): issue and row menus are built from their own entries (the issue menu in Linear's layout with submenus; other rows with the same entries as their `⋯` button), each acting on the menu's target and not on the focused row. So "a menu has no item that isn't a command" (AC-31, AC-35) holds only for item types without their own entries. Labels apply on each toggle and the submenu stays open, instead of on close. Where the browser makes no `contextmenu` event for `Shift+F10` or the Menu key (macOS), Surface sends one to the focused item.
+**As built** (2026-12-30): a submenu is how a picker command opens in a menu; its choices act on the menu's target. Labels apply on each toggle and the submenu stays open. Where the browser makes no `contextmenu` event for `Shift+F10` or the Menu key (macOS), Surface sends one to the focused item.
 
 **Gaps in the command sources.** A menu can only show a command that exists. The commands below are in the menus above but are not yet registry operations or web-app commands with the right context; the slice that builds a menu adds them (as a web-app command, like SPEC-012's property commands, or as a `ui` entry on its operation), so that `Mod+K` lists them too:
 

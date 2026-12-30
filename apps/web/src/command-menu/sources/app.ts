@@ -90,13 +90,8 @@ const MENU_COMMANDS: readonly {
     keywords: ['clipboard', 'description'],
     selectionOnly: true,
   },
-  // Relations and moving, one issue at a time (SPEC-022 §3.11 "Gaps in the command sources").
+  // The one "Create related" command with no property command (link-commands.ts has the others).
   { id: 'issue:add-sub-issue', section: 'settings', keywords: ['child'], issue: true },
-  { id: 'issue:set-parent', section: 'settings', keywords: ['sub-issue of'], issue: true },
-  { id: 'issue:mark-blocking', section: 'settings', keywords: ['relation'], issue: true },
-  { id: 'issue:mark-related', section: 'settings', keywords: ['relation'], issue: true },
-  { id: 'issue:mark-duplicate', section: 'settings', keywords: ['relation'], issue: true },
-  { id: 'issue:move-team', section: 'settings', keywords: ['team'], issue: true },
   // The comment context (SPEC-013 §7, PLAN-013 S5). Their handlers come from the comment timeline.
   { id: 'comment:copy-link', section: 'settings', keywords: ['url', 'clipboard'], comment: true },
   {
