@@ -1,0 +1,97 @@
+/**
+ * @vitest-environment jsdom
+ */
+// SPEC-022 §3.5 and §3.11 on the mounted team list: the menu is opened on a real row and an item
+// chosen, as a user does it.
+import { afterEach, describe, expect, it } from 'vitest';
+import { focusMemory } from '../src/features/issues/focus-model.js';
+import { ENG_TODO } from './issue-list-fixtures.js';
+import { IssueApp, issue, type Mounted } from './issue-list-harness.js';
+import { choose, menuItems, menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+class NoResize {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+globalThis.ResizeObserver ??= NoResize;
+window.scrollTo = () => undefined;
+Element.prototype.scrollIntoView ??= () => undefined;
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 });
+
+let mounted: Mounted | undefined;
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = undefined;
+  focusMemory.clear();
+  localStorage.clear();
+  document.body.replaceChildren();
+});
+
+const todo = issue({ title: 'Fix login', number: 42, statusId: ENG_TODO });
+const other = issue({ title: 'Ship it', number: 43, statusId: ENG_TODO });
+
+const row = (title: string) => {
+  const found = [...document.querySelectorAll<HTMLElement>('[role="row"]')].find((element) =>
+    element.textContent?.includes(title),
+  );
+  if (found === undefined) throw new Error(`No row ${title}`);
+  return found;
+};
+
+describe('a submenu choice (two people with one name)', () => {
+  it('assigns the one chosen, not the first with that name', async () => {
+    const app = new IssueApp([todo, other]);
+    app.extraUsers.push({
+      id: 'u-bob-2',
+      name: 'Bob',
+      displayName: 'bob2',
+      email: 'b2@example.com',
+      active: true,
+    });
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    await rightClick(row('Fix login'));
+    await choose('Assignee');
+    expect(menuItems('Bob')).toHaveLength(2);
+    await choose('Bob', 1);
+    expect(app.dispatched).toEqual([
+      { op: 'issue.update', input: { issue: todo.id, assignee: 'u-bob-2' } },
+    ]);
+  });
+});
+
+describe('a change to the list while the menu is open', () => {
+  it('leaves the menu open and focus inside it', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    await rightClick(row('Fix login'));
+    await choose('Labels');
+    await choose('Perf');
+    // The delta the toggle brings back, and someone else's new issue above the row.
+    await settle(() => {
+      app.setIssues([
+        issue({ title: 'New one', number: 40, statusId: ENG_TODO, priority: 1 }),
+        { ...todo, labelIds: ['x'] },
+        other,
+      ]);
+    });
+    expect(menus().length).toBeGreaterThan(0);
+    expect(menuItems('Perf')).toHaveLength(1);
+    expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  });
+});
+
+describe('a command that lists issues', () => {
+  it('opens a searchable page of the command menu, not a submenu of every issue', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    await rightClick(row('Fix login'));
+    await choose('Create related');
+    await choose('Set parent…');
+    expect(menus()).toHaveLength(0);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.querySelector('input')).not.toBeNull();
+    expect(dialog?.textContent).toContain('ENG-43 · Ship it');
+  });
+});

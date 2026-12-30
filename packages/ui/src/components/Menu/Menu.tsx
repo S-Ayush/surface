@@ -26,6 +26,8 @@ type Shortcut = string | readonly string[];
 export type MenuEntry =
   | {
       type: 'item';
+      /** Tells apart choices that share a label (two people with one name). */
+      id?: string;
       label: string;
       /** A Lucide icon (16 px). */
       icon?: ReactNode;

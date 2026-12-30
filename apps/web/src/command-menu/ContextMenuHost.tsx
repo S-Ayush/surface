@@ -452,13 +452,19 @@ export function ContextMenuHost({
             const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
               (candidate) => candidate.id === command.id,
             );
-            if (again === undefined) return;
+            // The permission or the lifecycle may have changed since the submenu was drawn.
+            if (again === undefined || !isOffered(again, fresh.ctx)) return;
             withTarget(fresh.target, () => {
               const found = optionsOf(
                 again,
                 presentIn(current, fresh.target)(again),
                 fresh.ctx,
-              )?.find((entry) => entry.type === 'item' && entry.label === option.label);
+              )?.find(
+                (entry) =>
+                  entry.type === 'item' &&
+                  // By id: two people can have the same name.
+                  (option.id === undefined ? entry.label === option.label : entry.id === option.id),
+              );
               if (found?.type === 'item') found.onSelect();
             });
           },

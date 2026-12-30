@@ -24,7 +24,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { observable, runInAction } from 'mobx';
-import { act, useEffect } from 'react';
+import { act, useEffect , type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -361,6 +361,8 @@ export async function mountComments(
     issue?: Row;
     hash?: string;
     state?: 'loading' | 'ready' | 'offline';
+    /** Hosts beside the page (the command menu), given the app and store the page has. */
+    hosts?: (app: AppModel, store: SyncStore) => ReactNode;
   } = {},
 ): Promise<World> {
   installDomShims();
@@ -409,6 +411,7 @@ export async function mountComments(
                     holder.registry = registry;
                   }}
                 />
+                {options.hosts?.(app, server.asStore())}
                 <RouterProvider router={router} />
               </ShortcutProvider>
             </TargetContext>

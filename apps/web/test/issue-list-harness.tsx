@@ -100,6 +100,8 @@ export class IssueApp extends AppModel {
   readonly displayChoices: unknown[] = [];
   /** The teams' cycles; set before mounting. */
   readonly cycles: unknown[] = [];
+  /** More users than Ada and Bob; set before mounting. */
+  readonly extraUsers: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -118,6 +120,7 @@ export class IssueApp extends AppModel {
         () => [
           { id: ME, name: 'Ada', displayName: 'ada', email: 'a@example.com', active: true },
           { id: 'u-bob', name: 'Bob', displayName: 'bob', email: 'b@example.com', active: true },
+          ...this.extraUsers,
         ],
       ],
       [

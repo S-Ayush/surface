@@ -334,6 +334,8 @@ export function IssueList({
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusedIndex < 0 || !hasFocus.current) return;
+    // Never take focus out of an open menu: it would close it (a delta, a Labels toggle).
+    if (document.activeElement?.closest('[role="menu"]') != null) return;
     listRef.current?.scrollToIndex(focusedIndex);
     const element = grid.current?.querySelector<HTMLElement>(
       `[role="row"][aria-rowindex="${String(focusedIndex + 1)}"]`,

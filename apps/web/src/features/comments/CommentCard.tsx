@@ -87,7 +87,8 @@ export function CommentCard({
   // With no reactions the add button lives in the hover actions, so the card keeps no empty row at
   // the bottom (SPEC-013 comments; Linear shows it beside the other actions).
   const inlineReactions = showActions && !deleted && chips.length === 0;
-  // The right-click menu lists the `comment` commands (SPEC-022 §3.11); none while editing.
+  // The right-click menu lists the `comment` commands (SPEC-022 §3.11), the reading ones on a
+  // read-only page too (AC-33); none while sending or editing.
   const target = useRowTarget('comment', `Comment by ${authorName}`, [], id);
   const reactionBar = (
     <ReactionBar
@@ -108,7 +109,7 @@ export function CommentCard({
       data-shortcut-scope="comment"
       data-highlight={highlighted}
       data-pending={pending}
-      {...(showActions ? target : {})}
+      {...(!pending && editor === undefined ? target : {})}
     >
       <div className={styles.header}>
         <Avatar name={authorName} size={20} />

@@ -207,8 +207,10 @@ export function propertyOptions(
       });
     };
     return [
-      ...duePresets(new Date()).map((preset) => item(preset.label, setDue(preset.value))),
-      item('Custom date…', custom),
+      ...duePresets(new Date()).map((preset) =>
+        item(preset.label, setDue(preset.value), { id: preset.value }),
+      ),
+      item('Custom date…', custom, { id: 'custom' }),
     ];
   }
 
@@ -255,6 +257,7 @@ export function propertyOptions(
       },
       {
         ...(drawn === undefined ? {} : { icon: drawn }),
+        id: option.id,
         ...quickKey(option.id, index),
         checked: spec.value === option.id,
       },

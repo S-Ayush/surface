@@ -100,20 +100,28 @@ function bulkParentPage(store: SyncStore, ids: readonly string[]): CommandPage {
       .filter((team) => !team.private)
       .map((team) => team.id),
   );
-  const under = chosen.map((facts) => ({ facts, skip: descendantsOf(pool, facts.id) }));
-  const canTake = (parent: InstanceOf<typeof Issue>) =>
-    under.some(
-      ({ facts, skip }) =>
-        !skip.has(parent.id) && (parent.teamId === facts.teamId || publicTeams.has(parent.teamId)),
+  const choices = () => {
+    const under = chosen.map((facts) => ({ facts, skip: descendantsOf(pool, facts.id) }));
+    return issueChoices(
+      pool,
+      new Set(),
+      (parent) =>
+        under.some(
+          ({ facts, skip }) =>
+            !skip.has(parent.id) &&
+            (parent.teamId === facts.teamId || publicTeams.has(parent.teamId)),
+        ),
+      send,
     );
-  const send = (parent: string | null) => {
+  };
+  function send(parent: string | null) {
     sendBulk(
       store,
       factsNow()
         .filter((f) => f.id !== parent && (f.parentId ?? null) !== parent)
         .map((f) => ({ issue: f.id, parent })),
     );
-  };
+  }
   const remove: PageItem[] = chosen.some((f) => (f.parentId ?? null) !== null)
     ? [
         {
@@ -130,7 +138,8 @@ function bulkParentPage(store: SyncStore, ids: readonly string[]): CommandPage {
     title: `Set parent of ${String(ids.length)} ${ids.length === 1 ? 'issue' : 'issues'}`,
     placeholder: 'Set parent to…',
     chip: `${String(ids.length)} selected ${ids.length === 1 ? 'issue' : 'issues'}`,
-    items: () => [...remove, ...issueChoices(pool, new Set(), canTake, send)],
+    searchOnly: true,
+    items: () => [...remove, ...choices()],
   };
 }
 
@@ -143,6 +152,7 @@ function relationPage(
     return {
       title,
       placeholder: `${title}…`,
+      searchOnly: true,
       ...(found === undefined ? {} : { chip: chipOf(found) }),
       items: () =>
         found === undefined
@@ -181,6 +191,7 @@ export const LINK_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
       return {
         title: 'Set parent',
         placeholder: 'Set parent to…',
+        searchOnly: true,
         ...(found === undefined ? {} : { chip: chipOf(found) }),
         items: (): readonly PageItem[] => {
           if (found === undefined) return [];

@@ -85,17 +85,21 @@ const hint = (command: Command) => {
 function pageOptions(command: Command, ctx: CommandContext | undefined): MenuEntry[] | undefined {
   if (command.page === undefined || ctx === undefined) return undefined;
   const page = command.page(ctx);
-  if (page.body !== undefined) return undefined;
+  if (page.body !== undefined || page.searchOnly === true) return undefined;
   const items = page.items();
   if (items.length === 0) return undefined;
   return items.map((choice) => ({
     type: 'item',
+    id: choice.id,
     label: choice.title,
     onSelect: () => {
       void choice.run();
     },
   }));
 }
+
+/** The most choices a submenu draws when the command has a page to search instead. */
+export const SUBMENU_LIMIT = 20;
 
 /** What a command's submenu offers, if it is one. */
 export const optionsOf = (
@@ -124,7 +128,12 @@ export function toMenuEntries(
     for (const command of list) {
       const shown = present(command);
       const icon = shown?.icon === undefined ? {} : { icon: shown.icon };
-      const options = optionsOf(command, shown, ctx);
+      const listed = optionsOf(command, shown, ctx);
+      // Too many for a submenu (projects, labels, people): the command's page has a search.
+      const options =
+        listed !== undefined && listed.length > SUBMENU_LIMIT && command.page !== undefined
+          ? undefined
+          : listed;
       const entry: MenuEntry =
         options === undefined || options.length === 0
           ? {
