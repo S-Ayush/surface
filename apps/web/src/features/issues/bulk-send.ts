@@ -6,8 +6,15 @@ import type { ConnectionState } from '@surface/sync-client';
 import type { InverseRead } from '@surface/operations';
 import { undoController } from '../undo/runtime.js';
 import type { UndoSender } from '../undo/controller.js';
+import { topBlockOf } from '../views/move-commands.js';
 import { AVAILABLE_WHEN_ONLINE, bulkAvailability } from './bulk-availability.js';
-import { dispatchBulk, type BulkPatch, type BulkStore } from './bulk-dispatch.js';
+import {
+  dispatchBulk,
+  dispatchChunks,
+  type BulkOptions,
+  type BulkPatch,
+  type BulkStore,
+} from './bulk-dispatch.js';
 import type { BulkOutcome } from './bulk-outcome.js';
 import { skippedList } from './bulk-skipped.js';
 import { showBulkOutcome } from './bulk-toast.js';
@@ -92,7 +99,7 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
   let answered = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const recorded: { entry?: string | undefined } = {};
-  const result = dispatchBulk(store, patches, {
+  const options: BulkOptions = {
     onOutcome: (outcome) => {
       answered = true;
       clearTimeout(waiting);
@@ -100,7 +107,11 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
       if (outcome.kind === 'none' && outcome.skipped.length === 0) return;
       report(store, outcome, recorded.entry);
     },
-  });
+  };
+  // On a manually ordered board the selection goes to the top of its new column (D16).
+  const block = topBlockOf(patches);
+  const result =
+    block === null ? dispatchBulk(store, patches, options) : dispatchChunks(store, block, options);
   if ('refused' in result) {
     toast({ tone: 'danger', message: result.refused });
     return;

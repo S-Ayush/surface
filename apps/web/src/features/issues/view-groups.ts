@@ -153,6 +153,7 @@ export function buildViewGroups(
     const category = status?.category ?? (ref.type === 'statusType' ? ref.category : undefined);
     return {
       key: group.path,
+      dropKey: group.key,
       name: group.name,
       category: category ?? 'unstarted',
       color: status?.color ?? 'gray',

@@ -24,11 +24,13 @@ export interface BoardCardRow extends ListRow {
   readonly updatedLabel: string;
 }
 
+type IssueWithCard = Parameters<typeof groupIssues>[0][number] & { readonly card: BoardCardRow };
+
 export interface BoardRows {
-  readonly board: BoardModel<
-    Parameters<typeof groupIssues>[0][number] & { readonly card: BoardCardRow }
-  >;
+  readonly board: BoardModel<IssueWithCard>;
   readonly statuses: ReadonlyMap<string, ListStatus>;
+  /** Every group, hidden columns included: what a drop onto a hidden column reads. */
+  readonly groups: ReturnType<typeof groupIssues<IssueWithCard>>;
 }
 
 export function useBoardRows(
@@ -104,7 +106,7 @@ export function useBoardRows(
       typeof state.grouping === 'string'
         ? state.grouping
         : `labelGroup:${state.grouping.labelGroup}`;
-    return { board: buildBoard(groups, state.hiddenColumns[key] ?? []), statuses };
+    return { board: buildBoard(groups, state.hiddenColumns[key] ?? []), statuses, groups };
   }, [app, scope, passes, state, now, source]);
   return useObserved(read);
 }

@@ -119,7 +119,7 @@ The **M** column is the milestone in which a shortcut ships. Shortcuts arrive wi
 | `Alt+Shift+↑` / `Alt+Shift+↓`                          | Move the issue to the top / bottom of its group (manual order; one issue)                                                               | M2                              |
 | `Alt+←` / `Alt+→` (board)                              | Move the card, or the selection as a block, to the previous / next visible column. _Changed (SPEC-020 §3.11): was `Mod+Shift+←` / `→`._ | M2                              |
 
-_M2 (SPEC-020 §3.11, SPEC-022 §3.10):_ the `Alt` chords and `Mod+B`, `Mod+A` and `Mod+Alt+A` are `whileTyping: false`, and the `Alt` chords match on `event.code`, so macOS Option never changes them. With several issues selected, `Alt+↑` / `Alt+↓` and `Alt+Shift+↑` / `Alt+Shift+↓` are unavailable ("Move one issue at a time."). `Alt+↑` / `Alt+↓` are also bound in the `editor` and `settings-row` scopes, which are more specific and list the `list` ids in their `shadows`.
+_M2 (SPEC-020 §3.11, SPEC-022 §3.10):_ the `Alt` chords and `Mod+B`, `Mod+A` and `Mod+Alt+A` are `whileTyping: false`, and the `Alt` chords match on `event.code`, so macOS Option never changes them. With several issues selected, `Alt+↑` / `Alt+↓` and `Alt+Shift+↑` / `Alt+Shift+↓` are unavailable ("Move one issue at a time."). `Alt+↑` / `Alt+↓` are also bound in the `editor` scope, which is more specific and lists the `list` ids in its `shadows`, and in the `settings-row` scope, which is never active with `list`.
 
 ### 3.4 Issue actions (`issue` scope: focused, selected, or open)
 
