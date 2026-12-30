@@ -98,6 +98,7 @@ export const COMMANDS = {
   'issue-page:previous': { title: 'Previous issue in the list' },
   'issue-page:save-description': { title: 'Save description now' },
   'template-editor:save': { title: 'Save template' },
+  'issue:create-from-template': { title: 'Create issue from template…' },
   'issue-page:comment': { title: 'Comment on issue' },
   'issue-page:focus-description': { title: 'Focus description' },
   'issue-page:attach-file': { title: 'Attach file' },

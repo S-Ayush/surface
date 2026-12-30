@@ -25,7 +25,16 @@ import {
   VisuallyHidden,
   type PropertyPickerOption,
 } from '@surface/ui';
-import { Box, CalendarDays, Diamond, Gauge, RefreshCw, Tag, UserRound } from 'lucide-react';
+import {
+  Box,
+  CalendarDays,
+  Diamond,
+  FileText,
+  Gauge,
+  RefreshCw,
+  Tag,
+  UserRound,
+} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -83,6 +92,10 @@ export interface ComposerProps {
   readonly onClosed: () => void;
   /** Bumped by the host to move focus back to the title ("Create more", an empty submit). */
   readonly focusTitle: number;
+  /** The template the composer was filled from, if any. */
+  readonly templateId?: string | undefined;
+  /** Picks a template of the team, or none (null). */
+  readonly onTemplate: (templateId: string | null) => void;
 }
 
 export function Composer(props: ComposerProps) {
@@ -153,6 +166,8 @@ function ComposerForm({
   titleError,
   onSubmit,
   focusTitle,
+  templateId,
+  onTemplate,
 }: ComposerProps & { readonly formId: string }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const pillsRef = useRef<HTMLDivElement>(null);
@@ -170,6 +185,7 @@ function ComposerForm({
   }, [focusTitle]);
   const team = world.teams.find((t) => t.id === state.teamId);
   if (team === undefined) return null;
+  const templates = (world.templates ?? []).filter((t) => t.teamId === team.id);
   const set = (patch: Partial<ComposerState>) => {
     onChange({ ...state, ...patch });
   };
@@ -219,6 +235,34 @@ function ComposerForm({
         />
         <span aria-hidden="true">›</span>
         <span>New issue</span>
+        {templates.length > 0 && (
+          <PickerPill
+            property="Template"
+            value={templates.find((t) => t.id === templateId)?.name ?? null}
+            icon={<FileText size={16} aria-hidden="true" />}
+            label="Use a template"
+            picker={(close) => (
+              <PropertyPicker
+                mode="single"
+                label="Use a template"
+                value={templateId ?? NONE}
+                options={[
+                  { id: NONE, label: 'No template' },
+                  ...templates.map((t) => ({
+                    id: t.id,
+                    label: t.name,
+                    keywords: t.note,
+                    ...(t.note === '' ? {} : { detail: t.note }),
+                  })),
+                ]}
+                onSelect={(id) => {
+                  onTemplate(id === NONE ? null : id);
+                }}
+                onClose={close}
+              />
+            )}
+          />
+        )}
       </div>
       {restored && (
         <p className={styles.restored}>

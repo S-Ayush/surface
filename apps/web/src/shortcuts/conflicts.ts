@@ -40,7 +40,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['Mod+Alt+X'],
   ['Alt+Shift+Q'],
   ['V'],
-  ['Alt+C'],
   ['Ctrl+Alt+Shift+T'],
   ['Shift+H'],
   ['Shift+S'],

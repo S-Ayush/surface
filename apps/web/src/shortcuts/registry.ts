@@ -148,6 +148,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M0',
     quiet: true,
   }),
+  // SPEC-044 §3.1. Not while typing: Alt+C types a character on macOS.
+  shortcut({
+    id: 'global.createFromTemplate',
+    keys: 'Alt+C',
+    scope: 'global',
+    command: 'issue:create-from-template',
+    group: 'Issues',
+    milestone: 'M4',
+    whileTyping: false,
+  }),
   shortcut({
     id: 'global.notifications',
     keys: 'F8',

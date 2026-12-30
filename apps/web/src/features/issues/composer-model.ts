@@ -2,6 +2,7 @@
 // for, what a team change or a restored draft drops (and the note naming it), what it creates
 // (`issue.create`) and what it keeps as a draft (`draft.save`). The component and the draft
 // adapter call these; the tests drive them directly.
+import type { TemplateItem } from '../templates/model.js';
 import {
   formatEstimate,
   isValidEstimate,
@@ -28,6 +29,8 @@ export interface ComposerTeam {
   readonly key: string;
   readonly name: string;
   readonly private: boolean;
+  /** Non-members' issues land in Triage, so a template's status doesn't apply to them. */
+  readonly triageEnabled?: boolean;
   readonly defaultStatusId: string;
   readonly estimate: EstimateConfig;
 }
@@ -78,6 +81,8 @@ export interface ComposerWorld {
   readonly projects?: readonly string[];
   readonly milestones?: readonly { readonly id: string; readonly projectId: string }[];
   readonly cycles?: readonly { readonly id: string; readonly teamId: string }[];
+  /** Issue templates of the teams the user can see (SPEC-044). */
+  readonly templates?: readonly TemplateItem[];
   /** The home team preference, if set. */
   readonly homeTeamId: string | null;
 }

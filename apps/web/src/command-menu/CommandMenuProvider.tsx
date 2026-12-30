@@ -27,6 +27,7 @@ import type {
   TeamSummary,
 } from './model.js';
 import { appSource } from './sources/app.js';
+import { CREATE_FROM_TEMPLATE, templatesSource } from './sources/templates.js';
 import { projectsSource } from './sources/projects.js';
 import { displaySource } from './sources/display.js';
 import { filterBuilderSource } from './sources/filter-builder.js';
@@ -87,7 +88,7 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
  */
 type OpenState =
   | {
-      readonly page?: 'teams' | 'favorites' | 'projects' | 'views';
+      readonly page?: 'teams' | 'favorites' | 'projects' | 'views' | 'templates';
       readonly mode?: Mode;
       readonly request?: undefined;
     }
@@ -153,6 +154,7 @@ function MenuHost({
       displaySource,
       filterBuilderSource,
       teamFavoriteSource,
+      templatesSource,
     ],
     [registry, commands, implementations, properties],
   );
@@ -219,6 +221,9 @@ function MenuHost({
   });
   useCommand('nav:open-favorite', () => show({ page: 'favorites' }));
   useCommand('nav:open-view', () => show({ page: 'views' }));
+  useCommand('issue:create-from-template', () => show({ page: 'templates' }), {
+    when: () => store !== null,
+  });
   useCommand('nav:open-recent-issue', () => show({ mode: 'issues' }));
   useCommand('nav:open-person', () => show({ mode: 'people' }));
   useCommand('nav:open-project', () => show({ page: 'projects' }), {
@@ -273,22 +278,29 @@ function MenuHost({
                 }
               : open?.page === 'teams'
                 ? (ctx) => ({ command: OPEN_TEAM, page: teamsPage(ctx) })
-                : open?.page === 'projects'
+                : open?.page === 'templates'
                   ? (ctx) => {
-                      const page = OPEN_PROJECT.page?.(ctx);
-                      return page === undefined ? undefined : { command: OPEN_PROJECT, page };
+                      const page = CREATE_FROM_TEMPLATE.page?.(ctx);
+                      return page === undefined
+                        ? undefined
+                        : { command: CREATE_FROM_TEMPLATE, page };
                     }
-                  : open?.page === 'favorites'
+                  : open?.page === 'projects'
                     ? (ctx) => {
-                        const page = OPEN_FAVORITE.page?.(ctx);
-                        return page === undefined ? undefined : { command: OPEN_FAVORITE, page };
+                        const page = OPEN_PROJECT.page?.(ctx);
+                        return page === undefined ? undefined : { command: OPEN_PROJECT, page };
                       }
-                    : open?.page === 'views'
+                    : open?.page === 'favorites'
                       ? (ctx) => {
-                          const page = OPEN_VIEW.page?.(ctx);
-                          return page === undefined ? undefined : { command: OPEN_VIEW, page };
+                          const page = OPEN_FAVORITE.page?.(ctx);
+                          return page === undefined ? undefined : { command: OPEN_FAVORITE, page };
                         }
-                      : undefined
+                      : open?.page === 'views'
+                        ? (ctx) => {
+                            const page = OPEN_VIEW.page?.(ctx);
+                            return page === undefined ? undefined : { command: OPEN_VIEW, page };
+                          }
+                        : undefined
         }
       />
     </>

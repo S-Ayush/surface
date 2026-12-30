@@ -5,6 +5,8 @@
  */
 
 export interface PickerOption {
+  /** A short muted note after the label. */
+  detail?: string;
   id: string;
   /** The text shown and searched. */
   label: string;
