@@ -131,6 +131,11 @@ export type IssueSourceInputs = {
   readonly rejected: string | undefined;
   /** The last row the replica had for this page (E3: it left the replica while open). */
   readonly last: IssueView | undefined;
+  /**
+   * The last row was dropped for good (`NOT_FOUND`, or access to its private team ended): until the
+   * server or the replica gives the issue again it is not found, offline too (SPEC-045 E-6).
+   */
+  readonly dropped?: boolean;
   /** The server's answer, once the loader has one; undefined while it hasn't asked or waits. */
   readonly loaded: IssueLoadResult | undefined;
   /**
@@ -147,7 +152,7 @@ export type IssueSourceInputs = {
  * while open keeps showing its last row, read-only, until the server answers (E3).
  */
 export function chooseIssueSource(inputs: IssueSourceInputs): IssueSource {
-  const { replica, rejected, last: kept, loaded, deletedHere = false } = inputs;
+  const { replica, rejected, last: kept, loaded, deletedHere = false, dropped = false } = inputs;
   const last =
     kept !== undefined && deletedHere ? { ...kept, lifecycle: 'deleted' as const } : kept;
   if (replica !== undefined) {
@@ -159,7 +164,7 @@ export function chooseIssueSource(inputs: IssueSourceInputs): IssueSource {
     const view = deletedHere ? { ...loaded.view, lifecycle: 'deleted' as const } : loaded.view;
     return { kind: 'view', view, readOnly: true };
   }
-  if (loaded?.kind === 'not-found') return { kind: 'not-found' };
+  if (loaded?.kind === 'not-found' || dropped) return { kind: 'not-found' };
   if (loaded?.kind === 'offline' || loaded?.kind === 'error') {
     if (last !== undefined) return { kind: 'view', view: last, readOnly: true };
     return loaded.kind === 'offline' ? { kind: 'offline' } : { kind: 'error' };

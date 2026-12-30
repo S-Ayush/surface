@@ -5,7 +5,7 @@
  * adds no node, mark or attribute, and `test/keys.test.tsx` compares the two schemas.
  */
 import type { AnyExtension, Extension } from '@tiptap/core';
-import { Placeholder, UndoRedo } from '@tiptap/extensions';
+import { Placeholder } from '@tiptap/extensions';
 import { CodeHighlight } from './codeHighlight.js';
 import { applyEmoji, matchEmojiTrigger, searchEmoji } from './emoji/autocomplete.js';
 import { loadEmoji, type Emoji } from './emoji/data.js';
@@ -22,6 +22,7 @@ import { SCHEMA_EXTENSIONS, TaskItem } from './schema/extensions.js';
 import { applySlash, matchSlashTrigger, slashItems, type SlashItem } from './slash.js';
 import { suggestionExtension, type SuggestionState } from './suggestion.js';
 import type { UploadFile } from './upload.js';
+import { ForgettingUndoRedo } from './undo-redo.js';
 
 export interface WebExtensionOptions {
   readonly handlers: HandlerRef;
@@ -141,7 +142,7 @@ export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
   return [
     ...schemaExtensions,
     CoreKeymap,
-    UndoRedo,
+    ForgettingUndoRedo,
     Placeholder.configure({ placeholder: options.placeholder }),
     InputRules,
     CodeHighlight,

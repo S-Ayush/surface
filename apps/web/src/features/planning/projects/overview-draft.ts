@@ -5,11 +5,11 @@
 import type { DocNodeJSON } from '@surface/domain';
 import type { ToastOptions } from '@surface/ui';
 import type { OperationAnswer } from '../../files/operation.js';
+import { ContentSaver, type SavedContent } from '../../content/content-saver.js';
 import {
-  DescriptionSaver,
+  DESCRIPTION_ADAPTER,
   descriptionConflictAfterCloseMessage,
-  type SavedDescription,
-} from '../../issues/description-save.js';
+} from '../../issues/description-adapter.js';
 
 export interface OverviewDraftDeps {
   /** The project's name, for the toasts. */
@@ -25,9 +25,9 @@ export interface OverviewDraftDeps {
 }
 
 export interface OverviewDraft {
-  readonly saver: DescriptionSaver;
+  readonly saver: ContentSaver;
   /** What the server holds now, as just read. */
-  remote(saved: SavedDescription): void;
+  remote(saved: SavedContent): void;
 }
 
 /** A toast that offers the text, until the user acts: it may be the only copy. */
@@ -69,7 +69,7 @@ export const heldOverviewDraft = (owner: object, projectId: string): OverviewDra
 export function openOverviewDraft(
   owner: object,
   projectId: string,
-  saved: SavedDescription,
+  saved: SavedContent,
   deps: OverviewDraftDeps,
 ): OverviewDraft {
   const drafts = draftsOf(owner);
@@ -83,7 +83,8 @@ export function openOverviewDraft(
   const offer = (message: string) => {
     deps.toast(copyTextToast(projectId, message, saver.getState().doc, deps.copy));
   };
-  const saver: DescriptionSaver = new DescriptionSaver(saved, {
+  const saver: ContentSaver = new ContentSaver(saved, {
+    adapter: DESCRIPTION_ADAPTER,
     subject: deps.name,
     timers: {
       setTimeout: (run, ms) => window.setTimeout(run, ms),
