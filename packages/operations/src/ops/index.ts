@@ -145,6 +145,7 @@ import { recentRecord, recentRemove } from './recent.js';
 export * from './debug.js';
 export * from './preferences.js';
 export * from './team.js';
+export * from './triage.js';
 export * from './account.js';
 export * from './member.js';
 export * from './workspace.js';

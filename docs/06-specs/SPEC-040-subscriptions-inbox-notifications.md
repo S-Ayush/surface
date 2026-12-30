@@ -94,6 +94,8 @@ System changes follow the same table. Inactive users are skipped.
 | `made_urgent` | `changes.priority` to 1 | the assignee | statusChanges |
 | `commented` | `comment.created` | subscribers | comments |
 
+*A `triage_new` or `triage_outcome` that the row already holds (same type and outcome) adds nothing, read or not, so an action undone and done again isn't notified twice (2026-12-30, SPEC-042).*
+
 Rules, in order:
 1. The actor is never a recipient (for an API key, its owner).
 2. Only active users **who can see the record when the notification is written** (§5.2).

@@ -7,7 +7,11 @@ import { createIssue, type CreateIssueInput } from '../src/handlers/issues/core.
 import { decideCycle } from '../src/handlers/issues/planning.js';
 import { ADA_ACTOR, ADA_ID, memoryIssues, type MemoryIssues } from './support/memory-issues.js';
 
-function world({ triage = true, member = false, role = 'member' as 'member' | 'admin' } = {}) {
+function world({
+  triage = true,
+  member = false,
+  role = 'member',
+}: { triage?: boolean; member?: boolean; role?: 'member' | 'admin' } = {}) {
   const m = memoryIssues();
   m.setEstimates(m.eng, { triageEnabled: triage });
   m.as({ ...ADA_ACTOR, role, memberOf: member ? [m.eng.id] : [] });

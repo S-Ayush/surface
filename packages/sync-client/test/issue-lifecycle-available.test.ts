@@ -49,6 +49,8 @@ function issueRow(name: Case, n: number) {
     startedAt: null,
     completedAt: null,
     canceledAt: null,
+    triagedAt: null,
+    snoozedUntil: null,
     deletedById: null,
     parentId: null,
     subIssueSortOrder: null,

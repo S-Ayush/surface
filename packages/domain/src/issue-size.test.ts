@@ -203,6 +203,8 @@ function generateIssues(count: number, seed: number): Record<string, unknown>[] 
       startedAt: started ? later(2) : null,
       completedAt: category === 'completed' ? later(9) : null,
       canceledAt: category === 'canceled' ? later(5) : null,
+      triagedAt: null,
+      snoozedUntil: null,
       archivedAt: null,
       deletedAt: null,
       deletedById: null,

@@ -7,11 +7,12 @@ import { triageAccept, triageDecline } from './triage.js';
 
 type Rows = Record<string, Record<string, Record<string, unknown>>>;
 
+const TEAM = '01930000-0000-7000-8000-00000000000a';
 function replica({ member = true, enabled = true, status = 's-triage' } = {}) {
   const rows: Rows = {
     Team: {
-      t: {
-        id: 't',
+      [TEAM]: {
+        id: TEAM,
         key: 'ENG',
         defaultStatusId: 's-back',
         triageEnabled: enabled,
@@ -20,16 +21,16 @@ function replica({ member = true, enabled = true, status = 's-triage' } = {}) {
       },
     },
     User: { me: { id: 'me', role: 'member' } },
-    TeamMembership: member ? { m: { id: 'm', teamId: 't', userId: 'me' } } : {},
+    TeamMembership: member ? { m: { id: 'm', teamId: TEAM, userId: 'me' } } : {},
     WorkflowStatus: {
-      's-triage': { id: 's-triage', teamId: 't', name: 'Triage', category: 'triage' },
-      's-back': { id: 's-back', teamId: 't', name: 'Backlog', category: 'backlog' },
-      's-no': { id: 's-no', teamId: 't', name: 'Canceled', category: 'canceled', position: 'a0' },
+      's-triage': { id: 's-triage', teamId: TEAM, name: 'Triage', category: 'triage' },
+      's-back': { id: 's-back', teamId: TEAM, name: 'Backlog', category: 'backlog' },
+      's-no': { id: 's-no', teamId: TEAM, name: 'Canceled', category: 'canceled', position: 'a0' },
     },
     Issue: {
       i: {
         id: 'i',
-        teamId: 't',
+        teamId: TEAM,
         statusId: status,
         labelIds: [],
         startedAt: null,
@@ -46,7 +47,7 @@ function replica({ member = true, enabled = true, status = 's-triage' } = {}) {
   const of = (model: string) => (rows[model] ??= {});
   const store: OptimisticStore = {
     now: new Date('2026-12-30T10:00:00.000Z'),
-    get: (model: string, id: string) => of(model)[id] as StoreRow | undefined,
+    get: (model: string, id: string) => of(model)[id],
     find: (model: string, where: Record<string, unknown>) =>
       Object.values(of(model)).filter((row) =>
         Object.entries(where).every(([field, value]) => row[field] === value),
@@ -69,7 +70,7 @@ const create = (store: OptimisticStore, extra: Record<string, unknown> = {}) =>
     store,
     issueCreate.input.parse({
       id: '01930000-0000-7000-8000-000000000001',
-      team: 't',
+      team: TEAM,
       title: 'New',
       ...extra,
     }),

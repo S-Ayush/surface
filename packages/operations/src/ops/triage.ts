@@ -61,12 +61,27 @@ export const triageList = defineOperation({
   description:
     'Lists the issues waiting in a team’s Triage, newest first. Snoozed ones are left out until their time unless includeSnoozed is set.',
   keywords: ['triage queue', 'incoming issues', 'issues to review', 'intake'],
-  input: z.object({
-    team: TeamRef,
-    includeSnoozed: z.boolean().optional(),
-    cursor: listInput.cursor,
-    limit: listInput.limit,
-  }),
+  input: z
+    .object({
+      ...listInput,
+      team: TeamRef,
+      includeSnoozed: z.boolean().optional(),
+    })
+    .superRefine((input, ctx) => {
+      for (const [field, given] of [
+        ['filter', input.filter !== undefined],
+        ['orderBy', input.orderBy !== undefined],
+        ['includeArchived', input.includeArchived],
+      ] as const) {
+        if (given) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `The triage queue has a fixed order and no filter. Leave ${field} out.`,
+          });
+        }
+      }
+    }),
   output: connectionOf(IssueSummarySchema.extend({ snoozedUntil: Timestamp.nullable() })),
   permission: (p) => p.any(),
   destructive: false,
