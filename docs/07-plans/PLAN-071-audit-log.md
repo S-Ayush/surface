@@ -8,24 +8,47 @@ Prerequisites on main: PLAN-060 (API keys), PLAN-061 (MCP) for the MCP entries. 
 
 ## Slices
 
-### S1: Storage and writer · L
+### S1: Storage and writer · L · ✅ Done 2026-12-30 (migration pending)
 Needs: nothing.
 - Migration (next free number) for `audit_log`; per-action data schemas; insert in the executor's transaction and from routes; `ip` in the origin; `operation.executed`; `audit-prune` job.
 - Owns: `apps/server/src/audit/{store,schemas,prune}.ts`, `db/schema/audit.ts`, `auth/audit.ts`, `executor/execute.ts`, the entry points that build the origin.
 
-### S2: Missing events · S
+**As built (2026-12-30).**
+- **The migration is not written** (another branch holds the migration turn). `db/schema/audit.ts` is the source. Generate it before merging: without the table, every audited operation fails (D4), route audit inserts log errors and `audit-prune` fails.
+- `executeOperation` takes `writeAudit` and `writeRefusals`; `ctx.storeRefusal` is optional. Entries are inserted before the flush, only when there are any, so an operation that isn't audited runs no extra query.
+- A refusal during a lockout writes no row. `operation.executed` is for API and MCP callers with changes and no event of their own.
+- AC-10 is covered in `audit-events.test.ts`, not `auth/routes.test.ts`.
+
+### S2: Missing events · S · ✅ Done 2026-12-30
 Needs: S1. `invite.revoked`, the invite id, `via`, `workspace.updated`, private `team.member_*`. Events of SPEC-062, SPEC-070 and SPEC-072 belong to their own slices.
 - Owns: call sites in `handlers/invites/*`, `handlers/workspace/update.ts`, `handlers/teams/{add-member,remove-member,join,leave}.ts`. Merge before or after PLAN-070 S5 and S7, not at the same time.
 
-### S3: `audit.list` · M
+**As built (2026-12-30).**
+- Replacing a pending invite by inviting the same address again records only `user.invited`, so one request stays one entry.
+- `document.purged` has a schema and a sentence but no call site: there are no document operations yet.
+- Joining a private team through an invite, and the creator's membership from `team.create`, record no `team.member_added`.
+
+### S3: `audit.list` · M · ✅ Done 2026-12-30
 Needs: S1. Operation, handler, hidden details, leak tests.
 - Owns: `packages/operations/src/ops/audit.ts`, `handlers/audit/list.ts`, `apps/server/test/audit-leak.int.test.ts`.
 
-### S4: Page · M
+**As built (2026-12-30).**
+- [ADR-0040](../04-architecture/adr/0040-audit-list-registry-exceptions.md): the registry lint exceptions `audit.list` needs.
+- A hidden entry also has no IP and no API key id, and the target filter never matches it.
+- `audit-leak.int.test.ts` is written and **not run**. The operations snapshot is not rewritten (that is a release step).
+
+### S4: Page · M · ✅ Done 2026-12-30
 Needs: S3's operation definition; can start against its types.
 - Owns: `apps/web/src/features/audit/*`.
 
 **Parallel:** S2 and S3 after S1. S4 with S3 once the definition is merged.
+
+**As built (2026-12-30).**
+- `features/audit/`. The section is wider than other settings pages (`wide` in `app/settings.ts`). `DatePicker` has a new `inputLabel`. A typed day without a year means the last one, not the next.
+- "Web" in the Source filter doesn't include `anonymous` entries, such as a failed sign-in for an unknown address.
+- Checked by hand in Chrome, light and dark, on a database where the table was created by hand. Browser flow tests are held.
+- Not applied: the other-doc changes of SPEC-071 §12.
+- Not written: AC-8's "no mutation writes the table" registry test.
 
 ## Migration and rollback
 
