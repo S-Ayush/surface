@@ -28,6 +28,8 @@ describe('surface CLI', () => {
       'version',
       'setup-token',
       'reset-password',
+      'backup',
+      'restore',
     ]) {
       expect(out).toContain(command);
     }
@@ -39,6 +41,9 @@ describe('surface CLI', () => {
     [['reset-password'], 'surface reset-password needs <email>'],
     [['version', 'extra'], 'surface version does not take "extra".'],
     [['migrate', '--json'], 'surface migrate does not support --json.'],
+    [['restore'], 'surface restore needs <file>'],
+    [['backup', '--replace'], 'surface backup does not support --replace.'],
+    [['backup', '--skip-space-check'], 'surface backup does not support --skip-space-check.'],
     [['-V', 'doctor'], '--version can\'t be combined with a command ("doctor").'],
   ])('rejects %j with exit code 2 and a pointer to --help', async (argv, message) => {
     const { code, out, err } = await cli(argv);
@@ -46,6 +51,10 @@ describe('surface CLI', () => {
     expect(out).toBe('');
     expect(err).toContain(message);
     expect(err).toContain('surface --help');
+  });
+
+  it('accepts the leading "surface" that `docker compose run app surface …` passes on', async () => {
+    expect((await cli(['surface', 'version'])).out).toMatch(/^Surface /);
   });
 
   it('prints the version, commit and schema level without any configuration', async () => {

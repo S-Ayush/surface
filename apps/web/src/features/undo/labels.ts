@@ -146,6 +146,10 @@ export function actionLabel(op: string, input: unknown, read: InverseRead): stri
       const title = text(read.get('Attachment', String(fields['attachment']))?.['title']);
       return title === undefined ? 'remove the attachment' : `remove the attachment ${title}`;
     }
+    case 'subscription.set': {
+      const issue = issueName(read, fields['issue']);
+      return fields['subscribed'] === false ? `unsubscribe from ${issue}` : `subscribe to ${issue}`;
+    }
     default:
       return 'the last change';
   }

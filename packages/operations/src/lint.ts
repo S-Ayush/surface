@@ -302,6 +302,10 @@ function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
  */
 export const FILTERED_ID_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   'issue.lookup': ['issues[]'],
+  'notification.list': ['notifications[]'],
+  'notification.markRead': ['notifications[]'],
+  'notification.snooze': ['notification'],
+  'notification.delete': ['notifications[]'],
 };
 
 /**
@@ -451,6 +455,8 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'relation.create',
   'relation.delete',
   'attachment.delete',
+  // SPEC-040 §6: the opposite call.
+  'subscription.set',
 ];
 
 function inverseOnlyWhereListed(op: AnyOperation, add: (rule: LintRule, message: string) => void) {

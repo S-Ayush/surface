@@ -295,6 +295,8 @@ The repo layer is the **only** code allowed to write synced tables. It computes 
 
 ---
 
+**Notification fan-out** (SPEC-040 §5.2) runs after the change, one operation per event, in the lock order of SPEC-011 §4.8: outbox row, team, issue or project, notification rows. It checks visibility under those locks.
+
 ## 8. Schema evolution
 
 - `schemaHash` = `computeSchemaHash(models)` from `packages/sync-protocol`: the lowercase hex SHA-256 of a canonical JSON form of `[SYNC_PROTOCOL_VERSION, models]`. For each model it covers the name, the load strategy, each field's name, type and nullability, and a content model's `parent` declaration (v0.7). The input also carries `DOC_SCHEMA_VERSION` (SPEC-013 §4.4), the version of the stored rich-text documents, so an editor schema change resyncs every client. Models and fields are sorted by name, so declaration order doesn't matter. Client-only metadata (refs, indexes) is not hashed. Bumping `SYNC_PROTOCOL_VERSION` changes every hash. When it changes, clients receive `resync` and do a full bootstrap. *(Noted 2026-11-24:)* every M1 model joined the hash when it was registered (Issue, IssueContent and IssueHistory in PLAN-011; Comment and Reaction in PLAN-013 S3; Draft in PLAN-012 S5; Attachment in PLAN-014 S4a). Adding a model changes the hash, so a client built before it resyncs.

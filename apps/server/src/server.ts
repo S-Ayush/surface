@@ -12,7 +12,7 @@ import { buildInfo, type BuildInfo } from './build-info.js';
 import { checkDataDir, uploadsDir } from './data-dir.js';
 import type { Config } from './config.js';
 import { loadMigrations, migrationStatus, type Migration } from './db/migrate.js';
-import { createPool, waitForDatabase, type Pool } from './db/pool.js';
+import { createPool, waitForDatabase, withoutApplicationName, type Pool } from './db/pool.js';
 import { prepareDatabase } from './db/prepare.js';
 import { createExecutor, missingHandlers, type Executor } from './executor/execute.js';
 import { tokenBucket } from './executor/rate-limit.js';
@@ -20,6 +20,7 @@ import { transactionRunner } from './executor/transaction.js';
 import { localBlobStore } from './files/blob-store.js';
 import { fileStorageStats } from './files/store.js';
 import { HANDLERS } from './handlers/index.js';
+import { notificationsAfterOperation } from './notifications/after-operation.js';
 import { pgAttemptStore } from './auth/attempts.js';
 import { CredentialAuth, pgApiKeyStore } from './auth/key-auth.js';
 import { SessionAuth } from './auth/sessions.js';
@@ -27,8 +28,10 @@ import { pgAuthStore } from './auth/store.js';
 import type { ActorResolver } from './http/ops.js';
 import { emailOutbox } from './jobs/email.js';
 import { automationOutbox } from './jobs/automation-queue.js';
+import { notificationOutbox } from './jobs/notification-queue.js';
 import { previewOutbox } from './jobs/preview-queue.js';
 import { startJobs, type Jobs } from './jobs/index.js';
+import { backupDeps } from './backup/deps.js';
 import { Lifecycle, startUnlessDraining } from './lifecycle.js';
 import { createLogger } from './logger.js';
 import { installProcessHandlers } from './shutdown.js';
@@ -130,7 +133,7 @@ export async function startServer(
             pool,
             listenClient: () =>
               new pg.Client({
-                connectionString: config.databaseUrl,
+                connectionString: withoutApplicationName(config.databaseUrl),
                 application_name: 'surface-sync-hub',
                 // An idle LISTEN connection only notices a dead peer through TCP keepalive; the
                 // hub's ping-round poll covers the time until it does.
@@ -155,6 +158,7 @@ export async function startServer(
   // Previews are queued the same way, in every role (SPEC-014 §4.4).
   const previews = previewOutbox(() => jobs?.boss);
   const automations = automationOutbox(() => jobs?.boss);
+  const notifications = notificationOutbox(() => jobs?.boss);
   // The uploads volume: the jobs read and write it; operations check bytes on it (§4.3).
   const blobs = localBlobStore(uploadsDir(config.dataDir));
   const setupStore = pgSetupStore(pool);
@@ -209,6 +213,7 @@ export async function startServer(
           pool,
           registry,
           handlers: HANDLERS,
+          checks: [notificationsAfterOperation],
           log: logger,
           // Internal (debug) operations exist only outside production (SPEC-003 §6 step 2).
           allowInternal: config.nodeEnv !== 'production',
@@ -216,6 +221,7 @@ export async function startServer(
           email,
           previews,
           automations,
+          notifications,
           blobs,
           closeSessions,
           publicUrl: config.publicUrl,
@@ -277,6 +283,10 @@ export async function startServer(
         ...(appMetrics ? { metrics: appMetrics } : {}),
         log: logger,
         work: config.role !== 'web',
+        backup: {
+          ...backupDeps(config, pool, logger.child({ component: 'backup' })),
+          schedule: config.backup.schedule,
+        },
         ...(config.smtp === null
           ? {}
           : { mail: { smtp: config.smtp, sessionSecret: config.sessionSecret } }),

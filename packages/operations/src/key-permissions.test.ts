@@ -209,6 +209,15 @@ describe('the permission of every public operation that is not session-only (SPE
     // SPEC-023 §5.2: Write, and the user's own recents only (PLAN-023 S10; checked in PLAN-060 S7).
     'recent.record': 'write',
     'recent.remove': 'write',
+    // SPEC-040 §6 (PLAN-040 S4): the owner's own inbox.
+    'notification.list': 'read',
+    'notification.markRead': 'write',
+    'notification.markAllRead': 'write',
+    'notification.snooze': 'write',
+    'notification.delete': 'write',
+    'notification.deleteRead': 'write',
+    'notification.updateSettings': 'write',
+    'subscription.set': 'write',
   };
 
   const actual = (op: AnyOperation): string => {
@@ -316,6 +325,14 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     // The same reading for the bulk lifecycle operations (PLAN-022 S11): `issues[]` is lenient.
     'issue.bulkDelete': 'allowed',
     'issue.bulkRestore': 'allowed',
+    // SPEC-040 §5.3: the handler leaves a limited key only the rows whose record it sees; the
+    // whole-inbox actions and the settings are refused.
+    'notification.markRead': 'allowed',
+    'notification.snooze': 'allowed',
+    'notification.delete': 'allowed',
+    'notification.markAllRead': 'refused',
+    'notification.deleteRead': 'refused',
+    'notification.updateSettings': 'refused',
   };
 
   // PLAN-060 S7: operations whose references aren't team-bound by the list above, so their answer

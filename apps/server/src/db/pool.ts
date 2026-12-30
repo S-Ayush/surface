@@ -12,11 +12,29 @@ export type Pool = pg.Pool;
 /** A pool or a single checked-out connection: anything that can run a query. */
 export type Queryable = pg.Pool | pg.PoolClient;
 
-export function createPool(databaseUrl: string, log: Logger, options: { max?: number } = {}): Pool {
+/**
+ * `databaseUrl` without its `application_name`, which node-postgres would take over ours. A
+ * restore finds a running Surface by these names (SPEC-072 §4.6 step 5).
+ */
+export function withoutApplicationName(databaseUrl: string): string {
+  const [base = '', ...rest] = databaseUrl.split('?');
+  if (rest.length === 0) return databaseUrl;
+  const kept = rest
+    .join('?')
+    .split('&')
+    .filter((pair) => !new URLSearchParams(pair).has('application_name'));
+  return kept.length > 0 ? `${base}?${kept.join('&')}` : base;
+}
+
+export function createPool(
+  databaseUrl: string,
+  log: Logger,
+  options: { max?: number; applicationName?: string } = {},
+): Pool {
   const pool = new pg.Pool({
-    connectionString: databaseUrl,
+    connectionString: withoutApplicationName(databaseUrl),
     max: options.max ?? 10,
-    application_name: 'surface',
+    application_name: options.applicationName ?? 'surface',
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
   });
