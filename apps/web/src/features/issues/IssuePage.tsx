@@ -144,9 +144,13 @@ function useIssueSource(issueRef: string) {
 
   // Both are tied to the ref they were made for, so stepping to another issue never shows the
   // previous one while the next loads.
-  const [last, setLast] = useState<{ readonly ref: string; readonly view: IssueView } | undefined>(
-    undefined,
-  );
+  // `view` undefined: the row is dropped for good, because the server answered NOT_FOUND or access
+  // to its private team ended (SPEC-045 E-6, permissions §5).
+  const [last, setLast] = useState<
+    { readonly ref: string; readonly view: IssueView | undefined } | undefined
+  >(undefined);
+  // The team of the issue shown, once the replica has had it.
+  const [held, setHeld] = useState<{ readonly ref: string; readonly teamId: string }>();
   const [loaded, setLoaded] = useState<
     { readonly ref: string; readonly result: IssueLoadResult } | undefined
   >(undefined);
@@ -187,7 +191,12 @@ function useIssueSource(issueRef: string) {
   }, [app, replicaTeam]);
   // Adjusting state while rendering (react.dev "storing information from previous renders"): the
   // last row the replica had, shown read-only if it leaves the replica while open (E3).
-  if (replica !== undefined && (last?.ref !== issueRef || !structurallyEqual(replica, last.view))) {
+  if (
+    replica !== undefined &&
+    (last?.ref !== issueRef ||
+      last.view === undefined ||
+      !structurallyEqual(replica, last.view))
+  ) {
     setLast({ ref: issueRef, view: replica });
   }
   // An answer from before the row was (again) in the replica says nothing about it once it leaves.
@@ -250,17 +259,34 @@ function useIssueSource(issueRef: string) {
   } else if (deletedHere !== undefined && (replica !== undefined || deletedHere !== shownId)) {
     setDeletedHere(undefined);
   }
-  // SPEC-045 E-6, permissions §5: a team gone from the replica is access lost. Nothing kept from
-  // it stays on screen, not even while the server is asked, or when it can't be.
-  const keptTeam =
-    (lastView ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined))?.teamId ?? null;
+  const teamId = (
+    replica ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined)
+  )?.teamId;
+  if (
+    typeof teamId === 'string' &&
+    (held?.ref !== issueRef || held.teamId !== teamId) &&
+    app.store?.pool.get(Team, teamId) !== undefined
+  ) {
+    setHeld({ ref: issueRef, teamId });
+  }
+  // A public team stays in the replica, so one that leaves it is a private team the person can no
+  // longer see: nothing kept from it stays, without asking the server, which may not answer.
+  const heldTeam = held?.ref === issueRef ? held.teamId : undefined;
   const teamGone = useObserved(
     useCallback(() => {
       const store = app.store;
-      if (keptTeam === null || store === null || store.status !== 'ready') return false;
-      return store.pool.get(Team, keptTeam) === undefined;
-    }, [app, keptTeam]),
+      if (heldTeam === undefined || store === null || store.status !== 'ready') return false;
+      return store.pool.get(Team, heldTeam) === undefined;
+    }, [app, heldTeam]),
   );
+  const lost = teamGone && replica === undefined;
+  if (lost && loadedHere?.kind === 'remote' && loadedHere.view.teamId === heldTeam) {
+    setLoaded(undefined);
+  }
+  const dropped = last?.ref === issueRef && last.view === undefined;
+  if (!dropped && (lost || (replica === undefined && loadedHere?.kind === 'not-found'))) {
+    setLast({ ref: issueRef, view: undefined });
+  }
   return {
     ready,
     refresh,
@@ -269,16 +295,14 @@ function useIssueSource(issueRef: string) {
       setLoaded(undefined);
       setAttempt((n) => n + 1);
     },
-    source:
-      teamGone && replica === undefined
-        ? ({ kind: 'not-found' } as const)
-        : chooseIssueSource({
-            replica,
-            rejected,
-            last: lastView,
-            loaded: loadedHere,
-            deletedHere: deletedHere !== undefined && deletedHere === shownId,
-          }),
+    source: chooseIssueSource({
+      replica,
+      rejected,
+      last: lastView,
+      dropped,
+      loaded: loadedHere,
+      deletedHere: deletedHere !== undefined && deletedHere === shownId,
+    }),
   };
 }
 

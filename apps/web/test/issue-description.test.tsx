@@ -127,28 +127,76 @@ async function settle(): Promise<void> {
 }
 
 describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
-  it.each([
-    [
-      'the server says it doesn’t know it',
-      () => Promise.resolve({ ok: false, code: 'NOT_FOUND', message: 'No such issue.' }),
-    ],
-    ['the server can’t be asked', () => new Promise(() => undefined)],
-  ])('leaves nothing private on screen when access is lost and %s', async (_name, get) => {
-    const content = contentWorld('ready', 'Secret plans');
-    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
-    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
-    await type('Secret plans, and my words');
-    await inAct(() => {
-      app.loseTeam(TEAM);
-      content.gone();
-    });
-    await settle();
+  const NOT_FOUND = { ok: false, code: 'NOT_FOUND', message: 'No such issue.' };
+  const nothingPrivate = () => {
     expect(document.body.textContent).toContain("doesn't exist, or you don't have access");
     expect(document.body.textContent).not.toContain('Secret plans');
     expect(document.body.textContent).not.toContain('Login page flickers');
     expect(editor()).toBeNull();
-    expect(saves(app)).toEqual([]);
-    expect(kept().map((t) => t.message)).toEqual([descriptionLostMessage('ENG-42')]);
+  };
+
+  it.each([
+    ['the server says NOT_FOUND', () => Promise.resolve(NOT_FOUND), 'online'],
+    ['the server doesn’t answer', () => new Promise(() => undefined), 'online'],
+    [
+      'the server fails',
+      () => Promise.resolve({ ok: false, code: 'INTERNAL', message: 'Failed.' }),
+      'online',
+    ],
+    ['the client is offline', () => new Promise(() => undefined), 'offline'],
+  ])(
+    'leaves nothing private on screen when access is lost and %s',
+    async (_name, get, connection) => {
+      const content = contentWorld('ready', 'Secret plans');
+      const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+      page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+      await type('Secret plans, and my words');
+      await inAct(() => {
+        app.connection.set(connection);
+        app.loseTeam(TEAM);
+        content.gone();
+      });
+      await settle();
+      nothingPrivate();
+      expect(saves(app)).toEqual([]);
+      expect(kept().map((t) => t.message)).toEqual([descriptionLostMessage('ENG-42')]);
+      await inAct(() => {
+        app.connection.set('offline');
+      });
+      await settle();
+      nothingPrivate();
+    },
+  );
+
+  it('doesn’t bring the row back offline after the server said not found', async () => {
+    const content = contentWorld('ready', 'Secret plans');
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => Promise.resolve(NOT_FOUND);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await inAct(() => {
+      app.removeIssue(ISSUE_A);
+      content.gone();
+    });
+    await settle();
+    nothingPrivate();
+    await inAct(() => {
+      app.connection.set('offline');
+    });
+    await settle();
+    nothingPrivate();
+  });
+
+  it('keeps showing a public team’s row that is only unloaded, offline too', async () => {
+    const content = contentWorld('ready', 'Steps to reproduce');
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => new Promise(() => undefined);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await inAct(() => {
+      app.connection.set('offline');
+      app.removeIssue(ISSUE_A);
+    });
+    await settle();
+    expect(document.body.textContent).toContain('Login page flickers');
   });
 
   // First in the file: a saver an earlier test left holding text would answer for it.
