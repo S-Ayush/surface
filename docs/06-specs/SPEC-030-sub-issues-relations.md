@@ -19,7 +19,7 @@ Out: convert to project (v2), notifications for relations (M4), "new sub-issue f
 - **Set or remove a parent.** `Mod+Shift+P` opens an issue picker. Works on a selection. "Remove parent" is in the same picker.
 - **Relate.** `M` then `B` / `R` / `D` opens an issue picker for blocking / related / duplicate of. "Blocked by" is in the command menu and the Relations section.
 - **Duplicate.** Choosing the canonical issue moves this issue to its team's Duplicate status and links the two in one operation. Removing the relation moves it to the team's default status.
-- **See it.** The issue page shows "Sub-issues 2/5" with rows, a breadcrumb to the parent, and a Relations section. A blocked issue shows a blocked icon on its row and card; hovering lists the open blockers.
+- **See it.** The issue page shows "Sub-issues 2/5" (a progress ring and flat rows) under the description, "Sub-issue of …" above the title and a breadcrumb to the parent, and in the sidebar one section per kind of relation: Blocked by, Blocking, Related and Duplicate. _Changed 2026-12-30: was one Relations section in the body; the layout is Linear's._ A blocked issue shows a blocked icon on its row and card; hovering lists the open blockers.
 
 ## 4. Domain changes
 
@@ -90,7 +90,8 @@ Filter engine: `blocked` (bool), `parent` (ref, none, any). History kinds: `pare
 - Shortcuts as reserved in shortcuts.md. All actions are in `Mod+K` and the context menu.
 - Display option "Show sub-issues", on by default. Off hides issues with a `parentId` from lists and boards.
 - Delete dialog: `Delete "ENG-28 – <title>" and 3 sub-issues?`. The number is what the actor can see.
-- Empty and error states: "No sub-issues yet"; a refused parent keeps the picker open with the message.
+- Empty and error states: with no sub-issues the section is an "Add sub-issues" button (_changed 2026-12-30: was "No sub-issues yet"_); a refused parent is a toast.
+- Issue page (_added 2026-12-30_): relation rows show the status icon and title, four at first and then "Show N more"; remove appears on hover and focus. Set parent, add sub-issue, add relation and move to team are in the page's ⋯ menu; parent and relations are chosen in the command menu's issue search.
 
 ## 8. Edge cases
 

@@ -59,3 +59,7 @@ Built on branch `m3-build`, 2026-12-16.
 - **Partly:** S5 (picker and confirmation on the issue page; no `Mod+Shift+M`, command or context menu entry). S6 (leak tests for public to private and private to public; no sim generators).
 - **Not built:** S4 (URL replacement for an open issue, the queued-edit message).
 - **Deviations:** content rows are logged (`D`/`U`) when an issue moves. SPEC-031 §5 says they are not; an unlogged rewrite would be a third exception to CLAUDE.md rule 2 and needs an ADR first. `issue.moveTeam` has no property test against the domain function yet.
+
+## As built (2026-12-30): after a move (S5)
+
+Built: Move to team in the issue page's ⋯ menu (the select is gone), the page following the issue to its new identifier, the "Moved to DES-31" toast, the activity line with both team keys, and the "This issue moved to DES-31" conflict for an edit that names a status of the old team (E-4; `issue.update` with issue and status ids only, `handlers/issues/moved-ref.ts`). Not run: integration and browser tests; E-4 has no integration test yet.
