@@ -199,9 +199,7 @@ function useIssueSource(issueRef: string) {
   // last row the replica had, shown read-only if it leaves the replica while open (E3).
   if (
     replica !== undefined &&
-    (last?.ref !== issueRef ||
-      last.view === undefined ||
-      !structurallyEqual(replica, last.view))
+    (last?.ref !== issueRef || last.view === undefined || !structurallyEqual(replica, last.view))
   ) {
     setLast({ ref: issueRef, view: replica });
   }
@@ -265,9 +263,7 @@ function useIssueSource(issueRef: string) {
   } else if (deletedHere !== undefined && (replica !== undefined || deletedHere !== shownId)) {
     setDeletedHere(undefined);
   }
-  const teamId = (
-    replica ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined)
-  )?.teamId;
+  const teamId = (replica ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined))?.teamId;
   if (
     typeof teamId === 'string' &&
     (held?.ref !== issueRef || held.teamId !== teamId) &&

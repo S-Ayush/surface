@@ -105,8 +105,7 @@ export function storeDescriptionSource(
       unready,
       // Only a ready replica can say the issue left: while it reloads, rows are missing.
       gone:
-        !unready &&
-        (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null),
+        !unready && (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null),
       changes: store.pending
         .filter(({ op, input }) => changesDescription(op, input, issueId))
         .flatMap(({ localKey }) => (localKey === undefined ? [] : [localKey])),
