@@ -28,8 +28,11 @@ const facts = (overrides: Partial<RecipientFacts> = {}): RecipientFacts => ({
   ...overrides,
 });
 
+/** The type each user gets with every category on: the first that matches. */
 const of = (event: NotifiableEvent, overrides?: Partial<RecipientFacts>) =>
-  Object.fromEntries(recipientsOf(event, facts(overrides)));
+  Object.fromEntries(
+    [...recipientsOf(event, facts(overrides))].map(([user, types]) => [user, types[0]]),
+  );
 
 const update = (changes: object, data?: object): NotifiableEvent => ({
   type: 'issue.updated',
@@ -46,6 +49,19 @@ describe('recipientsOf', () => {
     });
     expect(of(update({ assigneeId: { from: 'assignee', to: null } }))).toEqual({});
     expect(of({ type: 'issue.created', data: { assigneeId: 'actor' } })).toEqual({});
+  });
+
+  it('keeps every type that matches, in the table’s order, for the settings to choose from', () => {
+    const event = update({
+      assigneeId: { from: null, to: 'assignee' },
+      statusId: { from: 'doing', to: 'done' },
+      priority: { from: 0, to: 1 },
+    });
+    expect(recipientsOf(event, facts()).get('assignee')).toEqual([
+      'assigned',
+      'status_changed',
+      'made_urgent',
+    ]);
   });
 
   it('tells subscribers when a comment is written, never its author', () => {

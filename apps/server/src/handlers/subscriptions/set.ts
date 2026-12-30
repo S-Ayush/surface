@@ -19,6 +19,11 @@ export default handler(subscriptionSet, async (ctx, input) => {
   }
   const issueId = resolved(ctx.refs['issue'], 'issue').id;
   const issue = await lockIssueForWrite(ctx.tx, issueId, { actor: ctx.actor }, 'cascade');
+  // Following a deleted issue would notify nobody until a restore, so it is refused; leaving is
+  // always allowed.
+  if (input.subscribed && issue.state === 'deleted') {
+    throw new SurfaceError('CONFLICT', 'This issue is deleted. Restore it to subscribe to it.');
+  }
   const [row] = await ctx.tx
     .select({ id: subscriptions.id, active: subscriptions.active })
     .from(subscriptions)

@@ -18,6 +18,10 @@ export interface World {
   readonly subscribers: readonly string[];
   readonly creatorId: string;
   readonly event?: Record<string, unknown>;
+  readonly assigneeId?: string;
+  /** Rows of `user_preferences` and `workflow_statuses`, as the database would answer. */
+  readonly preferences?: readonly { id: string; values: unknown }[];
+  readonly statuses?: readonly { id: string; category: string }[];
   /** The issue's `deletedAt`. */
   readonly deletedAt?: string;
 }
@@ -40,13 +44,15 @@ export async function runFanOut(world: World) {
       {
         teamId: TEAM,
         creatorId: world.creatorId,
-        assigneeId: null,
+        assigneeId: world.assigneeId ?? null,
         deletedAt: world.deletedAt ?? null,
       },
     ],
     comments: [{ deletedAt: null }],
     subscriptions: world.subscribers.map((id) => ({ userId: id, active: true })),
     users: world.active.map((id) => ({ id })),
+    user_preferences: [...(world.preferences ?? [])],
+    workflow_statuses: [...(world.statuses ?? [])],
     team_memberships: world.members.map((id) => ({ userId: id })),
   });
   const result = await fanOut.run(

@@ -4,7 +4,7 @@
  */
 import type { NotificationCategory } from './notification-settings.js';
 
-/** In the order of §4.3's table: the first that matches a user is the one they get. */
+/** In the order of §4.3's table: of those that match a user, the first that is on wins. */
 export const NOTIFICATION_TYPES = [
   'mentioned',
   'assigned',
@@ -110,17 +110,20 @@ export function closingStatusOf(
 }
 
 /**
- * Each user the event notifies, with the one type they get (§4.3 rules 1 and 4). Visibility and
- * settings (rules 2 and 3) are applied by the caller.
+ * Each user the event matches, with every type that matches in the table's order (§4.3 rule 1).
+ * The caller applies visibility and settings (rules 2 and 3), then takes the first type left
+ * (rule 4): one switched off must not silence the next.
  */
 export function recipientsOf(
   event: NotifiableEvent,
   facts: RecipientFacts,
-): Map<string, NotificationType> {
-  const out = new Map<string, NotificationType>();
+): Map<string, NotificationType[]> {
+  const out = new Map<string, NotificationType[]>();
   const add = (userId: string | null | undefined, type: NotificationType) => {
-    if (userId === null || userId === undefined) return;
-    if (userId !== facts.actorId && !out.has(userId)) out.set(userId, type);
+    if (userId === null || userId === undefined || userId === facts.actorId) return;
+    const types = out.get(userId);
+    if (types === undefined) out.set(userId, [type]);
+    else if (!types.includes(type)) types.push(type);
   };
   const data = record(event.data);
   const isIssue = event.type === 'issue.created' || event.type === 'issue.updated';
@@ -193,16 +196,25 @@ export function addEntry(
     return undefined;
   }
   const until = row?.snoozedUntil ?? null;
+  // Events can arrive out of order (a retry): an older one joins the entries, but the row's
+  // headline and time never move back.
+  const late = row !== undefined && Date.parse(entry.at) < Date.parse(row.lastEventAt);
+  const head = late ? row : entry;
+  const lastEventAt = late ? row.lastEventAt : entry.at;
   return {
-    type: entry.type,
-    actorId: entry.actorId,
-    commentId: entry.commentId,
-    entries: unread ? [...row.entries, entry].slice(-NOTIFICATION_ENTRY_LIMIT) : [entry],
+    type: head.type,
+    actorId: head.actorId,
+    commentId: head.commentId,
+    entries: unread
+      ? [...row.entries, entry]
+          .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+          .slice(-NOTIFICATION_ENTRY_LIMIT)
+      : [entry],
     eventCount: unread ? row.eventCount + 1 : 1,
-    lastEventAt: entry.at,
+    lastEventAt,
     readAt: null,
     // A running snooze hides the row until its time; one that has ended is over (§4.5).
-    snoozedUntil: until !== null && Date.parse(until) > Date.parse(entry.at) ? until : null,
+    snoozedUntil: until !== null && Date.parse(until) > Date.parse(lastEventAt) ? until : null,
   };
 }
 

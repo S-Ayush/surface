@@ -259,16 +259,12 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
   await recordHistory(ctx, 'relation_added', type, source, target);
   // SPEC-040 §6: marking a duplicate closes the source issue, which its subscribers hear about.
-  if (statusChange === undefined || source.id !== locked.issue.id) {
-    ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: locked.issue.id } });
-  }
-  if (statusChange !== undefined) {
-    ctx.emit({
-      type: 'issue.updated',
-      subject: { type: 'issue', id: source.id },
-      changes: { statusId: statusChange },
-    });
-  }
+  // For a duplicate the source is the issue the caller named, so one event says both things.
+  ctx.emit({
+    type: 'issue.updated',
+    subject: { type: 'issue', id: locked.issue.id },
+    ...(statusChange === undefined ? {} : { changes: { statusId: statusChange } }),
+  });
   return relationList(ctx, locked.issue.id);
 });
 

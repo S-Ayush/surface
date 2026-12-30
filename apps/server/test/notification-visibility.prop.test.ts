@@ -3,7 +3,7 @@
 import { propertyParameters } from '@surface/config/properties';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { runFanOut, userId } from './support/fan-out-db.js';
+import { ISSUE, runFanOut, userId } from './support/fan-out-db.js';
 
 const person = fc.record({
   active: fc.boolean(),
@@ -12,27 +12,54 @@ const person = fc.record({
 });
 
 describe('who the fan-out writes for', () => {
-  it('writes only for active subscribers who can see the issue', async () => {
+  const kinds = ['comment', 'mention', 'assignment', 'status'] as const;
+
+  it('writes only for people the event is about who can see the issue', async () => {
     await fc.assert(
       fc.asyncProperty(
+        fc.constantFrom(...kinds),
         fc.boolean(),
         fc.array(person, { minLength: 1, maxLength: 8 }),
-        async (privateTeam, people) => {
+        async (kind, privateTeam, people) => {
           const ids = people.map((_, n) => userId(n + 1));
           const pick = (key: keyof (typeof people)[number]) =>
             ids.filter((_, n) => people[n]?.[key] === true);
           const creatorId = userId(99); // the actor, never a recipient
+          // A mention and an assignment name people whether they subscribe or not.
+          const named = kind === 'mention' ? ids : kind === 'assignment' ? ids.slice(0, 1) : [];
+          const issue = { type: 'issue', id: ISSUE };
+          const event = {
+            comment: {},
+            mention: { data: { issueId: ISSUE, mentioned: named } },
+            assignment: {
+              type: 'issue.updated',
+              subject: issue,
+              data: {},
+              changes: { assigneeId: { from: null, to: named[0] } },
+            },
+            status: {
+              type: 'issue.updated',
+              subject: issue,
+              data: {},
+              changes: { statusId: { from: userId(701), to: userId(702) } },
+            },
+          }[kind];
           const { written } = await runFanOut({
             privateTeam,
             creatorId,
             active: pick('active'),
             members: pick('member'),
-            subscribers: pick('subscribed'),
+            subscribers: kind === 'assignment' ? [] : pick('subscribed'),
+            statuses: [
+              { id: userId(701), category: 'started' },
+              { id: userId(702), category: 'completed' },
+            ],
+            event,
           });
 
+          const about = new Set([...named, ...(kind === 'assignment' ? [] : pick('subscribed'))]);
           const expected = ids.filter(
-            (_, n) =>
-              people[n]!.active && people[n]!.subscribed && (!privateTeam || people[n]!.member),
+            (id, n) => about.has(id) && people[n]!.active && (!privateTeam || people[n]!.member),
           );
           expect(written.map((row) => row.userId)).toEqual(expected);
         },

@@ -18,9 +18,14 @@ const ACTOR: Actor = {
   memberOf: [],
 };
 
-async function run(subscribed: boolean, rows: Record<string, unknown>[], creatorId = ADA) {
+async function run(
+  subscribed: boolean,
+  rows: Record<string, unknown>[],
+  creatorId = ADA,
+  issue: Record<string, unknown> = {},
+) {
   const m = notificationDb({
-    issues: [{ id: ISSUE, creatorId, createdAt: new Date().toISOString() }],
+    issues: [{ id: ISSUE, creatorId, createdAt: new Date().toISOString(), ...issue }],
     subscriptions: rows,
   });
   const ctx = {
@@ -55,6 +60,16 @@ describe('subscription.set', () => {
         },
       ],
     ]);
+  });
+
+  it('refuses to subscribe to a deleted issue, and still unsubscribes from it', async () => {
+    const deleted = { deletedAt: new Date().toISOString() };
+    await expect(run(true, [], 'someone-else', deleted)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    await expect(run(false, [], ADA, deleted)).resolves.toMatchObject({
+      output: { subscribed: false },
+    });
   });
 
   it('flips the row it has', async () => {

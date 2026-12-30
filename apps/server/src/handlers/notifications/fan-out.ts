@@ -1,7 +1,8 @@
 /**
  * `notification.fanOut` (SPEC-040 §4.4, §5.2; PLAN-040 S3). One transaction per event, in the lock
  * order outbox row → team → issue (or project) → notification rows. `notified_at` makes a second
- * run do nothing. Visibility is read now, under the locks, not when the event happened.
+ * run do nothing. Visibility is read now, under the locks, not when the event happened. The record
+ * is locked `FOR NO KEY UPDATE`, so its events run one at a time: two would both insert a user's row.
  */
 import {
   addEntry,
@@ -57,7 +58,7 @@ async function lockIssue(ctx: HandlerContext, id: string): Promise<NotifiedRecor
     })
     .from(issues)
     .where(eq(issues.id, id))
-    .for('share');
+    .for('no key update');
   if (issue === undefined || team === undefined || issue.deletedAt !== null) return undefined;
   if (issue.teamId !== before.teamId) throw moved();
   return {
@@ -86,7 +87,7 @@ async function lockProject(ctx: HandlerContext, id: string): Promise<NotifiedRec
     })
     .from(projects)
     .where(eq(projects.id, id))
-    .for('share');
+    .for('no key update');
   if (project === undefined || project.deletedAt !== null) return undefined;
   if (project.teamId !== before.teamId) throw moved();
   return { kind: 'project', id, syncGroups: project.syncGroups };

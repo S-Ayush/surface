@@ -77,6 +77,18 @@ const PRUNES = [
 ];
 
 describe('registerJobs', () => {
+  it('takes notification events in batches, without waiting while more are queued', async () => {
+    const r = recordingQueue();
+    await registerJobs(r.queue, base);
+    const call = vi
+      .mocked(r.queue.work)
+      .mock.calls.find(([name]) => name === NOTIFICATION_QUEUE.name);
+    const options = call?.[1] as { batchSize?: number; burstWhenBatchFull?: boolean };
+    // SPEC-040 §10: a row within 3 s, also while edits keep coming. One job per poll is one a second.
+    expect(options.batchSize).toBeGreaterThanOrEqual(20);
+    expect(options.burstWhenBatchFull).toBe(true);
+  });
+
   it('lets the web role queue email and previews without sending, making or running anything', async () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, work: false, mail: MAIL });
