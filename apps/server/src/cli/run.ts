@@ -24,6 +24,8 @@ Commands:
   setup-token             Print a fresh setup link while setup is incomplete
   reset-password <email>  Print a one-time password reset link for a user
   backup [--json]         Back up the database and uploads to DATA_DIR/backups
+  restore <file> [--replace] [--json]
+                          Restore a backup, with Surface stopped; --replace deletes what is there
 
 Options:
   -h, --help              Show this help
@@ -38,6 +40,8 @@ interface CommandSpec {
   /** A sample of `args`, shown when they are missing. */
   example?: string;
   json: boolean;
+  /** Takes `--replace`. */
+  replace?: boolean;
 }
 
 const COMMANDS = {
@@ -48,6 +52,12 @@ const COMMANDS = {
   'setup-token': { args: [], json: false },
   'reset-password': { args: ['email'], example: 'ada@example.com', json: false },
   backup: { args: [], json: true },
+  restore: {
+    args: ['file'],
+    example: 'surface-auto-20261230T020000Z-v1.0.0.tar',
+    json: true,
+    replace: true,
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 type CommandName = keyof typeof COMMANDS;
@@ -61,6 +71,7 @@ class UsageError extends Error {}
 interface Invocation {
   command: CommandName | 'help';
   json: boolean;
+  replace: boolean;
   /** The positional arguments after the command name, as many as `COMMANDS` declares. */
   args: readonly string[];
 }
@@ -75,6 +86,7 @@ function parseFlags(argv: string[]) {
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'V' },
         json: { type: 'boolean' },
+        replace: { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -85,7 +97,7 @@ function parseFlags(argv: string[]) {
 
 function parse(argv: string[]): Invocation {
   const { values, positionals } = parseFlags(argv);
-  if (values.help) return { command: 'help', json: false, args: [] };
+  if (values.help) return { command: 'help', json: false, replace: false, args: [] };
 
   if (values.version && positionals.length > 0) {
     throw new UsageError(`--version can't be combined with a command ("${positionals[0]}").`);
@@ -105,7 +117,15 @@ function parse(argv: string[]): Invocation {
     throw new UsageError(`surface ${name} does not take "${rest[spec.args.length]}".`);
   }
   if (values.json && !spec.json) throw new UsageError(`surface ${name} does not support --json.`);
-  return { command: name, json: values.json ?? false, args: rest };
+  if (values.replace && !spec.replace) {
+    throw new UsageError(`surface ${name} does not support --replace.`);
+  }
+  return {
+    command: name,
+    json: values.json ?? false,
+    replace: values.replace ?? false,
+    args: rest,
+  };
 }
 
 /** Load and validate config, printing the problems when it is invalid. */
@@ -174,6 +194,16 @@ export async function runCli(argv: string[], io: CliIo, options: CliOptions = {}
       if (!config) return EXIT.failure;
       const { backupCommand } = await import('./backup.js');
       return backupCommand(io, config, { json: invocation.json });
+    }
+
+    case 'restore': {
+      const config = configOrExit(io, options.env);
+      if (!config) return EXIT.failure;
+      const { restoreCommand } = await import('./restore.js');
+      return restoreCommand(io, config, invocation.args[0] ?? '', {
+        json: invocation.json,
+        replace: invocation.replace,
+      });
     }
 
     case 'reset-password': {

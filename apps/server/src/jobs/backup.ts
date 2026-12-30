@@ -16,6 +16,9 @@ export const BACKUP_QUEUE = {
   retryDelay: 15 * 60,
 } as const;
 
+/** A time as a pg-boss schedule key, which may hold no colon. */
+const scheduleKey = (time: string) => time.replace(':', '-');
+
 export type BackupQueue = Pick<
   PgBoss,
   'createQueue' | 'schedule' | 'unschedule' | 'getSchedules' | 'work' | 'send'
@@ -42,7 +45,9 @@ export async function registerBackupJob(
   await queue.createQueue(name, { policy: 'exclusive', expireInSeconds });
   // Times taken out of the configuration stop firing.
   for (const schedule of await queue.getSchedules(name)) {
-    if (!times?.includes(schedule.key)) await queue.unschedule(name, schedule.key);
+    if (!times?.map(scheduleKey).includes(schedule.key)) {
+      await queue.unschedule(name, schedule.key);
+    }
   }
   await recover();
   if (times === null) return;
@@ -60,7 +65,7 @@ export async function registerBackupJob(
 
   const send = { singletonKey: name, retryLimit, retryDelay };
   for (const time of times) {
-    await queue.schedule(name, cronOf(time), null, { ...send, key: time });
+    await queue.schedule(name, cronOf(time), null, { ...send, key: scheduleKey(time) });
   }
   await queue.work(name, { pollingIntervalSeconds }, async ([job]) => {
     try {

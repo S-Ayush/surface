@@ -540,6 +540,15 @@ export async function pruneSyncLog(db: NodePgDatabase, before: Date): Promise<nu
   return result.rowCount ?? 0;
 }
 
+/**
+ * §4.6 step 10, AC-8, inside the load's transaction: an empty log and a position past every one
+ * handed out, so each client is told `resync(too_old)` and loads everything again. Past the
+ * replaced database's position too, which may be far ahead of the backup's.
+ */
+export const RESET_SYNC_SQL = `TRUNCATE public.sync_log;
+UPDATE public.sync_state
+   SET last_sync_id = GREATEST(last_sync_id, (SELECT v FROM pg_temp.surface_restore_position)) + 1000000;`;
+
 /** Columns every synced row may carry besides its model's fields (SPEC-002 §4.1). */
 const BOOKKEEPING = ['id', 'syncGroups', 'archivedAt'] as const;
 

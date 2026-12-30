@@ -67,12 +67,12 @@ The file holds everything in the workspace, private teams included, plus passwor
 
 One function for the job and the CLI:
 
-1. Take the advisory lock `LOCKS.backup`. Taken: exit with `BACKUP_RUNNING`. While it is held, `files-cleanup` and `files-sweep` skip their run, so no upload listed in the dump is deleted.
+1. Take the advisory lock `LOCKS.backup`. Taken: exit with `BACKUP_RUNNING`. While a backup runs, `files-cleanup` and `files-sweep` skip their run, so no upload listed in the dump is deleted. A run already going is waited for: a second lock (`LOCKS.backupFiles`), which the file jobs hold shared and a backup takes exclusive.
 2. Insert the `running` row. Delete `.partial` files left by a crash.
 3. Check space: uploads size + database size + the 1 GB floor. Too little: `NO_SPACE`.
 4. Check that the server's Postgres major isn't newer than the tools: `POSTGRES_NEWER`.
 5. Dump the database to a temporary file. The password goes in `PGPASSWORD` in the child's environment, never in arguments. Check with `pg_restore --list`. Hash it.
-6. Read the list of files from the dump's moment or later, then write the tar to `<name>.tar.partial`. A missing blob is counted in the log and doesn't stop the backup. An upload that arrives after the dump may be included; restore removes it (§4.6).
+6. Read the list of files from the dump's moment or later, then write the tar to `<name>.tar.partial`. A missing blob, or one whose bytes no longer match its name, is left out, counted in the log, and doesn't stop the backup. An upload that arrives after the dump may be included; restore removes it (§4.6).
 7. `fsync`, rename, `fsync` the folder. Mark `succeeded`.
 8. Only now, only for `auto`: delete the oldest `auto` files above the retention. `manual` files are never deleted.
 
@@ -91,11 +91,11 @@ The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonK
 3. Refuse any tar entry that isn't one of the three kinds in §4.3, is a link, or is outside its folder.
 4. Check the dump hash, and free space.
 5. Refuse while another Surface is connected (an `application_name` of `surface`, `surface-jobs` or `surface-sync-hub` in `pg_stat_activity` on this database; restore's own connection uses `surface-cli-restore`): "Surface is running. Stop it first: docker compose stop app."
-6. If the database holds a workspace, `--replace` is required: "This database already has a workspace. Add --replace to delete it and restore the backup."
+6. A database with tables that aren't Surface's is refused, `--replace` or not. If it holds a workspace, `--replace` is required: "This database already has a workspace. Add --replace to delete it and restore the backup."
 7. Extract uploads next to the current ones, checking each hash. Names are content hashes, so this changes nothing yet.
-8. In **one** transaction (`psql --single-transaction`, `ON_ERROR_STOP`): drop Surface's objects and the `pgboss` schema, keep extensions, load the dump. A failure leaves the old database as it was.
+8. In **one** transaction (`psql` with `ON_ERROR_STOP`; `BEGIN` before, and `COMMIT` sent only after `pg_restore` has read the whole dump, which `--single-transaction` can't promise for piped SQL): drop Surface's objects and the `pgboss` schema, keep extensions, load the dump (`pg_restore --no-comments`, E-5), and do step 10. A failure leaves the old database as it was.
 9. Run migrations.
-10. Reset sync: empty `sync_log`, and add 1,000,000 to `last_sync_id`. Each client's position is then older than the log, so it gets `resync(too_old)` and loads everything again. Without this a client would keep rows that don't exist.
+10. Reset sync (inside step 8's transaction): empty `sync_log`, and set `last_sync_id` to 1,000,000 past the higher of the replaced and the restored database's. Each client's position is then older than the log, so it gets `resync(too_old)` and loads everything again. Without this a client would keep rows that don't exist.
 11. Remove uploads the restored database doesn't list. Write the `backup.restored` audit entry (SPEC-071).
 12. Print the version, date, people, issues and files restored, and: "Everyone must log in again. Review API keys: keys revoked after this backup work again."
 

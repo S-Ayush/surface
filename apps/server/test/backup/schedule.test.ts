@@ -98,18 +98,18 @@ describe('the backup job', () => {
     const send = { singletonKey: 'backup', retryLimit: 1, retryDelay: 900 };
     expect(queue.schedule).toHaveBeenCalledWith('backup', '0 2 * * *', null, {
       ...send,
-      key: '02:00',
+      key: '02-00',
     });
     expect(queue.send).toHaveBeenCalledWith('backup', null, send);
   });
 
   it('removes every schedule when backups are off, and times that were taken out', async () => {
-    const off = await register({ times: null }, ['02:00']);
-    expect(off.queue.unschedule).toHaveBeenCalledWith('backup', '02:00');
+    const off = await register({ times: null }, ['02-00']);
+    expect(off.queue.unschedule).toHaveBeenCalledWith('backup', '02-00');
     expect(off.queue.schedule).not.toHaveBeenCalled();
     expect(off.queue.send).not.toHaveBeenCalled();
-    const changed = await register({ times: ['03:00'] }, ['02:00', '03:00']);
-    expect(changed.queue.unschedule.mock.calls).toEqual([['backup', '02:00']]);
+    const changed = await register({ times: ['03:00'] }, ['02-00', '03-00']);
+    expect(changed.queue.unschedule.mock.calls).toEqual([['backup', '02-00']]);
   });
 
   it('does not count another backup running as a failure', async () => {
