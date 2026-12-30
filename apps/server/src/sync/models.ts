@@ -36,6 +36,7 @@ import {
   ViewPreference,
   Favorite,
   Recent,
+  Template,
   WorkflowStatus,
   Workspace,
   customViewGroups,
@@ -70,6 +71,7 @@ import {
   viewPreferences,
   favorites,
   recents,
+  templates,
   workflowStatuses,
   workspace,
 } from '../db/schema/index.js';
@@ -603,6 +605,15 @@ export const SYNCED_MODELS = {
     groupsOf: groupsOfProjectChild,
     groupFields: ['projectId'],
     teamColumn: null,
+  },
+  // PLAN-044 S1 (SPEC-044 §5): the team's groups, as its statuses.
+  Template: {
+    table: templates,
+    def: Template,
+    fixture: false,
+    groupsOf: groupsOfTeamRow,
+    groupFields: ['teamId'],
+    teamColumn: templates.teamId,
   },
 } as const satisfies Record<
   string,

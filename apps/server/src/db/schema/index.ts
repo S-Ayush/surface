@@ -16,6 +16,7 @@ export * from './api-keys.js';
 export * from './view-preferences.js';
 export * from './favorites.js';
 export * from './recents.js';
+export * from './templates.js';
 export * from './cycles.js';
 export * from './projects.js';
 export * from './issue-relations.js';
