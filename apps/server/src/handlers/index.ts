@@ -121,6 +121,8 @@ import notificationSnooze from './notifications/snooze.js';
 import notificationDelete from './notifications/delete.js';
 import notificationDeleteRead from './notifications/delete-read.js';
 import notificationUpdateSettings from './notifications/update-settings.js';
+import notificationFanOut from './notifications/fan-out.js';
+import notificationPrune from './notifications/prune.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -241,5 +243,7 @@ export const HANDLERS: readonly Handler[] = [
   notificationDelete,
   notificationDeleteRead,
   notificationUpdateSettings,
+  notificationFanOut,
+  notificationPrune,
   subscriptionSet,
 ];

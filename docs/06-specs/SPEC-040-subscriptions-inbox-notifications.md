@@ -263,7 +263,7 @@ A notification is written within 3 s of its event at normal load (p95). The post
 
 ## 12. Changes to other docs
 
-Not applied yet.
+Applied with PLAN-040 S1–S4 (2026-12-30): domain-model, state-machines, events, permissions, sync-protocol, SPEC-011 §4.8, SPEC-015 §4.5 and the queue ADR ([ADR-0040](../04-architecture/adr/0040-m4-job-queues.md)). The rows about pages and shortcuts are not applied yet.
 
 | Doc | Change |
 |---|---|
