@@ -20,6 +20,7 @@ import {
   type ComposerState,
   type ComposerWorld,
 } from './composer-model.js';
+import { applyTemplate, type AppliedTemplate } from '../templates/use/apply.js';
 import type { CopyPlan } from './copy-actions.js';
 import type { IssueFacts } from './issue-pickers.js';
 import { descriptionOf } from './server-issue.js';
@@ -240,6 +241,18 @@ export interface PrefillSession {
   readonly state: ComposerState;
   /** "Not applied from the link: …", or undefined when everything applied. */
   readonly note: string | undefined;
+  /** The link's template, filled in; the link's own values win. */
+  readonly template?: AppliedTemplate;
+}
+
+/** A template by id, or by name within the team (any case). Hidden reads like unknown. */
+function templateOf(world: ComposerWorld, ref: string, teamId: string) {
+  const all = world.templates ?? [];
+  const lower = ref.toLowerCase();
+  return (
+    all.find((t) => t.id === ref) ??
+    all.find((t) => t.teamId === teamId && t.name.toLowerCase() === lower)
+  );
 }
 
 /**
@@ -253,11 +266,12 @@ export function prefillSession(
   request: PrefillRequest,
   origin = '',
 ): PrefillSession | undefined {
-  const result: PrefillResult = parsePrefillParams(
-    request.search,
-    prefillStore(world, defaultTeamId),
-    request.teamKey,
-  );
+  const parse = (fallback: string | undefined) =>
+    parsePrefillParams(request.search, prefillStore(world, fallback), request.teamKey);
+  let result: PrefillResult = parse(defaultTeamId);
+  // A template's id names its team when the link names none.
+  const named = world.templates?.find((t) => t.id === result.template);
+  if (named !== undefined && named.teamId !== result.teamId) result = parse(named.teamId);
   if (result.teamId === undefined) return undefined;
   const description = prefillDescription(result.description, origin);
   const state: ComposerState = {
@@ -276,7 +290,19 @@ export function prefillSession(
     description.files === 0
       ? []
       : [`${String(description.files)} uploaded file${description.files === 1 ? '' : 's'}`];
-  return { state, note: prefillNote([...files, ...result.dropped]) };
+  const dropped = [...files, ...result.dropped];
+  if (result.template === null) return { state, note: prefillNote(dropped) };
+  const template = templateOf(world, result.template, result.teamId);
+  // What the link set is filled already, so the template only takes the rest.
+  const applied =
+    template === undefined ? undefined : applyTemplate(world, state, template, new Set());
+  if (applied === undefined) return { state, note: prefillNote([...dropped, 'template']) };
+  const note = [prefillNote(dropped), applied.note].filter((n) => n !== undefined).join(' ');
+  return {
+    state: applied.state,
+    note: note === '' ? undefined : note,
+    template: applied.template,
+  };
 }
 
 export const CREATE_URL_COPIED = 'Copied create issue URL';

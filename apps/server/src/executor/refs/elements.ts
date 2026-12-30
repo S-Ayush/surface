@@ -656,6 +656,7 @@ function pick(
     case 'MilestoneRef':
     case 'FavoriteRef':
     case 'RecentRef':
+    case 'TemplateRef':
       // The plan refuses these inside an element (`ELEMENT_REF_TYPES`), so this is a bug.
       throw new Error(`${item.location.type} is not resolved per element`);
   }

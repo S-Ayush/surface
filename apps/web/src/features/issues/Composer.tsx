@@ -25,7 +25,16 @@ import {
   VisuallyHidden,
   type PropertyPickerOption,
 } from '@surface/ui';
-import { Box, CalendarDays, Diamond, Gauge, RefreshCw, Tag, UserRound } from 'lucide-react';
+import {
+  Box,
+  CalendarDays,
+  Diamond,
+  FileText,
+  Gauge,
+  RefreshCw,
+  Tag,
+  UserRound,
+} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -36,13 +45,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CommentEditor as LazyEditor } from '../comments/editor-host.js';
-import {
-  changeTeam,
-  composerDescription,
-  droppedNote,
-  type ComposerState,
-  type ComposerWorld,
-} from './composer-model.js';
+import { composerDescription, type ComposerState, type ComposerWorld } from './composer-model.js';
 import styles from './composer.module.css';
 import {
   assigneeOptions,
@@ -70,7 +73,8 @@ export interface ComposerProps {
   readonly onChange: (state: ComposerState) => void;
   /** "Dropped: …" under the header, from a team change or a restore. */
   readonly note: string | undefined;
-  readonly onNote: (note: string | undefined) => void;
+  /** Another team in the header's picker: the host applies the team-change rules. */
+  readonly onTeam: (teamId: string) => void;
   /** "Draft restored · Discard" shows while true. */
   readonly restored: boolean;
   readonly onDiscardDraft: () => void;
@@ -83,6 +87,10 @@ export interface ComposerProps {
   readonly onClosed: () => void;
   /** Bumped by the host to move focus back to the title ("Create more", an empty submit). */
   readonly focusTitle: number;
+  /** The template the composer was filled from, if any. */
+  readonly templateId?: string | undefined;
+  /** Picks a template of the team, or none (null). */
+  readonly onTemplate: (templateId: string | null) => void;
 }
 
 export function Composer(props: ComposerProps) {
@@ -147,12 +155,14 @@ function ComposerForm({
   state,
   onChange,
   note,
-  onNote,
+  onTeam,
   restored,
   onDiscardDraft,
   titleError,
   onSubmit,
   focusTitle,
+  templateId,
+  onTemplate,
 }: ComposerProps & { readonly formId: string }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const pillsRef = useRef<HTMLDivElement>(null);
@@ -170,6 +180,7 @@ function ComposerForm({
   }, [focusTitle]);
   const team = world.teams.find((t) => t.id === state.teamId);
   if (team === undefined) return null;
+  const templates = (world.templates ?? []).filter((t) => t.teamId === team.id);
   const set = (patch: Partial<ComposerState>) => {
     onChange({ ...state, ...patch });
   };
@@ -209,9 +220,7 @@ function ComposerForm({
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((t) => ({ id: t.id, label: t.name, keywords: t.key }))}
               onSelect={(id) => {
-                const changed = changeTeam(world, state, id);
-                onChange(changed.state);
-                onNote(droppedNote(changed.dropped));
+                onTeam(id);
               }}
               onClose={close}
             />
@@ -219,6 +228,34 @@ function ComposerForm({
         />
         <span aria-hidden="true">›</span>
         <span>New issue</span>
+        {templates.length > 0 && (
+          <PickerPill
+            property="Template"
+            value={templates.find((t) => t.id === templateId)?.name ?? null}
+            icon={<FileText size={16} aria-hidden="true" />}
+            label="Use a template"
+            picker={(close) => (
+              <PropertyPicker
+                mode="single"
+                label="Use a template"
+                value={templateId ?? NONE}
+                options={[
+                  { id: NONE, label: 'No template' },
+                  ...templates.map((t) => ({
+                    id: t.id,
+                    label: t.name,
+                    keywords: t.note,
+                    ...(t.note === '' ? {} : { detail: t.note }),
+                  })),
+                ]}
+                onSelect={(id) => {
+                  onTemplate(id === NONE ? null : id);
+                }}
+                onClose={close}
+              />
+            )}
+          />
+        )}
       </div>
       {restored && (
         <p className={styles.restored}>
@@ -256,7 +293,10 @@ function ComposerForm({
           }}
           placeholder="Add description…"
           ariaLabel="Description"
-          {...(state.teamId === null ? {} : { mentionScope: { teamId: state.teamId } })}
+          mentionScope={{
+            stayOnPage: true,
+            ...(state.teamId === null ? {} : { teamId: state.teamId }),
+          }}
           onError={(message) => {
             toast({ tone: 'danger', message });
           }}
@@ -269,14 +309,21 @@ function ComposerForm({
   );
 }
 
-function Pills({
+/** The property pills, for the composer and for a template's editor (SPEC-044 §3.1). */
+export function Pills({
   world,
   state,
   set,
+  template,
 }: {
   world: ComposerWorld;
   state: ComposerState;
   set: (patch: Partial<ComposerState>) => void;
+  /**
+   * A template's editor: an unset status stays unset, there is no milestone, cycle or due date,
+   * and only the projects a template of this team may hold are offered.
+   */
+  template?: { readonly projectAllowed: (projectId: string) => boolean };
 }) {
   const app = useApp();
   const planning = useObserved(
@@ -292,7 +339,8 @@ function Pills({
     app.readyStore === null ? [] : milestoneOptions(app.readyStore.pool, id);
   const team = world.teams.find((t) => t.id === state.teamId);
   if (team === undefined) return null;
-  const statusId = state.statusId ?? team.defaultStatusId;
+  const isTemplate = template !== undefined;
+  const statusId = state.statusId ?? (isTemplate ? NONE : team.defaultStatusId);
   const status = world.statuses.find((s) => s.id === statusId);
   const priority: Priority = PRIORITIES.find((p) => p.value === state.priority)?.value ?? 0;
   const assignee = world.users.find((u) => u.id === state.assigneeId);
@@ -302,9 +350,12 @@ function Pills({
   const estimates = estimateOptions(team.estimate);
   const today = localToday();
   const cycles = planning.cycles.filter((c) => c.teamId === team.id);
+  const projects = isTemplate
+    ? planning.projects.filter((p) => template.projectAllowed(p.id))
+    : planning.projects;
   const project = planning.projects.find((p) => p.id === state.projectId);
   const cycle = cycles.find((c) => c.option.id === state.cycleId)?.option;
-  const milestones = project === undefined ? [] : milestonesOf(project.id);
+  const milestones = isTemplate || project === undefined ? [] : milestonesOf(project.id);
   const milestone = milestones.find((m) => m.id === state.milestoneId);
   return (
     <>
@@ -318,12 +369,15 @@ function Pills({
             mode="single"
             label="Change status"
             value={statusId}
-            options={withIcons(statusOptions(world.statuses, team.id), (id) => {
-              const s = world.statuses.find((x) => x.id === id);
-              return s && <StatusIcon category={s.category} color={s.color} />;
-            })}
+            options={[
+              ...(isTemplate ? [{ id: NONE, label: 'Team’s default status' }] : []),
+              ...withIcons(statusOptions(world.statuses, team.id), (id) => {
+                const s = world.statuses.find((x) => x.id === id);
+                return s && <StatusIcon category={s.category} color={s.color} />;
+              }),
+            ]}
             onSelect={(id) => {
-              set({ statusId: id });
+              set({ statusId: id === NONE ? null : id });
             }}
             onClose={close}
           />
@@ -422,9 +476,9 @@ function Pills({
         label="Add to project"
         picker={(close) => (
           <ProjectSteps
-            projects={planning.projects}
+            projects={projects}
             value={state.projectId ?? null}
-            milestonesOf={milestonesOf}
+            milestonesOf={isTemplate ? () => [] : milestonesOf}
             onProject={(id) => {
               set({ projectId: id, milestoneId: null });
             }}
@@ -455,7 +509,7 @@ function Pills({
           )}
         />
       )}
-      {(cycles.length > 0 || cycle !== undefined) && (
+      {!isTemplate && (cycles.length > 0 || cycle !== undefined) && (
         <PickerPill
           property="Cycle"
           value={cycle?.label ?? null}
@@ -475,23 +529,25 @@ function Pills({
           )}
         />
       )}
-      <PickerPill
-        property="Due date"
-        value={state.dueDate}
-        icon={<CalendarDays size={16} aria-hidden="true" />}
-        label="Change due date"
-        picker={(close) => (
-          <DatePicker
-            value={state.dueDate}
-            today={today}
-            parse={(text) => parseDueDate(text, today)}
-            onChange={(date) => {
-              set({ dueDate: date });
-            }}
-            onClose={close}
-          />
-        )}
-      />
+      {!isTemplate && (
+        <PickerPill
+          property="Due date"
+          value={state.dueDate}
+          icon={<CalendarDays size={16} aria-hidden="true" />}
+          label="Change due date"
+          picker={(close) => (
+            <DatePicker
+              value={state.dueDate}
+              today={today}
+              parse={(text) => parseDueDate(text, today)}
+              onChange={(date) => {
+                set({ dueDate: date });
+              }}
+              onClose={close}
+            />
+          )}
+        />
+      )}
     </>
   );
 }

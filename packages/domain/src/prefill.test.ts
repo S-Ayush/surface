@@ -115,9 +115,13 @@ describe('parsePrefillParams', () => {
     expect(r.teamId).toBeUndefined();
   });
 
+  it('hands `template` to the caller to look up (SPEC-044)', () => {
+    expect(parse('template=Bug+report')).toMatchObject({ template: 'Bug report', dropped: [] });
+  });
+
   it('ignores parameters of later milestones and names them (E24)', () => {
-    const r = parse('cycle=12&template=bug&title=x');
-    expect(r.dropped).toEqual(['cycle', 'template']);
+    const r = parse('cycle=12&links=a&title=x');
+    expect(r.dropped).toEqual(['cycle', 'links']);
     expect(r.title).toBe('x');
   });
 

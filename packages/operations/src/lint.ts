@@ -465,6 +465,8 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'document.restore',
   'resourceLink.update',
   'resourceLink.delete',
+  'template.update',
+  'template.delete',
   // SPEC-040 §6: the opposite call.
   'subscription.set',
 ];

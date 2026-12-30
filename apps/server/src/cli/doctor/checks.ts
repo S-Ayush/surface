@@ -191,6 +191,7 @@ export const DISK_FAIL_BYTES = 100 * MiB;
 export const DISK_WARN_BYTES = 1 * GiB;
 
 export function formatBytes(bytes: number): string {
+  if (bytes > 0 && bytes < 1024) return `${bytes} B`;
   if (bytes >= GiB) return `${(bytes / GiB).toFixed(1)} GB`;
   if (bytes >= MiB) return `${Math.floor(bytes / MiB)} MB`;
   return `${Math.floor(bytes / 1024)} KB`;
@@ -226,11 +227,28 @@ export interface BackupFacts {
   readonly lastSkipped: number;
   /** Their storage keys, as far as the newest backup file names them. */
   readonly skippedKeys: readonly string[];
+  /** Automatic backups pruning never deletes. */
+  readonly stranded: { readonly count: number; readonly bytes: number };
   readonly lastSuccess: Date | undefined;
   readonly overdue: boolean;
 }
 
+/** Said by doctor and by a backup that finds no room (SPEC-072 §4.4 step 8). */
+export function strandedNote({ count, bytes }: { count: number; bytes: number }) {
+  if (count === 0) return undefined;
+  const files = count === 1 ? 'automatic backup' : 'automatic backups';
+  return `${count} ${files} (${formatBytes(bytes)}) in the backups folder belong to another workspace or can't be read. They are never deleted: move or delete them by hand.`;
+}
+
 export function backupsCheck(facts: BackupFacts): CheckResult {
+  const result = scheduleCheck(facts);
+  const note = strandedNote(facts.stranded);
+  if (!note) return result;
+  const message = `${result.message.replace(/\.?$/, '.')} ${note}`;
+  return result.status === 'fail' ? fail('backups', message) : warn('backups', message);
+}
+
+function scheduleCheck(facts: BackupFacts): CheckResult {
   const { dir, times, lastSuccess } = facts;
   const problem = dir.state === 'missing' ? undefined : dataDirProblem(dir);
   if (problem !== undefined) return fail('backups', `Backups can't be written. ${problem}`);

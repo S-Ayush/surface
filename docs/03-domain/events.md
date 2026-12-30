@@ -73,6 +73,7 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | `api_settings.updated` | *Added 2026-11-30 (SPEC-060 §6.2, SPEC-061 §3.3, M6 gate; `memberKeysEnabled` built in PLAN-060 S3b, the MCP fields follow in PLAN-061 S2):* `apiSettings.update` changes a value (Member API keys, or the MCP switch). Audit only. The payload holds the old and new values. No change emits nothing. | — | — | — | — | ✓ |
 | `webhook.created` / `webhook.updated` / `webhook.disabled` | Webhook change | — | — | Admins (on auto-disable) | — | ✓ |
 | `workspace.updated` | Settings change | — | — | — | — | ✓ |
+| `template.created` / `.updated` / `.deleted` | member or Admin changes a team’s issue template (SPEC-044) | — | — | — | — | — |
 
 **Rules**
 - **Notification recipients (M4):** [SPEC-040](../06-specs/SPEC-040-subscriptions-inbox-notifications.md) §4.3 is the rule, over the N column above. No notification in M4 for `issue.moved_team`, `issue.archived`, `relation.created`, `team.member_added`, `user.joined`, `user.role_changed`, or `project.*` except mentions. Auto-subscribe runs as an executor check in the change's transaction.

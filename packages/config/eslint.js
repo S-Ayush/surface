@@ -55,6 +55,7 @@ export const SYNCED_TABLES = [
   { identifier: 'documents', name: 'documents' },
   { identifier: 'documentContent', name: 'document_content' },
   { identifier: 'resourceLinks', name: 'resource_links' },
+  { identifier: 'templates', name: 'templates' },
   { identifier: 'subscriptions', name: 'subscriptions' },
   { identifier: 'notifications', name: 'notifications' },
   { identifier: 'syncLog', name: 'sync_log' },

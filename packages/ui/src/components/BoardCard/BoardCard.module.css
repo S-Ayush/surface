@@ -122,6 +122,18 @@
   line-height: var(--board-card-chip-height);
 }
 
+/* Plain values have no pill edge, so every row starts on the card's one left edge. */
+.chips .bare {
+  margin-inline-end: var(--space-4);
+  padding-inline: 0;
+  border: 0;
+}
+
+.break {
+  flex-basis: 100%;
+  height: 0;
+}
+
 .overflow {
   display: inline-flex;
   align-items: center;

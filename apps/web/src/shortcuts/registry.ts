@@ -17,6 +17,7 @@ export const SCOPES = [
   'comment',
   'filter-bar',
   'settings-row',
+  'template-editor',
   'modal',
   'picker',
 ] as const;
@@ -34,7 +35,7 @@ export type ShortcutDefinition = {
   /** Ids of bindings in a less specific scope that this one deliberately overrides (E1). */
   shadows?: readonly string[];
   /** Nothing to say when the command is unavailable (Esc is pressed all the time). */
-  quiet?: boolean;
+  quiet?: boolean | 'unlessReason';
   /**
    * A component handles the key itself (F8: the Radix toast region). The binding is listed in help
    * and checked for conflicts, but the engine does not dispatch it.
@@ -146,6 +147,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'General',
     milestone: 'M0',
     quiet: true,
+  }),
+  // SPEC-044 §3.1. Not while typing: Alt+C types a character on macOS.
+  shortcut({
+    id: 'global.createFromTemplate',
+    keys: 'Alt+C',
+    scope: 'global',
+    command: 'issue:create-from-template',
+    group: 'Issues',
+    milestone: 'M4',
+    whileTyping: false,
   }),
   shortcut({
     id: 'global.notifications',
@@ -524,6 +535,62 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M2',
     quiet: true,
+  }),
+  shortcut({
+    id: 'list.moveUp',
+    keys: 'Alt+ArrowUp',
+    scope: 'list',
+    command: 'issue:move-up',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveDown',
+    keys: 'Alt+ArrowDown',
+    scope: 'list',
+    command: 'issue:move-down',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveTop',
+    keys: 'Alt+Shift+ArrowUp',
+    scope: 'list',
+    command: 'issue:move-top',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveBottom',
+    keys: 'Alt+Shift+ArrowDown',
+    scope: 'list',
+    command: 'issue:move-bottom',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'board.moveLeft',
+    keys: 'Alt+ArrowLeft',
+    scope: 'list',
+    command: 'board:move-left',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+    quiet: 'unlessReason',
+  }),
+  shortcut({
+    id: 'board.moveRight',
+    keys: 'Alt+ArrowRight',
+    scope: 'list',
+    command: 'board:move-right',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+    quiet: 'unlessReason',
   }),
   shortcut({
     id: 'list.open',
@@ -919,6 +986,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue page',
     milestone: 'M1',
   }),
+  // SPEC-044 §3.1: the template editor in team settings.
+  shortcut({
+    id: 'templateEditor.save',
+    keys: 'Mod+Enter',
+    scope: 'template-editor',
+    command: 'template-editor:save',
+    group: 'Templates',
+    milestone: 'M4',
+  }),
   shortcut({
     id: 'issuePage.saveDescription',
     keys: 'Mod+Enter',
@@ -1138,7 +1214,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'editor:toggle-checklist-item',
     group: 'Editor',
     milestone: 'M1',
-    shadows: ['issuePage.saveDescription', 'comment.sendMod'],
+    shadows: ['issuePage.saveDescription', 'comment.sendMod', 'templateEditor.save'],
   }),
   shortcut({
     id: 'editor.codeBlock',
@@ -1158,6 +1234,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     native: true,
     whileTyping: true,
+    shadows: ['list.moveUp'],
   }),
   shortcut({
     id: 'editor.moveDown',
@@ -1168,6 +1245,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     native: true,
     whileTyping: true,
+    shadows: ['list.moveDown'],
   }),
   shortcut({
     id: 'editor.openMention',

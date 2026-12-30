@@ -24,6 +24,8 @@ describe('inverse and UNDOABLE_OPERATIONS', () => {
       'resourceLink.update',
       // SPEC-040 §6 (PLAN-040 S2).
       'subscription.set',
+      'template.delete',
+      'template.update',
     ]);
   });
 

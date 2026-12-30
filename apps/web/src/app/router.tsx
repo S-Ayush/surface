@@ -592,6 +592,11 @@ const routeTree = rootRoute.addChildren([
       }),
       createRoute({
         getParentRoute: () => settingsRoute,
+        path: 'workspace/system',
+        component: settingsScreen(SETTINGS.system),
+      }),
+      createRoute({
+        getParentRoute: () => settingsRoute,
         path: 'labels',
         component: settingsScreen(SETTINGS.labels),
       }),
@@ -620,6 +625,16 @@ const routeTree = rootRoute.addChildren([
           getParentRoute: () => teamsRoute,
           path: '$key/labels',
           component: settingsScreen(SETTINGS.teamLabels),
+        }),
+        createRoute({
+          getParentRoute: () => teamsRoute,
+          path: '$key/templates',
+          component: settingsScreen(SETTINGS.teamTemplates),
+        }),
+        createRoute({
+          getParentRoute: () => teamsRoute,
+          path: '$key/templates/$templateId',
+          component: settingsScreen(SETTINGS.teamTemplate),
         }),
         createRoute({
           getParentRoute: () => teamsRoute,

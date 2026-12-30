@@ -40,7 +40,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['Mod+Alt+X'],
   ['Alt+Shift+Q'],
   ['V'],
-  ['Alt+C'],
   ['Ctrl+Alt+Shift+T'],
   ['Shift+H'],
   ['Shift+S'],
@@ -53,10 +52,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['Mod+Shift+ArrowDown'],
   ['Ctrl+Shift+L'],
   ['Mod+Shift+C'],
-  ['Alt+Shift+ArrowUp'],
-  ['Alt+Shift+ArrowDown'],
-  ['Alt+ArrowLeft'],
-  ['Alt+ArrowRight'],
   ['Alt+Shift+F'],
   ['Shift+F'],
   ['Mod+Shift+6'],
@@ -89,6 +84,7 @@ const OVERLAPPING: ReadonlyArray<readonly [Scope, Scope]> = [
   ['issue-page', 'comment'],
   ['comment', 'issue'],
   ['comment', 'editor'],
+  ['template-editor', 'editor'],
 ];
 
 export function scopesOverlap(a: Scope, b: Scope): boolean {
@@ -155,6 +151,7 @@ const SPECIFICITY: Readonly<Record<Scope, number>> = {
   inbox: 1,
   triage: 1,
   'issue-page': 1,
+  'template-editor': 1,
   list: 2,
   issue: 2,
   comment: 2,

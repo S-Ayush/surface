@@ -119,7 +119,7 @@ The **M** column is the milestone in which a shortcut ships. Shortcuts arrive wi
 | `Alt+Shift+↑` / `Alt+Shift+↓`                          | Move the issue to the top / bottom of its group (manual order; one issue)                                                               | M2                              |
 | `Alt+←` / `Alt+→` (board)                              | Move the card, or the selection as a block, to the previous / next visible column. _Changed (SPEC-020 §3.11): was `Mod+Shift+←` / `→`._ | M2                              |
 
-_M2 (SPEC-020 §3.11, SPEC-022 §3.10):_ the `Alt` chords and `Mod+B`, `Mod+A` and `Mod+Alt+A` are `whileTyping: false`, and the `Alt` chords match on `event.code`, so macOS Option never changes them. With several issues selected, `Alt+↑` / `Alt+↓` and `Alt+Shift+↑` / `Alt+Shift+↓` are unavailable ("Move one issue at a time."). `Alt+↑` / `Alt+↓` are also bound in the `editor` and `settings-row` scopes, which are more specific and list the `list` ids in their `shadows`.
+_M2 (SPEC-020 §3.11, SPEC-022 §3.10):_ the `Alt` chords and `Mod+B`, `Mod+A` and `Mod+Alt+A` are `whileTyping: false`, and the `Alt` chords match on `event.code`, so macOS Option never changes them. With several issues selected, `Alt+↑` / `Alt+↓` and `Alt+Shift+↑` / `Alt+Shift+↓` are unavailable ("Move one issue at a time."). `Alt+↑` / `Alt+↓` are also bound in the `editor` scope, which is more specific and lists the `list` ids in its `shadows`, and in the `settings-row` scope, which is never active with `list`.
 
 ### 3.4 Issue actions (`issue` scope: focused, selected, or open)
 
@@ -261,7 +261,7 @@ _M2:_ the Advanced filter builder has its own keys while it is open (rows, parts
 Linear's keys for commands Surface doesn't have yet. Nothing else is bound to them, so they are free when the command arrives (SPEC-012 §3.6). _M2 (2026-11-30):_ the keys of SPEC-020 to SPEC-023 left this list and are bound in §3.1 to §3.4e. Where a row above gives a different key for the same command, the reserved key below is the one to use when the command arrives, and that row changes with it.
 
 - **Navigation:** `G` `I` inbox (M4), `G` `T` triage (M4), `G` `C` cycles, `G` `V` current cycle, `G` `W` upcoming cycle, `G` `P` projects, `G` `N` initiatives, `G` `R` reviews, `O` `T` open team, `O` `P`, `O` `C`, `O` `D`, `O` `N`, `O` `W` switch workspace, `]` right sidebar, `Mod+Alt+O` open the link from the last toast, `Mod+Alt+X` dismiss all toasts, `Alt+Shift+Q` log out.
-- **Issues:** `V` new issue full screen, `Alt+C` new from template, `Ctrl+Alt+Shift+T` apply template, `Shift+H` remind, `Shift+S` subscribe, `Mod+Shift+S` manage subscribers, `M` `X` / `M` `M` relations, `Mod+Alt+P` copy as prompt, `Shift+M` milestone, `Mod+Shift+↑` open parent, `Mod+Shift+↓` open sub-issue, `Ctrl+Shift+L` toggle links.
+- **Issues:** `V` new issue full screen, `Ctrl+Alt+Shift+T` apply template, `Shift+H` remind, `Shift+S` subscribe, `Mod+Shift+S` manage subscribers, `M` `X` / `M` `M` relations, `Mod+Alt+P` copy as prompt, `Shift+M` milestone, `Mod+Shift+↑` open parent, `Mod+Shift+↓` open sub-issue, `Ctrl+Shift+L` toggle links.
 - **Lists:** `Mod+Shift+C` copy page URL, `Alt+Shift+F`, `Shift+F`.
 - **Editor:** `Mod+Shift+6` collapsible, `Mod+Shift+Enter` toggle nested checklist, `Alt+F10`, `Shift+F10`. `Shift+F10` is otherwise the browser's context-menu key, which fires a `contextmenu` event that Surface handles like a right-click (SPEC-022 §3.5): it is never bound.
 - **Inbox:** `E`, `U`, `H` and the others arrive with the inbox (M4).

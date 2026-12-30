@@ -62,3 +62,8 @@
   background: var(--focus-ring);
   pointer-events: none;
 }
+
+.hiddenRow[data-drop] {
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}

@@ -12,6 +12,7 @@ import {
 } from '@surface/domain/model';
 import { cycleAcceptsIssues } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
+import { readTemplates } from '../templates/model.js';
 import type { ComposerWorld } from './composer-model.js';
 
 const live = <T extends { readonly $archived?: boolean }>(rows: readonly T[]) =>
@@ -43,11 +44,13 @@ export function readComposerWorld(
       .map((c) => ({ id: c.id, teamId: c.teamId })),
     memberTeamIds,
     members,
+    templates: readTemplates(pool),
     teams: live(pool.all(Team)).map((t) => ({
       id: t.id,
       key: t.key,
       name: t.name,
       private: t.private,
+      triageEnabled: t.triageEnabled,
       defaultStatusId: t.defaultStatusId,
       estimate: {
         scale: t.estimateScale,

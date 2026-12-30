@@ -38,6 +38,7 @@ import {
   apiSettingsGet,
   apiSettingsUpdate,
 } from './api-key.js';
+import { systemGet, systemSendTestEmail } from './system.js';
 import {
   labelArchive,
   labelCreate,
@@ -112,6 +113,13 @@ import {
 } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 import {
+  templateCreate,
+  templateDelete,
+  templateGet,
+  templateList,
+  templateUpdate,
+} from './template.js';
+import {
   cycleGet,
   cycleList,
   cycleProgress,
@@ -163,6 +171,7 @@ export * from './invite.js';
 export * from './profile.js';
 export * from './session.js';
 export * from './api-key.js';
+export * from './system.js';
 export * from './status.js';
 export * from './label.js';
 export * from './issue.js';
@@ -180,6 +189,7 @@ export * from './view-preference.js';
 export * from './cycle.js';
 export * from './relation.js';
 export * from './project.js';
+export * from './template.js';
 export * from './issue-lookup.js';
 export * from './notification.js';
 export * from './notification-system.js';
@@ -229,6 +239,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   apiKeyListWorkspace,
   apiSettingsGet,
   apiSettingsUpdate,
+  systemGet,
+  systemSendTestEmail,
   // Revoke one, then the others, then change the password (which ends the others too): the
   // examples run in this order on one seed, and each needs the seed's second session first.
   sessionList,
@@ -364,6 +376,12 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   resourceLinkCreate,
   resourceLinkUpdate,
   resourceLinkDelete,
+  // Read the seed's template, then create, change and delete (SPEC-044 §6).
+  templateGet,
+  templateList,
+  templateCreate,
+  templateUpdate,
+  templateDelete,
   issueLookup,
   // The Inbox (SPEC-040 §6): read, snooze on the seed's row, then delete it.
   notificationList,

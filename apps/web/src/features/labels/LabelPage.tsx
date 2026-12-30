@@ -210,6 +210,7 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
         listKey={`label:${id}`}
         href={address}
         groups={rows.groups}
+        move={{ scope, viewState }}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
       />
     );

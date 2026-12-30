@@ -18,8 +18,9 @@ import { toJsonSchema, type AnyOperation, type JsonSchema } from '@surface/opera
 
 /** Reference types that are always resolved within a team. */
 const TEAM_SCOPED: ReadonlySet<RefType> = new Set(['StatusRef', 'CycleRef']);
-/** Reference types that use a team scope when the input has one (LabelRef: team, then workspace). */
-const OPTIONALLY_SCOPED: ReadonlySet<RefType> = new Set(['LabelRef']);
+/** Reference types that use a team scope when the input has one (LabelRef: team, then workspace;
+ * TemplateRef: a name is looked up in the team, an id needs none). */
+const OPTIONALLY_SCOPED: ReadonlySet<RefType> = new Set(['LabelRef', 'TemplateRef']);
 /** What a scope field may be: a team, or an issue whose team is the scope (PLAN-011 S4). */
 const SCOPE_TYPES: ReadonlySet<RefType> = new Set(['TeamRef', 'IssueRef']);
 

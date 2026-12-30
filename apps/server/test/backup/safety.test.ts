@@ -6,6 +6,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createBackup } from '../../src/backup/create.js';
+import { strandedBackups } from '../../src/backup/retention.js';
 import { readManifest } from '../../src/backup/manifest-file.js';
 import { pgBackupDb } from '../../src/backup/store.js';
 import { readTarIndex } from '../../src/backup/tar.js';
@@ -119,5 +120,27 @@ describe('the dump’s transaction', () => {
     const pg = fakePg();
     await createBackup(deps(at, { db: pgBackupDb(pg.pool) }), 'manual');
     expect(pg.queries.some((q) => /'transaction_timeout'/.test(q))).toBe(true);
+  });
+});
+
+describe('backups that pruning never touches', () => {
+  it('are counted: another workspace’s, and those it cannot read', async () => {
+    const at = workspace();
+    await backupAt(at, 1, { workspace: OTHER });
+    writeFileSync(path.join(at.dir, OLD), 'no manifest to read');
+    await backupAt(at, 3, {});
+    expect(await strandedBackups(at.dir, WORKSPACE)).toMatchObject({ count: 2 });
+    // Without knowing the workspace, only the unreadable one can be told.
+    expect(await strandedBackups(at.dir, null)).toEqual({ count: 1, bytes: 19 });
+  });
+
+  it('are named when there is no space', async () => {
+    const at = workspace();
+    writeFileSync(path.join(at.dir, OLD), 'no manifest to read');
+    const pg = fakePg();
+    const full = deps(at, { db: pgBackupDb(pg.pool), freeBytes: () => Promise.resolve(1) });
+    await expect(createBackup(full, 'auto')).rejects.toThrow(
+      /1 automatic backup \(19 B\) .* never deleted/,
+    );
   });
 });

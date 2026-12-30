@@ -70,6 +70,8 @@ export * from './project.js';
 export * from './issue-move.js';
 export * from './project-view.js';
 export * from './document.js';
+export * from './template.js';
+export * from './template-fill.js';
 export * from './subscription.js';
 export * from './notification.js';
 export * from './notification-settings.js';
