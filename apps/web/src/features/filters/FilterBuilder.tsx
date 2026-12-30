@@ -99,22 +99,23 @@ export function FilterBuilder(props: FilterBuilderProps) {
   const actions = (): BuilderActions => {
     const path = groupPathOf(draft, at.current);
     const group = groupAt(draft, path);
+    // The command menu gives focus back to the Filter button: move it into the builder after that.
+    const focusRow = (row: RowPath) => {
+      window.setTimeout(() => {
+        root.current?.querySelector<HTMLElement>(`[data-builder-row="${pathId(row)}"]`)?.focus();
+      }, 0);
+    };
+    const add = (kind: 'empty' | 'group') => () => {
+      setDraft(addRow(draft, path, kind));
+      focusRow([...path, group.rows.length]);
+    };
     return {
       other: group.logic === 'and' ? 'Any of' : 'All of',
-      addCondition:
-        addBlocked(draft, path, 'empty') === undefined
-          ? () => {
-              setDraft(addRow(draft, path, 'empty'));
-            }
-          : undefined,
-      addGroup:
-        addBlocked(draft, path, 'group') === undefined
-          ? () => {
-              setDraft(addRow(draft, path, 'group'));
-            }
-          : undefined,
+      addCondition: addBlocked(draft, path, 'empty') === undefined ? add('empty') : undefined,
+      addGroup: addBlocked(draft, path, 'group') === undefined ? add('group') : undefined,
       switchLogic: () => {
         setDraft(switchLogic(draft, path));
+        focusRow(path);
       },
       apply,
     };

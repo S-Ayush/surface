@@ -22,7 +22,7 @@ const chips: readonly Chip[] = [
   { kind: 'title', value: 'two' },
 ];
 
-it('is a tree whose rows the keyboard walks and edits', () => {
+it('is a tree whose rows the keyboard walks and edits', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -84,6 +84,9 @@ it('is a tree whose rows the keyboard walks and edits', () => {
     activeBuilder()?.addCondition?.();
   });
   expect(items().at(-2)?.getAttribute('aria-label')).toBe('Any of, 1 condition');
+  // The command menu returns focus outside; the new row takes it after that (§3.11 item 7).
+  await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+  expect(document.activeElement).toBe(items().at(-1));
 
   act(() => {
     root.unmount();

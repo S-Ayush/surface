@@ -1,4 +1,5 @@
 .root {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -10,9 +11,16 @@
   min-width: 0;
 }
 
+/* Over the row's end, so the row's own highlight runs the full width like every sidebar row. */
 .root > .remove {
-  flex: none;
+  position: absolute;
+  inset-inline-end: var(--space-2);
   opacity: 0;
+}
+
+.root:hover > :first-child,
+.root:focus-within > :first-child {
+  padding-inline-end: var(--control-sm);
 }
 
 .root:hover > .remove,
@@ -21,6 +29,10 @@
 }
 
 @media (hover: none) {
+  .root > :first-child {
+    padding-inline-end: var(--control-sm);
+  }
+
   .root > .remove {
     opacity: 1;
   }

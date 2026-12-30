@@ -8,7 +8,15 @@ import { FavoriteRow } from './FavoriteRow.js';
 import { favoriteRemove } from '@surface/operations';
 import { FavoriteItem, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, CircleDot, Layers, RefreshCw, UserRound, Users } from 'lucide-react';
+import {
+  ChevronRight,
+  CircleDot,
+  FolderKanban,
+  Layers,
+  RefreshCw,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useShell } from '../../shell/ShellContext.js';
@@ -69,12 +77,15 @@ function itemIcon(item: Favorite) {
     case 'cycle':
       return <RefreshCw aria-hidden="true" />;
     case 'view':
-    case 'project':
-      return item.icon === null ? (
-        <Layers aria-hidden="true" />
+    case 'project': {
+      if (item.icon !== null) return <ViewIcon icon={item.icon} color={item.color} />;
+      // The icon the sidebar gives the pages of that kind.
+      return item.kind === 'project' ? (
+        <FolderKanban aria-hidden="true" />
       ) : (
-        <ViewIcon icon={item.icon} color={item.color} />
+        <Layers aria-hidden="true" />
       );
+    }
   }
 }
 

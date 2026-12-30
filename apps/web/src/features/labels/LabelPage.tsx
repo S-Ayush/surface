@@ -257,7 +257,8 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
         }
       />
       <div className={styles.area}>
-        {controls.bar}
+        {/* With no chips, the first group header would touch the page header's border. */}
+        {controls.bar ?? <div className={styles.gap} />}
         {tooLong ? (
           <p role="status" className={styles.filterNotice}>
             {TOO_LONG_MESSAGE}

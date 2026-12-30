@@ -186,7 +186,8 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
         }
       />
       <div className={listStyles.area}>
-        {filter.bar}
+        {/* With no chips, the first group header would touch the page header's border. */}
+        {filter.bar ?? <div className={listStyles.gap} />}
         {tooLong ? (
           <p role="status" className={listStyles.filterNotice}>
             {TOO_LONG_MESSAGE}
