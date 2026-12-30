@@ -10,7 +10,7 @@ import {
   PopoverTrigger,
 } from '@surface/ui';
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { registerBuilder, type BuilderActions } from './active-builder.js';
 import { rowsInOrder, stepIndex, TREE_PART } from './builder-keys.js';
 import {
@@ -49,6 +49,8 @@ export interface FilterBuilderProps {
   /** Why a condition can't be saved as it is, if it can't. */
   readonly problemOf?: ((chip: Chip) => string | undefined) | undefined;
 }
+
+const REMOVE = '[data-builder-remove], [aria-label^="Remove filter "]';
 
 const pathId = (path: RowPath) => path.join('.');
 
@@ -161,14 +163,25 @@ export function FilterBuilder(props: FilterBuilderProps) {
       row.querySelector<HTMLElement>(':scope > [data-builder-line] [data-builder-logic]')?.click();
     } else if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
-      const next = rows[rows.indexOf(row) + 1] ?? rows[rows.indexOf(row) - 1];
+      // The root group has no remove button: nothing happens, and focus stays.
       row
         .querySelector<HTMLElement>(
           ':scope > [data-builder-line] [data-builder-remove], :scope > [data-builder-line] [aria-label^="Remove filter "]',
         )
         ?.click();
-      if (next !== row) next?.focus();
     }
+  };
+
+  // Before a row goes, by key or by pointer, focus moves to a row that stays: the next one that
+  // isn't inside it, else the one before.
+  const onRemoveClick = (event: MouseEvent<HTMLFormElement>) => {
+    const form = root.current;
+    const button = event.target instanceof Element ? event.target.closest(REMOVE) : null;
+    const row = button?.closest<HTMLElement>('[role="treeitem"]');
+    if (form === null || !row || !form.contains(row)) return;
+    const rows = rowsInOrder(form);
+    const at = rows.indexOf(row);
+    (rows.slice(at + 1).find((next) => !row.contains(next)) ?? rows[at - 1])?.focus();
   };
 
   return (
@@ -180,6 +193,7 @@ export function FilterBuilder(props: FilterBuilderProps) {
         const row = event.target.closest<HTMLElement>('[data-builder-row]');
         if (row !== null) at.current = row.dataset.builderRow ?? '';
       }}
+      onClickCapture={onRemoveClick}
       onSubmit={(event) => {
         event.preventDefault();
         apply();
@@ -265,7 +279,7 @@ function Group(props: PartProps & { readonly group: DraftGroup }) {
       <div role="group" className={styles.rows}>
         {group.rows.map((row, index) => (
           <Row
-            key={index}
+            key={row.id ?? index}
             {...props}
             row={row}
             path={[...path, index]}

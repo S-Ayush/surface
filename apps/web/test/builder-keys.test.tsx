@@ -91,3 +91,77 @@ it('is a tree whose rows the keyboard walks and edits', () => {
   host.remove();
   expect(activeBuilder()).toBeNull();
 });
+
+it('keeps focus on a row that stays when one is removed', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const three: readonly Chip[] = [
+    { kind: 'title', value: 'one' },
+    { kind: 'title', value: 'two' },
+    { kind: 'title', value: 'three' },
+  ];
+  act(() => {
+    root.render(
+      <FilterBuilder
+        chips={three}
+        ctx={ctx}
+        onApply={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+  });
+  const items = () => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+  const label = () => document.activeElement?.getAttribute('aria-label');
+  const press = async (key: string) => {
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      await Promise.resolve();
+    });
+  };
+  const focus = (at: number) => {
+    act(() => {
+      items()[at]?.focus();
+    });
+  };
+  // Past the builder's own opening focus.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  focus(2);
+  const after = items()[3]?.getAttribute('aria-label');
+  await press('Delete');
+  expect(label()).toBe(after);
+
+  // A nested group: focus goes past its own rows, to the row before it.
+  act(() => {
+    activeBuilder()?.addGroup?.();
+  });
+  act(() => {
+    items().at(-1)?.focus();
+  });
+  act(() => {
+    activeBuilder()?.addCondition?.();
+  });
+  const before = items()[2]?.getAttribute('aria-label');
+  focus(3);
+  expect(label()).toContain('All of');
+  await press('Delete');
+  expect(items()).toHaveLength(3);
+  expect(label()).toBe(before);
+
+  // The root can't be removed, so Delete there moves nowhere.
+  focus(0);
+  await press('Delete');
+  expect(document.activeElement).toBe(items()[0]);
+  expect(items()).toHaveLength(3);
+
+  // The row's own button, pressed with the pointer or Enter.
+  await act(async () => {
+    items()[2]?.querySelector<HTMLElement>('[aria-label^="Remove filter "]')?.click();
+    await Promise.resolve();
+  });
+  expect(label()).toBe(items()[1]?.getAttribute('aria-label'));
+  act(() => {
+    root.unmount();
+  });
+  host.remove();
+});

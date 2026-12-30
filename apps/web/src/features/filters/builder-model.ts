@@ -15,21 +15,28 @@ import {
 } from '@surface/domain';
 
 export type DraftRow =
-  DraftGroup | { readonly kind: 'condition'; readonly chip: Chip } | { readonly kind: 'empty' };
+  | DraftGroup
+  | { readonly kind: 'condition'; readonly chip: Chip; readonly id?: number }
+  | { readonly kind: 'empty'; readonly id?: number };
 
 export interface DraftGroup {
   readonly kind: 'group';
   readonly logic: 'and' | 'or';
   readonly rows: readonly DraftRow[];
+  readonly id?: number;
 }
 
 /** Where a row is: the index in each group from the root down. `[]` is the root group. */
 export type RowPath = readonly number[];
 
+// Names a row for as long as the builder is open, so the DOM (and focus) stays with its row.
+let lastId = 0;
+const newId = () => ++lastId;
+
 function draftOf(row: BuilderRow): DraftRow {
   return row.kind === 'condition'
-    ? row
-    : { kind: 'group', logic: row.logic, rows: row.rows.map(draftOf) };
+    ? { ...row, id: newId() }
+    : { kind: 'group', logic: row.logic, rows: row.rows.map(draftOf), id: newId() };
 }
 
 /** The draft the builder opens on: the whole bar filter (§3.11 item 2). */
@@ -56,7 +63,8 @@ function updateGroup(
 }
 
 export function addRow(root: DraftGroup, group: RowPath, kind: 'empty' | 'group'): DraftGroup {
-  const row: DraftRow = kind === 'empty' ? { kind } : { kind, logic: 'and', rows: [] };
+  const id = newId();
+  const row: DraftRow = kind === 'empty' ? { kind, id } : { kind, logic: 'and', rows: [], id };
   return updateGroup(root, group, (held) => ({ ...held, rows: [...held.rows, row] }));
 }
 
@@ -79,7 +87,7 @@ export function setCondition(root: DraftGroup, path: RowPath, chip: Chip | undef
       : { kind: 'condition', chip };
   return updateGroup(root, path.slice(0, -1), (held) => ({
     ...held,
-    rows: held.rows.map((old, i) => (i === index ? row : old)),
+    rows: held.rows.map((old, i) => (i === index ? { ...row, id: old.id ?? newId() } : old)),
   }));
 }
 
