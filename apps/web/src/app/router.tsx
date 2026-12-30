@@ -584,6 +584,11 @@ const routeTree = rootRoute.addChildren([
         }),
         createRoute({
           getParentRoute: () => accountRoute,
+          path: 'notifications',
+          component: settingsScreen(SETTINGS.notifications),
+        }),
+        createRoute({
+          getParentRoute: () => accountRoute,
           path: 'security',
           component: settingsScreen(SETTINGS.security),
         }),

@@ -1,4 +1,4 @@
-import { sidebarTeams } from '@surface/domain';
+import { readNotificationSettings, sidebarTeams, type NotificationSettings } from '@surface/domain';
 // What the router, the command menu and the shell share: auth, the client store once the shell
 // has opened it, and live read models over it. Everything reads MobX observables, so a reaction
 // (the command menu, E4) or an observing component updates when a delta lands.
@@ -183,6 +183,14 @@ export class AppModel {
     const session = this.session;
     if (store === null || session === null) return undefined;
     return readPreferences(store.pool.get(UserPreferences, session.userId)?.values);
+  };
+
+  /** What notifies and emails the user (SPEC-040 §4.6); undefined until the replica is ready. */
+  notificationSettings = (): NotificationSettings | undefined => {
+    const store = this.#ready();
+    const session = this.session;
+    if (store === null || session === null) return undefined;
+    return readNotificationSettings(store.pool.get(UserPreferences, session.userId)?.values);
   };
 
   /** The theme the user saved; null if they never chose one; undefined until the replica is ready. */

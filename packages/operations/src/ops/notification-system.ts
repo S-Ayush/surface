@@ -1,6 +1,6 @@
 /**
- * The Inbox's two job operations (SPEC-040 §5.2; PLAN-040 S3). Both are `systemOnly`: only the
- * `notification-fanout` and `notification-prune` workers call them.
+ * The Inbox's job operations (SPEC-040 §5.2, §6.1; PLAN-040 S3, S8). All are `systemOnly`: only the
+ * `notification-fanout`, `notification-prune` and `notification-digest` workers call them.
  */
 import { z } from 'zod';
 import { defineOperation } from '../define.js';
@@ -31,6 +31,22 @@ export const notificationPrune = defineOperation({
   keywords: ['prune inbox', 'old notifications'],
   input: z.object({ user: z.uuid() }),
   output: z.object({ deleted: z.number().int().nonnegative() }),
+  systemOnly: true,
+  permission: (p) => p.any(),
+  destructive: false,
+  examples: [{ user: '01930000-0000-7000-8000-000000000001' }],
+});
+
+export const notificationSendDigest = defineOperation({
+  name: 'notification.sendDigest',
+  kind: 'mutation',
+  domain: 'personal',
+  summary: 'Email one user what they have not read (the digest job)',
+  description:
+    'Queues one email listing the user’s unread notifications that no digest has covered, once they are old enough, and records the time so none is sent twice. Only the digest job calls it. notifications counts the rows in the email, 0 when nothing was due.',
+  keywords: ['email digest', 'notification email'],
+  input: z.object({ user: z.uuid() }),
+  output: z.object({ notifications: z.number().int().nonnegative() }),
   systemOnly: true,
   permission: (p) => p.any(),
   destructive: false,

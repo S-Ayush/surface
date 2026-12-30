@@ -79,6 +79,7 @@ describe('settings pages render in the layout', () => {
     const paths = [
       '/settings/account/profile',
       '/settings/account/preferences',
+      '/settings/account/notifications',
       '/settings/account/security',
       '/settings/members',
       '/settings/workspace',

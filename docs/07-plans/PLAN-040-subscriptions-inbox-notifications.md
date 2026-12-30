@@ -69,6 +69,8 @@ The settings screen; `notification.sendDigest`, its job every 5 minutes and the 
 Owns: `apps/web/src/features/notifications/*` (new), the section in `app/settings.ts`, `screens.ts` and the route, `apps/server/src/jobs/notification-digest.ts`, `handlers/notifications/send-digest.ts` (new), `mail/templates.ts`, `mail/job.ts`.
 Note: `renderEmail` has one layout with one button; the digest needs a list, so give it its own layout function. Escape every title and name.
 
+**✅ Done 2026-12-30. As built:** `handlers/notifications/send-digest.ts`, `jobs/notification-digest.ts` (`notification-digest`, exclusive queue, registered only with SMTP), the `digest` email (`mail/templates.ts`, `mail/job.ts`, `retryLimit: 0`), `features/notifications/*` at `/settings/account/notifications`; the row's wording is now `notificationSentence` in `packages/domain`, shared with the Inbox. No migration. Late events are found through `event_outbox.notified_at` (SPEC-040 §6.1); that lookup has no index, which is fine at this size and would want one on `occurred_at` if the digest run got slow. Seen end to end on a local stack with a local SMTP catcher. Run: the unit tests and `notification-leak.int.test.ts` (15 pass). Not run: other `*.int.test.ts`, `pnpm check`.
+
 ### S9: Leak and property sweep, close-out · M
 `notification-leak.int.test.ts`, the visibility property, `Subscription` and `Notification` in the sync simulation's generators, the docs edits of SPEC-040 §12 and the queue ADR, "As built" notes. Needs: S2, S3, S4, S8.
 
@@ -103,7 +105,7 @@ Three new tables and one nullable column. No backfill (SPEC-040 §4.2). The sche
 | AC-8, AC-9, AC-10, E-1, E-11, E-12, E-14 | `notification-leak.int.test.ts` |
 | E-2 | `notification-fanout.test.ts` |
 | AC-11 | `notification-settings.test.ts` |
-| AC-12, AC-13, E-10 | `notification-digest.test.ts`, `digest-template.test.ts` (canary comment text) |
+| AC-12, AC-13, E-10 | `notification-digest.test.ts`, `mail-digest.test.ts`, `notification-settings.test.tsx` (web), `notification-leak.int.test.ts` (send-time access) |
 | AC-14, E-13 | `subscribed-tab.test.tsx`, `inbox-rows.test.tsx` |
 | AC-15 | `notification-prune.test.ts` |
 | AC-16 | `issue-lookup.test.ts`; the invisible case in `notification-leak.int.test.ts` |

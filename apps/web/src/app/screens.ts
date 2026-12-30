@@ -13,6 +13,7 @@ export type ScreenId =
   | 'settings/account/profile'
   | 'settings/account/security'
   | 'settings/account/preferences'
+  | 'settings/account/notifications'
   | 'settings/members'
   | 'settings/workspace'
   | 'settings/workspace/api'

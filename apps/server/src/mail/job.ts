@@ -27,7 +27,7 @@ import { renderEmail } from './templates.js';
 export const EMAIL_QUEUE = 'email-send';
 
 /**
- * Retry policy: 5 retries with jittered exponential backoff from 15 s, capped at 5 min (roughly
+ * Retry policy (a digest has none, SPEC-040 §6.1): 5 retries with jittered exponential backoff from 15 s, capped at 5 min (roughly
  * 4–12 minutes in all), then the job fails; the last attempt logs an error. Delivery is at least
  * once: a lost `250` reply or an attempt that outlives `expireInSeconds` can send a duplicate.
  */
@@ -41,6 +41,9 @@ export const EMAIL_QUEUE_OPTIONS = {
   /** Settled jobs go after a day; their payload is sealed anyway. */
   deleteAfterSeconds: 24 * 60 * 60,
 } as const satisfies QueueOptions;
+
+/** SPEC-040 §6.1: the rows one digest lists; it counts the rest. */
+export const DIGEST_ITEM_LIMIT = 20;
 
 const Link = z.url({ protocol: /^https?$/ });
 const Name = z.string().trim().min(1).max(200);
@@ -62,6 +65,25 @@ export const EmailJobSchema = z.discriminatedUnion('template', [
     link: Link,
   }),
   z.object({ template: z.literal('test'), to: z.email(), workspaceName: Name, link: Link }),
+  z.object({
+    template: z.literal('digest'),
+    to: z.email(),
+    workspaceName: Name,
+    link: Link,
+    settingsLink: Link,
+    total: z.number().int().positive(),
+    items: z
+      .array(
+        z.object({
+          identifier: z.string().optional(),
+          title: z.string(),
+          what: z.string(),
+          link: Link,
+        }),
+      )
+      .min(1)
+      .max(DIGEST_ITEM_LIMIT),
+  }),
 ]);
 export type EmailJob = z.infer<typeof EmailJobSchema>;
 
@@ -86,6 +108,8 @@ export async function enqueueEmail(
   const valid = EmailJobSchema.parse(email);
   const data: SealedPayload = { sealed: seal(key, JSON.stringify(valid)) };
   return sender.send(EMAIL_QUEUE, data, {
+    // A digest is never sent twice (SPEC-040 §6.1): a failed or interrupted send is not retried.
+    ...(valid.template === 'digest' ? { retryLimit: 0 } : {}),
     db: { executeSql: (text, values) => client.query(text, values) },
   });
 }
@@ -143,13 +167,19 @@ export async function processEmailJob(
     return { status: 'sent', messageId: outcome.messageId };
   }
   // A server's reply can quote what it refused: never log the link or its token (rule 6). The
-  // recipient's address may still appear, as SMTP replies routinely quote it.
-  const smtp = maskSecrets(outcome.failure, linkSecrets(email.link));
+  // recipient's address may still appear, as SMTP replies routinely quote it; a digest's is
+  // masked, with the titles in it (SPEC-040 §6.1).
+  const smtp = maskSecrets(outcome.failure, [
+    ...linkSecrets(email.link),
+    ...(email.template === 'digest' ? [email.to, ...email.items.map((item) => item.title)] : []),
+  ]);
   if (outcome.permanent) {
     log.error({ ...context, smtp }, 'the SMTP server refused the email');
     return { status: 'rejected' };
   }
-  if (job.retryCount >= EMAIL_QUEUE_OPTIONS.retryLimit) {
+  if (email.template === 'digest') {
+    log.error({ ...context, smtp }, 'email not sent; a digest is not retried');
+  } else if (job.retryCount >= EMAIL_QUEUE_OPTIONS.retryLimit) {
     log.error({ ...context, smtp }, 'email not sent; gave up after the last retry');
   } else {
     log.warn({ ...context, smtp }, 'email not sent yet; will retry');

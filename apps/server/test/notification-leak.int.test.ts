@@ -10,7 +10,9 @@
 //   invisible issue out like an unknown one;
 // - `notification.list` returns and pages over only the actor's own rows of records they see, a
 //   limited key's included, and bootstrap and catch-up carry nobody else's;
-// - a private project notifies only its members, and deleting an issue removes its rows.
+// - a private project notifies only its members, and deleting an issue removes its rows;
+// - the email digest reads access when it sends (§6.1): a row left over from a team the person is
+//   no longer in is not mailed.
 import { randomUUID } from 'node:crypto';
 import { systemActor, userGroup, type Actor } from '@surface/domain';
 import { decodeBootstrapFrame, NdjsonDecoder, type BootstrapFrame } from '@surface/sync-protocol';
@@ -21,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { uuidv7 } from '../src/db/uuidv7.js';
 import type { Executor } from '../src/executor/execute.js';
+import type { EmailJob } from '../src/mail/job.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
 import { notificationsAfterOperation } from '../src/notifications/after-operation.js';
@@ -37,6 +40,7 @@ let samActor: Actor;
 let patActor: Actor;
 let app: FastifyInstance;
 const actors: Record<string, Actor> = {};
+const digests: EmailJob[] = [];
 
 const ana = randomUUID(); // ENG only
 const sam = randomUUID(); // SEC
@@ -128,7 +132,16 @@ beforeAll(async () => {
     publicTeams,
   });
   Object.assign(actors, { ana: anaActor, pat: patActor });
-  executor = testExecutor(h.pool, { checks: [notificationsAfterOperation] }).executor;
+  executor = testExecutor(h.pool, {
+    checks: [notificationsAfterOperation],
+    email: {
+      enabled: true,
+      enqueue: (_client, email) => {
+        digests.push(email);
+        return Promise.resolve(true);
+      },
+    },
+  }).executor;
 
   const config = testConfig();
   const lifecycle = new Lifecycle();
@@ -496,5 +509,44 @@ describe('reading notifications', () => {
 
     expect(await rowsOf('notifications', pat, issue)).toBe(0);
     expect((await list(patActor)).nodes).toEqual([]);
+  });
+
+  it('emails nothing about a team the person is no longer in', async () => {
+    await clearInboxes();
+    const issue = await secIssue();
+    await fanOut();
+    await forge(ana, { issue });
+    await h.pool.query(`UPDATE notifications SET entries = $1 WHERE issue_id = $2`, [
+      JSON.stringify([
+        {
+          type: 'mentioned',
+          actorId: sam,
+          commentId: null,
+          statusId: null,
+          outcome: null,
+          at: new Date().toISOString(),
+        },
+      ]),
+      issue,
+    ]);
+    // Both clocks started a day ago, and the rows are two hours old.
+    await h.pool.query(`UPDATE notifications SET last_event_at = now() - interval '2 hours'`);
+    await h.pool.query(
+      `INSERT INTO notification_email_state (user_id, last_digest_at)
+       SELECT id, now() - interval '1 day' FROM users
+       ON CONFLICT (user_id) DO UPDATE SET last_digest_at = excluded.last_digest_at`,
+    );
+
+    await expect(ok('notification.sendDigest', { user: ana }, systemActor())).resolves.toEqual({
+      notifications: 0,
+    });
+    await expect(ok('notification.sendDigest', { user: pat }, systemActor())).resolves.toEqual({
+      notifications: 1,
+    });
+    // The time is kept, so the same rows are not mailed again.
+    await expect(ok('notification.sendDigest', { user: pat }, systemActor())).resolves.toEqual({
+      notifications: 0,
+    });
+    expect(digests.map((email) => email.to)).toEqual(['pat@example.com']);
   });
 });

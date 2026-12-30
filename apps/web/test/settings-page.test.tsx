@@ -85,11 +85,26 @@ describe('AC-15: admin-only settings', () => {
 
   it('never lists admin sections in a Member’s nav', async () => {
     const titles = (admin: boolean | undefined) => settingsNav(admin).map((s) => s.title);
-    expect(titles(false)).toEqual(['Profile', 'Preferences', 'Security', 'Labels', 'Teams']);
-    expect(titles(undefined)).toEqual(['Profile', 'Preferences', 'Security', 'Labels', 'Teams']);
+    expect(titles(false)).toEqual([
+      'Profile',
+      'Preferences',
+      'Notifications',
+      'Security',
+      'Labels',
+      'Teams',
+    ]);
+    expect(titles(undefined)).toEqual([
+      'Profile',
+      'Preferences',
+      'Notifications',
+      'Security',
+      'Labels',
+      'Teams',
+    ]);
     expect(titles(true)).toEqual([
       'Profile',
       'Preferences',
+      'Notifications',
       'Security',
       'Workspace',
       'API',

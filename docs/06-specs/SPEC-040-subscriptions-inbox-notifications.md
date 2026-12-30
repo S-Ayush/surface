@@ -192,11 +192,15 @@ Errors: `until` in the past: `INVALID_INPUT` "Pick a time in the future." Over a
 
 `notification-digest` runs every 5 minutes, only with SMTP configured. For each active user with `email.enabled`, `notification.sendDigest {user}` in one transaction:
 1. Lock the user's `notification_email_state` row. A missing row is inserted with `last_digest_at = now`, and nothing is sent.
-2. **Eligible:** unread, not snoozed, `effectiveAt > last_digest_at`, newest entry's category on for email, and the record visible to the user now.
-3. **Due:** the oldest eligible row is at least 60 minutes old, or an eligible row at least 5 minutes old is about an Urgent issue.
-4. When due, queue one email on the same transaction and set `last_digest_at = now`.
+2. **Eligible:** unread, not snoozed, newest entry's category on for email, the record visible to the user now, and not yet seen by a digest: `effectiveAt > last_digest_at`, or the newest entry reached the Inbox after it (below).
+3. **Due:** the oldest eligible row is at least 60 minutes old, or an eligible row at least 5 minutes old is about an Urgent issue. A row's age counts from its first entry newer than `last_digest_at`, else from `effectiveAt`, so one that keeps getting events is not put off for ever.
+4. When due, queue one email on the same transaction and set `last_digest_at` to now, or to the latest `effectiveAt` it covers if that is later.
 
-New template `digest`, sealed like the others. Subject: "3 unread notifications in <workspace>", or for one row "ENG-42: Leo commented". At most 20 rows, each with the identifier, title, what happened, who did it and a link; then "and 5 more in your Inbox"; a button to the Inbox; and a line saying where to turn the email off. **It never contains comment or description text.** No images and no remote content.
+**Late events.** An event can be handled after a digest that covered its time: the fan-out lagged, or a retried older event made a read row unread again while the row kept the newer time (§4.4). The newest entry is such an event when the fan-out handled it (`event_outbox.notified_at`) after `last_digest_at`; it is then eligible once. When in doubt (two events of the same moment, one handled before the digest) it is left: a missed email is better than a repeated one.
+
+**Never twice.** The state row's lock serialises two servers, and the email is queued on the transaction that records the time. A digest job is never retried: a crash or an SMTP failure while sending loses that digest, and the rows stay in the Inbox.
+
+New template `digest`, sealed like the others. Subject: "3 unread notifications in <workspace>", or for one row "ENG-42: Leo commented". At most 20 rows, each with the identifier, title, what happened, who did it and a link; then "and 5 more in your Inbox"; a button to the Inbox; and a line saying where to turn the email off. **It never contains comment or description text.** No images and no remote content. Each row says what its newest entry was. The log of a failed send holds no address and no title.
 
 ## 7. UI
 

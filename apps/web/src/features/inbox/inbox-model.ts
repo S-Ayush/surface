@@ -8,6 +8,7 @@ import {
   type NotificationType,
   type SnoozeTimes,
   type StatusCategory,
+  notificationSentence,
 } from '@surface/domain';
 import type { LabelHue } from '@surface/ui';
 
@@ -127,31 +128,11 @@ export function whatHappened(
   actor: string,
   statusName: string | undefined,
 ): string {
-  const last = row.entries.at(-1);
-  const said = (() => {
-    switch (row.type) {
-      case 'mentioned':
-        return `${actor} mentioned you`;
-      case 'assigned':
-        return `${actor} assigned the issue to you`;
-      case 'commented':
-        return `${actor} commented`;
-      case 'status_changed':
-        return statusName === undefined
-          ? `${actor} closed it`
-          : `${actor} marked it as ${statusName}`;
-      case 'made_urgent':
-        return `${actor} made it urgent`;
-      case 'triage_new':
-        return record.kind === 'issue'
-          ? `New issue in ${record.teamKey} triage from ${actor}`
-          : `New issue in triage from ${actor}`;
-      case 'triage_outcome':
-        if (last?.outcome === 'declined') return `${actor} declined your issue`;
-        if (last?.outcome === 'duplicate') return `${actor} marked your issue as a duplicate`;
-        return `${actor} accepted your issue`;
-    }
-  })();
+  const said = notificationSentence(
+    { type: row.type, outcome: row.entries.at(-1)?.outcome ?? null },
+    actor,
+    { statusName, teamKey: record.kind === 'issue' ? record.teamKey : undefined },
+  );
   return row.eventCount > 1 ? `${said} and ${row.eventCount - 1} more` : said;
 }
 

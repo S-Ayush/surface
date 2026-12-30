@@ -1,0 +1,32 @@
+/* Settings → Notifications: the Inbox and Email switch columns. Tokens only. */
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-24);
+}
+
+.header,
+.switches {
+  display: flex;
+  gap: var(--space-16);
+}
+
+.header {
+  justify-content: flex-end;
+  padding: var(--space-8) var(--space-16) 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.column {
+  display: flex;
+  justify-content: center;
+  width: 3rem;
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  color: var(--text-secondary);
+}

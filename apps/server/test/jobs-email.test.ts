@@ -118,9 +118,22 @@ describe('registerJobs', () => {
         AUTOMATION_QUEUE.name,
         NOTIFICATION_QUEUE.name,
         ...PRUNES,
+        QUEUES.notificationDigest.name,
       ].sort(),
     );
-    expect(r.scheduled.sort()).toEqual([...PRUNES].sort());
+    // SPEC-040 §6.1: the digest runs every 5 minutes, only with SMTP (and one run at a time).
+    expect(r.scheduled.sort()).toEqual([...PRUNES, QUEUES.notificationDigest.name].sort());
+    expect(r.queue.schedule).toHaveBeenCalledWith('notification-digest', '*/5 * * * *', null, {
+      singletonKey: 'notification-digest',
+    });
+  });
+
+  it('runs no email digest without SMTP (SPEC-040 AC-13)', async () => {
+    const r = recordingQueue();
+    await registerJobs(r.queue, base);
+    expect(r.created).not.toContain(QUEUES.notificationDigest.name);
+    expect(r.scheduled).not.toContain(QUEUES.notificationDigest.name);
+    expect(r.workers).not.toContain(QUEUES.notificationDigest.name);
   });
 
   it('makes previews one per file at a time, on demand, with retries (SPEC-014 §4.4)', async () => {

@@ -37,6 +37,14 @@ export const SETTINGS = {
     nav: '/settings/account/preferences',
     group: 'Account',
   },
+  notifications: {
+    screen: 'settings/account/notifications',
+    title: 'Notifications',
+    description: 'What reaches your Inbox and what is emailed to you.',
+    admin: false,
+    nav: '/settings/account/notifications',
+    group: 'Account',
+  },
   security: {
     screen: 'settings/account/security',
     title: 'Security',
@@ -164,6 +172,7 @@ export const SETTINGS = {
 const NAV = [
   SETTINGS.profile,
   SETTINGS.preferences,
+  SETTINGS.notifications,
   SETTINGS.security,
   SETTINGS.workspace,
   SETTINGS.api,

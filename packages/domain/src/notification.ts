@@ -249,3 +249,36 @@ export function notificationsToPrune(
   }
   return [...gone];
 }
+
+/**
+ * What happened, in words (§7): "Leo commented". The Inbox row and the digest say the same.
+ * `actor` is the person's name, or "Surface" for the system.
+ */
+export function notificationSentence(
+  what: Pick<NotificationEntry, 'type'> & Partial<Pick<NotificationEntry, 'outcome'>>,
+  actor: string,
+  { statusName, teamKey }: { statusName?: string | undefined; teamKey?: string | undefined } = {},
+): string {
+  switch (what.type) {
+    case 'mentioned':
+      return `${actor} mentioned you`;
+    case 'assigned':
+      return `${actor} assigned the issue to you`;
+    case 'commented':
+      return `${actor} commented`;
+    case 'status_changed':
+      return statusName === undefined
+        ? `${actor} closed it`
+        : `${actor} marked it as ${statusName}`;
+    case 'made_urgent':
+      return `${actor} made it urgent`;
+    case 'triage_new':
+      return teamKey === undefined
+        ? `New issue in triage from ${actor}`
+        : `New issue in ${teamKey} triage from ${actor}`;
+    case 'triage_outcome':
+      if (what.outcome === 'declined') return `${actor} declined your issue`;
+      if (what.outcome === 'duplicate') return `${actor} marked your issue as a duplicate`;
+      return `${actor} accepted your issue`;
+  }
+}
