@@ -4,7 +4,7 @@
 import type { PoolClient } from 'pg';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enqueueEmail, processEmailJob, type EmailJob, type JobSender } from '../src/mail/job.js';
+import { enqueueEmail, processEmailJob, type EmailJob } from '../src/mail/job.js';
 import { emailSealKey, seal } from '../src/mail/seal.js';
 import { createMailer } from '../src/mail/smtp.js';
 import { renderEmail, type DigestEmail } from '../src/mail/templates.js';
