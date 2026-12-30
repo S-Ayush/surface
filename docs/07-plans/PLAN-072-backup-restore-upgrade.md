@@ -50,6 +50,17 @@ Needs: S1.
 - **Still to do before a release:** the same on a new compose stack with the built image, and a password login after it (AC-5, FR-OPS-06).
 - **Not run:** `test/backup/restore.int.test.ts` (needs the migration and the testing hold lifted); the migration from an earlier schema (AC-9).
 
+**As built (2026-12-30), after review.**
+
+- The dump and the file list now come from one exported snapshot. A backup that left a file out, or of a database without a workspace, prunes nothing; no scheduled backup runs before setup, and there is no catch-up when past runs can't be read.
+- Restore recognises Surface by its migration history and refuses anything else in the database. The function and type drop loops are gone: no migration creates either.
+- The tools read `DATABASE_URL` as node-postgres does (through `pg.Client`, no new dependency); an unusable URL fails the backup, not the start. `application_name` in the URL is removed for the server's own connections.
+- After a restore the daily jobs don't catch up (`jobs/daily-batch.ts`). The marker is `system_status.restore`, so **this works only once the migration exists**, as does `backup_runs.skipped_files` (doctor's "left files out").
+- Known limit: a database that was lost and then set up again has a workspace, so its backups push the old ones out after `BACKUP_RETENTION` runs.
+- ADR-0041 records the restore as an exception to the sync log rule.
+- **Run by hand** with PostgreSQL 17.12 tools on throwaway databases (not the built image), with the migration generated locally: a file row deleted after the snapshot stayed in the backup and was restored with its bytes; another program's tables were refused with and without `--replace`; an empty uploads folder and an empty database pruned nothing; with `application_name` in the URL a running server was still refused; a held `backupFiles` lock didn't delay the start; no daily job ran at the start after a restore; no backup ran before setup.
+- **Not run:** `restore.int.test.ts` and `doctor.int.test.ts`.
+
 ### S4: System page · M
 Needs: S1's tables. Operations, email result, page.
 - Owns: `packages/operations/src/ops/system.ts`, `handlers/system/*`, `mail/job.ts`, `apps/web/src/features/system/*`.

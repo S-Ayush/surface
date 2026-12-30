@@ -49,19 +49,23 @@ A wrong value stops the start with: "BACKUP_SCHEDULE must be off or UTC times li
 
 ### 4.2 Tables (server-only, never synced)
 
-`backup_runs`: `id` uuid, `kind` (`auto`, `manual`), `status` (`running`, `succeeded`, `failed`), `started_at`, `finished_at` null, `file_name` null, `bytes` bigint null, `error_code` text null, `version` text. Rows older than 90 days are deleted with the prune, except the newest success.
+`backup_runs`: `id` uuid, `skipped_files` int (uploads left out), `kind` (`auto`, `manual`), `status` (`running`, `succeeded`, `failed`), `started_at`, `finished_at` null, `file_name` null, `bytes` bigint null, `error_code` text null, `version` text. Rows older than 90 days are deleted with the prune, except the newest success.
 
-`system_status`: `key` text primary key, `value` jsonb, `updated_at`. One key now: `email` = `{ lastSuccessAt, lastFailureAt, lastErrorCode }`, written by the email worker. Never an address or server response text.
+`system_status`: `key` text primary key, `value` jsonb, `updated_at`. Keys:
+
+- `email` = `{ lastSuccessAt, lastFailureAt, lastErrorCode }`, written by the email worker. Never an address or server response text.
+- `restore`: `updated_at` is when a backup was last restored here (§4.6).
+- `relations`: the tables of the version that migrated last, so that an older one can restore over it (§4.6 step 6).
 
 ### 4.3 The backup file
 
 `/data/backups/surface-<auto|manual>-<YYYYMMDDTHHMMSSZ>-v<version>.tar`, an uncompressed tar, mode 0600:
 
-1. `manifest.json`: `format: 1`, `createdAt`, `version`, `migrations` (tags applied), `postgres` (major), `dump: { sha256, bytes }`, `uploads: { count, bytes }`.
+1. `manifest.json`: `format: 1`, `createdAt`, `version`, `migrations` (tags applied), `postgres` (major), `databaseBytes`, `syncPosition`, `dump: { sha256, bytes }`, `uploads: { count, bytes }`.
 2. `database.dump`: `pg_dump --format=custom --no-owner --no-privileges --exclude-schema=pgboss`, with table data excluded for sessions, magic-link tokens, password-reset tokens, login attempts and `backup_runs`.
 3. `uploads/sha256/ab/cd/<hash>`: every file known to the database. No temporary files.
 
-The file holds everything in the workspace, private teams included, plus password hashes and API key hashes. It never holds `SESSION_SECRET`, `DATABASE_URL`, `SMTP_URL`, `.env` or live sessions. The guide says: keep it as safe as the server, and copy it off the machine. A backup on the same disk doesn't survive that disk.
+The file holds everything in the workspace, private teams included, plus password hashes, API key hashes and the token hashes of invites. Its checksums find damage, not tampering: restore only files you trust. The CLI says both. It never holds `SESSION_SECRET`, `DATABASE_URL`, `SMTP_URL`, `.env` or live sessions. The guide says: keep it as safe as the server, and copy it off the machine. A backup on the same disk doesn't survive that disk.
 
 ### 4.4 Taking a backup
 
@@ -69,18 +73,18 @@ One function for the job and the CLI:
 
 1. Take the advisory lock `LOCKS.backup`. Taken: exit with `BACKUP_RUNNING`. While a backup runs, `files-cleanup` and `files-sweep` skip their run, so no upload listed in the dump is deleted. A run already going is waited for: a second lock (`LOCKS.backupFiles`), which the file jobs hold shared and a backup takes exclusive.
 2. Insert the `running` row. Delete `.partial` files left by a crash.
-3. Check space: uploads size + database size + the 1 GB floor. Too little: `NO_SPACE`.
+3. Check space: uploads size + database size + the 1 GB floor (doctor warns below the same figure). Too little: `NO_SPACE`.
 4. Check that the server's Postgres major isn't newer than the tools: `POSTGRES_NEWER`.
-5. Dump the database to a temporary file. The password goes in `PGPASSWORD` in the child's environment, never in arguments. Check with `pg_restore --list`. Hash it.
-6. Read the list of files from the dump's moment or later, then write the tar to `<name>.tar.partial`. A missing blob, or one whose bytes no longer match its name, is left out, counted in the log, and doesn't stop the backup. An upload that arrives after the dump may be included; restore removes it (§4.6).
+5. Export a snapshot (a repeatable-read transaction held until the archive is written) and dump it (`pg_dump --snapshot`) to a temporary file. The password goes in `PGPASSWORD` in the child's environment, never in arguments. Check with `pg_restore --list`. Hash it.
+6. Read the list of files, the migrations and the sync position from that same snapshot, so a file deleted while the dump runs is still listed (its bytes stay: step 1), then write the tar to `<name>.tar.partial`. A missing blob, or one whose bytes no longer match its name, is left out, counted in the log, and doesn't stop the backup. An upload that arrives after the snapshot isn't included.
 7. `fsync`, rename, `fsync` the folder. Mark `succeeded`.
-8. Only now, only for `auto`: delete the oldest `auto` files above the retention. `manual` files are never deleted.
+8. Only now, only for `auto`: delete the oldest `auto` files above the retention. `manual` files are never deleted. **Nothing is deleted** if a file was left out or there is no workspace: such a backup must not push out a whole one. Doctor fails while the last success left files out. A file named later than the new one holds no slot and isn't deleted.
 
 Any failure: delete the partial and temporary files, mark `failed` with an `error_code` (`BACKUP_RUNNING`, `NO_SPACE`, `POSTGRES_NEWER`, `DUMP_FAILED`, `WRITE_FAILED`, `INTERNAL`). Tool output is redacted for the connection string and password before it is logged.
 
 ### 4.5 Schedule
 
-The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed.
+The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed. Before the workspace is set up (or after the database was lost) no scheduled backup runs. If past runs can't be read, there is no catch-up. A start never waits for a lock and never fails because of backups.
 
 ### 4.6 Restoring
 
@@ -91,13 +95,15 @@ The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonK
 3. Refuse any tar entry that isn't one of the three kinds in §4.3, is a link, or is outside its folder.
 4. Check the dump hash, and free space.
 5. Refuse while another Surface is connected (an `application_name` of `surface`, `surface-jobs` or `surface-sync-hub` in `pg_stat_activity` on this database; restore's own connection uses `surface-cli-restore`): "Surface is running. Stop it first: docker compose stop app."
-6. A database with tables that aren't Surface's is refused, `--replace` or not. If it holds a workspace, `--replace` is required: "This database already has a workspace. Add --replace to delete it and restore the backup."
-7. Extract uploads next to the current ones, checking each hash. Names are content hashes, so this changes nothing yet.
+6. Surface knows its own database by the columns of its migration history and the first migration. A database that holds anything else (another program's tables, or an unknown relation, function or type in `public`) is refused, `--replace` or not; nothing is dropped. If it holds a workspace, `--replace` is required: "This database already has a workspace. Add --replace to delete it and restore the backup."
+7. Extract uploads next to the current ones, checking each hash. Names are content hashes, so this changes nothing yet. Before that, check the free space: the missing uploads, the dumped database's size and the 1 GB floor.
 8. In **one** transaction (`psql` with `ON_ERROR_STOP`; `BEGIN` before, and `COMMIT` sent only after `pg_restore` has read the whole dump, which `--single-transaction` can't promise for piped SQL): drop Surface's objects and the `pgboss` schema, keep extensions, load the dump (`pg_restore --no-comments`, E-5), and do step 10. A failure leaves the old database as it was.
 9. Run migrations.
-10. Reset sync (inside step 8's transaction): empty `sync_log`, and set `last_sync_id` to 1,000,000 past the higher of the replaced and the restored database's. Each client's position is then older than the log, so it gets `resync(too_old)` and loads everything again. Without this a client would keep rows that don't exist.
+10. Reset sync (inside step 8's transaction, ADR-0041): empty `sync_log`, and set `last_sync_id` to 1,000,000 past the higher of the replaced and the restored database's. Each client's position is then older than the log, so it gets `resync(too_old)` and loads everything again. Without this a client would keep rows that don't exist.
 11. Remove uploads the restored database doesn't list. Write the `backup.restored` audit entry (SPEC-071).
-12. Print the version, date, people, issues and files restored, and: "Everyone must log in again. Review API keys: keys revoked after this backup work again."
+12. Print the version, date, people, issues and files restored, and: that everyone must log in again; that changes since the backup are undone, so revoked API keys and invites work again and deactivated users are active; when trash is next purged; and the warning of §4.3.
+
+After a restore the daily jobs don't catch up: the dropped `pgboss` records would make every one look overdue, and `trash-purge` would delete at once what may be why the backup was restored. A job with no completed run since a restore less than 7 days old waits for its scheduled time.
 
 Exit codes: 0 done, 1 failed with nothing changed, 2 failed after the database was replaced (migration or cleanup). For 2 the message says what to run next. The command is safe to repeat.
 
@@ -105,7 +111,7 @@ Exit codes: 0 done, 1 failed with nothing changed, 2 failed after the database w
 
 - `surface backup [--json]`: a manual backup. Works while Surface runs. Prints the path and size.
 - `surface restore <file> [--replace] [--json]`. No prompt, so scripts work.
-- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Warn: backups off, or less free space than the last backup's size.
+- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Fail also: the last backup left files out. Warn: backups off, or less free space than the next backup needs (§4.4 step 3).
 
 ### 4.8 Upgrades
 
@@ -165,9 +171,9 @@ Each part is read by itself. A part that fails is `null` and the rest is returne
 ## 9. Acceptance criteria
 
 - AC-1: With default settings a backup is made each day, and a missed one at the next start.
-- AC-2: Only the newest N automatic files stay. Manual and unknown files stay. A failed backup deletes nothing.
+- AC-2: Only the newest N automatic files stay. Manual and unknown files stay. A failed backup, one that left files out, and one of a database without a workspace delete nothing.
 - AC-3: The file has the manifest, a dump that `pg_restore` can read, and every upload.
-- AC-4: No session, token row, `SESSION_SECRET` or connection string is in the file, arguments, log or row.
+- AC-4: No session, sign-in or password-reset token row, `SESSION_SECRET` or connection string is in the file, arguments, log or row. Invite rows, with their token hashes, are included: they are workspace data.
 - AC-5: Restore on an empty server gives back every row and file. Password login works.
 - AC-6: Restore refuses a running server, a newer backup, a damaged file, an unsafe tar entry, and a full database without `--replace`, and changes nothing.
 - AC-7: A failure while loading the dump leaves the old database whole.
