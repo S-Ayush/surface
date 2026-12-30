@@ -4,7 +4,20 @@
  * identifier stands for is the caller's lookup, made with the actor's own access, and whatever it
  * doesn't answer stays as typed, so an invisible issue reads like one that doesn't exist.
  */
-import { parseIssueRef, type DocNodeJSON, type MentionRef } from '@surface/domain';
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  parseIssueRef,
+  type DocNodeJSON,
+  type MentionRef,
+} from '@surface/domain';
+
+/**
+ * Distinct names, and distinct identifiers, looked up for one document. Past it, further ones stay
+ * text (§4.3), so one request can't ask the database about an unbounded list.
+ */
+export const LINK_KEYS_MAX = 500;
+/** Sentence punctuation a full-length name can still be followed by (`@ana...`). */
+const TRAILING_MAX = 3;
 
 export interface LinkLookup {
   /** Active users by display name; keys and names are lower case. */
@@ -17,8 +30,12 @@ export interface LinkLookup {
 const HANDLE = /(?<![\p{L}\p{N}_@./\\-])@([A-Za-z0-9][A-Za-z0-9._-]*)(?![\p{L}\p{N}_@-])/gu;
 const IDENTIFIER =
   /(?<![\p{L}\p{N}_@./\\-])[A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,10}(?![\p{L}\p{N}_-]|[./][\p{L}\p{N}])/gu;
-/** A bare address stays text (`linkify` is off), and nothing inside it is a mention. */
-const ADDRESS = /[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/g;
+/**
+ * A bare address stays text (`linkify` is off), and nothing inside it is a mention. The lookbehind
+ * starts it only where a run of scheme characters starts: otherwise a long word is rescanned from
+ * every letter of it.
+ */
+const ADDRESS = /(?<![A-Za-z0-9+.-])[A-Za-z0-9+.-]+:\/\/\S+/g;
 
 const TEXT_BLOCKS = new Set(['paragraph', 'heading']);
 
@@ -29,18 +46,27 @@ interface Match {
   readonly kind: 'user' | 'issue';
 }
 
+/**
+ * The names a run after `@` could mean, longest first, never longer than a display name can be. A
+ * run too long to be a name and its punctuation is none, so the work per `@` is bounded.
+ */
+function handleOptions(run: string, at: number): Match['options'] {
+  if (run.length > DISPLAY_NAME_MAX_LENGTH + TRAILING_MAX) return [];
+  const options: { end: number; key: string }[] = [];
+  for (let length = run.length; length > 0; length -= 1) {
+    if (length <= DISPLAY_NAME_MAX_LENGTH) {
+      options.push({ end: at + 1 + length, key: run.slice(0, length).toLowerCase() });
+    }
+    if (!'._-'.includes(run.charAt(length - 1))) break;
+  }
+  return options;
+}
+
 function matchesIn(text: string): Match[] {
-  const addresses = Array.from(text.matchAll(ADDRESS), (m) => [m.index, m.index + m[0].length]);
-  const inAddress = (at: number) => addresses.some(([from = 0, to = 0]) => at >= from && at < to);
   const found: Match[] = [];
   for (const match of text.matchAll(HANDLE)) {
-    let name = match[1] ?? '';
-    const options = [{ end: match.index + 1 + name.length, key: name.toLowerCase() }];
-    while (/[._-]$/.test(name)) {
-      name = name.slice(0, -1);
-      options.push({ end: match.index + 1 + name.length, key: name.toLowerCase() });
-    }
-    found.push({ start: match.index, options, kind: 'user' });
+    const options = handleOptions(match[1] ?? '', match.index);
+    if (options.length > 0) found.push({ start: match.index, options, kind: 'user' });
   }
   for (const match of text.matchAll(IDENTIFIER)) {
     const ref = parseIssueRef(match[0]);
@@ -49,7 +75,18 @@ function matchesIn(text: string): Match[] {
     const key = `${ref.key}-${String(ref.number)}`;
     found.push({ start: match.index, options: [{ end, key }], kind: 'issue' });
   }
-  return found.filter((m) => !inAddress(m.start)).sort((a, b) => a.start - b.start);
+  found.sort((a, b) => a.start - b.start);
+  // Both lists are in text order, so one pass over the addresses is enough.
+  const addresses = Array.from(text.matchAll(ADDRESS), (m) => ({
+    from: m.index,
+    to: m.index + m[0].length,
+  }));
+  let next = 0;
+  return found.filter((match) => {
+    while ((addresses[next]?.to ?? Infinity) <= match.start) next += 1;
+    const address = addresses[next];
+    return address === undefined || match.start < address.from;
+  });
 }
 
 /** One character per non-text inline node, so offsets line up and nothing matches across it. */
@@ -71,6 +108,8 @@ function linkBlock(content: readonly DocNodeJSON[], find: Found): DocNodeJSON[] 
   const matches = matchesIn(blockText(content));
   const out: DocNodeJSON[] = [];
   let offset = 0;
+  // The first match that isn't behind the current node: both run in text order.
+  let first = 0;
   for (const node of content) {
     const text = node.type === 'text' ? (node.text ?? '') : null;
     const start = offset;
@@ -83,9 +122,12 @@ function linkBlock(content: readonly DocNodeJSON[], find: Found): DocNodeJSON[] 
     const push = (to: number) => {
       if (to > done) out.push({ ...node, text: text.slice(done, to) });
     };
-    for (const match of matches) {
+    while ((matches[first]?.start ?? Infinity) < start) first += 1;
+    for (let i = first; i < matches.length; i += 1) {
+      const match = matches[i];
+      if (match === undefined || match.start - start >= text.length) break;
       const from = match.start - start;
-      if (from < done || from >= text.length) continue;
+      if (from < done) continue;
       const hit = find(match);
       if (hit === undefined || hit.end - start > text.length) continue;
       push(from);
@@ -117,7 +159,8 @@ export async function linkMentions(doc: DocNodeJSON, lookup: LinkLookup): Promis
   const identifiers = new Set<string>();
   mapBlocks(doc, (content) => {
     for (const match of matchesIn(blockText(content))) {
-      for (const { key } of match.options) (match.kind === 'user' ? names : identifiers).add(key);
+      const keys = match.kind === 'user' ? names : identifiers;
+      for (const { key } of match.options) if (keys.size < LINK_KEYS_MAX) keys.add(key);
     }
     return [...content];
   });

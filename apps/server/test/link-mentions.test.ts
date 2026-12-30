@@ -2,7 +2,7 @@
 import type { DocNodeJSON } from '@surface/domain';
 import { docMentions, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { describe, expect, it } from 'vitest';
-import { linkMentions } from '../src/mentions/link.js';
+import { LINK_KEYS_MAX, linkMentions } from '../src/mentions/link.js';
 import { memoryMentions } from './support/memory-mentions.js';
 
 const ANA = '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b';
@@ -68,5 +68,64 @@ describe('linkMentions (AC-8)', () => {
     };
     await linkMentions(markdownToDoc('Just text'), { users: count, issues: count });
     expect(asked).toBe(0);
+  });
+});
+
+describe('linkMentions does bounded work (SPEC-041 §4.3)', () => {
+  /** A lookup that records every key it is asked about and knows none. */
+  function counting() {
+    const names: string[] = [];
+    const identifiers: string[] = [];
+    let calls = 0;
+    const record = (into: string[]) => (keys: readonly string[]) => {
+      calls += 1;
+      into.push(...keys);
+      return Promise.resolve(new Map<string, string>());
+    };
+    return {
+      names,
+      identifiers,
+      calls: () => calls,
+      lookup: { users: record(names), issues: record(identifiers) },
+    };
+  }
+  const paragraph = (text: string): DocNodeJSON => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+
+  it.each(['.', '_', '-', 'a'])('builds nothing from a 200 000 %j run after @', async (char) => {
+    const seen = counting();
+    await linkMentions(paragraph(`@a${char.repeat(200_000)}`), seen.lookup);
+    expect(seen.calls()).toBe(0);
+  });
+
+  it('never asks about a name longer than a display name', async () => {
+    const seen = counting();
+    await linkMentions(paragraph(`@${'a'.repeat(32)}... @${'b'.repeat(33)}`), seen.lookup);
+    expect(seen.names).toEqual(['a'.repeat(32)]);
+  });
+
+  it('asks once, about at most the cap of names and of identifiers', async () => {
+    const seen = counting();
+    const handles = Array.from({ length: 5000 }, (_, i) => `@u${String(i)}.`).join(' ');
+    const issues = Array.from({ length: 5000 }, (_, i) => `ENG-${String(i + 1)}`).join(' ');
+    await linkMentions(paragraph(`${handles} ${issues}`), seen.lookup);
+    expect(seen.calls()).toBe(2);
+    expect(seen.names).toHaveLength(LINK_KEYS_MAX);
+    expect(seen.identifiers).toHaveLength(LINK_KEYS_MAX);
+  });
+
+  it('leaves what is past the cap as text', async () => {
+    const mentions = world();
+    const many = Array.from({ length: LINK_KEYS_MAX }, (_, i) => `ENG-${String(i + 1000)}`);
+    const doc = await linkMentions(paragraph(`${many.join(' ')} ENG-42`), mentions.lookup);
+    expect(docMentions(doc)).toEqual([]);
+  });
+
+  it('keeps addresses apart from mentions', async () => {
+    const doc = await linkMentions(paragraph('a://b @ana '.repeat(3000)), world().lookup);
+    const nodes = doc.content?.[0]?.content ?? [];
+    expect(nodes.filter((node) => node.type === 'mention')).toHaveLength(3000);
   });
 });

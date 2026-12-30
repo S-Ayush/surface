@@ -13,11 +13,16 @@ import {
 import { docMentions, mentionHref } from '@surface/editor/schema';
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { issues, projects, projectTeams, teams, users } from '../db/schema/index.js';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { HandlerContext } from '../executor/context.js';
 import { visibleTo } from '../executor/list.js';
 import type { LinkLookup } from './link.js';
 
 type Reader = Pick<HandlerContext, 'tx' | 'actor'>;
+
+/** The list as one array parameter: a long one must not become a parameter per value. */
+const anyOf = (column: AnyPgColumn | SQL, values: readonly string[], type: 'text' | 'uuid'): SQL =>
+  sql`${column} = ANY(${sql.param([...values])}::${sql.raw(type)}[])`;
 
 export async function userNames(
   ctx: Reader,
@@ -26,7 +31,7 @@ export async function userNames(
   const rows = await ctx.tx
     .select({ id: users.id, displayName: users.displayName })
     .from(users)
-    .where(inArray(users.id, [...ids]));
+    .where(anyOf(users.id, ids, 'uuid'));
   return new Map(rows.map((row) => [row.id, row.displayName]));
 }
 
@@ -81,7 +86,7 @@ export function linkLookup(ctx: Reader): LinkLookup {
       const rows = await ctx.tx
         .select({ id: users.id, displayName: users.displayName })
         .from(users)
-        .where(and(eq(users.active, true), inArray(sql`lower(${users.displayName})`, [...names])));
+        .where(and(eq(users.active, true), anyOf(sql`lower(${users.displayName})`, names, 'text')));
       return new Map(rows.map((row) => [row.displayName.toLowerCase(), row.id]));
     },
     issues: (identifiers) => issuesByIdentifier(ctx, identifiers),
@@ -118,7 +123,7 @@ export async function mentionLabels(
       .innerJoin(teams, eq(teams.id, issues.teamId))
       .where(
         and(
-          inArray(issues.id, issueIds),
+          anyOf(issues.id, issueIds, 'uuid'),
           isNull(issues.deletedAt),
           visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
         ),
@@ -135,7 +140,7 @@ export async function mentionLabels(
       .from(projects)
       .where(
         and(
-          inArray(projects.id, projectIds),
+          anyOf(projects.id, projectIds, 'uuid'),
           isNull(projects.deletedAt),
           visibleTo(ctx.actor, projects.syncGroups, null),
           keyTeams === null

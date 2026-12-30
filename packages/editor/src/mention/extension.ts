@@ -12,6 +12,8 @@ import type { MentionSource } from './provider.js';
 /** An identifier, then the space or punctuation that ends it. */
 // A backtick before it is inline code being typed.
 const TYPED = /(?<![\p{L}\p{N}_@./\\`-])([A-Za-z][A-Za-z0-9]{0,9}-\d{1,10})$/u;
+/** Ten letters of a key, a hyphen, ten digits, and one character before. */
+const TYPED_REACH = 22;
 const ENDS = /^[\s.,;:!?)\]]$/;
 
 /** The mention node, labelled with what the provider says of it, on screen and on the clipboard. */
@@ -70,7 +72,14 @@ export function mentionBehaviour(source: MentionSource): Extension {
               ) {
                 return false;
               }
-              const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
+              // Only as far back as an identifier and the character before it can reach, so a
+              // keystroke doesn't read the whole block.
+              const before = $from.parent.textBetween(
+                Math.max(0, $from.parentOffset - TYPED_REACH),
+                $from.parentOffset,
+                undefined,
+                '￼',
+              );
               const identifier = TYPED.exec(before)?.[1];
               if (identifier === undefined) return false;
               const id = provider.findIssue(identifier.toUpperCase());
