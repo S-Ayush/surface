@@ -1,6 +1,7 @@
 // The savers still holding an issue's description, per store, and what other features may ask of
 // them. Kept apart from the editor so the comment box can reach a saver without importing it.
 import type { SyncStore } from '@surface/sync-client';
+import { overlayManager } from '@surface/ui';
 import type { ContentSaver } from '../content/content-saver.js';
 
 /**
@@ -21,6 +22,8 @@ export function saversOf(store: SyncStore): Map<string, ContentSaver> {
 
 /** Savers holding text, so closing the tab can ask first (SPEC-045 AC-6). */
 const GUARDED = new Set<ContentSaver>();
+/** Toasts offering text that is nowhere else, until copied or dismissed. */
+const OFFERED = new Set<string>();
 
 function beforeUnload(event: BeforeUnloadEvent): void {
   for (const saver of GUARDED) {
@@ -28,16 +31,31 @@ function beforeUnload(event: BeforeUnloadEvent): void {
     saver.saveNow();
     if (saver.unsent) event.preventDefault();
   }
+  const { visibleToasts, queuedToasts } = overlayManager.getSnapshot();
+  if ([...visibleToasts, ...queuedToasts].some(({ id }) => OFFERED.has(id))) event.preventDefault();
 }
 
-/** Ask before a reload or close would lose what `saver` holds; returns the release. */
-export function guardUnload(saver: ContentSaver): () => void {
-  if (GUARDED.size === 0) window.addEventListener('beforeunload', beforeUnload);
+// One listener for the tab: adding it again changes nothing.
+const listen = () => {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('beforeunload', beforeUnload);
+};
+
+/** Ask before a reload or close would lose what `saver` holds; safe to call again. */
+export function guardUnload(saver: ContentSaver): void {
+  listen();
   GUARDED.add(saver);
-  return () => {
-    GUARDED.delete(saver);
-    if (GUARDED.size === 0) window.removeEventListener('beforeunload', beforeUnload);
-  };
+}
+
+/** The saver stopped: it holds nothing. */
+export function releaseUnload(saver: ContentSaver): void {
+  GUARDED.delete(saver);
+}
+
+/** The toast `id` offers text kept nowhere else: ask before a reload drops it. */
+export function guardOffered(id: string): void {
+  listen();
+  OFFERED.add(id);
 }
 
 /**

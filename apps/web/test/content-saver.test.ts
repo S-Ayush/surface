@@ -97,6 +97,8 @@ function world(
     resolve: (result: ContentSendResult) => void;
   }[] = [];
   const refused: string[] = [];
+  /** The text offered with each of them. */
+  const offered: DocNodeJSON[] = [];
   let seq = 0;
   const away: number[] = [];
   const saver = new ContentSaver(initial, {
@@ -115,7 +117,10 @@ function world(
       source.set({ changes: [...source.snapshot.changes, key] });
       return new Promise((resolve) => answers.push({ key, input, resolve }));
     },
-    onRefused: (message) => refused.push(message),
+    onRefused: (message, text) => {
+      refused.push(message);
+      offered.push(text);
+    },
     subject: 'ENG-42',
   });
   const detach = saver.attach();
@@ -155,6 +160,7 @@ function world(
     remote,
     detach,
     refused,
+    offered,
     away,
     inFlight: () => answers.length,
   };
@@ -391,12 +397,13 @@ describe('leaving the page', () => {
     expect(shownAtAnswer).toEqual([false]);
   });
 
-  it('leaves a refusal after the page closed to the shell: no second toast', async () => {
-    const { saver, answer, refused, detach } = world();
+  it('reports a refusal after the page closed itself, with the text', async () => {
+    const { saver, answer, refused, offered, detach } = world();
     saver.edit(doc('Typed, then left'));
     detach();
     await answer({ kind: 'refused', message: 'ENG-42 was deleted. Restore it to edit it.' });
-    expect(refused).toEqual([]);
+    expect(refused).toEqual(['ENG-42 was deleted. Restore it to edit it.']);
+    expect(offered).toEqual([doc('Typed, then left')]);
   });
 
   it('still reports a save that never reached the store after the page closed', async () => {
@@ -620,15 +627,16 @@ describe('after the page closed, nothing is dropped silently (SPEC-012 D31)', ()
     expect(source.watchers).toBe(0);
   });
 
-  it('says text typed after a save refused after the page closed wasn’t saved', async () => {
-    const { sent, saver, answer, source, refused, detach } = world();
+  it('offers the latest text when a save is refused after the page closed', async () => {
+    const { sent, saver, answer, source, refused, offered, detach } = world();
     saver.edit(doc('Second'));
     saver.blur();
     saver.edit(doc('Third'));
     detach();
     await answer({ kind: 'refused', message: 'ENG-42 was deleted. Restore it to edit it.' });
-    // "Second"'s refusal is the shell's toast; "Third" was never sent.
-    expect(refused).toEqual([descriptionNotSavedMessage('ENG-42')]);
+    // One toast: "Second" was refused and "Third", which holds it, was never sent.
+    expect(refused).toEqual(['ENG-42 was deleted. Restore it to edit it.']);
+    expect(offered).toEqual([doc('Third')]);
     expect(sent).toHaveLength(1);
     expect(source.watchers).toBe(0);
   });
@@ -915,10 +923,61 @@ describe('merging a conflict', () => {
     expect(w.saver.getState().conflict).toBe(false);
     w.detach();
     await Promise.resolve();
-    expect([w.away, w.saver.watching, w.saver.unsent]).toEqual([[], true, true]);
+    // The toast holds the text now, and asks before a reload itself.
+    expect([w.away, w.saver.watching, w.saver.unsent]).toEqual([[], true, false]);
     w.remote(clash);
     expect(w.saver.getState().conflict).toBe(true);
     expect(w.saver.getState().doc).toEqual(lines('M', 'b', 'c'));
+  });
+
+  it('offers the held text itself when the issue leaves the replica', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    w.source.set({ gone: true });
+    expect(w.offered).toEqual([lines('M', 'b', 'c')]);
+  });
+
+  it('offers unsent text when the issue leaves without a conflict, and sends nothing', () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.source.set({ saved: undefined, gone: true });
+    w.timers.advance(CONTENT_IDLE_MS);
+    w.saver.saveNow();
+    expect([w.refused, w.offered, w.sent]).toEqual([
+      [descriptionNotSavedMessage('ENG-42')],
+      [lines('A', 'b', 'c')],
+      [],
+    ]);
+  });
+
+  it('offers it too when the page closes before the store’s change is read', () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    // Changed, not yet announced: React can unmount the page first.
+    w.source.snapshot = { ...w.source.snapshot, gone: true };
+    w.detach();
+    expect([w.offered, w.sent]).toEqual([[lines('A', 'b', 'c')], []]);
+  });
+
+  it('saves again when the issue comes back', () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.source.set({ gone: true });
+    w.source.set({ gone: false });
+    w.timers.advance(CONTENT_IDLE_MS);
+    expect(w.sent).toEqual([{ baseVersion: 3, description: lines('A', 'b', 'c') }]);
+  });
+
+  it('offers one side or the other when a clean merge is too long', () => {
+    const parts = reviewParts(base.doc, lines('A', 'b', 'c'), theirs.doc, () => false);
+    expect(parts).toEqual([
+      {
+        kind: 'conflict',
+        base: base.doc.content,
+        mine: lines('A', 'b', 'c').content,
+        theirs: theirs.doc.content,
+      },
+    ]);
   });
 
   it('asks when the merged text can’t be saved', async () => {

@@ -11,6 +11,7 @@
 // when the content was never hydrated.
 import { issueUpdateDescription } from '@surface/operations';
 import type { DocNodeJSON } from '@surface/domain';
+import { Issue } from '@surface/domain/model';
 import type { RichTextEditorHandle } from '@surface/editor';
 import { docToMarkdown } from '@surface/editor/schema';
 import { ConflictBanner, MergeDialog, Skeleton, toast } from '@surface/ui';
@@ -41,7 +42,7 @@ import {
   descriptionSendResult,
   ISSUE_DESCRIPTION_ADAPTER,
 } from './description-adapter.js';
-import { guardUnload, saversOf } from './description-savers.js';
+import { guardUnload, releaseUnload, saversOf } from './description-savers.js';
 import { docInput } from './draft-adapter.js';
 import { refusedTextToast } from './locked-refusal.js';
 import { descriptionOf, useIssueContentView, type ContentView } from './server-issue.js';
@@ -79,8 +80,13 @@ export function storeDescriptionSource(
   const read = (): ContentSnapshot => {
     const store = app.store;
     if (store !== owner || store.queueLost) return GONE;
+    const issue = store.pool.get(Issue, issueId);
     return {
       saved: descriptionOf(store.content.rows(issueId)['IssueContent']),
+      // Only a ready replica can say the issue left: while it reloads, rows are missing.
+      gone:
+        store.status === 'ready' &&
+        (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null),
       changes: store.pending
         .filter(({ op, input }) => changesDescription(op, input, issueId))
         .flatMap(({ localKey }) => (localKey === undefined ? [] : [localKey])),
@@ -137,7 +143,6 @@ function EditableDescription({
     const owner = app.store;
     const held = owner === null ? undefined : saversOf(owner).get(issueId);
     if (held !== undefined) return { saver: held, owner };
-    let release = () => undefined as void;
     const created: ContentSaver = new ContentSaver(saved, {
       adapter: ISSUE_DESCRIPTION_ADAPTER,
       onConflictAway: () => {
@@ -161,24 +166,23 @@ function EditableDescription({
       timers: BROWSER_TIMERS,
       subject,
       onStopped: () => {
-        release();
+        releaseUnload(created);
         if (owner === null) return;
         const savers = saversOf(owner);
         if (savers.get(issueId) === created) savers.delete(issueId);
       },
-      send: async ({ baseVersion, description }, shown, queued) => {
+      send: async ({ baseVersion, description }, _shown, queued) => {
         const store = app.readyStore;
         // Thrown, so the saver reports it: the store never saw it.
         if (store === null || store !== owner) {
           throw new Error("Couldn't save the description. Try again.");
         }
-        // While the page is open it shows the refusal itself (the banner, or the toast below);
-        // after it closed, the shell's toast does.
+        // The saver holds the text, so it reports every refusal itself, open page or not.
         const outcome = await store.dispatch(
           issueUpdateDescription,
           { issue: issueId, baseVersion, description: docInput(description) },
           {
-            reportRejection: () => !shown(),
+            reportRejection: () => false,
             onQueued: ({ localKey }) => {
               queued(localKey);
             },
@@ -186,24 +190,27 @@ function EditableDescription({
         );
         return descriptionSendResult(outcome);
       },
-      // SPEC-015 E1 (PLAN-015 S4): refused because the issue was deleted or archived meanwhile,
-      // the toast offers **Copy text**, so the typing isn't lost.
-      onRefused: (message) => {
+      // Whatever it couldn't save comes with **Copy text**, so the typing isn't lost.
+      onRefused: (message, doc) => {
+        // The "Review" toast would lead to a page without the banner.
+        if (!created.getState().conflict) toast.dismiss(`description-conflict:${issueId}`);
         toast(
-          refusedTextToast(message, created.getState().doc, {
+          refusedTextToast(message, doc, {
             markdownOf: docToMarkdown,
             copy: (text) => copyText(text, navigator.clipboard),
+            show: toast,
           }),
         );
       },
     });
-    release = guardUnload(created);
     return { saver: created, owner };
   });
   // Detaching (leaving the page, or stepping to another issue) saves what is unsaved; the saver
   // stays registered while it still holds text.
   useEffect(() => {
     if (owner !== null) saversOf(owner).set(issueId, saver);
+    // Here, not at creation: StrictMode's first detach stops the saver and releases it.
+    guardUnload(saver);
     return saver.attach();
   }, [owner, issueId, saver]);
   // A tab closed or hidden may never run React's cleanup: the queue keeps what is sent now. A save
@@ -298,7 +305,12 @@ function EditableDescription({
         <MergeDialog
           open={reviewing}
           onOpenChange={setReviewing}
-          parts={reviewParts(state.mergeBase, state.doc, theirs.doc)}
+          parts={reviewParts(
+            state.mergeBase,
+            state.doc,
+            theirs.doc,
+            ISSUE_DESCRIPTION_ADAPTER.valid,
+          )}
           renderBlocks={(blocks) => <CommentDoc doc={{ type: 'doc', content: blocks }} />}
           problem={(doc) =>
             ISSUE_DESCRIPTION_ADAPTER.valid?.(doc) === false ? MERGE_INVALID_MESSAGE : undefined

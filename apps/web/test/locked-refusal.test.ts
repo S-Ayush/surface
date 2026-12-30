@@ -16,14 +16,19 @@ const DOC: DocNodeJSON = {
 
 function deps() {
   const copied: string[] = [];
+  const shown: ToastOptions[] = [];
+  const clipboard = { works: true };
   return {
     copied,
+    shown,
+    clipboard,
     deps: {
       markdownOf: (doc: DocNodeJSON) => JSON.stringify(doc.content?.[0]?.content?.[0]?.text),
       copy: (text: string) => {
         copied.push(text);
-        return Promise.resolve(true);
+        return Promise.resolve(clipboard.works);
       },
+      show: (options: ToastOptions) => shown.push(options),
     },
   };
 }
@@ -42,9 +47,31 @@ describe('refusedTextToast', () => {
     expect(copied).toEqual(['"Half a thought"']);
   });
 
-  it('offers nothing for another refusal, or without the text', () => {
+  it.each([
+    'Someone else changed this while you were editing.',
+    'There’s no such issue.',
+    'Description is too long.',
+  ])('offers Copy text until it is used for any other refusal too ("%s")', (message) => {
     const { deps: d } = deps();
-    expect(refusedTextToast('Title is too long.', DOC, d).action).toBeUndefined();
+    const options = refusedTextToast(message, DOC, d);
+    expect([options.action?.label, options.duration]).toEqual(['Copy text', Infinity]);
+  });
+
+  it('offers it again when the copy fails: the text is only there', async () => {
+    const { deps: d, shown, clipboard } = deps();
+    clipboard.works = false;
+    const options = refusedTextToast('Description is too long.', DOC, d);
+    options.action?.onAction();
+    await Promise.resolve();
+    expect(shown.map((t) => t.message)).toEqual([
+      'Description is too long.',
+      "Couldn't copy the text.",
+    ]);
+    expect(shown[0]?.action?.label).toBe('Copy text');
+  });
+
+  it('offers nothing without the text', () => {
+    const { deps: d } = deps();
     expect(
       refusedTextToast('ENG-42 was deleted. Restore it to edit it.', undefined, d).action,
     ).toBeUndefined();

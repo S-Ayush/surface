@@ -146,6 +146,7 @@ function useSyncStore(app: AppModel, { userId, workspaceId }: Session, epoch: nu
           copyText: {
             markdownOf: docToMarkdown,
             copy: (copied) => copyText(copied, navigator.clipboard),
+            show: toast,
           },
         });
       },

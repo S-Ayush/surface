@@ -63,12 +63,17 @@ export function reviewParts(
   base: DocNodeJSON | undefined,
   mine: DocNodeJSON,
   theirs: DocNodeJSON,
+  valid?: (doc: DocNodeJSON) => boolean,
 ): readonly DocMergePart[] {
   const whole = (doc: DocNodeJSON) => doc.content ?? [];
   if (base === undefined) {
     return [{ kind: 'conflict', base: [], mine: whole(mine), theirs: whole(theirs) }];
   }
   const merged = mergeDocs(base, mine, theirs);
+  // A merge that can't be saved leaves nothing to choose: offer one side or the other.
+  if (merged.kind === 'clean' && valid?.(merged.doc) === false) {
+    return [{ kind: 'conflict', base: whole(base), mine: whole(mine), theirs: whole(theirs) }];
+  }
   return merged.kind === 'conflict'
     ? merged.parts
     : [{ kind: 'merged', blocks: whole(merged.doc) }];
@@ -98,6 +103,11 @@ export interface ContentTimers {
 export interface ContentSnapshot {
   /** The replica's row; undefined when it holds none (the issue left the replica). */
   readonly saved: SavedContent | undefined;
+  /**
+   * The page's subject can't be edited any more here (deleted, archived, access lost). Without
+   * it, a missing row says so.
+   */
+  readonly gone?: boolean;
   /**
    * The store the saver sends to is gone (the session changed, the store closed) or lost its
    * queue: a save in flight will never be answered, and nothing more can be sent.
@@ -136,8 +146,11 @@ export interface ContentSaveDeps {
    * sequence of actions did together (the queue and the overlay change in separate actions).
    */
   readonly schedule?: (run: () => void) => void;
-  /** A refusal that isn't the conflict, or text dropped after the page closed: a toast. */
-  onRefused?(message: string): void;
+  /**
+   * The text in `doc` wasn't saved, or may not be: a toast that offers it, since it may be the only
+   * copy.
+   */
+  onRefused?(message: string, doc: DocNodeJSON): void;
   /** The banner came up, or stayed up, with no page to show it (SPEC-045 §4.3 item 6). */
   onConflictAway?(): void;
   /** The issue as the user knows it, for those toasts ("ENG-42"). */
@@ -193,7 +206,7 @@ export class ContentSaver {
   /** An overwrite is on its way: if it is refused too, ask again rather than merge. */
   #manual = false;
   #merges = 0;
-  /** The row left the replica while a conflict held text: nothing can be saved. */
+  /** The subject left while text was unsent: nothing can be saved, and the text was offered. */
   #gone = false;
   #sent: DocNodeJSON | undefined = undefined;
   readonly #appliers = new Set<(doc: DocNodeJSON) => void>();
@@ -246,7 +259,7 @@ export class ContentSaver {
 
   /** Text that is nowhere but here: closing the tab now would lose it. */
   get unsent(): boolean {
-    if (this.#dead || !this.#dirty()) return false;
+    if (this.#dead || this.#gone || !this.#dirty()) return false;
     if (this.#conflict || this.#stale !== undefined) return true;
     if (this.#inFlight) return this.#sent !== undefined && !sameDocJson(this.#doc, this.#sent);
     return this.#queued && this.#blocked();
@@ -302,7 +315,14 @@ export class ContentSaver {
   /** Blur, `Mod+Enter`, the idle timer, the page hidden or closed. */
   saveNow(): void {
     this.#clearTimer();
-    if (this.#dead || this.#conflict || this.#stale !== undefined || !this.#dirty()) return;
+    if (this.#dead || this.#gone || !this.#dirty()) return;
+    // Read now: a page that closes because its subject left may do so before the store's read.
+    const now = this.#deps.source.read();
+    if (now.abandoned !== true && (now.gone ?? now.saved === undefined)) {
+      this.#rowGone();
+      if (this.#gone) return;
+    }
+    if (this.#conflict || this.#stale !== undefined) return;
     // One in flight; and nothing goes out on a predicted version: it waits for the confirmation.
     if (this.#inFlight || this.#blocked()) {
       this.#queued = true;
@@ -388,25 +408,30 @@ export class ContentSaver {
     for (const key of this.#foreign) this.#seen.add(key);
     // No row: the issue left the replica (the page goes read-only); keep what is held.
     const saved = snapshot.saved;
-    if (saved === undefined) this.#rowGone();
-    else {
+    // The same row read again stays the same object, so the banner doesn't redraw.
+    if (
+      saved !== undefined &&
+      (saved.version !== this.#remote.version || !sameDocJson(saved.doc, this.#remote.doc))
+    ) {
+      this.#remote = saved;
+    }
+    if (snapshot.gone ?? saved === undefined) this.#rowGone();
+    else if (this.#gone) {
+      // It is back: saving goes on.
       this.#gone = false;
-      // The same row read again stays the same object, so the banner doesn't redraw.
-      if (saved.version !== this.#remote.version || !sameDocJson(saved.doc, this.#remote.doc)) {
-        this.#remote = saved;
-      }
+      if (!this.#conflict && this.#dirty()) this.#arm();
     }
     this.#settle(false);
   }
 
   async #send(): Promise<void> {
+    if (this.#gone) return;
     const sent = this.#doc;
     const baseVersion = this.#base.version;
     this.#inFlight = true;
     this.#sent = sent;
     this.#emit();
     let result: ContentSendResult;
-    let reported: boolean;
     let key: string | undefined;
     try {
       result = await this.#deps.send(
@@ -417,15 +442,11 @@ export class ContentSaver {
           this.#own.add(queuedKey);
         },
       );
-      // The store reports a refusal itself once the page is closed (`reportRejection`).
-      reported = this.#attached;
     } catch (error) {
       result = {
         kind: 'refused',
         message: error instanceof Error ? error.message : this.#deps.adapter.failedMessage,
       };
-      // It never reached the store, so nothing else will say so.
-      reported = true;
     }
     if (key !== undefined) this.#own.delete(key);
     if (this.#dead) return;
@@ -450,8 +471,8 @@ export class ContentSaver {
     }
     if (result.kind === 'refused') {
       this.#queued = false;
-      if (reported) this.#report(result.message);
-      if (laterDropped) this.#report(this.#deps.adapter.notSaved(this.#subject()));
+      // With the text as it is now, which holds anything typed since the save.
+      this.#report(result.message);
       this.#emit();
       this.#stopWhenIdle();
       return;
@@ -611,14 +632,18 @@ export class ContentSaver {
   }
 
   /**
-   * The issue left the replica (deleted, archived, access lost) with text held back by a conflict:
-   * say so once, with the text to copy, and keep it in case the row returns (SPEC-045 E-6).
+   * The issue left the replica (deleted, archived, access lost) with text that is only here: say so
+   * once, with the text to copy, and keep it in case the row returns (SPEC-045 E-6). A save in
+   * flight with all of it reports its own refusal.
    */
   #rowGone(): void {
-    const held = this.#conflict || this.#stale !== undefined;
-    if (this.#gone || !held || !this.#dirty()) return;
+    if (this.#gone || this.#dead || !this.#dirty()) return;
+    if (this.#inFlight && this.#sent !== undefined && sameDocJson(this.#doc, this.#sent)) return;
     this.#gone = true;
+    this.#queued = false;
+    this.#clearTimer();
     this.#report(this.#deps.adapter.notSaved(this.#subject()));
+    this.#emit();
   }
 
   /** Once the page closed and nothing is in flight or waiting to be sent, stop watching. */
@@ -663,7 +688,7 @@ export class ContentSaver {
   }
 
   #report(message: string): void {
-    this.#deps.onRefused?.(message);
+    this.#deps.onRefused?.(message, this.#doc);
   }
 
   #subject(): string {

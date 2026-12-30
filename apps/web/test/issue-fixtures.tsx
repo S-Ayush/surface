@@ -17,7 +17,7 @@ import {
 import { SyncStoreProvider } from '@surface/sync-react';
 import { TooltipProvider } from '@surface/ui';
 import { observable, runInAction, type IObservableArray } from 'mobx';
-import { act, useEffect, type ReactNode } from 'react';
+import { act, useEffect, type ReactNode, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -355,6 +355,8 @@ export async function mountIssuePage(options: {
   ref: string;
   api?: IssueApi;
   state?: Record<string, unknown>;
+  /** Under React's StrictMode, which mounts every effect twice. */
+  strict?: boolean;
 }): Promise<Mounted> {
   const rootRoute = createRootRoute();
   const issueRoute = createRoute({
@@ -399,7 +401,7 @@ export async function mountIssuePage(options: {
     holder.registry = registry;
   };
   await act(async () => {
-    root.render(
+    const tree = (
       <AppProviders app={options.app}>
         <IssueApiContext value={api}>
           <ShellContext value={new ShellStore(null)}>
@@ -414,8 +416,9 @@ export async function mountIssuePage(options: {
             </TargetContext>
           </ShellContext>
         </IssueApiContext>
-      </AppProviders>,
+      </AppProviders>
     );
+    root.render(options.strict === true ? <StrictMode>{tree}</StrictMode> : tree);
     await Promise.resolve();
   });
   return {

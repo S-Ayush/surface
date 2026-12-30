@@ -118,6 +118,69 @@ async function settle(): Promise<void> {
   }
 }
 
+describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
+  const kept = () => {
+    const { visibleToasts, queuedToasts } = overlayManager.getSnapshot();
+    return [...visibleToasts, ...queuedToasts].filter((t) => t.action?.label === 'Copy text');
+  };
+  const askedBeforeUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  afterEach(() => {
+    overlayManager.clear();
+  });
+
+  it.each([
+    [
+      'is archived',
+      (app: FakeApp) =>
+        runInAction(() => {
+          app.issues.replace(app.issues.map((row) => ({ ...row, archivedAt: AT })));
+        }),
+    ],
+    [
+      'leaves the replica (deleted, moved, access lost)',
+      (app: FakeApp) => app.removeIssue(ISSUE_A),
+    ],
+  ])('is offered when the issue %s, and nothing is sent', async (_name, leave) => {
+    const content = contentWorld();
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('Not saved yet');
+    await inAct(() => {
+      leave(app);
+    });
+    await settle();
+    expect(saves(app)).toEqual([]);
+    expect(kept()).toHaveLength(1);
+    // Closing the tab now would drop it.
+    expect(askedBeforeUnload()).toBe(true);
+  });
+
+  it('is still guarded under StrictMode, which detaches and attaches again', async () => {
+    const content = contentWorld();
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () =>
+        Promise.resolve({
+          status: 'rejected',
+          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
+        }),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42', strict: true });
+    expect(askedBeforeUnload()).toBe(false);
+    await type('My version');
+    content.remote('Their version', 4);
+    await blur();
+    await settle();
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(askedBeforeUnload()).toBe(true);
+  });
+});
+
 describe('the description on the issue page (AC-12)', () => {
   it('opens the issue’s content and shows its description in the editor', async () => {
     const content = contentWorld();

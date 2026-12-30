@@ -24,8 +24,8 @@ export function reportRejection(rejection: Rejection, deps: RejectionReportDeps)
   // reload is silent too (SPEC-023 AC-11).
   if (rejection.op === 'recent.record' || rejection.op === 'recent.remove') return;
   if (deps.queuedComment(rejection)) return;
-  // SPEC-015 E1 (PLAN-015 S4): a description save refused because the issue was deleted or
-  // archived meanwhile offers **Copy text**.
+  // A description save refused after the page closed or a reload: the typed text goes with the
+  // refusal, so the toast offers **Copy text**.
   const description = refusedDescription(rejection.op, rejection.input);
   if (description !== undefined) {
     deps.toast(refusedTextToast(rejection.message, description, deps.copyText));
