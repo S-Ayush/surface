@@ -109,4 +109,7 @@ describe('announcements (§7.4)', () => {
     );
     expect(announcementFor({ kind: 'removedAll' }, 40)).toBe('All filters removed. 40 issues.');
   });
+  it('the builder announces its Apply', () => {
+    expect(announcementFor({ kind: 'advanced' }, 12)).toBe('Advanced filter applied. 12 issues.');
+  });
 });

@@ -19,6 +19,8 @@
  * - **Liveness:** a `ping` every 25 s; no `pong` within 10 s ends the connection. Each ping round
  *   also reads the log, so a listen connection that silently stopped delivering costs at most one
  *   interval of lag, and a failed read is retried.
+ * - **Presence** (SPEC-045 §5.2, `presence.ts`): who has which page open, in memory only. It
+ *   doesn't use the subscription queue, and ends with a resync or a close.
  * - **Backpressure:** catch-up waits while the socket has more than `catchUpHighWaterBytes`
  *   queued. A live client that lets more than `maxSocketBytes` pile up, or whose live backlog
  *   outgrows `maxBufferedRows` while it catches up, is dropped and reconnects.
@@ -40,6 +42,7 @@ import { loggableError } from '../executor/log-error.js';
 import { DeltaWriter, type LogRow } from './delta-writer.js';
 import type { TeamAccess } from './groups.js';
 import type { Listener, SyncLogSource } from './hub-source.js';
+import { PresenceRegistry, type PresenceAccess } from './presence.js';
 import type { SyncModel, SyncRegistry } from './registry.js';
 
 /** The part of a WebSocket the hub uses. */
@@ -82,6 +85,7 @@ export interface HubMetrics {
   /** Notification received → rows handed to every connection (SPEC-002 §10). */
   observeLag(seconds: number): void;
   setConnections(count: number): void;
+  setPresenceSubjects?(count: number): void;
 }
 
 export interface HubOptions {
@@ -108,6 +112,11 @@ export interface HubOptions {
    * `subscribe` and at connect. Without it, every subscription is ignored.
    */
   readonly teamAccess?: TeamAccess;
+  /**
+   * Which users can see a presence subject now (`presenceAccess` over the database). Without
+   * it, nobody is ever present.
+   */
+  readonly presenceAccess?: PresenceAccess;
   /** `subscribe`/`unsubscribe` requests a connection may have waiting before it is closed. */
   readonly maxPendingRequests?: number;
 }
@@ -189,6 +198,7 @@ export class SyncHub {
   readonly #options: Required<Omit<HubOptions, 'metrics'>> & Pick<HubOptions, 'metrics'>;
   readonly #models: ReadonlyMap<string, SyncModel>;
   readonly #connections = new Set<Connection>();
+  readonly #presence: PresenceRegistry<Connection>;
   #metrics: HubMetrics | undefined;
   #broadcastedUpTo: number | undefined;
   #listener: Listener | undefined;
@@ -210,12 +220,21 @@ export class SyncHub {
       drainPollMs: 20,
       retryDelayMs: 1000,
       teamAccess: IGNORE_EVERY_TEAM,
+      presenceAccess: () => Promise.resolve([]),
       maxPendingRequests: 32,
       ...options,
     };
     this.#models = new Map(options.registry.models.map((model) => [model.name, model]));
     this.#retryDelayMs = this.#options.retryDelayMs;
     this.#metrics = options.metrics;
+    this.#presence = new PresenceRegistry({
+      access: this.#options.presenceAccess,
+      userId: (connection) => connection.info.userId,
+      send: (connection, message) => this.#send(connection, message),
+      onSubjects: (count) => this.#metrics?.setPresenceSubjects?.(count),
+      onError: (error) =>
+        this.#options.log.error({ err: loggableError(error) }, 'presence access check failed'),
+    });
   }
 
   /** Records into the app's `/metrics` registry, which is built after the hub. */
@@ -258,6 +277,7 @@ export class SyncHub {
   async stop(): Promise<void> {
     if (this.#stopped) return;
     this.#stopped = true;
+    this.#presence.stop();
     clearInterval(this.#pingTimer);
     for (const connection of [...this.#connections]) {
       this.#close(connection, CloseCode.ServiceRestart, 'Server restarting');
@@ -448,6 +468,7 @@ export class SyncHub {
     connection.state = 'idle';
     connection.buffer = [];
     connection.bufferedRows = 0;
+    this.#presence.drop(connection);
     this.#send(connection, { t: 'resync', reason });
   }
 
@@ -493,6 +514,8 @@ export class SyncHub {
 
   /** Synchronous, so a connection registers either before or after a whole delivery. */
   #deliver(rows: readonly LogRow[], target: number): void {
+    // First: nobody hears more about a changed subject before its access is checked again.
+    this.#presence.delivered(rows);
     for (const connection of this.#connections) {
       if (connection.state !== 'idle' && changesGroups(rows, connection.info, connection.groups)) {
         // Nothing of this delivery: rows after the change may be in a team the user left.
@@ -568,6 +591,10 @@ export class SyncHub {
     }
     // An outdated client's connection is idle from the start and follows nothing.
     if (connection.state === 'idle') return;
+    if (message.t === 'presence') {
+      this.#presence.receive(connection, message);
+      return;
+    }
     if (connection.requests.length >= this.#options.maxPendingRequests) {
       this.#close(connection, POLICY_VIOLATION, 'Too many subscription requests');
       return;
@@ -673,6 +700,7 @@ export class SyncHub {
     connection.open = false;
     clearTimeout(connection.pongTimer);
     connection.buffer = [];
+    this.#presence.drop(connection);
     if (this.#connections.delete(connection)) {
       this.#metrics?.setConnections(this.#connections.size);
     }
@@ -692,7 +720,13 @@ export function hubMetrics(registry: Registry): HubMetrics {
     help: 'Open sync WebSocket connections',
     registers: [registry],
   });
+  const presence = new Gauge({
+    name: 'surface_sync_presence_subjects',
+    help: 'Pages with someone present on them',
+    registers: [registry],
+  });
   return {
+    setPresenceSubjects: (count) => presence.set(count),
     observeLag: (seconds) => lag.observe(seconds),
     setConnections: (count) => connections.set(count),
   };

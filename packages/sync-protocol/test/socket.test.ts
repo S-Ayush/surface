@@ -284,3 +284,23 @@ describe('close codes', () => {
     expect(CloseCode).toEqual({ ServiceRestart: 1012, SessionRevoked: 4001 });
   });
 });
+
+describe('presence messages (SPEC-045 §5.2)', () => {
+  const subject = 'project:0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b' as const;
+  const user = { id: '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7c', state: 'editing' as const };
+
+  it('round-trips both directions', () => {
+    const said = { t: 'presence' as const, subject, state: 'left' as const };
+    expect(decodeClientMessage(encodeSocketMessage(said))).toEqual(said);
+    const list = { t: 'presence' as const, subject, users: [user] };
+    expect(decodeServerMessage(encodeSocketMessage(list))).toEqual(list);
+  });
+
+  it.each([
+    { t: 'presence', subject: 'team:x', state: 'viewing' },
+    { t: 'presence', subject, state: 'typing' },
+    { t: 'presence', subject },
+  ])('refuses %j', (message) => {
+    expect(() => decodeClientMessage(JSON.stringify(message))).toThrow();
+  });
+});

@@ -1,5 +1,5 @@
 // PLAN-021 S15 (SPEC-021 §3.11; E24, E25): the builder's draft, its limits and what Apply gives
-// the bar. (Not run yet: tests are paused until the end of M2.)
+// the bar.
 import { FILTER_LIMITS, chipsFromFilter, filterFromChips, type Filter } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import {
@@ -32,7 +32,9 @@ describe('the builder draft', () => {
 
   it('Any of turns the bar into one filter', () => {
     const draft = switchLogic(draftFromChips(chipsFromFilter({ and: [high, urgent] })), []);
-    expect(filterFromChips(chipsFromDraft(draft))).toEqual({ or: [high, urgent] });
+    // One Advanced filter chip, written in the canonical form: a root `and` (§3.11 item 5, §4.6).
+    expect(chipsFromDraft(draft)).toEqual([{ kind: 'advanced', filter: { or: [high, urgent] } }]);
+    expect(filterFromChips(chipsFromDraft(draft))).toEqual({ and: [{ or: [high, urgent] }] });
   });
 
   it('drops empty groups and unwraps a group of one row', () => {

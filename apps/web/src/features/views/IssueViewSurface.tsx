@@ -2,14 +2,11 @@
 // S18. PLAN-021 S16's pages render this and own the header, the toolbar and the empty states.
 import type { ViewState } from '@surface/domain';
 import type { ReactNode } from 'react';
-import type { FilterPasses } from '../filters/filter-eval.js';
 import { IssueList } from '../issues/IssueList.js';
-import type { ListScope } from '../issues/list-model.js';
-import { useIssueRows, type IssueRows } from '../issues/useIssueRows.js';
+import type { IssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
 
 export interface IssueViewSurfaceProps {
-  readonly scope: ListScope;
   readonly ariaLabel: string;
   /** Focus memory and collapse state live under this key: the view. */
   readonly viewKey: string;
@@ -17,7 +14,8 @@ export interface IssueViewSurfaceProps {
   readonly viewState: ViewState;
   /** S19's display controls call this; the list itself never changes the state. */
   readonly setViewState: (next: ViewState) => void;
-  readonly passes?: FilterPasses | undefined;
+  /** The page's `useIssueRows`, which it reads once for its count and for this. */
+  readonly rows: IssueRows;
   /** What the page shows instead of the list: loading, empty or an unreadable filter. */
   readonly fallback: (rows: IssueRows) => ReactNode;
 }
@@ -26,8 +24,7 @@ const groupingKey = (state: ViewState): string =>
   JSON.stringify([state.grouping, state.subGrouping]);
 
 export function IssueViewSurface(props: IssueViewSurfaceProps) {
-  const { scope, viewState } = props;
-  const rows = useIssueRows(scope, 'active', props.passes, viewState);
+  const { viewState, rows } = props;
   if (!rows.ready || rows.groups.length === 0) return props.fallback(rows);
   const custom = !isDefaultViewState(viewState);
   // Collapse choices belong to a view and a grouping (AC-7); the default keeps M1's key.

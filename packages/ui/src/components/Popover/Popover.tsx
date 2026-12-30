@@ -46,6 +46,11 @@ export type PopoverContentProps = PopoverNaming & {
    * (a filter chip removed from its own menu, PLAN-021 S13). Default: focus returns as usual.
    */
   shouldRestoreFocus?: () => boolean;
+  /**
+   * Stays open while focus is in a dialog opened over it, so the command menu can act on what the
+   * popover holds (the filter builder, SPEC-021 §3.11 item 7). A click elsewhere still closes it.
+   */
+  stayUnderDialog?: boolean;
 };
 
 export function PopoverContent({
@@ -54,6 +59,7 @@ export function PopoverContent({
   align = 'start',
   className,
   shouldRestoreFocus,
+  stayUnderDialog = false,
   ...naming
 }: PopoverContentProps) {
   const layer = useAnchoredLayer(
@@ -69,7 +75,15 @@ export function PopoverContent({
         sideOffset={OVERLAY_SIDE_OFFSET}
         collisionPadding={OVERLAY_COLLISION_PADDING}
         onCloseAutoFocus={layer.onCloseAutoFocus}
-        onInteractOutside={layer.onInteractOutside}
+        onFocusOutside={(event) => {
+          const target = event.target;
+          if (stayUnderDialog && target instanceof Element && target.closest('[role="dialog"]')) {
+            event.preventDefault();
+          }
+        }}
+        onInteractOutside={(event) => {
+          if (!event.defaultPrevented) layer.onInteractOutside();
+        }}
         {...naming}
       >
         {layer.marker}

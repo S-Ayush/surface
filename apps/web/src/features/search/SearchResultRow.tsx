@@ -1,16 +1,16 @@
-// One row of the Search page: an IssueRow's columns with highlights and an optional snippet line
-// (SPEC-023 §3.2 item 4), or a project.
+// One row of the Search page: an IssueRow's columns with highlights and, for a match in the
+// description or a comment, a second line that says where (SPEC-023 §3.2 item 4), or a project.
 import { Avatar, PriorityIcon } from '@surface/ui';
 import { isPriority } from '@surface/domain';
 import { EntityIcon } from '../../command-menu/EntityRow.js';
 import { MarkedText } from '../../command-menu/MarkedText.js';
 import { fileUrl } from '../files/url.js';
 import { shortDate } from '../issues/issue-view.js';
-import type { ServerHit } from './search-server.js';
+import type { ResultRow } from './search-rows.js';
 import styles from './SearchPage.module.css';
 
-export function SearchResultRow({ hit, now }: { hit: ServerHit; now: Date }) {
-  const { visual } = hit;
+export function SearchResultRow({ hit, now }: { hit: ResultRow; now: Date }) {
+  const { visual, snippet } = hit;
   const issue = visual.type === 'issue' ? visual : undefined;
   const src = fileUrl(issue?.assignee?.avatarFileId);
   return (
@@ -42,7 +42,12 @@ export function SearchResultRow({ hit, now }: { hit: ServerHit; now: Date }) {
           </>
         )}
       </span>
-      {hit.snippet !== undefined && <span className={styles.snippet}>{hit.snippet}</span>}
+      {snippet !== undefined && (
+        <span className={styles.snippet}>
+          <span className={styles.from}>{snippet.from}: </span>
+          <MarkedText text={snippet.text} ranges={snippet.ranges} />
+        </span>
+      )}
     </>
   );
 }

@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { useMentionText } from '../mentions/useMentions.js';
+import { useRemoteDescription } from './peek-remote.js';
 import styles from './Peek.module.css';
 import { descriptionOf, useIssueContentView } from './server-issue.js';
 
@@ -12,6 +13,8 @@ export interface PeekSubject {
   readonly issueId: string;
   readonly identifier: string;
   readonly title: string;
+  /** The replica doesn't hold it: its description comes from the server. */
+  readonly server?: boolean;
 }
 
 export function PeekHost({ subject }: { subject: PeekSubject | undefined }) {
@@ -45,8 +48,12 @@ export function PeekHost({ subject }: { subject: PeekSubject | undefined }) {
 }
 
 function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => void }) {
-  const content = useIssueContentView(subject.issueId);
-  const description = descriptionOf(content.rows['IssueContent']);
+  const server = subject.server === true;
+  const content = useIssueContentView(server ? '' : subject.issueId);
+  const remote = useRemoteDescription(server ? subject.identifier : undefined);
+  const description =
+    remote === undefined ? descriptionOf(content.rows['IssueContent']) : remote.description;
+  const state = remote?.state ?? content.state;
   const text = useMentionText(description?.doc);
   return (
     <aside className={styles.card} aria-label={`Peek: ${subject.identifier} ${subject.title}`}>
@@ -57,16 +64,16 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
       <h2 className={styles.title}>{subject.title}</h2>
       {text !== '' ? (
         <p className={styles.text}>{text}</p>
-      ) : description !== undefined || content.state === 'ready' ? (
+      ) : description !== undefined || state === 'ready' ? (
         <p className={styles.text}>No description</p>
-      ) : content.state === 'loading' ? (
+      ) : state === 'loading' ? (
         <div aria-busy="true">
           <Skeleton width="80%" />
           <Skeleton width="60%" />
         </div>
       ) : (
         <p className={styles.text}>
-          {content.state === 'offline'
+          {state === 'offline'
             ? "The description isn't available offline."
             : "Couldn't load the description."}
         </p>

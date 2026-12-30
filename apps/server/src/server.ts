@@ -35,6 +35,7 @@ import { installProcessHandlers } from './shutdown.js';
 import { StartupError } from './startup-error.js';
 import pg from 'pg';
 import { acceptedTeams, type TeamAccess } from './sync/groups.js';
+import { presenceAccess } from './sync/presence.js';
 import { SyncHub } from './sync/hub.js';
 import { pgSyncLogSource, sessionCloser } from './sync/hub-source.js';
 import { announceSetup } from './setup/announce.js';
@@ -139,6 +140,7 @@ export async function startServer(
               }),
           }),
           registry: sync,
+          presenceAccess: presenceAccess(pool, sync),
           log: logger.child({ component: 'sync-hub' }),
           teamAccess,
         });
