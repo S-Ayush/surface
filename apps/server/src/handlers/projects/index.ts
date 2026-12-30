@@ -377,6 +377,13 @@ const expire = handler(ops.projectExpire, async (ctx) => {
           .orderBy(asc(table.id))
       ).map((row) => row.id);
     const teamRows = await idsOf(projectTeams);
+    // Read before the rows go: the audit entry's teams decide who may see it (SPEC-071 §5).
+    const projectTeamIds = (
+      await ctx.tx
+        .select({ teamId: projectTeams.teamId })
+        .from(projectTeams)
+        .where(eq(projectTeams.projectId, project.id))
+    ).map((row) => row.teamId);
     const milestones = await idsOf(projectMilestones);
     const held = await ctx.tx
       .select({ id: issues.id })
@@ -402,6 +409,11 @@ const expire = handler(ops.projectExpire, async (ctx) => {
     await ctx.repo.deleteWhere('Notification', 'projectId', [project.id]);
     await ctx.repo.deleteWhere('Project', 'id', [project.id]);
     emit(ctx, 'project.purged', project.id);
+    ctx.audit(
+      'project.purged',
+      { projectId: project.id, teamIds: [project.leadTeamId, ...projectTeamIds] },
+      'project purged',
+    );
     return { outcome: 'purged' as const };
   }
   const closedAt = project.completedAt ?? project.canceledAt;

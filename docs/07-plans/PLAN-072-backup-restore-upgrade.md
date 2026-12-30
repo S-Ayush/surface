@@ -45,7 +45,7 @@ Needs: S1.
 
 - Built: `surface restore <file> [--replace] [--json]`, `backup/restore.ts` (checks, extraction, load), `backup/restore-db.ts`. The sync reset is `RESET_SYNC_SQL` in `sync/repo.ts`.
 - Differences, written into SPEC-072 §4.6: `COMMIT` is sent by Surface only after `pg_restore` succeeded (not `psql --single-transaction`); the sync reset is inside that transaction and jumps past both databases' positions; a database with other programs' tables is refused.
-- The `backup.restored` record is a log line until PLAN-071.
+- The `backup.restored` record was a log line; since PLAN-071 it is also an audit entry.
 - **Run by hand** with PostgreSQL 17.12 (the tools of a throwaway `postgres:17` container, called through a shim; **not** the Surface image or a compose stack), seed data plus 8 attachment files up to 3 MB: a backup, a restore into an empty database and over a used one. All public tables and every file matched, except as intended: no `sessions` or `backup_runs` rows, `sync_log` empty, the position moved on. A truncated file, a flipped byte, a `../` entry, a dump cut short (refused, or rolled back mid-load), a running server and a used database without `--replace` all changed nothing. The first `--replace` found that a column's own sequence can't be dropped by itself (fixed); the server start found that a pg-boss schedule key can't hold a colon (fixed).
 - **Still to do before a release:** the same on a new compose stack with the built image, and a password login after it (AC-5, FR-OPS-06).
 - **Not run:** `test/backup/restore.int.test.ts` (needs the migration and the testing hold lifted); the migration from an earlier schema (AC-9).

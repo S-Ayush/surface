@@ -54,6 +54,7 @@ function server(
       extensionProblem: () => Promise.resolve(undefined),
       syncPosition: () => Promise.resolve(7),
       recordRestore: () => Promise.resolve(),
+      auditRestore: () => Promise.resolve(),
       migrate,
       fileKeys: () => Promise.resolve(made.keys),
       counts: () => Promise.resolve({ people: 2, issues: 3 }),
@@ -127,6 +128,25 @@ describe('surface restore', () => {
     expect(migrate).toHaveBeenCalledOnce();
     expect(await keysOf(blobs)).toEqual(made.keys);
     expect(await blobs.stat(orphan)).toBeUndefined();
+  });
+
+  it('records the restore in the audit log, after the migrations (SPEC-071 §4.2)', async () => {
+    const made = await archive();
+    const auditRestore = vi.fn((_createdAt: string) => Promise.resolve());
+    const { deps: at, migrate } = server(made, { auditRestore });
+    const result = await restoreBackup(at, made.path);
+    expect(auditRestore.mock.calls).toEqual([[result.createdAt]]);
+    expect(auditRestore.mock.invocationCallOrder[0]).toBeGreaterThan(
+      migrate.mock.invocationCallOrder[0] ?? Infinity,
+    );
+  });
+
+  it('keeps a restore whose audit entry can’t be stored', async () => {
+    const made = await archive();
+    const { deps: at } = server(made, {
+      auditRestore: () => Promise.reject(new Error('no space left')),
+    });
+    await expect(restoreBackup(at, made.path)).resolves.toMatchObject({ people: 2 });
   });
 
   it('restores a backup without uploads, by its name in the backups folder', async () => {

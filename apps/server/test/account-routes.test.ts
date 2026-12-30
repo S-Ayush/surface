@@ -1,6 +1,8 @@
+import { hashPassword } from '../src/auth/password.js';
 // PLAN-001 S4, SPEC-001 §3.2, §3.3, §6.1: magic links and password reset over HTTP, against
 // fake stores (the unit parts of AC-3 to AC-5; their e2e tests are held, plans README §6). The
 // SQL behind the fakes (single use, expiry, E9) is in link-tokens.ts, tested in link-tokens.test.ts.
+import { auditRecorder, type AuditEntry } from '../src/audit/store.js';
 import { CSRF_COOKIE, CSRF_HEADER } from '@surface/sync-protocol';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -150,9 +152,17 @@ async function accountApp({ smtp = true }: { smtp?: boolean } = {}) {
     logger: createLogger(config, logs.stream),
     auth: { auth, store: sessions, attempts: new FakeAttempts(), now },
   });
+  const attempts = new FakeAttempts();
+  const stored: AuditEntry[] = [];
+  const hashed: string[] = [];
   registerAccountRoutes(app, {
     auth,
-    attempts: new FakeAttempts(),
+    attempts,
+    record: auditRecorder((entries) => Promise.resolve(void stored.push(...entries))),
+    hashPassword: (password) => {
+      hashed.push(password);
+      return hashPassword(password);
+    },
     lifecycle,
     secureCookies: config.secureCookies,
     sessionSecret: config.sessionSecret,
@@ -189,7 +199,21 @@ async function accountApp({ smtp = true }: { smtp?: boolean } = {}) {
       },
     };
   };
-  return { app, config, origin, logs, sessions, accounts, closed, post, settled, browserOf };
+  return {
+    app,
+    config,
+    origin,
+    logs,
+    sessions,
+    accounts,
+    closed,
+    post,
+    settled,
+    browserOf,
+    attempts,
+    stored,
+    hashed,
+  };
 }
 
 const cookieNames = (res: { headers: { 'set-cookie'?: string | string[] | undefined } }) =>
@@ -449,6 +473,43 @@ describe('POST /auth/reset', () => {
     );
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ error: { code: 'CSRF_INVALID' } });
+  });
+});
+
+describe('junk link tokens (SPEC-071 §4.4)', () => {
+  const junk = [
+    ['/auth/magic', {}],
+    ['/auth/reset', { password: NEW_PASSWORD }],
+  ] as const;
+
+  it.each(junk)(
+    '%s is limited like invite accepts, and stores no more than 20 rows',
+    async (path, body) => {
+      const { post, origin, stored, attempts, hashed } = await accountApp();
+      const codes: number[] = [];
+      for (let i = 0; i < 25; i += 1) {
+        codes.push((await post(path, { ...body, token: `junk-${i}` }, { origin })).statusCode);
+      }
+      expect(codes.filter((code) => code === 401)).toHaveLength(20);
+      expect(codes.filter((code) => code === 429)).toHaveLength(5);
+      expect(stored).toHaveLength(20);
+      // Their own count: junk must not lock password sign-in for the address.
+      expect(new Set(attempts.rows.map((r) => r.key))).toEqual(new Set(['ip:links:127.0.0.1']));
+      // Once locked, a dead link costs no argon2.
+      expect(hashed.length).toBeLessThanOrEqual(20);
+    },
+  );
+
+  it('still lets real links work for others behind the same address', async () => {
+    const { post, origin, accounts, settled } = await accountApp();
+    await post('/auth/forgot', { email: 'ada@example.com' });
+    await post('/auth/magic-link', { email: 'ben@example.com' });
+    await settled();
+    for (let i = 0; i < 25; i += 1) await post('/auth/magic', { token: `junk-${i}` }, { origin });
+    const [reset, magic] = accounts.queued.map((job) => tokenOf('link' in job ? job.link : ''));
+    expect((await post('/auth/magic', { token: magic }, { origin })).statusCode).toBe(200);
+    const done = await post('/auth/reset', { token: reset, password: NEW_PASSWORD }, { origin });
+    expect(done.statusCode).toBe(200);
   });
 });
 

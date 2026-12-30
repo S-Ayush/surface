@@ -96,6 +96,8 @@ function executorWith(
     log: extra.log ?? pino({ level: 'silent' }),
     allowInternal: true,
     backoff: () => 0,
+    // The audit insert has its own tests (`audit-executor.test.ts`).
+    writeAudit: () => Promise.resolve(),
     ...(extra.email ? { email: extra.email } : {}),
     ...(extra.closed ? { closeSessions: (ids) => void extra.closed?.push([...ids]) } : {}),
   });

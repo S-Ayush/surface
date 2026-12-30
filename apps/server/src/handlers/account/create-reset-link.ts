@@ -11,6 +11,11 @@ export default handler(userCreateResetLink, async (ctx) => {
   const link = await ctx.links.passwordReset(user.id);
   if (link === undefined)
     throw new SurfaceError('NOT_FOUND', 'No such user. Check the email or display name.');
-  ctx.log.info({ event: 'user.reset_link_created', userId: user.id }, 'reset link created');
+  // SPEC-071 §4.2: who made a way into whose account. Never the link or its token.
+  ctx.audit(
+    'auth.reset_link_created',
+    { userId: user.id, actorId: ctx.actor.userId },
+    'reset link created',
+  );
   return { url: link.url, expiresAt: link.expiresAt.toISOString() };
 });

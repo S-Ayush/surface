@@ -11,6 +11,7 @@ import { buildInfo, defaultWebDir, type BuildInfo } from './build-info.js';
 import type { AttemptStore } from './auth/attempts.js';
 import { keyResponseHeaders } from './auth/credential.js';
 import { CredentialAuth } from './auth/key-auth.js';
+import type { AuditRecorder } from './audit/store.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { registerAccountRoutes } from './handlers/account/routes.js';
 import { uploadsDir } from './data-dir.js';
@@ -56,7 +57,7 @@ export interface AppDeps {
   /** The sync routes (PLAN-002 S3+). Left out by tests that don't need a database. */
   sync?: SyncDeps;
   /** First-run setup and its guard (PLAN-001 S2). Left out by tests that don't need it. */
-  setup?: { store: SetupStore; gate: SetupGate };
+  setup?: { store: SetupStore; gate: SetupGate; record?: AuditRecorder };
   /** Sign-in, sessions and CSRF (PLAN-001 S3). Left out by tests that don't need them. */
   auth?: AuthDeps;
   /** Stored bytes and the `blob_release` backlog, for `/metrics` (SPEC-014 §10). */
@@ -75,6 +76,8 @@ export interface McpDeps {
 }
 
 export interface AuthDeps {
+  /** Logs and stores the sign-in routes' audit lines (SPEC-071 §4.4). Default: log only. */
+  record?: AuditRecorder;
   auth: SessionAuth;
   /**
    * Session or API key (PLAN-060 S4): what the file routes and the key metric use. Without it
@@ -182,6 +185,7 @@ export async function buildApp({
         email: auth.email,
         withTransaction: auth.withTransaction,
         attempts: auth.attempts,
+        ...(auth.record ? { record: auth.record } : {}),
         ...(auth.closeSessions ? { closeSessions: auth.closeSessions } : {}),
         ...(auth.now ? { now: auth.now } : {}),
       });
