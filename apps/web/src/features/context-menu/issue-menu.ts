@@ -411,7 +411,7 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
         : presentIssue(command, target.ids, store, user);
     },
     focusTarget: (element) =>
-      element.matches('[role="row"], [role="option"], button')
+      element.matches('[role="row"], [role="option"], button, a[data-result]')
         ? element
         : element.querySelector<HTMLElement>('[role="row"], [role="option"]'),
   });

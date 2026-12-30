@@ -116,9 +116,7 @@ describe.each(ROLES)('for a %s', (role, comment) => {
     const mounted = await mountWithMenu(app, '/team/ENG/issues');
     unmount = () => mounted.unmount();
     await settle();
-    await rightClick(
-      document.querySelector('[data-context-target="group"]') as HTMLElement,
-    );
+    await rightClick(document.querySelector('[data-context-target="group"]') as HTMLElement);
     expect(labels()).toEqual(['Select all in group', 'Collapse group', 'Collapse all groups']);
   });
 });
