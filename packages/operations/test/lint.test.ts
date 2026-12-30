@@ -14,6 +14,7 @@ import {
   lenientRefProblems,
   lintOperations,
   OPAQUE_ID_OPERATIONS,
+  OWN_PAGE_SHAPE_OPERATIONS,
   parseSnapshot,
   type LintRule,
 } from '../src/lint.js';
@@ -194,6 +195,12 @@ describe('rule 4: reference types', () => {
 });
 
 describe('rule 6: list conventions', () => {
+  it('excepts only audit.list, and only it needs the exception (ADR-0042)', () => {
+    expect(OWN_PAGE_SHAPE_OPERATIONS).toEqual(['audit.list']);
+    const audit = ALL_OPERATIONS.find((op) => op.name === 'audit.list');
+    expect(Object.keys((audit?.input as z.ZodObject).shape)).not.toContain('orderBy');
+  });
+
   const node = z.object({ id: z.uuid(), name: z.string() });
 
   it('passes a list built from listInput and connectionOf, with extra inputs', () => {

@@ -15,6 +15,7 @@ import {
   PropertyPicker,
   PropertyPill,
   Spinner,
+  VisuallyHidden,
   type PropertyPickerOption,
 } from '@surface/ui';
 import { Link, useLocation, useRouter } from '@tanstack/react-router';
@@ -355,6 +356,24 @@ function moveBetweenRows(event: KeyboardEvent<HTMLUListElement>): void {
   rows[next]?.focus();
 }
 
+/** A value of a row, read with its column's name: the column headings are only for the eyes. */
+function Cell({
+  column,
+  value,
+  className,
+}: {
+  column: string;
+  value: string | null;
+  className: string | undefined;
+}) {
+  return (
+    <span className={className}>
+      {value !== null && value !== '' && <VisuallyHidden>{`${column}: `}</VisuallyHidden>}
+      {value}
+    </span>
+  );
+}
+
 export function AuditList({
   entries,
   nameOf,
@@ -385,18 +404,17 @@ export function AuditList({
               aria-expanded={open === entry.id}
               onClick={() => setOpen(open === entry.id ? undefined : entry.id)}
             >
-              <time
-                className={styles.time}
-                dateTime={entry.occurredAt}
-                title={utcTime(entry.occurredAt)}
-              >
-                {localTime(entry.occurredAt, now)}
-              </time>
-              <span className={styles.person}>{person(entry)}</span>
-              <span className={styles.event}>{sentence(entry, nameOf)}</span>
-              <span className={styles.extra}>{details(entry)}</span>
-              <span className={styles.source}>{SOURCE_LABEL[entry.actorKind]}</span>
-              <span className={styles.address}>{entry.ip}</span>
+              <span className={styles.time}>
+                <VisuallyHidden>Time: </VisuallyHidden>
+                <time dateTime={entry.occurredAt} title={utcTime(entry.occurredAt)}>
+                  {localTime(entry.occurredAt, now)}
+                </time>
+              </span>
+              <Cell column="Person" value={person(entry)} className={styles.person} />
+              <Cell column="Event" value={sentence(entry, nameOf)} className={styles.event} />
+              <Cell column="Details" value={details(entry)} className={styles.extra} />
+              <Cell column="Source" value={SOURCE_LABEL[entry.actorKind]} className={styles.source} />
+              <Cell column="IP address" value={entry.ip} className={styles.address} />
             </button>
             {open === entry.id && <Details entry={entry} nameOf={nameOf} />}
           </li>

@@ -84,6 +84,7 @@ function targetOf({ event, fields }: AuditLine): {
     case 'auth.password_changed':
     case 'auth.password_reset':
     case 'auth.password_reset_failed':
+    case 'auth.reset_link_created':
     case 'user.joined':
     case 'user.role_changed':
     case 'user.deactivated':

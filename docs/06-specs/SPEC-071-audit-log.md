@@ -52,7 +52,7 @@ Webhook change events: outgoing webhooks are held, and they add their own events
 | `team_ids` | uuid[] | not null, default `{}`; teams the event touches |
 | `data` | jsonb | not null, default `{}`; only the keys allowed per action |
 
-Indexes: `(occurred_at desc, id desc)`, `(action, occurred_at desc)`, `(actor_id, occurred_at desc)`.
+Indexes: `(occurred_at desc, id desc)`, `(action, occurred_at desc)`, `(actor_id, occurred_at desc)`, `(target_type, target_id)`.
 
 Rows are only inserted, and deleted by the prune job. No operation updates or deletes them. No foreign keys, so a purge never changes an entry.
 
@@ -65,6 +65,7 @@ Names are `AuditEvent` in `auth/audit.ts`. "Data" is the complete list of allowe
 | `auth.login` | user | `method` | exists |
 | `auth.login_failed` | user, if the account exists | `reason` | exists |
 | `auth.password_changed`, `auth.password_reset`, `auth.password_reset_failed` | user | `reason` | exists |
+| `auth.reset_link_created` | user | | new; `surface reset-password` (actor `system`) |
 | `user.invited` | invite | `role` | add the invite id |
 | `invite.revoked` | invite | `reason` | new |
 | `user.joined` | user | `via` (`invite`, `signup`, `setup`) | add `via` |
@@ -94,6 +95,10 @@ Names on the page come from the current rows at read time. A sentence about a su
 - **In an operation:** the row is inserted in the operation's transaction. If the insert fails, the operation fails. The log line stays, after commit.
 - **In a route** (login, reset, accept): right after the route's transaction, on its own connection. A failed insert is logged and never blocks sign-in.
 - **Failed logins** are limited by the existing lockout, so they can't flood the table: a refused attempt during a lockout writes no row.
+- **Dead magic and reset links** are counted like refused invite accepts, apart from password sign-in: 20 per address (IPv6 /64) in 15 minutes, then `429` and no row. A live link still works for a locked address.
+- **In a query** (exports): the query's transaction stays read-only. Its entries are written on their own after it succeeds, and if that write fails the query is refused.
+- **On the command line** (`surface reset-password`): on the link's own transaction, so there is no link without its entry.
+- **The address** is stored without an IPv6 zone, and an IPv4-mapped one as plain IPv4.
 - **Client IP:** the executor's origin gains `ip?: string`, set by the HTTP, sync and MCP entry points. Jobs have none.
 
 ### 4.5 Retention
@@ -107,6 +112,8 @@ The daily job `audit-prune` deletes rows older than 365 days, 5,000 at a time (`
 Only Admins read it. The role is checked per request. With an API key, the owner must be an Admin and the key must have the Admin permission and cover all teams (`p.allTeamsKey('read the audit log')`).
 
 **Private teams.** An Admin may see a private team's name, key and members, so entries about membership, privacy and people are shown in full. Entries about content (`issue.purged`, `project.purged`, `document.purged`, `operation.executed`, `issues.exported`, `issues.imported`) that touch a team that is private **now** and that the viewer isn't in are shown with `detailHidden: true`: time, person, source and event only. No target, data or team. The check uses `team_ids` at read time. An entry with content but unknown teams (a team row can't be found) is hidden the same way.
+
+**Teams of an entry.** When an entry is written, the teams of every issue, project, cycle, view, label or milestone its changed rows point at are stored too, since a personal row (a favorite, a recent) is in no team's group. Two more cases are hidden at read time: an entry on an issue, project or document with no stored team whose record is gone, and any entry on a record for which another entry names a private team (it moved there before it was purged).
 
 The `target` filter never matches a hidden entry. A filter by person, event, date or IP does, because it shows nothing about the content.
 

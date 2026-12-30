@@ -553,10 +553,10 @@ function destructive(op: AnyOperation, add: Add): void {
 const LIST_INPUT = toJsonSchema(z.object(listInput), 'input');
 const CONNECTION = toCompactSchema(connectionOf(z.object({})), 'output');
 
-/** §7.1: `*.list` queries spread `listInput` and return `connectionOf(node)`. */
 /** ADR-0042: lists with a page shape of their own, set by their spec. */
-const OWN_PAGE_SHAPE_OPERATIONS: readonly string[] = ['audit.list'];
+export const OWN_PAGE_SHAPE_OPERATIONS: readonly string[] = ['audit.list'];
 
+/** §7.1: `*.list` queries spread `listInput` and return `connectionOf(node)`. */
 function listConventions(op: AnyOperation, add: Add): void {
   if (!/^list(?![a-z])/.test(verbOf(op)) || OWN_PAGE_SHAPE_OPERATIONS.includes(op.name)) return;
   const fix = 'spread listInput into the input and wrap the node schema with connectionOf (§7.1)';

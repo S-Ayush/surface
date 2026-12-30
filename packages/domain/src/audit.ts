@@ -8,6 +8,7 @@ export const AUDIT_ACTIONS = [
   'auth.password_changed',
   'auth.password_reset',
   'auth.password_reset_failed',
+  'auth.reset_link_created',
   'user.invited',
   'invite.revoked',
   'user.joined',

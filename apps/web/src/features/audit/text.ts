@@ -59,6 +59,10 @@ export const EVENTS: Readonly<
     name: 'Failed password reset',
     say: () => 'Failed password reset',
   },
+  'auth.reset_link_created': {
+    name: 'Reset link created',
+    say: (s) => `Created a password reset link for ${label(s) ?? 'a member'}`,
+  },
   'user.invited': {
     name: 'Member invited',
     say: (s) => `Invited ${label(s) ?? 'someone by link'}`,

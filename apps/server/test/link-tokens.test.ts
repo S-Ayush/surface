@@ -4,6 +4,7 @@
 import { userActor } from '@surface/domain';
 import { evaluatePermission, userCreateResetLink } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
+import type { AuditEntry } from '../src/audit/store.js';
 import { resetPasswordCommand } from '../src/cli/reset-password.js';
 import type { HandlerContext } from '../src/executor/context.js';
 import createResetLink from '../src/handlers/account/create-reset-link.js';
@@ -143,6 +144,7 @@ describe('surface reset-password', () => {
     let out = '';
     let err = '';
     const looked: string[] = [];
+    const recorded: AuditEntry[] = [];
     const code = await resetPasswordCommand(
       { out: (t) => (out += t), err: (t) => (err += t) },
       testConfig({ publicUrl: 'https://surface.example.com' }),
@@ -150,6 +152,7 @@ describe('surface reset-password', () => {
       {
         store: {
           withTransaction: (fn) => fn(Object.create(null) as never),
+          recordLink: (_db, entry) => Promise.resolve(void recorded.push(entry)),
           activeUserByEmail: (_db, address) => {
             looked.push(address);
             return Promise.resolve(user);
@@ -163,7 +166,7 @@ describe('surface reset-password', () => {
         },
       },
     );
-    return { code, out, err, looked };
+    return { code, out, err, looked, recorded };
   }
 
   it('prints a reset link for the user, looked up as stored (E2)', async () => {
@@ -172,6 +175,15 @@ describe('surface reset-password', () => {
     expect(looked).toEqual(['ada@example.com']);
     expect(out).toContain('https://surface.example.com/reset?token=the-token');
     expect(out).toContain('It works once, for 1 hour');
+  });
+
+  it('records the link, without its token (SPEC-071 §4.2)', async () => {
+    const { recorded } = await run('ada@example.com', { id: ADA });
+    expect(recorded).toMatchObject([
+      { action: 'auth.reset_link_created', actorKind: 'system', targetType: 'user', data: {} },
+    ]);
+    expect(JSON.stringify(recorded)).not.toContain('the-token');
+    expect((await run('nobody@example.com', undefined)).recorded).toEqual([]);
   });
 
   it('says so for an email without an active user, and exits 1', async () => {

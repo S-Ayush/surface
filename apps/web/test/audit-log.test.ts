@@ -1,7 +1,10 @@
 // SPEC-071 AC-9, E-5, E-9, §7: the page's filters, sentences and list behaviour, without a browser.
 import { userActor, AUDIT_ACTIONS } from '@surface/domain';
 import type { AuditEntryOutput } from '@surface/operations';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { AuditList } from '../src/features/audit/AuditLogScreen.js';
 import { settingsNav, SETTINGS } from '../src/app/settings.js';
 import { OPEN_AUDIT_LOG } from '../src/command-menu/sources/navigation.js';
 import type { CommandContext } from '../src/command-menu/model.js';
@@ -178,6 +181,23 @@ describe('the list', () => {
     await more;
     expect(api.list).toHaveBeenLastCalledWith({ cursor: 'c1' });
     expect(views.at(-1)?.entries?.map((e) => e.id)).toEqual(['new', 'second']);
+  });
+});
+
+describe('the rows, read aloud', () => {
+  it('name each value by its column', () => {
+    const html = renderToString(
+      createElement(AuditList, {
+        entries: [entry({ ip: '192.0.2.7' })],
+        nameOf: () => undefined,
+        now: new Date('2026-12-30T12:00:00Z'),
+      }),
+    );
+    for (const column of ['Time', 'Person', 'Event', 'Source', 'IP address']) {
+      expect(html).toContain(`${column}: </span>`);
+    }
+    // Nothing to say, nothing said.
+    expect(html).not.toContain('Details: </span>');
   });
 });
 

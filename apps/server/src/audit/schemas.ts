@@ -29,6 +29,7 @@ export const AUDIT_DATA = {
   'auth.password_changed': because,
   'auth.password_reset': because,
   'auth.password_reset_failed': because,
+  'auth.reset_link_created': nothing,
   'user.invited': z.strictObject({ role: role.optional() }),
   'invite.revoked': because,
   'user.joined': z.strictObject({ via: z.enum(['invite', 'signup', 'setup']).optional() }),
