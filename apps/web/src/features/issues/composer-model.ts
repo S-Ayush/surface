@@ -74,6 +74,10 @@ export interface ComposerWorld {
   readonly statuses: readonly ComposerStatus[];
   readonly labels: readonly ComposerLabel[];
   readonly users: readonly ComposerUser[];
+  /** The projects, milestones and open cycles the user can see; absent: not checked. */
+  readonly projects?: readonly string[];
+  readonly milestones?: readonly { readonly id: string; readonly projectId: string }[];
+  readonly cycles?: readonly { readonly id: string; readonly teamId: string }[];
   /** The home team preference, if set. */
   readonly homeTeamId: string | null;
 }
@@ -89,6 +93,10 @@ export interface ComposerFields {
   readonly labelIds: readonly string[];
   readonly estimate: number | null;
   readonly dueDate: string | null;
+  /** Project, milestone and cycle (SPEC-033, SPEC-032). */
+  readonly projectId?: string | null;
+  readonly milestoneId?: string | null;
+  readonly cycleId?: string | null;
 }
 
 export interface ComposerState extends ComposerFields {
@@ -230,8 +238,40 @@ export function fitToTeam(
     dropped.push(user === undefined ? 'an assignee who left' : `assignee ${user.name}`);
     assigneeId = null;
   }
+  // What can no longer be seen is dropped without its name (SPEC-012 §3.2).
+  let { projectId, milestoneId, cycleId } = fields;
+  if (projectId && world.projects !== undefined && !world.projects.includes(projectId)) {
+    dropped.push('its project');
+    projectId = null;
+  }
+  if (
+    milestoneId &&
+    world.milestones !== undefined &&
+    !world.milestones.some((m) => m.id === milestoneId && m.projectId === projectId)
+  ) {
+    dropped.push('its milestone');
+    milestoneId = null;
+  }
+  if (
+    cycleId &&
+    world.cycles !== undefined &&
+    !world.cycles.some((c) => c.id === cycleId && c.teamId === team.id)
+  ) {
+    dropped.push('its cycle');
+    cycleId = null;
+  }
   return {
-    state: { ...fields, teamId: team.id, statusId, labelIds, estimate, assigneeId },
+    state: {
+      ...fields,
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(milestoneId === undefined ? {} : { milestoneId }),
+      ...(cycleId === undefined ? {} : { cycleId }),
+      teamId: team.id,
+      statusId,
+      labelIds,
+      estimate,
+      assigneeId,
+    },
     dropped,
   };
 }
@@ -240,7 +280,9 @@ export function fitToTeam(
 export function changeTeam(world: ComposerWorld, state: ComposerState, teamId: string): Adjusted {
   const team = teamOf(world, teamId);
   if (team === undefined) return { state, dropped: [] };
-  const adjusted = fitToTeam(world, state, team);
+  // A cycle belongs to one team.
+  const moved = state.teamId !== team.id && state.cycleId ? { ...state, cycleId: null } : state;
+  const adjusted = fitToTeam(world, moved, team);
   const before = teamOf(world, state.teamId);
   const estimate = state.estimate;
   if (before === undefined || estimate === null || adjusted.state.estimate !== null) {
@@ -286,6 +328,16 @@ function fieldsOf(data: ComposerDraftData): ComposerFields {
     labelIds: data.labelIds,
     estimate: data.estimate,
     dueDate: data.dueDate,
+    ...planned(data),
+  };
+}
+
+/** Project, milestone and cycle, only those that are chosen. */
+function planned(from: Pick<ComposerFields, 'projectId' | 'milestoneId' | 'cycleId'>) {
+  return {
+    ...(from.projectId ? { projectId: from.projectId } : {}),
+    ...(from.milestoneId ? { milestoneId: from.milestoneId } : {}),
+    ...(from.cycleId ? { cycleId: from.cycleId } : {}),
   };
 }
 
@@ -305,6 +357,7 @@ export function draftData(state: ComposerFields): ComposerDraftData {
     labelIds: [...state.labelIds],
     estimate: state.estimate,
     dueDate: state.dueDate,
+    ...planned(state),
   };
 }
 
@@ -334,6 +387,9 @@ export function createPayload(state: ComposerState, id: string): CreateInput {
     ...(state.labelIds.length === 0 ? {} : { labels: [...state.labelIds] }),
     ...(state.estimate === null ? {} : { estimate: state.estimate }),
     ...(state.dueDate === null ? {} : { dueDate: state.dueDate }),
+    ...(state.projectId ? { project: state.projectId } : {}),
+    ...(state.milestoneId ? { milestone: state.milestoneId } : {}),
+    ...(state.cycleId ? { cycle: state.cycleId } : {}),
   };
 }
 
@@ -372,6 +428,9 @@ export function stateFromCreateInput(world: ComposerWorld, input: unknown): Adju
         : [],
       estimate: typeof estimate === 'number' ? estimate : null,
       dueDate: str(record, 'dueDate'),
+      projectId: str(record, 'project'),
+      milestoneId: str(record, 'milestone'),
+      cycleId: str(record, 'cycle'),
     },
     team,
   );
@@ -391,6 +450,9 @@ export function sameContent(a: ComposerState, b: ComposerState): boolean {
     a.assigneeId === b.assigneeId &&
     a.estimate === b.estimate &&
     a.dueDate === b.dueDate &&
+    (a.projectId ?? null) === (b.projectId ?? null) &&
+    (a.milestoneId ?? null) === (b.milestoneId ?? null) &&
+    (a.cycleId ?? null) === (b.cycleId ?? null) &&
     a.labelIds.length === b.labelIds.length &&
     b.labelIds.every((id) => labels.has(id)) &&
     sameDocJson(a.description, b.description)

@@ -1,12 +1,14 @@
-// "Move to team" on the issue page (SPEC-031 §3): pick a team, read what the move drops, confirm.
+// "Move to team" on the issue page (SPEC-031 §3): the team is picked in the "..." menu or the
+// command menu, which leaves a request here; this asks what the move drops and confirms it.
 import { issueMoveTeam, issueMoveTeamPreview, type OutputOf } from '@surface/operations';
 import { Button, Dialog, toast } from '@surface/ui';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useApp } from '../../app/context.js';
+import { Team } from '@surface/domain/model';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { postOperation } from '../files/operation.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
-import type { Option } from './planning-data.js';
+import { issueLink, type Option } from './planning-data.js';
 import { planningRequests } from './planning-request.js';
 import styles from './planning.module.css';
 
@@ -33,8 +35,15 @@ function changes(preview: Preview, team: string): string[] {
   return lines;
 }
 
-export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonly Option[] }) {
+export function MoveToTeam({ issueId }: { issueId: string }) {
   const app = useApp();
+  const teams = useObserved(
+    useCallback(
+      (): readonly Option[] =>
+        app.readyStore?.pool.all(Team).map((team) => ({ id: team.id, label: team.name })) ?? [],
+      [app],
+    ),
+  );
   const [review, setReview] = useState<{ team: Option; preview: Preview } | null>(null);
   const open = async (id: string) => {
     const team = teams.find((t) => t.id === id);
@@ -51,7 +60,6 @@ export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonl
     if (answer.ok) setReview({ team, preview: answer.result });
     else toast({ tone: 'danger', message: answer.message });
   };
-  // `Mod+Shift+M` and "Move to team…" pick the team in the menu, then ask this page to review it.
   const request = useSyncExternalStore(
     planningRequests.subscribe,
     planningRequests.snapshot,
@@ -73,54 +81,52 @@ export function MoveToTeam({ issueId, teams }: { issueId: string; teams: readonl
       issue: issueId,
       team: review.team.id,
       expect: review.preview.digest,
-    }).then(toastIfFailed);
+    }).then((result) => {
+      toastIfFailed(result);
+      if (result.kind !== 'confirmed') return;
+      const moved = app.readyStore && issueLink(app.readyStore.pool, issueId);
+      if (moved) toast({ message: `Moved to ${moved.identifier}` });
+    });
   };
 
-  if (teams.length === 0) return null;
+  if (review === null) return null;
 
   return (
-    <>
-      <label className={styles.field}>
-        Move to team
-        <select
-          className={styles.control}
-          value=""
-          onChange={(event) => void open(event.target.value)}
-        >
-          <option value="">Choose a team</option>
-          {teams.map((team) => (
-            <option key={team.id} value={team.id}>
-              {team.label}
-            </option>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) setReview(null);
+      }}
+      title={`Move to ${review.team.label}`}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          confirm();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) confirm();
+        }}
+      >
+        <ul>
+          {changes(review.preview, review.team.label).map((line) => (
+            <li key={line}>{line}</li>
           ))}
-        </select>
-      </label>
-      {review !== null && (
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setReview(null);
-          }}
-          title={`Move to ${review.team.label}`}
-        >
-          <ul>
-            {changes(review.preview, review.team.label).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          <div className={styles.row}>
-            <Button onClick={confirm}>Move issue</Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setReview(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </Dialog>
-      )}
-    </>
+        </ul>
+        <div className={styles.row}>
+          <Button type="submit" variant="primary" autoFocus>
+            Move issue
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setReview(null);
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

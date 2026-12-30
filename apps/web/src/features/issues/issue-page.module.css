@@ -76,7 +76,14 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-20);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
 }
 
 /* Section heading (design-system §2.4 text-label). */
@@ -155,6 +162,10 @@
   gap: var(--space-4) var(--space-8);
 }
 
+.stacked {
+  gap: var(--space-8);
+}
+
 .stacked .sectionLabel {
   display: none;
 }
@@ -179,10 +190,75 @@
   }
 }
 
-/* The labels pill's chips: small dot chips in one clipped row (PLAN-016 visual pass). */
+/* The labels row: small dot chips and "+", wrapping. */
+.labelRow {
+  display: flex;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  text-align: start;
+}
+
+button.labelRow {
+  cursor: pointer;
+}
+
+button.labelRow:hover {
+  background: var(--bg-hover);
+}
+
 .labelChips {
   display: inline-flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
+}
+
+.labelAdd {
+  display: inline-flex;
+  min-height: var(--control-sm);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.labelAdd svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.parent {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+.parentLink {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.parentLink span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stacked .group {
+  flex-flow: row wrap;
+  align-items: center;
 }

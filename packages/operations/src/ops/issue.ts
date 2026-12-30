@@ -382,6 +382,12 @@ export const issueBulkCreate = defineOperation({
   input: z.object({
     team: TeamRef,
     parent: IssueRef.optional(),
+    /** Applied to every issue. cycle and project: null means none, even under a parent. */
+    status: StatusRef.optional(),
+    priority: Priority.optional(),
+    assignee: UserRef.optional(),
+    cycle: scopedTo(CycleRef, 'team').nullable().optional(),
+    project: ProjectRef.nullable().optional(),
     titles: z
       .array(z.string().max(10_000, 'Title must be 255 characters or fewer.'))
       .min(1, 'Give at least one title.')
@@ -430,9 +436,10 @@ export const issueCreate = defineOperation({
       .optional(),
     estimate: Estimate.nullable().optional(),
     dueDate: DueDate.nullable().optional(),
-    /** A cycle of the team (SPEC-032 §6). */
-    cycle: scopedTo(CycleRef, 'team').optional(),
-    project: ProjectRef.optional(),
+    /** A cycle of the team (SPEC-032 §6). null: none, not even the parent's (SPEC-030 AC-1). */
+    cycle: scopedTo(CycleRef, 'team').nullable().optional(),
+    /** null: none, not even the parent's. */
+    project: ProjectRef.nullable().optional(),
     milestone: MilestoneRef.optional(),
     /** Makes it a sub-issue (SPEC-030 §6). */
     parent: IssueRef.optional(),
@@ -508,7 +515,10 @@ export const issueCreate = defineOperation({
       number: null,
       title: normalizeTitle(input.title),
       statusId: status.id,
-      priority: input.priority ?? 0,
+      // A sub-issue takes its parent's priority when none is given (SPEC-030 AC-1).
+      priority:
+        input.priority ??
+        (input.parent === undefined ? 0 : (store.get('Issue', input.parent)?.['priority'] ?? 0)),
       assigneeId,
       labelIds: merged.labelIds,
       estimate,

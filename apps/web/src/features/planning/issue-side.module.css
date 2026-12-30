@@ -1,0 +1,109 @@
+/* The issue page's sidebar relation sections (SPEC-030 §7). Tokens only. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.headingRow {
+  display: flex;
+  min-height: var(--control-sm);
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: var(--space-8);
+}
+
+.heading {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: var(--text-label-weight);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  min-height: var(--control-md);
+  align-items: center;
+  border-radius: var(--radius-md);
+}
+
+.item:hover,
+.item:focus-within {
+  background: var(--bg-hover);
+}
+
+.link {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  text-decoration: none;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shown on hover and keyboard focus; still reachable with Tab. */
+.headingRow .quiet,
+.item .quiet {
+  opacity: 0;
+}
+
+.section:hover .headingRow .quiet,
+.item:hover .quiet,
+.headingRow .quiet:focus-visible,
+.item .quiet:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .headingRow .quiet,
+  .item .quiet {
+    opacity: 1;
+  }
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--bg-hover);
+}
+
+.more svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}

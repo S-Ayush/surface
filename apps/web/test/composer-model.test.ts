@@ -1,6 +1,7 @@
 // PLAN-012 S5 (SPEC-012 §3.1, §3.2, §3.5): the composer's pure rules. AC-1 (prefill order,
 // payload), AC-2 (team change drops and the note), restore (§3.2, E7), and the first version of
 // the picker options the pills use.
+import { ComposerDraftData } from '@surface/domain/model';
 import { describe, expect, it } from 'vitest';
 import {
   changeTeam,
@@ -421,5 +422,84 @@ describe('picker options (§3.5, first version)', () => {
       '8 XL',
     ]);
     expect(estimateOptions(DES.estimate)).toEqual([]);
+  });
+});
+
+describe('project, milestone and cycle (SPEC-033, SPEC-032)', () => {
+  const planned = {
+    teamId: 'eng',
+    title: 'Fix it',
+    description: null,
+    statusId: null,
+    priority: 0,
+    assigneeId: null,
+    labelIds: [],
+    estimate: null,
+    dueDate: null,
+    projectId: 'p1',
+    milestoneId: 'm1',
+    cycleId: 'c1',
+  };
+
+  it('creates the issue in them and restores a refused create with them', () => {
+    const payload = createPayload(planned, 'id');
+    expect(payload).toMatchObject({ project: 'p1', milestone: 'm1', cycle: 'c1' });
+    expect(stateFromCreateInput(world(), payload)?.state).toMatchObject({
+      projectId: 'p1',
+      milestoneId: 'm1',
+      cycleId: 'c1',
+    });
+  });
+
+  it('drops the cycle on a team change, since a cycle belongs to one team', () => {
+    const { state: moved } = changeTeam(world(), planned, 'des');
+    expect(moved.cycleId).toBeNull();
+    expect(moved.projectId).toBe('p1');
+  });
+});
+
+describe('drafts keep project, milestone and cycle (SPEC-012 §3.2)', () => {
+  const planned = {
+    teamId: 'eng',
+    title: 'Fix it',
+    description: null,
+    statusId: null,
+    priority: 0,
+    assigneeId: null,
+    labelIds: [],
+    estimate: null,
+    dueDate: null,
+    projectId: '0192f0c1-7e5a-7b3c-9d4e-0000000000d1',
+    milestoneId: '0192f0c1-7e5a-7b3c-9d4e-0000000000d2',
+    cycleId: '0192f0c1-7e5a-7b3c-9d4e-0000000000d3',
+  };
+  const { projectId, milestoneId, cycleId } = planned;
+  const seeing = {
+    ...world(),
+    projects: [projectId],
+    milestones: [{ id: milestoneId, projectId }],
+    cycles: [{ id: cycleId, teamId: 'eng' }],
+  };
+
+  it('saves them in data the draft schema takes, and restores them', () => {
+    const data = ComposerDraftData.parse(draftData(planned));
+    expect(restoreDraft(seeing, data, 'eng')?.state).toMatchObject({
+      projectId,
+      milestoneId,
+      cycleId,
+    });
+  });
+
+  it('drops what can no longer be seen, without naming it', () => {
+    const blind = { ...seeing, projects: [], milestones: [], cycles: [] };
+    const restored = restoreDraft(blind, draftData(planned), 'eng');
+    expect(restored?.state).toMatchObject({ projectId: null, milestoneId: null, cycleId: null });
+    expect(restored?.dropped).toEqual(['its project', 'its milestone', 'its cycle']);
+  });
+
+  it('opens an older draft without them', () => {
+    const old = draftData({ ...planned, projectId: null, milestoneId: null, cycleId: null });
+    expect(Object.keys(old)).not.toContain('projectId');
+    expect(restoreDraft(seeing, old, 'eng')?.state.projectId ?? null).toBeNull();
   });
 });

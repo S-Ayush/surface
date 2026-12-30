@@ -84,3 +84,7 @@ Built on branch `m3-build`, 2026-12-16.
 - **Not built:** Recently deleted does not list projects; the description has no attachments and does not update live while open (AC-9's live part).
 - **`packages/ui`:** `ViewIconPicker` gained `customColor` (a project's colour is a palette hue).
 - **Run:** unit tests of the files touched; web and ui typecheck, ESLint, Stylelint, dependency-cruiser; a manual pass in Chrome, dark and light. **Not run:** `pnpm check`, integration and e2e tests.
+
+## As built (2026-12-30): issue page and composer (S6)
+
+Built: project and milestone as sidebar pills, the milestone step after picking a project (pill, `Shift+P` and composer), and project, milestone and cycle pills in the composer. Composer drafts keep the three (optional fields in the draft's JSON, no migration). Not run: browser tests.

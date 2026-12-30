@@ -56,6 +56,8 @@ export interface IssuePlan {
   /** Set when a rule may move the issue's cycle without the input naming one. */
   readonly cycleRule?: (before: IssueRow | undefined) => string | null | undefined;
   readonly subIssueSortOrder?: string | null | undefined;
+  /** A new sub-issue's priority when none is given (SPEC-030 AC-1). */
+  readonly parentPriority?: number | undefined;
 }
 
 export const NO_PLAN: IssuePlan = { input: {} };
@@ -96,6 +98,7 @@ async function checkParent(
       deletedAt: issues.deletedAt,
       cycleId: issues.cycleId,
       projectId: issues.projectId,
+      priority: issues.priority,
       private: teams.private,
     })
     .from(issues)
@@ -256,7 +259,8 @@ export async function planIssueWrite(
   }
 
   const [team] = await ctx.tx.select().from(teams).where(eq(teams.id, teamId));
-  if (team === undefined) return { input, subIssueSortOrder };
+  const parentPriority = creating ? parent?.priority : undefined;
+  if (team === undefined) return { input, subIssueSortOrder, parentPriority };
   // A team without cycles takes no cycle locks. With them, they come before the issue row.
   const teamCycles =
     team.cyclesEnabled || typeof input.cycleId === 'string'
@@ -287,6 +291,9 @@ export async function planIssueWrite(
       input = { ...input, cycleId: parentCycle.id };
     }
   }
+
+  // On a create `null` only says "don't inherit": the team's own auto-add still applies.
+  if (creating && input.cycleId === null) input = { ...input, cycleId: undefined };
 
   let promoted: string | undefined;
   if (input.cycleId !== undefined && input.cycleId !== null) {
@@ -320,7 +327,7 @@ export async function planIssueWrite(
     };
   }
 
-  return { statusId: promoted, input, cycleRule, subIssueSortOrder };
+  return { statusId: promoted, input, cycleRule, subIssueSortOrder, parentPriority };
 }
 
 /** Writes the planned properties that differ from `row`, with one history entry. */

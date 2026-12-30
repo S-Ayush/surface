@@ -82,6 +82,10 @@ export const ComposerDraftData = z.strictObject({
   labelIds: z.array(z.uuid()).max(ISSUE_LABEL_LIMIT),
   estimate: z.int().nullable(),
   dueDate: z.iso.date().nullable(),
+  // Optional: drafts saved before these were kept don't have them.
+  projectId: z.uuid().nullable().optional(),
+  milestoneId: z.uuid().nullable().optional(),
+  cycleId: z.uuid().nullable().optional(),
 });
 export type ComposerDraftData = z.output<typeof ComposerDraftData>;
 
@@ -122,7 +126,16 @@ export function readComposerDraft(data: unknown): ComposerDraftData {
     labelIds: field(shape.labelIds, record['labelIds'], e.labelIds),
     estimate: field(shape.estimate, record['estimate'], e.estimate),
     dueDate: field(shape.dueDate, record['dueDate'], e.dueDate),
+    ...chosen('projectId', record),
+    ...chosen('milestoneId', record),
+    ...chosen('cycleId', record),
   };
+}
+
+/** An optional id, present only when the stored data holds a valid one. */
+function chosen(key: 'projectId' | 'milestoneId' | 'cycleId', record: Record<string, unknown>) {
+  const parsed = z.uuid().safeParse(record[key]);
+  return parsed.success ? { [key]: parsed.data } : {};
 }
 
 function field<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {

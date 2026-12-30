@@ -110,6 +110,7 @@ import {
   scopeTeamOf,
   valueAt,
 } from './refs/resolve.js';
+import { explainMovedIssue } from '../handlers/issues/moved-ref.js';
 import {
   claimSeq,
   FOREIGN_CLIENT_MESSAGE,
@@ -464,7 +465,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const skips = createSkipChannel();
 
     // 7. References (visibility applied in SQL; key narrowing re-checked as a backstop)
-    const refs = await resolveRefs(def, input, viewer, client);
+    const refs = await resolveRefs(def, input, viewer, client).catch((error: unknown) =>
+      explainMovedIssue(def.name, input, viewer, tx, error),
+    );
     const outside = refOutsideKeyTeams(viewer, refPlan(def), refs);
     if (outside) {
       const { location, index } = outside;

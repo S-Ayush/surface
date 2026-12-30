@@ -7,6 +7,7 @@ import { userActor, type Actor } from '@surface/domain';
 import { Issue, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { NO_CONTENT } from './content-stub.js';
+import { AppProviders } from './issue-fixtures.js';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -18,7 +19,6 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
-import { AppContext } from '../src/app/context.js';
 import { TargetContext, TargetStore } from '../src/command-menu/context.js';
 import { IssuePage } from '../src/features/issues/IssuePage.js';
 import { LIST_SOURCE_STATE_KEY } from '../src/features/issues/focus-model.js';
@@ -129,7 +129,7 @@ async function render(
   await router.load();
   if (state !== undefined) await router.navigate({ to: `/issue/${ref}`, state });
   return renderToString(
-    <AppContext value={app}>
+    <AppProviders app={app}>
       <ShellContext value={new ShellStore(null)}>
         <TargetContext value={new TargetStore()}>
           <ShortcutProvider>
@@ -140,7 +140,7 @@ async function render(
           </ShortcutProvider>
         </TargetContext>
       </ShellContext>
-    </AppContext>,
+    </AppProviders>,
   );
 }
 

@@ -11,6 +11,7 @@ import {
   IconButton,
   Menu,
   Skeleton,
+  StatusIcon,
   usePlatform,
   type MenuEntry,
 } from '@surface/ui';
@@ -19,22 +20,31 @@ import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-route
 import {
   ArchiveRestore,
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   Copy,
+  CornerLeftUp,
   GitBranch,
   Hash,
   Link as LinkIcon,
+  ListTree,
   MoreHorizontal,
   PanelRight,
   Paperclip,
   Trash2,
   WifiOff,
+  Workflow,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseIssueRef, type DocNodeJSON } from '@surface/domain';
 import type { ContentPeek } from '@surface/sync-client';
 import { SyncStoreProvider, usePrefetchContent } from '@surface/sync-react';
-import { Issue, User } from '@surface/domain/model';
+import { Issue, Team, User } from '@surface/domain/model';
+import { issueSummary, usePlanningFacts } from '../planning/issue-side.js';
+import { MoveToTeam } from '../planning/MoveToTeam.js';
+import { planningRequests } from '../planning/planning-request.js';
+import { RelationSections } from '../planning/RelationSections.js';
 import { ancestorLinks } from '../planning/planning-data.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
@@ -70,7 +80,7 @@ import {
   resolveIssueAddress,
 } from './issue-url.js';
 import { issueViewFromPool, type IssueView } from './issue-view.js';
-import type { PickerKind } from './issue-pickers.js';
+import type { MenuPageKind, PickerKind } from './issue-pickers.js';
 import { usePanelMode } from './panel-layout.js';
 import { openPicker } from './pickers/picker-request.js';
 import { pageDescriptionReader } from './prefill.js';
@@ -106,14 +116,22 @@ function useIssueSource(issueRef: string) {
     useCallback(() => app.store !== null && app.store.status === 'ready', [app]),
   );
   const online = useObserved(useCallback(() => app.store?.connection === 'online', [app]));
+  // The issue this ref last named: after a team move the ref no longer resolves in the replica,
+  // and the page follows the issue to its new identifier (SPEC-031 §3).
+  const [followed, setFollowed] = useState<{ readonly ref: string; readonly id: string }>();
+  const followedId = followed?.ref === issueRef ? followed.id : undefined;
   const replica = useObserved(
     useCallback(() => {
       const store = app.store;
       if (store === null || store.status !== 'ready') return undefined;
       const address = resolveIssueAddress(issueRef, poolIssueLookup(store.pool));
-      return address.kind === 'found' ? issueViewFromPool(store.pool, address.issue.id) : undefined;
-    }, [app, issueRef]),
+      if (address.kind === 'found') return issueViewFromPool(store.pool, address.issue.id);
+      return followedId === undefined ? undefined : issueViewFromPool(store.pool, followedId);
+    }, [app, issueRef, followedId]),
   );
+  if (replica !== undefined && followedId !== replica.id) {
+    setFollowed({ ref: issueRef, id: replica.id });
+  }
   const rejected = useObserved(
     useCallback(() => {
       const store = app.store;
@@ -592,6 +610,71 @@ function IssueBody({
         ] satisfies MenuEntry[])
       : []),
   ];
+  const teams = useObserved(
+    useCallback(
+      () =>
+        app.readyStore?.pool
+          .all(Team)
+          .filter((team) => team.$archived !== true)
+          .map((team) => ({ id: team.id, name: team.name }))
+          .sort((a, b) => a.name.localeCompare(b.name)) ?? [],
+      [app],
+    ),
+  );
+  const openLink = (kind: MenuPageKind) => () => {
+    const anchor = document.querySelector('[data-shortcut-scope="issue"]');
+    openPicker({ kind, issueId: view.id, anchor, frame: 'menu' });
+  };
+  const item = (label: string, onSelect: () => void, icon?: ReactNode) => ({
+    type: 'item' as const,
+    label,
+    onSelect,
+    ...(icon === undefined ? {} : { icon }),
+  });
+  const linkItems: MenuEntry[] = editable
+    ? [
+        { type: 'separator' },
+        item(
+          'Add sub-issue',
+          () => {
+            planningRequests.open({ kind: 'subIssue', issueId: view.id });
+          },
+          <ListTree />,
+        ),
+        item('Set parent…', openLink('parent'), <CornerLeftUp />),
+        {
+          type: 'submenu',
+          label: 'Add relation',
+          icon: <Workflow />,
+          items: [
+            item('Blocked by…', openLink('blockedBy')),
+            item('Blocking…', openLink('blocking')),
+            item('Related to…', openLink('related')),
+            item('Duplicate of…', openLink('duplicate')),
+          ],
+        },
+        ...(teams.some((team) => team.id !== view.teamId)
+          ? [
+              {
+                type: 'submenu' as const,
+                label: 'Move to team',
+                icon: <ArrowRightLeft />,
+                items: teams
+                  .filter((team) => team.id !== view.teamId)
+                  .map((team) =>
+                    item(team.name, () => {
+                      planningRequests.open({
+                        kind: 'moveTeam',
+                        issueId: view.id,
+                        teamId: team.id,
+                      });
+                    }),
+                  ),
+              },
+            ]
+          : []),
+      ]
+    : [];
   const menu: MenuEntry[] = [
     {
       type: 'submenu',
@@ -629,6 +712,7 @@ function IssueBody({
           },
         ] satisfies MenuEntry[])
       : []),
+    ...linkItems,
     ...(lifecycleItems.length === 0 ? [] : [{ type: 'separator' } satisfies MenuEntry]),
     ...lifecycleItems,
   ];
@@ -656,10 +740,30 @@ function IssueBody({
         ? 'Recently deleted issues'
         : null;
 
+  const planning = usePlanningFacts(view.id);
+  const parent = useObserved(
+    useCallback(() => {
+      const pool = app.readyStore?.pool;
+      const parentId = pool?.get(Issue, view.id)?.parentId;
+      return pool === undefined || !parentId ? undefined : issueSummary(pool, parentId);
+    }, [app, view.id]),
+  );
   const panel = (
     <PropertiesPanel
       view={view}
       now={now}
+      planning={planning}
+      {...(editable
+        ? {
+            onMilestone: (milestone: string | null) => {
+              const store = app.store;
+              if (store === null) return;
+              void submitMutation(store, issueUpdate, { issue: view.id, milestone }).then(
+                toastIfFailed,
+              );
+            },
+          }
+        : {})}
       creatorHandle={creatorHandle}
       stacked={mode === 'stacked'}
       {...(editable
@@ -669,7 +773,9 @@ function IssueBody({
             },
           }
         : {})}
-    />
+    >
+      <RelationSections issueId={view.id} editable={editable} />
+    </PropertiesPanel>
   );
 
   return (
@@ -758,8 +864,39 @@ function IssueBody({
           </>
         }
       />
+      {editable && <MoveToTeam issueId={view.id} />}
       <div className={pageStyles.layout} data-shortcut-scope="issue">
         <article className={pageStyles.column}>
+          {parent !== undefined && (
+            <div className={pageStyles.parent}>
+              <span>Sub-issue of</span>
+              <Link
+                to="/issue/$ref"
+                params={{ ref: parent.identifier }}
+                className={pageStyles.parentLink}
+              >
+                <StatusIcon category={parent.status.category} color={parent.status.color} />
+                <span>{`${parent.identifier} ${parent.title}`}</span>
+              </Link>
+              {editable && (
+                <IconButton
+                  size="sm"
+                  aria-label="Remove parent"
+                  icon={<X />}
+                  onClick={() => {
+                    const store = app.store;
+                    if (store === null) return;
+                    // The line goes away with the parent: focus moves to where it is set again.
+                    document.querySelector<HTMLElement>('[aria-label="More actions"]')?.focus();
+                    void submitMutation(store, issueUpdate, {
+                      issue: view.id,
+                      parent: null,
+                    }).then(toastIfFailed);
+                  }}
+                />
+              )}
+            </div>
+          )}
           <div className={pageStyles.titleRow}>
             <EditableTitle
               value={view.title}
@@ -870,9 +1007,9 @@ function Slots({
     ) : (
       <>
         {Reactions !== null && <Reactions {...props} />}
-        {Attachments !== null && <Attachments {...props} />}
         {/* The read-only view has no replica row to plan with. */}
         {Planning !== null && view.lifecycle === 'live' && <Planning {...props} />}
+        {Attachments !== null && <Attachments {...props} />}
       </>
     );
   // The comment slots read the issue's content through sync-react (PLAN-013 S5). The shell already
