@@ -5,7 +5,7 @@ import { propertyParameters } from '@surface/config/properties';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { pgSyncLogSource } from '../../src/sync/hub-source.js';
-import { RESET_SYNC_SQL } from '../../src/sync/repo.js';
+import { positionAfterRestore, resetSyncSql } from '../../src/sync/repo.js';
 
 const JUMP = 1_000_000;
 
@@ -37,16 +37,17 @@ async function catchUp(last: number, since: number) {
 
 describe('the sync reset of a restore', () => {
   it('empties the log and moves past both positions', () => {
-    expect(RESET_SYNC_SQL).toContain('TRUNCATE public.sync_log');
-    expect(RESET_SYNC_SQL).toContain('GREATEST(last_sync_id');
-    expect(RESET_SYNC_SQL).toContain(`+ ${JUMP}`);
+    const sql = resetSyncSql(positionAfterRestore(5, 9));
+    expect(sql).toContain('TRUNCATE public.sync_log');
+    expect(sql).toContain(`GREATEST(last_sync_id + ${JUMP}, ${9 + JUMP})`);
   });
 
   it('makes every earlier position, and one from beyond, load again', async () => {
     const position = fc.integer({ min: 0, max: 10 * JUMP });
     await fc.assert(
       fc.asyncProperty(position, position, position, async (restored, replaced, since) => {
-        const last = Math.max(restored, replaced) + JUMP;
+        // The code that the restore computes the new position with.
+        const last = positionAfterRestore(restored, replaced);
         fc.pre(since !== last);
         // A client's position is at most what one of the two databases had handed out, unless
         // the server is new: then it is simply past the head.

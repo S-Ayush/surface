@@ -220,7 +220,10 @@ export interface BackupFacts {
   /** The backups folder; `missing` is fine, as the first backup makes it. */
   readonly dir: DataDirFacts;
   readonly freeBytes: number | undefined;
-  readonly lastBytes: number | undefined;
+  /** What the next backup needs free; `undefined` if it can't be told. */
+  readonly neededBytes: number | undefined;
+  /** Uploads the last backup left out. */
+  readonly lastSkipped: number;
   readonly lastSuccess: Date | undefined;
   readonly overdue: boolean;
 }
@@ -238,6 +241,12 @@ export function backupsCheck(facts: BackupFacts): CheckResult {
       `Backups are overdue (${last}). Check the server log for "backup", then run: surface backup`,
     );
   }
+  if (facts.lastSkipped > 0) {
+    return fail(
+      'backups',
+      `The last backup left out ${facts.lastSkipped} uploaded file(s) that are missing or damaged on disk (${last}). Check the uploads volume: old backups are kept until a backup is whole again.`,
+    );
+  }
   if (times === null) {
     return warn(
       'backups',
@@ -246,12 +255,12 @@ export function backupsCheck(facts: BackupFacts): CheckResult {
   }
   if (
     facts.freeBytes !== undefined &&
-    facts.lastBytes !== undefined &&
-    facts.freeBytes < facts.lastBytes
+    facts.neededBytes !== undefined &&
+    facts.freeBytes < facts.neededBytes
   ) {
     return warn(
       'backups',
-      `Only ${formatBytes(facts.freeBytes)} free, less than the last backup (${formatBytes(facts.lastBytes)}). Free up space, lower BACKUP_RETENTION or grow the volume.`,
+      `Only ${formatBytes(facts.freeBytes)} free, and the next backup needs ${formatBytes(facts.neededBytes)}. Free up space, lower BACKUP_RETENTION or grow the volume.`,
     );
   }
   return ok('backups', `daily at ${times.join(', ')} UTC, ${last}`);

@@ -30,7 +30,10 @@ export interface BackupJobDeps {
   readonly dir: string;
   readonly run: (signal: AbortSignal | undefined) => Promise<unknown>;
   readonly history: () => Promise<BackupHistory>;
-  /** E-1: marks the rows of killed runs and deletes their partial files, if no backup runs. */
+  /**
+   * E-1: marks the rows of killed runs and deletes their partial files, if no backup runs. It
+   * never waits and never throws.
+   */
   readonly recover: () => Promise<void>;
   readonly clock: () => Date;
   readonly log: BackupLog;
@@ -68,6 +71,11 @@ export async function registerBackupJob(
     await queue.schedule(name, cronOf(time), null, { ...send, key: scheduleKey(time) });
   }
   await queue.work(name, { pollingIntervalSeconds }, async ([job]) => {
+    // Before setup, or after the database was lost, there is nothing worth keeping (§4.5).
+    if (!(await history()).workspaceCreatedAt) {
+      log.info({ queue: name }, 'no workspace yet: no backup');
+      return;
+    }
     try {
       await run(job?.signal);
     } catch (error) {
@@ -80,7 +88,14 @@ export async function registerBackupJob(
       throw error;
     }
   });
-  if (needsCatchUp(times, await history(), clock())) {
+  let known: BackupHistory;
+  try {
+    known = await history();
+  } catch (error) {
+    log.warn({ reason: String(error) }, 'could not read past backups: not catching up');
+    return;
+  }
+  if (needsCatchUp(times, known, clock())) {
     await queue.send(name, null, send);
     log.info({ queue: name }, 'backup queued to catch up');
   }

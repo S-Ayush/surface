@@ -50,9 +50,10 @@ describe('connecting the tools', () => {
     const { dir, tools } = toolsWith({
       pg_dump: 'echo "$@" > "$dir/args"; env > "$dir/env"',
     });
-    await tools.dump(1);
+    await tools.dump(1, '00000003-0000001B-1');
     delete process.env.SESSION_SECRET_FOR_TEST;
     const args = readFileSync(path.join(dir, 'args'), 'utf8');
+    expect(args).toContain('--snapshot=00000003-0000001B-1');
     expect(args).not.toContain(PASSWORD);
     expect(args).not.toContain('db.internal');
     const env = readFileSync(path.join(dir, 'env'), 'utf8');
@@ -65,7 +66,7 @@ describe('connecting the tools', () => {
     const { tools } = toolsWith({
       pg_dump: `echo "bad ${URL} and $PGPASSWORD" >&2; exit 1`,
     });
-    const error = await tools.dump(1).then(
+    const error = await tools.dump(1, 'snap').then(
       () => undefined,
       (e: unknown) => String(e),
     );

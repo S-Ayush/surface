@@ -30,6 +30,10 @@ export function longestGapMs(times: readonly string[]): number {
 }
 
 export interface BackupHistory {
+  /** Whether runs can be read at all. Without them nothing is caught up. */
+  readonly readable: boolean;
+  /** Uploads the last successful backup left out. */
+  readonly lastSkipped: number;
   /** When the last successful backup started. */
   readonly lastSuccess: Date | undefined;
   /** When the workspace was made; undefined before setup. */
@@ -49,10 +53,11 @@ export function isOverdue(
 /** A scheduled time passed with no backup since: run one now (AC-1). */
 export function needsCatchUp(
   times: readonly string[] | null,
-  { lastSuccess, workspaceCreatedAt }: BackupHistory,
+  { readable, lastSuccess, workspaceCreatedAt }: BackupHistory,
   now: Date,
 ): boolean {
   const since = lastSuccess ?? workspaceCreatedAt;
-  if (times === null || since === undefined) return false;
+  // Without a history every start would look like a missed run, and each one prunes.
+  if (!readable || times === null || since === undefined || !workspaceCreatedAt) return false;
   return lastSlot(times, now).getTime() > since.getTime();
 }

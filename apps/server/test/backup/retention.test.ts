@@ -18,8 +18,12 @@ describe('retention', () => {
     ]);
   });
 
-  it('keeps the new file even when the clock jumped back', () => {
-    expect(expiredBackups([auto(1), auto(8), auto(9)], 2, auto(1))).toEqual([auto(8)]);
+  it('keeps the new file when the clock jumped back, and deletes nothing named later', () => {
+    expect(expiredBackups([auto(1), auto(8), auto(9)], 2, auto(1))).toEqual([]);
+  });
+
+  it('gives no slot to a file named in the future', () => {
+    expect(expiredBackups([auto(1), auto(2), auto(3), auto(30)], 2, auto(3))).toEqual([auto(1)]);
   });
 
   it('never chooses a manual file, another name, a link or a folder', async () => {
@@ -54,7 +58,11 @@ describe('retention', () => {
           const current = auto(15);
           const all = [...new Set([...files, current])];
           const gone = expiredBackups(all, retention, current);
-          const autos = all.filter((f) => parseBackupName(f)?.kind === 'auto');
+          // Files named later than the new one are left alone and counted for nothing.
+          const autos = all.filter((f) => {
+            const parsed = parseBackupName(f);
+            return parsed?.kind === 'auto' && parsed.stamp <= parseBackupName(current)!.stamp;
+          });
           expect(gone).not.toContain(current);
           expect(gone.every((f) => autos.includes(f))).toBe(true);
           expect(autos.length - gone.length).toBe(Math.min(autos.length, retention));

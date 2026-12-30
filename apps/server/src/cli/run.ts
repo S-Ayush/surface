@@ -23,9 +23,11 @@ Commands:
   version [--json]        Print the version, commit and schema level
   setup-token             Print a fresh setup link while setup is incomplete
   reset-password <email>  Print a one-time password reset link for a user
-  backup [--json]         Back up the database and uploads to DATA_DIR/backups
+  backup [--json]         Back up the database and uploads to DATA_DIR/backups. The file holds
+                          everything, password hashes included
   restore <file> [--replace] [--json]
-                          Restore a backup, with Surface stopped; --replace deletes what is there
+                          Restore a backup, with Surface stopped; --replace deletes what is there.
+                          Checksums find damage, not tampering: restore only files you trust
 
 Options:
   -h, --help              Show this help

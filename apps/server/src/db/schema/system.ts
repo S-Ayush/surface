@@ -3,7 +3,7 @@
  * directly, not through the repo layer.
  */
 import { sql } from 'drizzle-orm';
-import { bigint, check, index, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { instant } from './workspace.js';
 
 export const BACKUP_KINDS = ['auto', 'manual'] as const;
@@ -20,6 +20,8 @@ export const backupRuns = pgTable(
     fileName: text(),
     bytes: bigint({ mode: 'number' }),
     errorCode: text(),
+    /** Uploads a successful backup left out: missing or damaged on disk (§4.4). */
+    skippedFiles: integer().notNull().default(0),
     version: text().notNull(),
   },
   (t) => [
@@ -29,7 +31,10 @@ export const backupRuns = pgTable(
   ],
 );
 
-/** One row per key. Only `email` today, written by the email worker (SPEC-072 §4.2, S4). */
+/**
+ * One row per key (SPEC-072 §4.2): `email` (the email worker, S4), `restore` (when a backup was
+ * last restored) and `relations` (the tables this database's Surface owns).
+ */
 export const systemStatus = pgTable('system_status', {
   key: text().primaryKey(),
   value: jsonb().notNull(),

@@ -8,7 +8,7 @@ import { lstat, open, statfs, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { keyOfHash, type BlobStore } from '../files/blob-store.js';
-import { RESET_SYNC_SQL } from '../sync/repo.js';
+import { positionAfterRestore, resetSyncSql } from '../sync/repo.js';
 import { SPACE_FLOOR_BYTES, type BackupLog } from './create.js';
 import {
   DUMP_NAME,
@@ -39,16 +39,6 @@ export class RestoreError extends Error {
 export const LOAD_PROLOGUE = `BEGIN;
 SET LOCAL client_min_messages = warning;
 SET LOCAL lock_timeout = '60s';
-CREATE TEMP TABLE surface_restore_position (v bigint NOT NULL) ON COMMIT DROP;
-INSERT INTO pg_temp.surface_restore_position VALUES (0);
-DO $surface$
-BEGIN
-  IF to_regclass('public.sync_state') IS NOT NULL THEN
-    UPDATE pg_temp.surface_restore_position
-       SET v = COALESCE((SELECT max(last_sync_id) FROM public.sync_state), 0);
-  END IF;
-END
-$surface$;
 DROP SCHEMA IF EXISTS pgboss CASCADE;
 DO $surface$
 DECLARE r record;
@@ -67,25 +57,22 @@ BEGIN
   LOOP
     EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
   END LOOP;
-  FOR r IN
-    SELECT p.oid::regprocedure::text AS name FROM pg_proc p
-     WHERE p.pronamespace = 'public'::regnamespace
-       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
-                        AND d.objid = p.oid AND d.deptype = 'e')
-  LOOP
-    EXECUTE format('DROP ROUTINE IF EXISTS %s CASCADE', r.name);
-  END LOOP;
-  FOR r IN
-    SELECT t.oid::regtype::text AS name FROM pg_type t
-     WHERE t.typnamespace = 'public'::regnamespace AND t.typtype IN ('e', 'd')
-       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass
-                        AND d.objid = t.oid AND d.deptype = 'e')
-  LOOP
-    EXECUTE format('DROP TYPE IF EXISTS %s CASCADE', r.name);
-  END LOOP;
 END
 $surface$;
 `;
+
+/** Marks the restore in the loaded database at once, so no server starts without seeing it. */
+const MARK_RESTORE_SQL = `DO $surface$
+BEGIN
+  IF to_regclass('public.system_status') IS NOT NULL THEN
+    INSERT INTO public.system_status (key, value) VALUES ('restore', '{}'::jsonb)
+    ON CONFLICT (key) DO UPDATE SET updated_at = now();
+  END IF;
+END
+$surface$;`;
+
+/** `foreign` names what is there and isn't Surface's. */
+export type Target = 'empty' | 'workspace' | { readonly foreign: readonly string[] };
 
 export interface RestoreDb {
   /** The backup and uploads locks; `undefined` when a backup or another restore holds them. */
@@ -94,8 +81,10 @@ export interface RestoreDb {
   holdMigrations(): Promise<() => Promise<void>>;
   /** Connections of a running Surface to this database. */
   runningConnections(): Promise<number>;
-  /** `foreign`: it has tables, and they aren't Surface's. */
-  target(): Promise<'empty' | 'workspace' | 'foreign'>;
+  target(): Promise<Target>;
+  syncPosition(): Promise<number>;
+  /** So that the daily jobs don't catch up at the next start. */
+  recordRestore(): Promise<void>;
   serverMajor(): Promise<number>;
   /** Why a required extension can't be there, if it can't (E-5). */
   extensionProblem(): Promise<string | undefined>;
@@ -253,6 +242,12 @@ const diskFree = async (dir: string) => {
   return stats.bavail * stats.bsize;
 };
 
+/** `dir`, or the nearest folder above it that exists: a new server has no data folder yet. */
+async function existing(dir: string): Promise<string> {
+  const found = await lstat(dir).catch(() => undefined);
+  return found || path.dirname(dir) === dir ? dir : existing(path.dirname(dir));
+}
+
 async function intact(blobs: BlobStore, key: string): Promise<boolean> {
   const found = await blobs.getStream(key);
   return found !== undefined && keyOfHash(await sha256(found.stream)) === key;
@@ -287,9 +282,10 @@ async function checkTarget({ db, tools }: RestoreDeps, replace: boolean): Promis
     );
   }
   const target = await db.target();
-  if (target === 'foreign') {
+  if (typeof target === 'object') {
+    const some = target.foreign.slice(0, 5).join(', ');
     throw new RestoreError(
-      "This database has tables that aren't Surface's. Point DATABASE_URL at an empty database.",
+      `This database holds things that aren't Surface's (${some}). Point DATABASE_URL at an empty database. Nothing was changed.`,
     );
   }
   if (target === 'workspace' && !replace) {
@@ -301,12 +297,22 @@ async function checkTarget({ db, tools }: RestoreDeps, replace: boolean): Promis
   if (problem !== undefined) throw new RestoreError(problem);
 }
 
-async function load(deps: RestoreDeps, handle: FileHandle, dump: TarEntry): Promise<void> {
+async function load(
+  deps: RestoreDeps,
+  handle: FileHandle,
+  { dump, manifest }: Archive,
+): Promise<void> {
   const release = await deps.db.holdMigrations();
   try {
     // Extracting can take a while: Surface may have been started meanwhile.
     if ((await deps.db.runningConnections()) > 0) throw new RestoreError(STOP_FIRST);
-    await deps.tools.load(region(handle, dump), LOAD_PROLOGUE, RESET_SYNC_SQL);
+    // Read with Surface stopped: nothing hands out ids any more.
+    const position = positionAfterRestore(manifest.syncPosition, await deps.db.syncPosition());
+    await deps.tools.load(
+      region(handle, dump),
+      LOAD_PROLOGUE,
+      `${resetSyncSql(position)}\n${MARK_RESTORE_SQL}`,
+    );
   } catch (error) {
     if (!(error instanceof LoadError)) throw error;
     if (error.database === 'unchanged') {
@@ -330,6 +336,8 @@ async function load(deps: RestoreDeps, handle: FileHandle, dump: TarEntry): Prom
 async function finish(deps: RestoreDeps, manifest: Manifest): Promise<RestoreResult> {
   try {
     await deps.db.migrate();
+    // Again, for a backup from before the table existed.
+    await deps.db.recordRestore();
     const listed = new Set(await deps.db.fileKeys());
     for await (const key of deps.blobs.list()) {
       if (!listed.has(key)) await deps.blobs.delete(key);
@@ -385,19 +393,15 @@ export async function restoreBackup(
       throw error;
     }
 
-    let needed = SPACE_FLOOR_BYTES;
+    // The database's disk can't be seen from here. With the bundled one it is this volume.
+    let needed = SPACE_FLOOR_BYTES + archive.manifest.databaseBytes;
     for (const entry of archive.uploads) {
       if ((await deps.blobs.stat(entry.key)) === undefined) needed += entry.size;
     }
-    // Only when there is something to write (E-7).
-    if (needed > SPACE_FLOOR_BYTES) {
-      const volume = await lstat(deps.uploads).then(
-        () => deps.uploads,
-        () => path.dirname(deps.uploads),
+    if ((await (deps.freeBytes ?? diskFree)(await existing(deps.uploads))) < needed) {
+      throw new RestoreError(
+        'Not enough free space for the database and the uploads. Nothing was changed.',
       );
-      if ((await (deps.freeBytes ?? diskFree)(volume)) < needed) {
-        throw new RestoreError('Not enough free space for the uploads. Nothing was changed.');
-      }
     }
 
     const lock = await deps.db.lock();
@@ -407,7 +411,7 @@ export async function restoreBackup(
       await checkTarget(deps, replace);
       // Names are content hashes, so this changes nothing the database shows yet.
       await extractUploads(deps, handle, archive.uploads);
-      await load(deps, handle, archive.dump);
+      await load(deps, handle, archive);
       return await finish(deps, archive.manifest);
     } finally {
       await lock.release().catch(() => undefined);

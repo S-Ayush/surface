@@ -280,7 +280,8 @@ describe('backups check (SPEC-072 AC-15)', () => {
     times: ['02:00'],
     dir: { path: '/data/backups', state: 'writable' } as const,
     freeBytes: 5_000 * MiB,
-    lastBytes: 100 * MiB,
+    neededBytes: 100 * MiB,
+    lastSkipped: 0,
     lastSuccess: new Date('2026-12-30T02:00:00Z'),
     overdue: false,
   };
@@ -303,7 +304,14 @@ describe('backups check (SPEC-072 AC-15)', () => {
     expect(backupsCheck({ ...healthy, dir }).status).toBe('fail');
   });
 
-  it('warns when off, or with less space than the last backup took', () => {
+  it('fails when the last backup left files out', () => {
+    expect(backupsCheck({ ...healthy, lastSkipped: 3 })).toMatchObject({
+      status: 'fail',
+      message: expect.stringContaining('left out 3') as string,
+    });
+  });
+
+  it('warns when off, or with less space than the next backup needs', () => {
     expect(backupsCheck({ ...healthy, times: null }).status).toBe('warn');
     expect(backupsCheck({ ...healthy, freeBytes: 50 * MiB }).status).toBe('warn');
   });

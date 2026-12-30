@@ -33,6 +33,10 @@ export class BackupError extends Error {
 /** Free space that must stay after the backup (§4.4 step 3). */
 export const SPACE_FLOOR_BYTES = 1024 ** 3;
 
+/** What a backup needs free: the dump is on the volume twice for a moment. */
+export const spaceNeeded = (sizes: { databaseBytes: number; uploadsBytes: number }) =>
+  sizes.uploadsBytes + sizes.databaseBytes + SPACE_FLOOR_BYTES;
+
 export interface BackupLog {
   info(object: object, message: string): void;
   warn(object: object, message: string): void;
@@ -130,11 +134,16 @@ interface Upload {
 }
 
 /** The files to copy: what the database lists, is on disk and still matches its name. */
-async function intactUploads(deps: CreateBackupDeps, keys: readonly string[]) {
+async function intactUploads(
+  deps: CreateBackupDeps,
+  keys: readonly string[],
+  signal: AbortSignal | undefined,
+) {
   const found: Upload[] = [];
   let missing = 0;
   let damaged = 0;
   for (const key of keys) {
+    signal?.throwIfAborted();
     const file = path.join(deps.uploads, ...key.split('/'));
     const stats = await lstat(file).catch((error: unknown) => {
       if (codeOf(error) === 'ENOENT') return undefined;
@@ -160,12 +169,11 @@ async function writeArchive(
   files: { partial: string; dump: string },
   createdAt: Date,
   signal: AbortSignal | undefined,
-): Promise<{ uploads: number; skipped: number }> {
+): Promise<{ uploads: number; skipped: number; workspace: boolean }> {
   const { db, tools } = deps;
-  const { databaseBytes, uploadsBytes } = await db.sizes();
+  const sizes = await db.sizes();
   const free = await (deps.freeBytes ?? diskFree)(deps.dir);
-  // The dump is on the volume twice for a moment: on its own and inside the archive.
-  if (free < uploadsBytes + databaseBytes + SPACE_FLOOR_BYTES) {
+  if (free < spaceNeeded(sizes)) {
     throw new BackupError(
       'NO_SPACE',
       'Not enough free space for a backup. Free up space, lower BACKUP_RETENTION or grow the volume.',
@@ -180,24 +188,39 @@ async function writeArchive(
     );
   }
 
-  const dump = await open(files.dump, 'wx', 0o600);
+  // One snapshot for the dump and for what it refers to: a delete meanwhile can't part them.
+  const snapshot = await db.snapshot();
+  let read: { keys: string[]; migrations: string[]; workspace: boolean; position: number };
   try {
-    await tools.dump(dump.fd, signal);
-    await dump.sync();
+    const dump = await open(files.dump, 'wx', 0o600);
+    try {
+      await tools.dump(dump.fd, snapshot.id, signal);
+      await dump.sync();
+    } finally {
+      await dump.close();
+    }
+    read = {
+      keys: await snapshot.fileKeys(),
+      migrations: await snapshot.appliedMigrations(),
+      workspace: await snapshot.hasWorkspace(),
+      position: await snapshot.syncPosition(),
+    };
   } finally {
-    await dump.close();
+    await snapshot.release();
   }
+  signal?.throwIfAborted();
   await tools.list(createReadStream(files.dump));
   const dumped = await hashFile(files.dump);
 
-  // Read after the dump, so every file the dump lists is here (§4.4 step 6).
-  const { found, skipped } = await intactUploads(deps, await db.fileKeys());
+  const { found, skipped } = await intactUploads(deps, read.keys, signal);
   const manifest: Manifest = {
     format: 1,
     createdAt: createdAt.toISOString(),
     version: deps.version,
-    migrations: await db.appliedMigrations(),
+    migrations: read.migrations,
     postgres: server,
+    databaseBytes: sizes.databaseBytes,
+    syncPosition: read.position,
     dump: dumped,
     uploads: { count: found.length, bytes: found.reduce((sum, file) => sum + file.bytes, 0) },
   };
@@ -217,7 +240,7 @@ async function writeArchive(
   } finally {
     await archive.close();
   }
-  return { uploads: found.length, skipped };
+  return { uploads: found.length, skipped, workspace: read.workspace };
 }
 
 function failureOf(error: unknown): BackupError {
@@ -246,13 +269,14 @@ export async function createBackup(
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<BackupResult> {
   const { db, dir, log } = deps;
-  const lock = await db.lock();
+  const lock = await db.lock(signal);
   if (!lock) throw new BackupError('BACKUP_RUNNING', 'Another backup or restore is running.');
   try {
     await db.failStaleRuns();
     const runId = await db.startRun(kind, deps.version);
     if (runId === undefined) log.warn({}, 'no backup_runs table yet: this run is not recorded');
     let result: BackupResult;
+    let workspace: boolean;
     const made: string[] = [];
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -262,7 +286,8 @@ export async function createBackup(
       const final = path.join(dir, fileName);
       const files = { partial: `${final}.partial`, dump: `${final}.dump.partial` };
       made.push(files.partial, files.dump);
-      const counts = await writeArchive(deps, files, now, signal);
+      const { workspace: found, ...counts } = await writeArchive(deps, files, now, signal);
+      workspace = found;
       // Without the lock, a file job may have deleted uploads under us.
       await lock.check();
       const { size } = await lstat(files.partial);
@@ -283,8 +308,17 @@ export async function createBackup(
     }
     // The file is good from here on: nothing below may undo it or fail the backup.
     try {
-      if (runId !== undefined) await db.succeedRun(runId, result.fileName, result.bytes);
-      if (kind === 'auto') {
+      if (runId !== undefined) {
+        await db.succeedRun(runId, result.fileName, result.bytes, result.skipped);
+      }
+      // A backup without all its files, or of a database that lost its workspace, must not
+      // push out the ones that may have them (§4.4 step 8).
+      if (kind === 'auto' && (result.skipped > 0 || !workspace)) {
+        log.warn(
+          { skipped: result.skipped, workspace },
+          'old backups are kept: this one is incomplete or has no workspace',
+        );
+      } else if (kind === 'auto') {
         const deleted = await pruneBackups(dir, deps.retention, result.fileName);
         if (deleted.length > 0) log.info({ deleted: deleted.length }, 'deleted old backups');
       }

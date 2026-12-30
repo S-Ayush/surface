@@ -66,6 +66,17 @@ export async function removePartials(dir: string): Promise<void> {
   }
 }
 
+export interface Snapshot {
+  /** For `pg_dump --snapshot`: it dumps exactly what the reads below see. */
+  readonly id: string;
+  /** The storage key of every file the dump lists. */
+  fileKeys(): Promise<string[]>;
+  appliedMigrations(): Promise<string[]>;
+  hasWorkspace(): Promise<boolean>;
+  syncPosition(): Promise<number>;
+  release(): Promise<void>;
+}
+
 export interface BackupLock {
   /** Throws if the lock's connection is gone, and the lock with it. */
   check(): Promise<void>;
@@ -73,21 +84,24 @@ export interface BackupLock {
 }
 
 export interface BackupDb {
-  /** `undefined` when another backup or restore holds the lock. Waits for running file jobs. */
-  lock(): Promise<BackupLock | undefined>;
+  /**
+   * `undefined` when another backup or restore holds the lock. Waits for running file jobs,
+   * until `signal` aborts.
+   */
+  lock(signal?: AbortSignal): Promise<BackupLock | undefined>;
+  /** Only the backup lock, without ever waiting: for the clean-up at start (E-1). */
+  lockRuns(): Promise<BackupLock | undefined>;
+  snapshot(): Promise<Snapshot>;
   /** Marks `running` rows of killed runs as failed. Only while holding the lock. */
   failStaleRuns(): Promise<void>;
   /** The new row's id, or `undefined` on a database from before the table existed. */
   startRun(kind: BackupKind, version: string): Promise<string | undefined>;
-  succeedRun(id: string, fileName: string, bytes: number): Promise<void>;
+  succeedRun(id: string, fileName: string, bytes: number, skipped: number): Promise<void>;
   failRun(id: string, errorCode: string): Promise<void>;
   /** Deletes rows older than 90 days, except the newest success. */
   pruneRuns(): Promise<void>;
   sizes(): Promise<{ databaseBytes: number; uploadsBytes: number }>;
   serverMajor(): Promise<number>;
-  appliedMigrations(): Promise<string[]>;
-  /** The storage key of every file the database knows. */
-  fileKeys(): Promise<string[]>;
 }
 
 /** 42P01 undefined_table: `surface backup` also runs before the new migrations (§4.8). */
@@ -114,31 +128,102 @@ async function lockingClient(pool: Pool): Promise<PoolClient> {
   return client;
 }
 
+/** The storage key of every file the database knows. */
+export async function fileKeys(db: Pick<Pool, 'query'>): Promise<string[]> {
+  const { rows } = await db.query<{ storage_key: string }>(
+    'SELECT DISTINCT storage_key FROM files ORDER BY storage_key',
+  );
+  return rows.map((row) => row.storage_key);
+}
+
+/** The last sync id handed out; 0 on a database without the table. */
+export async function syncPosition(db: Pick<Pool, 'query'>): Promise<number> {
+  const found = await unlessMissing(() =>
+    db.query<{ v: string }>('SELECT max(last_sync_id)::text AS v FROM sync_state'),
+  );
+  return Number(found?.rows[0]?.v ?? 0);
+}
+
+async function tryBackupLock(
+  pool: Pool,
+  files: boolean,
+  signal?: AbortSignal,
+): Promise<BackupLock | undefined> {
+  const client = await lockingClient(pool);
+  let released = false;
+  // Destroying the connection ends a wait for the lock, and frees what it holds.
+  const release = () => {
+    if (released) return;
+    released = true;
+    signal?.removeEventListener('abort', release);
+    client.release(true);
+  };
+  try {
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [LOCKS.backup],
+    );
+    if (!rows[0]?.locked) {
+      release();
+      return undefined;
+    }
+    if (files) {
+      signal?.throwIfAborted();
+      signal?.addEventListener('abort', release, { once: true });
+      await client.query('SELECT pg_advisory_lock($1)', [LOCKS.backupFiles]);
+      signal?.throwIfAborted();
+      signal?.removeEventListener('abort', release);
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return {
+    check: async () => void (await client.query('SELECT 1')),
+    release: async () => {
+      if (released) return;
+      await client.query('SELECT pg_advisory_unlock_all()').catch(() => undefined);
+      release();
+    },
+  };
+}
+
 export function pgBackupDb(pool: Pool): BackupDb {
   return {
-    async lock() {
+    lock: (signal) => tryBackupLock(pool, true, signal),
+    lockRuns: () => tryBackupLock(pool, false),
+    async snapshot() {
       const client = await lockingClient(pool);
       try {
-        const { rows } = await client.query<{ locked: boolean }>(
-          'SELECT pg_try_advisory_lock($1) AS locked',
-          [LOCKS.backup],
-        );
-        if (!rows[0]?.locked) {
-          client.release(true);
-          return undefined;
-        }
-        await client.query('SELECT pg_advisory_lock($1)', [LOCKS.backupFiles]);
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        // The transaction idles for as long as the dump takes.
+        await client.query('SET LOCAL idle_in_transaction_session_timeout = 0');
+        const { rows } = await client.query<{ id: string }>('SELECT pg_export_snapshot() AS id');
+        const id = rows[0]?.id;
+        if (!id || !/^[0-9A-F-]+$/i.test(id)) throw new Error('No snapshot was exported.');
+        return {
+          id,
+          fileKeys: () => fileKeys(client),
+          async appliedMigrations() {
+            const applied = await client.query<{ tag: string }>(
+              'SELECT tag FROM schema_migrations ORDER BY idx',
+            );
+            return applied.rows.map((row) => row.tag);
+          },
+          async hasWorkspace() {
+            const found = await client.query('SELECT 1 FROM workspace LIMIT 1');
+            return found.rows.length > 0;
+          },
+          syncPosition: () => syncPosition(client),
+          async release() {
+            await client.query('ROLLBACK').catch(() => undefined);
+            client.release(true);
+          },
+        };
       } catch (error) {
         client.release(true);
         throw error;
       }
-      return {
-        check: async () => void (await client.query('SELECT 1')),
-        release: async () => {
-          await client.query('SELECT pg_advisory_unlock_all()').catch(() => undefined);
-          client.release(true);
-        },
-      };
     },
     async failStaleRuns() {
       await unlessMissing(() =>
@@ -158,11 +243,11 @@ export function pgBackupDb(pool: Pool): BackupDb {
       );
       return inserted && id;
     },
-    async succeedRun(id, fileName, bytes) {
+    async succeedRun(id, fileName, bytes, skipped) {
       await pool.query(
-        `UPDATE backup_runs SET status = 'succeeded', finished_at = now(), file_name = $2, bytes = $3
-          WHERE id = $1`,
-        [id, fileName, bytes],
+        `UPDATE backup_runs SET status = 'succeeded', finished_at = now(), file_name = $2, bytes = $3,
+           skipped_files = $4 WHERE id = $1`,
+        [id, fileName, bytes, skipped],
       );
     },
     async failRun(id, errorCode) {
@@ -197,18 +282,6 @@ export function pgBackupDb(pool: Pool): BackupDb {
       );
       return Math.floor(Number(rows[0]?.num) / 10_000);
     },
-    async appliedMigrations() {
-      const { rows } = await pool.query<{ tag: string }>(
-        'SELECT tag FROM schema_migrations ORDER BY idx',
-      );
-      return rows.map((row) => row.tag);
-    },
-    async fileKeys() {
-      const { rows } = await pool.query<{ storage_key: string }>(
-        'SELECT DISTINCT storage_key FROM files ORDER BY storage_key',
-      );
-      return rows.map((row) => row.storage_key);
-    },
   };
 }
 
@@ -218,33 +291,63 @@ export async function backupHistory(pool: Pick<Pool, 'query'>): Promise<BackupHi
     pool.query<{ created_at: Date }>('SELECT created_at FROM workspace LIMIT 1'),
   );
   const success = await unlessMissing(() =>
-    pool.query<{ at: Date | null }>(
-      "SELECT max(started_at) AS at FROM backup_runs WHERE status = 'succeeded'",
+    pool.query<{ at: Date; skipped: number }>(
+      `SELECT started_at AS at, skipped_files AS skipped FROM backup_runs
+        WHERE status = 'succeeded' ORDER BY started_at DESC LIMIT 1`,
     ),
   );
   return {
-    lastSuccess: success?.rows[0]?.at ?? undefined,
+    readable: success !== undefined,
+    lastSuccess: success?.rows[0]?.at,
+    lastSkipped: success?.rows[0]?.skipped ?? 0,
     workspaceCreatedAt: workspace?.rows[0]?.created_at,
   };
 }
 
+/** The time in a backup's name. */
+export const stampTime = (stamp: string) =>
+  new Date(stamp.replace(/^(....)(..)(..)T(..)(..)(..)Z$/, '$1-$2-$3T$4:$5:$6Z'));
+
+/**
+ * The history with the folder's newest automatic file counted too, so a run that could not be
+ * recorded is not made again at every start. A file from the future says nothing.
+ */
+export async function withFiles(
+  history: BackupHistory,
+  dir: string,
+  now: Date,
+): Promise<BackupHistory> {
+  const newest = (await listBackups(dir))
+    .filter((file) => file.kind === 'auto' && stampTime(file.stamp) <= now)
+    .at(-1);
+  const at = newest && stampTime(newest.stamp);
+  if (!at || (history.lastSuccess && history.lastSuccess >= at)) return history;
+  return { ...history, lastSuccess: at };
+}
+
 /**
  * Runs a job that unlinks uploads, unless a backup is copying them: then `undefined`, and the job
- * skips this run (SPEC-072 §4.4 step 1, AC-10).
+ * skips this run (SPEC-072 §4.4 step 1, AC-10). The signal aborts if the lock's connection drops:
+ * from then on a backup may be copying, and the job must unlink nothing more.
  */
 export async function unlessBackingUp<T>(
   pool: Pool,
-  run: () => Promise<T>,
+  run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | undefined> {
-  const client = await lockingClient(pool);
+  const client = await pool.connect();
+  const lost = new AbortController();
+  const onLost = () => lost.abort(new Error('The connection holding the uploads lock dropped.'));
+  client.on('error', onLost);
+  client.on('end', onLost);
   try {
     const { rows } = await client.query<{ locked: boolean }>(
       'SELECT pg_try_advisory_lock_shared($1) AS locked',
       [LOCKS.backupFiles],
     );
     if (!rows[0]?.locked) return undefined;
-    return await run();
+    return await run(lost.signal);
   } finally {
+    client.off('end', onLost);
     await client.query('SELECT pg_advisory_unlock_all()').catch(() => undefined);
     client.release(true);
   }

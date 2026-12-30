@@ -15,6 +15,8 @@ const at = (iso: string) => new Date(iso);
 const HOUR = 60 * 60 * 1000;
 const installed = at('2026-12-01T10:00:00Z');
 const history = (lastSuccess?: string, created: Date | undefined = installed) => ({
+  readable: true,
+  lastSkipped: 0,
   lastSuccess: lastSuccess === undefined ? undefined : at(lastSuccess),
   workspaceCreatedAt: created,
 });
@@ -37,7 +39,11 @@ describe('when backups are due', () => {
     expect(needsCatchUp(['02:00'], history(undefined), now)).toBe(true);
     // Before setup there is nothing to back up.
     expect(
-      needsCatchUp(['02:00'], { lastSuccess: undefined, workspaceCreatedAt: undefined }, now),
+      needsCatchUp(
+        ['02:00'],
+        { readable: true, lastSkipped: 0, lastSuccess: undefined, workspaceCreatedAt: undefined },
+        now,
+      ),
     ).toBe(false);
   });
 

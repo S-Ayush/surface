@@ -21,6 +21,10 @@ export const manifestSchema = z.strictObject({
   migrations: z.array(z.string().regex(/^[0-9a-z_]{1,128}$/)).max(10_000),
   /** The dumped server's major version. */
   postgres: z.number().int().positive(),
+  /** The database's size on disk, for restore's free-space check. */
+  databaseBytes: count,
+  /** The last sync id in the dump. */
+  syncPosition: count,
   dump: z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), bytes: count }),
   uploads: z.strictObject({ count, bytes: count }),
 });

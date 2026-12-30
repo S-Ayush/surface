@@ -6,7 +6,7 @@ import type { Config } from '../config.js';
 import { createPool } from '../db/pool.js';
 import { loggableError } from '../executor/log-error.js';
 import { createLogger } from '../logger.js';
-import { EXIT, type CliIo } from './io.js';
+import { BACKUP_WARNING, EXIT, type CliIo } from './io.js';
 import { formatBytes } from './doctor/checks.js';
 
 export async function backupCommand(
@@ -30,10 +30,10 @@ export async function backupCommand(
     io.out(`Backup saved: ${result.path} (${formatBytes(result.bytes)})\n`);
     if (result.skipped > 0) {
       io.out(
-        `Warning: ${result.skipped} uploaded file(s) are missing or damaged on disk and are not in the backup.\n`,
+        `Warning: ${result.skipped} uploaded file(s) are missing or damaged on disk and are not in the backup. Check the uploads folder.\n`,
       );
     }
-    io.out('It is on the same disk as Surface: copy it to another machine.\n');
+    io.out(`It is on the same disk as Surface: copy it to another machine. ${BACKUP_WARNING}\n`);
     return EXIT.ok;
   } catch (error) {
     const failure = error instanceof BackupError ? error : undefined;

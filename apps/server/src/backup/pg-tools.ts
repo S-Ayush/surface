@@ -6,6 +6,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
+import pg from 'pg';
 import { REDACTED } from '../logger.js';
 
 /** Table data that never goes into a backup (SPEC-072 §4.3 item 2, AC-4). */
@@ -32,13 +33,8 @@ const PSQL_ARGS = ['-X', '-q', '-t', '-A', '--no-password', '-v', 'ON_ERROR_STOP
 /** Printed by `psql` once the load's `COMMIT` has succeeded. */
 const COMMITTED = 'surface-restore-committed';
 
-/** libpq's variable for each URL parameter that matters to it. */
+/** libpq's variable for each URL parameter that matters to it beyond where and who. */
 const URL_PARAMETERS: Record<string, string> = {
-  host: 'PGHOST',
-  port: 'PGPORT',
-  user: 'PGUSER',
-  password: 'PGPASSWORD',
-  dbname: 'PGDATABASE',
   sslmode: 'PGSSLMODE',
   sslrootcert: 'PGSSLROOTCERT',
   sslcert: 'PGSSLCERT',
@@ -50,18 +46,26 @@ const URL_PARAMETERS: Record<string, string> = {
   target_session_attrs: 'PGTARGETSESSIONATTRS',
 };
 
+/**
+ * The connection as `PG*` variables. Host, user, password and database are read by node-postgres
+ * itself, so the tools reach exactly what the server reaches, whatever the password holds.
+ */
 export function connectionEnv(databaseUrl: string): Record<string, string> {
-  const url = new URL(databaseUrl);
   const env: Record<string, string> = {};
-  const set = (name: string, value: string) => {
-    if (value !== '') env[name] = value;
+  const set = (name: string, value: unknown) => {
+    if ((typeof value === 'string' || typeof value === 'number') && `${value}` !== '') {
+      env[name] = `${value}`;
+    }
   };
-  set('PGHOST', decodeURIComponent(url.hostname.replace(/^\[(.*)\]$/, '$1')));
-  set('PGPORT', url.port);
-  set('PGUSER', decodeURIComponent(url.username));
-  set('PGPASSWORD', decodeURIComponent(url.password));
-  set('PGDATABASE', decodeURIComponent(url.pathname.slice(1)));
-  for (const [parameter, value] of url.searchParams) {
+  // Parses the URL; it connects to nothing.
+  const client = new pg.Client({ connectionString: databaseUrl });
+  set('PGHOST', client.host);
+  set('PGPORT', client.port);
+  set('PGUSER', client.user);
+  set('PGPASSWORD', client.password);
+  set('PGDATABASE', client.database);
+  const query = databaseUrl.split('#')[0]?.split('?').slice(1).join('?') ?? '';
+  for (const [parameter, value] of new URLSearchParams(query)) {
     const name = URL_PARAMETERS[parameter];
     if (name) set(name, value);
   }
@@ -72,8 +76,13 @@ export function connectionEnv(databaseUrl: string): Record<string, string> {
 
 /** `text` without the connection string or the password. */
 export function redact(text: string, databaseUrl: string): string {
-  const password = connectionEnv(databaseUrl).PGPASSWORD;
   const secrets = [databaseUrl];
+  let password: string | undefined;
+  try {
+    password = connectionEnv(databaseUrl).PGPASSWORD;
+  } catch {
+    // An unreadable URL: the pattern below still hides its credentials.
+  }
   if (password) secrets.push(password, encodeURIComponent(password));
   let result = text.replace(/\b(postgres(?:ql)?:\/\/)[^\s"'@]*@/gi, `$1${REDACTED}@`);
   for (const secret of secrets) result = result.replaceAll(secret, REDACTED);
@@ -98,8 +107,8 @@ export class LoadError extends Error {
 export interface PgTools {
   /** The major version of `pg_dump`. */
   major(): Promise<number>;
-  /** Dumps the database into the open file `fd`. */
-  dump(fd: number, signal?: AbortSignal): Promise<void>;
+  /** Dumps the database, as the exported `snapshot` sees it, into the open file `fd`. */
+  dump(fd: number, snapshot: string, signal?: AbortSignal): Promise<void>;
   /** Fails unless `pg_restore` can read the dump's table of contents. */
   list(dump: Readable): Promise<void>;
   /**
@@ -138,11 +147,21 @@ export function pgTools({
   databaseUrl: string;
   toolPath: string;
 }): PgTools {
-  // Nothing else of the server's environment: it holds `SESSION_SECRET`.
-  const env = {
-    ...connectionEnv(databaseUrl),
-    PATH: toolPath,
-    PGAPPNAME: 'surface-cli-backup',
+  // Made when a tool runs, so a URL the tools can't use fails a backup, never the server's start.
+  // Nothing else of the server's environment goes to them: it holds `SESSION_SECRET`.
+  const environment = () => {
+    try {
+      return {
+        ...connectionEnv(databaseUrl),
+        PATH: toolPath,
+        PGAPPNAME: 'surface-cli-backup',
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new ToolError(
+        redact(`DATABASE_URL can't be used by the PostgreSQL tools: ${reason}`, databaseUrl),
+      );
+    }
   };
   const failure = (name: string, exit: Exit) =>
     new ToolError(
@@ -164,7 +183,7 @@ export function pgTools({
 
   return {
     async major() {
-      const child = spawn('pg_dump', ['--version'], { env });
+      const child = spawn('pg_dump', ['--version'], { env: environment() });
       let out = '';
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
       const exit = await exitOf(child, 'pg_dump');
@@ -173,9 +192,9 @@ export function pgTools({
       return major;
     },
 
-    async dump(fd, signal) {
-      const child = spawn('pg_dump', [...DUMP_ARGS], {
-        env,
+    async dump(fd, snapshot, signal) {
+      const child = spawn('pg_dump', [...DUMP_ARGS, `--snapshot=${snapshot}`], {
+        env: environment(),
         stdio: ['ignore', fd, 'pipe'],
         ...(signal ? { signal } : {}),
       });
@@ -184,7 +203,10 @@ export function pgTools({
     },
 
     async list(dump) {
-      const child = spawn('pg_restore', ['--list'], { env, stdio: ['pipe', 'ignore', 'pipe'] });
+      const child = spawn('pg_restore', ['--list'], {
+        env: environment(),
+        stdio: ['pipe', 'ignore', 'pipe'],
+      });
       if (!child.stdin) throw new ToolError('pg_restore has no input.');
       const exited = exitOf(child, 'pg_restore');
       const sourceError = feed(dump, child.stdin);
@@ -196,6 +218,7 @@ export function pgTools({
     },
 
     async load(dump, prologue, epilogue) {
+      const env = environment();
       const psql = spawn('psql', PSQL_ARGS, { env });
       const restore = spawn('pg_restore', RESTORE_ARGS, { env });
       let output = '';

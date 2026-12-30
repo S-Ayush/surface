@@ -33,7 +33,19 @@ export interface Run {
   errorCode?: string;
 }
 
-export function fakeDb(overrides: Partial<BackupDb> = {}) {
+/** What the dump's snapshot sees. */
+export interface Seen {
+  fileKeys?: () => Promise<string[]>;
+  appliedMigrations?: () => Promise<string[]>;
+  hasWorkspace?: () => Promise<boolean>;
+}
+
+export function fakeDb({
+  fileKeys = () => Promise.resolve([]),
+  appliedMigrations = () => Promise.resolve(MIGRATIONS),
+  hasWorkspace = () => Promise.resolve(true),
+  ...overrides
+}: Partial<BackupDb> & Seen = {}) {
   const runs: Run[] = [];
   const state = { locked: false };
   const find = (id: string) => {
@@ -42,6 +54,16 @@ export function fakeDb(overrides: Partial<BackupDb> = {}) {
     return run;
   };
   const db: BackupDb = {
+    lockRuns: () => db.lock(),
+    snapshot: () =>
+      Promise.resolve({
+        id: '00000003-0000001B-1',
+        fileKeys,
+        appliedMigrations,
+        hasWorkspace,
+        syncPosition: () => Promise.resolve(41),
+        release: () => Promise.resolve(),
+      }),
     lock: () => {
       if (state.locked) return Promise.resolve(undefined);
       state.locked = true;
@@ -73,8 +95,6 @@ export function fakeDb(overrides: Partial<BackupDb> = {}) {
     pruneRuns: () => Promise.resolve(),
     sizes: () => Promise.resolve({ databaseBytes: 1000, uploadsBytes: 1000 }),
     serverMajor: () => Promise.resolve(17),
-    appliedMigrations: () => Promise.resolve(MIGRATIONS),
-    fileKeys: () => Promise.resolve([]),
     ...overrides,
   };
   return { db, runs, state };

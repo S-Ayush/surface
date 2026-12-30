@@ -47,6 +47,8 @@ function server(
       target: () => Promise.resolve('empty'),
       serverMajor: () => Promise.resolve(17),
       extensionProblem: () => Promise.resolve(undefined),
+      syncPosition: () => Promise.resolve(7),
+      recordRestore: () => Promise.resolve(),
       migrate,
       fileKeys: () => Promise.resolve(made.keys),
       counts: () => Promise.resolve({ people: 2, issues: 3 }),
@@ -114,6 +116,9 @@ describe('surface restore', () => {
       expect.stringMatching(/^BEGIN;/),
       expect.stringContaining('TRUNCATE public.sync_log'),
     ]);
+    // Past the backup's position (41) and the replaced one (7), and marked in the same commit.
+    expect(load.mock.calls[0]).toContainEqual(expect.stringContaining('1000041'));
+    expect(load.mock.calls[0]).toContainEqual(expect.stringContaining("VALUES ('restore'"));
     expect(migrate).toHaveBeenCalledOnce();
     expect(await keysOf(blobs)).toEqual(made.keys);
     expect(await blobs.stat(orphan)).toBeUndefined();
@@ -164,11 +169,17 @@ describe('surface restore', () => {
     await expect(restoreBackup(at, made.path, { replace: true })).resolves.toBeDefined();
     await refused(
       await archive(),
-      /aren't Surface's/,
-      { target: () => Promise.resolve('foreign') },
+      /aren't Surface's \(public\.orders\)/,
+      { target: () => Promise.resolve({ foreign: ['public.orders'] }) },
       {},
       { replace: true },
     );
+  });
+
+  it('refuses when the database does not fit', async () => {
+    const made = await archive([]);
+    await rewrite(made.path, manifestWith({ databaseBytes: 20 * 1024 ** 3 }));
+    await refused(made, /free space/);
   });
 
   it('refuses a backup from a newer version', async () => {
@@ -179,6 +190,19 @@ describe('surface restore', () => {
 
   it('refuses when the uploads do not fit', async () => {
     await refused(await archive(), /free space/, {}, { freeBytes: () => Promise.resolve(1) });
+  });
+
+  it('measures the space on a new server, before the data folder exists', async () => {
+    const made = await archive();
+    const root = made.target.dir;
+    const measured: string[] = [];
+    const freeBytes = (dir: string) => {
+      measured.push(dir);
+      return Promise.resolve(10 * 1024 ** 3);
+    };
+    const { deps: at } = server(made, {}, { uploads: `${root}/new/data/uploads`, freeBytes });
+    await restoreBackup(at, made.path);
+    expect(measured).toEqual([root]);
   });
 
   const flip = (file: string, needle: string) => {

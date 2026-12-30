@@ -10,9 +10,19 @@ import { uploadsDir } from '../data-dir.js';
 import { loadMigrations } from '../db/migrate.js';
 import { createPool } from '../db/pool.js';
 import { loggableError } from '../executor/log-error.js';
+import { QUEUES } from '../jobs/index.js';
 import { localBlobStore } from '../files/blob-store.js';
 import { createLogger } from '../logger.js';
-import { EXIT, type CliIo } from './io.js';
+import { BACKUP_WARNING, EXIT, type CliIo } from './io.js';
+
+/** The next run of a daily cron `M H * * *`, in UTC. */
+export function nextDailyRun(cron: string, now: Date): Date {
+  const [minute, hour] = cron.split(' ').map(Number);
+  const next = new Date(now);
+  next.setUTCHours(hour ?? 0, minute ?? 0, 0, 0);
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  return next;
+}
 
 export async function restoreCommand(
   io: CliIo,
@@ -42,14 +52,19 @@ export async function restoreCommand(
       file,
       { replace },
     );
+    const purge = nextDailyRun(QUEUES.trashPurge.cron, new Date()).toISOString();
     if (json) {
-      io.out(`${JSON.stringify({ ok: true, ...result })}\n`);
+      io.out(`${JSON.stringify({ ok: true, ...result, trashPurgeAt: purge })}\n`);
       return EXIT.ok;
     }
     io.out(
       [
         `Restored the backup of ${result.createdAt} (Surface ${result.version}): ${result.people} people, ${result.issues} issues, ${result.files} files.`,
-        'Everyone must log in again. Review API keys: keys revoked after this backup work again.',
+        'Everyone must log in again. Changes made since the backup are undone: keys and invites',
+        'revoked since then work again, and users deactivated since then are active again.',
+        `Trash is next purged at ${purge.slice(0, 16).replace('T', ' ')} UTC, or later if Surface`,
+        'is not running then. Recover what you need from it before that.',
+        BACKUP_WARNING,
         'Start Surface: docker compose up -d',
         '',
       ].join('\n'),

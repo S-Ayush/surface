@@ -9,7 +9,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { PgBoss } from 'pg-boss';
 import type { Logger } from 'pino';
 import type { Registry } from 'prom-client';
-import type { Pool } from '../db/pool.js';
+import { withoutApplicationName, type Pool } from '../db/pool.js';
 import { pruneIdempotency } from '../executor/idempotency.js';
 import { loggableError } from '../executor/log-error.js';
 import type { Executor } from '../executor/execute.js';
@@ -22,7 +22,7 @@ import { pruneSyncLog, SYNC_LOG_RETENTION_DAYS } from '../sync/repo.js';
 import { registerDailyJob } from './daily-batch.js';
 import { registerBackupJob, type BackupQueue } from './backup.js';
 import { createBackup, type CreateBackupDeps } from '../backup/create.js';
-import { removePartials, backupHistory, unlessBackingUp } from '../backup/store.js';
+import { backupHistory, removePartials, unlessBackingUp, withFiles } from '../backup/store.js';
 import { autoArchiveJob, autoArchiveMetrics, pgAutoArchiveDb } from './auto-archive.js';
 import { autoCloseJob, autoCloseMetrics, pgAutoCloseDb } from './auto-close.js';
 import { cyclesTick, cycleTeams } from './cycles-tick.js';
@@ -99,6 +99,8 @@ export interface JobOptions {
   readonly loadSharp?: LoadSharp;
   /** With SMTP configured: every role can queue email, and those that `work` send it. */
   readonly mail?: { readonly smtp: SmtpSettings; readonly sessionSecret: string };
+  /** When a backup was last restored here: the daily jobs then don't catch up (SPEC-072). */
+  readonly restoredAt?: Date | undefined;
   /** Seconds between polls of the email queue when idle. Default: the worker's own (2 s). */
   readonly emailPollingIntervalSeconds?: number;
   /** Scheduled backups (SPEC-072 §4.5): the `all` and `worker` roles. */
@@ -118,7 +120,7 @@ export async function startJobs(options: JobOptions): Promise<Jobs> {
   const work = options.work ?? true;
   const jobLog = options.log.child({ component: 'jobs' });
   const boss = new PgBoss({
-    connectionString: options.databaseUrl,
+    connectionString: withoutApplicationName(options.databaseUrl),
     schema: JOB_SCHEMA,
     application_name: 'surface-jobs',
     max: 4,
@@ -130,9 +132,16 @@ export async function startJobs(options: JobOptions): Promise<Jobs> {
   // pg-boss reports background failures as events; an unhandled 'error' would crash the process.
   boss.on('error', (error) => jobLog.error({ err: loggableError(error) }, 'job queue error'));
   await boss.start();
+  // Aborts a running backup at shutdown, so its database connections are given back.
+  const stopping = new AbortController();
   try {
-    await registerJobs(boss, options);
-    if (work) await registerBackups(boss, options);
+    await registerJobs(boss, { ...options, restoredAt: await restoreTime(options.pool) });
+    if (work) {
+      // A backup that can't be set up must not stop the server.
+      await registerBackups(boss, options, stopping.signal).catch((error: unknown) => {
+        jobLog.error({ err: loggableError(error) }, 'scheduled backups are not running');
+      });
+    }
   } catch (error) {
     await boss.stop({ graceful: false }).catch(() => undefined);
     throw error;
@@ -141,7 +150,10 @@ export async function startJobs(options: JobOptions): Promise<Jobs> {
   return {
     boss,
     // Stops the workers too, the email worker's included.
-    stop: () => boss.stop({ graceful: true, timeout: 10_000 }),
+    stop: () => {
+      stopping.abort(new Error('Surface is shutting down.'));
+      return boss.stop({ graceful: true, timeout: 10_000 });
+    },
   };
 }
 
@@ -161,6 +173,7 @@ export async function registerJobs(
     emailPollingIntervalSeconds,
     previewPollingIntervalSeconds = 2,
     loadSharp,
+    restoredAt,
   }: JobSetup,
 ): Promise<void> {
   const jobLog = log.child({ component: 'jobs' });
@@ -216,8 +229,8 @@ export async function registerJobs(
     await boss.schedule(queue.name, queue.cron, null, { singletonKey: queue.name });
     // Skipped while a backup copies the uploads (SPEC-072 AC-10).
     await boss.work(queue.name, { pollingIntervalSeconds }, async () => {
-      const ran = await unlessBackingUp(pool, async () => {
-        await run(queue.name);
+      const ran = await unlessBackingUp(pool, async (signal) => {
+        await run(queue.name, signal);
         return true;
       });
       if (!ran) jobLog.info({ queue: queue.name }, 'skipped: a backup is running');
@@ -275,7 +288,7 @@ export async function registerJobs(
         return counts;
       },
     },
-    { clock, log: jobLog, pollingIntervalSeconds },
+    { clock, log: jobLog, pollingIntervalSeconds, restoredAt },
   );
   await registerDailyJob(
     boss,
@@ -286,7 +299,7 @@ export async function registerJobs(
       log: jobLog,
       ...(metrics ? { metrics: autoCloseMetrics(metrics) } : {}),
     }),
-    { clock, log: jobLog, pollingIntervalSeconds },
+    { clock, log: jobLog, pollingIntervalSeconds, restoredAt },
   );
   await registerDailyJob(
     boss,
@@ -297,14 +310,31 @@ export async function registerJobs(
       log: jobLog,
       ...(metrics ? { metrics: autoArchiveMetrics(metrics) } : {}),
     }),
-    { clock, log: jobLog, pollingIntervalSeconds },
+    { clock, log: jobLog, pollingIntervalSeconds, restoredAt },
   );
 }
 
+/** When a backup was last restored here. A database that can't say counts as just restored. */
+async function restoreTime(pool: Pool): Promise<Date | undefined> {
+  try {
+    const found = await pool.query<{ found: boolean }>(
+      "SELECT to_regclass('public.system_status') IS NOT NULL AS found",
+    );
+    if (!found.rows[0]?.found) return undefined;
+    const { rows } = await pool.query<{ updated_at: Date }>(
+      "SELECT updated_at FROM system_status WHERE key = 'restore'",
+    );
+    return rows[0]?.updated_at;
+  } catch {
+    return new Date();
+  }
+}
+
 /** The scheduled backup (SPEC-072 §4.5), in the roles that run jobs. */
-async function registerBackups(
+export async function registerBackups(
   boss: BackupQueue,
   { pool, backup, clock = () => new Date(), log, pollingIntervalSeconds = 30 }: JobSetup,
+  stopping: AbortSignal,
 ): Promise<void> {
   if (!backup) return;
   const jobLog = log.child({ component: 'jobs' });
@@ -313,18 +343,24 @@ async function registerBackups(
     {
       times: backup.schedule,
       dir: backup.dir,
-      run: (signal) => createBackup(backup, 'auto', signal ? { signal } : {}),
-      history: () => backupHistory(pool),
+      run: (signal) =>
+        createBackup(backup, 'auto', {
+          signal: signal ? AbortSignal.any([signal, stopping]) : stopping,
+        }),
+      history: async () => withFiles(await backupHistory(pool), backup.dir, clock()),
+      // Never waits: a file job or another backup may hold a lock for hours.
       recover: async () => {
-        const lock = await backup.db.lock();
-        if (!lock) return;
         try {
-          await backup.db.failStaleRuns();
-          await removePartials(backup.dir);
+          const lock = await backup.db.lockRuns();
+          if (!lock) return;
+          try {
+            await backup.db.failStaleRuns();
+            await removePartials(backup.dir);
+          } finally {
+            await lock.release();
+          }
         } catch (error) {
           jobLog.warn({ err: loggableError(error) }, 'could not clean up after an old backup');
-        } finally {
-          await lock.release();
         }
       },
       clock,

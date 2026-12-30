@@ -12,7 +12,7 @@ import { buildInfo, type BuildInfo } from './build-info.js';
 import { checkDataDir, uploadsDir } from './data-dir.js';
 import type { Config } from './config.js';
 import { loadMigrations, migrationStatus, type Migration } from './db/migrate.js';
-import { createPool, waitForDatabase, type Pool } from './db/pool.js';
+import { createPool, waitForDatabase, withoutApplicationName, type Pool } from './db/pool.js';
 import { prepareDatabase } from './db/prepare.js';
 import { createExecutor, missingHandlers, type Executor } from './executor/execute.js';
 import { tokenBucket } from './executor/rate-limit.js';
@@ -130,7 +130,7 @@ export async function startServer(
             pool,
             listenClient: () =>
               new pg.Client({
-                connectionString: config.databaseUrl,
+                connectionString: withoutApplicationName(config.databaseUrl),
                 application_name: 'surface-sync-hub',
                 // An idle LISTEN connection only notices a dead peer through TCP keepalive; the
                 // hub's ping-round poll covers the time until it does.

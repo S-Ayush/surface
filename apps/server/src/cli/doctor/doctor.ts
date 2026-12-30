@@ -5,7 +5,14 @@
  */
 import { pino } from 'pino';
 import { isOverdue, type BackupHistory } from '../../backup/schedule.js';
-import { backupHistory, backupsDir, listBackups } from '../../backup/store.js';
+import { SPACE_FLOOR_BYTES, spaceNeeded } from '../../backup/create.js';
+import {
+  backupHistory,
+  backupsDir,
+  listBackups,
+  pgBackupDb,
+  withFiles,
+} from '../../backup/store.js';
 import { buildInfo, type BuildInfo } from '../../build-info.js';
 import { ConfigError, loadConfig, type Config } from '../../config.js';
 import { REQUIRED_COLLATIONS } from '../../db/checks.js';
@@ -203,34 +210,40 @@ function publicUrlChecks(config: Config, timeoutMs: number): Promise<CheckResult
   });
 }
 
-/** From the database when it answers, else from the newest file in the folder. */
-async function historyFacts(config: Config, newest: Date | undefined): Promise<BackupHistory> {
+/** From the database when it answers, and from the newest file in the folder. */
+async function databaseFacts(config: Config, dir: string, now: Date) {
   const pool = createPool(config.databaseUrl, pino({ level: 'silent' }), { max: 1 });
+  let history: BackupHistory = {
+    readable: false,
+    lastSuccess: undefined,
+    lastSkipped: 0,
+    workspaceCreatedAt: undefined,
+  };
+  let neededBytes: number | undefined;
   try {
-    const history = await backupHistory(pool);
-    return { ...history, lastSuccess: history.lastSuccess ?? newest };
+    history = await backupHistory(pool);
+    neededBytes = spaceNeeded(await pgBackupDb(pool).sizes());
   } catch {
-    return { lastSuccess: newest, workspaceCreatedAt: undefined };
+    // The database check says what is wrong.
   } finally {
     await pool.end().catch(() => undefined);
   }
+  return { history: await withFiles(history, dir, now), neededBytes };
 }
-
-const timeOfStamp = (stamp: string) =>
-  new Date(stamp.replace(/^(....)(..)(..)T(..)(..)(..)Z$/, '$1-$2-$3T$4:$5:$6Z'));
 
 function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<CheckResult[]> {
   return group(['backups'], async (report) => {
     const dir = await dataDirFacts(backupsDir(config.dataDir));
     const readable = dir.state === 'writable';
+    const { history, neededBytes } = await databaseFacts(config, dir.path, now);
     const last = readable ? (await listBackups(dir.path)).at(-1) : undefined;
-    const history = await historyFacts(config, last && timeOfStamp(last.stamp));
     report(
       backupsCheck({
         times: config.backup.schedule,
         dir,
         freeBytes: readable ? (await disk(dir.path)).freeBytes : undefined,
-        lastBytes: last?.bytes,
+        neededBytes: neededBytes ?? (last && last.bytes + SPACE_FLOOR_BYTES),
+        lastSkipped: history.lastSkipped,
         lastSuccess: history.lastSuccess,
         overdue: isOverdue(config.backup.schedule, history, now),
       }),

@@ -9,6 +9,7 @@ function pool(locked: boolean) {
   const release = vi.fn();
   const client = {
     on: () => client,
+    off: () => client,
     query: (text: string) => {
       queries.push(text);
       return Promise.resolve({ rows: [{ locked }] });

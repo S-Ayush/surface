@@ -19,6 +19,7 @@ import type { Logger } from 'pino';
 import { StartupError } from '../startup-error.js';
 import { LOCKS } from './locks.js';
 import type { Pool } from './pool.js';
+import { surfaceRelations } from './relations.js';
 
 export interface Migration {
   idx: number;
@@ -142,7 +143,9 @@ export async function migrate(
     await acquireMigrationsLock(client, log);
     try {
       await beforeMigrate?.(client);
-      return await applyPending(client, log, appVersion, migrations);
+      const result = await applyPending(client, log, appVersion, migrations);
+      await recordRelations(client, log, migrations);
+      return result;
     } finally {
       try {
         await client.query('SELECT pg_advisory_unlock($1)', [LOCKS.migrations]);
@@ -157,6 +160,26 @@ export async function migrate(
     throw error;
   } finally {
     client.release(discard);
+  }
+}
+
+/**
+ * Notes which tables this build owns, so that an older Surface can tell them from another
+ * program's when it restores over this database (SPEC-072 §4.6). Never fails a start.
+ */
+async function recordRelations(client: PoolClient, log: Logger, migrations: Migration[]) {
+  try {
+    const { rows } = await client.query<{ found: boolean }>(
+      "SELECT to_regclass('public.system_status') IS NOT NULL AS found",
+    );
+    if (!rows[0]?.found) return;
+    await client.query(
+      `INSERT INTO system_status (key, value, updated_at) VALUES ('relations', $1::jsonb, now())
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`,
+      [JSON.stringify([...surfaceRelations(migrations)].sort())],
+    );
+  } catch (err) {
+    log.warn({ err }, 'could not record the tables of this version');
   }
 }
 

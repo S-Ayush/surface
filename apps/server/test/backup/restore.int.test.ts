@@ -16,10 +16,12 @@ import { uploadsDir } from '../../src/data-dir.js';
 import { localBlobStore } from '../../src/files/blob-store.js';
 import { createTestDatabase, silentLog, type TestDatabase } from '../db.js';
 import { testConfig } from '../helpers.js';
+import { seedFixture } from '../seed.js';
 import { quietLog } from './fixtures.js';
 
 const migrations = loadMigrations();
-const toolPath = testConfig().toolPath;
+// The test config's own PATH may not have the tools.
+const toolPath = process.env.PATH ?? testConfig().toolPath;
 
 describe('backup and restore on Postgres', () => {
   const made: TestDatabase[] = [];
@@ -81,16 +83,20 @@ describe('backup and restore on Postgres', () => {
     await pool.end();
   });
 
-  it('replaces a database that is already in use, identity columns included (--replace)', async () => {
+  it('takes a database with a workspace only with --replace, and then whole (AC-6)', async () => {
     const target = await database();
+    await seedFixture(target);
     const { pool, deps } = restoreDeps(target.url);
     await pool.query('INSERT INTO debug_items (id, title, sync_groups) VALUES ($1, $2, $3)', [
       '00000000-0000-7000-8000-000000000003',
       'goes',
       ['workspace'],
     ]);
+    await expect(restoreBackup(deps, file)).rejects.toThrow('--replace');
+    expect((await pool.query('SELECT title FROM debug_items')).rows).toEqual([{ title: 'goes' }]);
     await restoreBackup(deps, file, { replace: true });
     expect((await pool.query('SELECT title FROM debug_items')).rows).toEqual([{ title: 'kept' }]);
+    expect((await pool.query('SELECT 1 FROM users')).rows).toEqual([]);
     await pool.end();
   });
 
