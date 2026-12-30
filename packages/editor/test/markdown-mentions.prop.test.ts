@@ -2,12 +2,7 @@
 import type { DocNodeJSON, MentionLabel } from '@surface/domain';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  docMentions,
-  docToMarkdown,
-  markdownToDoc,
-  normalize,
-} from '../src/schema/index.js';
+import { docMentions, docToMarkdown, markdownToDoc, normalize } from '../src/schema/index.js';
 import { doc, propertyOptions, text } from './support/arbitraries.js';
 
 /** Labels that are hard to write as Markdown, as titles and project names can be. */

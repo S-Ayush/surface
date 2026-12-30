@@ -8,14 +8,17 @@
  * `[name](/files/<uuid>)` for file chips. Text is escaped so that nothing in it reads as syntax.
  */
 import {
+  escapesIdentifier,
+  LITERAL_MARK,
   MENTION_FALLBACK_LABEL,
+  plainMentionsIn,
   type DocMarkJSON,
   type DocNodeJSON,
   type MentionLabel,
   type MentionRef,
 } from '@surface/domain';
 import MarkdownIt from 'markdown-it';
-import type { StateCore, Token } from 'markdown-it';
+import type { StateCore, StateInline, Token } from 'markdown-it';
 import { fileIdOfSrc, isAllowedHref } from './links.js';
 import { mentionHref, mentionOfHref, mentionRefOf } from './mentions.js';
 import { stringAttr } from './schema.js';
@@ -55,6 +58,25 @@ function taskItems(state: StateCore): void {
 }
 
 /**
+ * `\@ana` and `\ENG-42` are text, not mentions (SPEC-041 §4.3). The backslash is taken here,
+ * inside the inline parser, so code keeps its own. With `env.literalMark`, the mark that tells the
+ * linking to leave it alone is put in its place.
+ */
+function literalMention(state: StateInline, silent: boolean): boolean {
+  const { src, pos } = state;
+  if (src.charAt(pos) !== '\\') return false;
+  if (!src.startsWith('@', pos + 1) && !escapesIdentifier(src, pos)) return false;
+  if (!silent) {
+    const env: unknown = state.env;
+    const mark = typeof env === 'object' && env !== null && 'literalMark' in env;
+    const token = state.push('text', '', 0);
+    token.content = mark ? LITERAL_MARK : '';
+  }
+  state.pos += 1;
+  return true;
+}
+
+/**
  * markdown-it's nesting limit. Its commonmark preset stops at 20 levels and silently drops what
  * is deeper. A stored document may nest 64 levels (`validateDoc`), and each level of JSON is at
  * most one level here, so 100 reads every document `validateDoc` accepts in full, and reads a
@@ -71,6 +93,7 @@ function createMarkdownIt() {
     maxNesting: MAX_NESTING,
   });
   md.enable('strikethrough');
+  md.inline.ruler.before('escape', 'surface_literal_mention', literalMention);
   // Links are checked by the link rule and stored exactly as written: no percent-encoding.
   md.normalizeLink = (url) => url;
   md.normalizeLinkText = (text) => text;
@@ -262,6 +285,43 @@ export function codeSpan(code: string): string {
   return pad ? `${ticks} ${code} ${ticks}` : `${ticks}${code}${ticks}`;
 }
 
+/** Whether two characters end up in one text node. */
+function sameMarks(a: readonly DocMarkJSON[], b: readonly DocMarkJSON[]): boolean {
+  return a.length === b.length && a.every((mark) => hasMark(b, mark));
+}
+
+/**
+ * The items before which a backslash keeps plain text from being linked: what linking would look
+ * at, so an e-mail address, a path, code and link text stay as they are.
+ */
+function escapedMentions(items: readonly InlineItem[]): ReadonlySet<number> {
+  let text = '';
+  /** The item at each UTF-16 offset of `text`. */
+  const at: number[] = [];
+  items.forEach((item, index) => {
+    const part = item.kind === 'char' ? item.ch : item.kind === 'break' ? '\n' : '\uFFFC';
+    for (let i = 0; i < part.length; i += 1) at.push(index);
+    text += part;
+  });
+  const escaped = new Set<number>();
+  for (const match of plainMentionsIn(text)) {
+    const index = at[match.start];
+    const first = index === undefined ? undefined : items[index];
+    if (index === undefined || first?.kind !== 'char') continue;
+    if (hasType(first.marks, 'code') || hasType(first.marks, 'link')) continue;
+    // An identifier split by formatting is never linked, and a backslash there would be kept.
+    if (match.kind === 'issue') {
+      const end = at[(match.options[0]?.end ?? 0) - 1] ?? index;
+      const whole = items
+        .slice(index, end + 1)
+        .every((item) => item.kind === 'char' && sameMarks(item.marks, first.marks));
+      if (!whole) continue;
+    }
+    escaped.add(index);
+  }
+  return escaped;
+}
+
 /**
  * Markdown for inline items. In `heading` mode every `#` is escaped (a trailing one would close
  * the heading). Marks open longest-first, so a mark that outlasts another nests outside it.
@@ -360,6 +420,8 @@ export function serializeInline(
     bareBang = ch === '!';
   };
 
+  const literal = escapedMentions(items);
+
   let i = 0;
   while (i < items.length) {
     const item = items[i];
@@ -386,6 +448,8 @@ export function serializeInline(
     for (const { mark } of toOpen) open(mark, i);
 
     if (item.kind === 'char') {
+      // Text that would be read back as a mention (SPEC-041 §4.3).
+      if (literal.has(i)) emit('\\');
       emitChar(item.ch, () => {
         let ahead = '';
         for (let j = i + 1; j < items.length && ahead.length < 40; j++) {

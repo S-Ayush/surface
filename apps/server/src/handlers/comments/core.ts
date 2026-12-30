@@ -100,7 +100,9 @@ function invalid(field: string, message: string, path: readonly (string | number
  * is validated, measured (50 KB, D14) and checked for content. Text, an image or a file counts.
  */
 export function commentDoc(body: string | Readonly<Record<string, unknown>>): DocNodeJSON {
-  const result = validateDoc(typeof body === 'string' ? markdownToDoc(body) : body);
+  const result = validateDoc(
+    typeof body === 'string' ? markdownToDoc(body, { literalMark: true }) : body,
+  );
   if (!result.ok) {
     const [first] = result.problems;
     throw new SurfaceError('INVALID_INPUT', first?.message ?? COMMENT_MESSAGES.empty, {

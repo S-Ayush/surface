@@ -300,7 +300,14 @@ function paragraphs(tokens: readonly Token[]): DocNodeJSON[] {
   let run: InlineItem[] = [];
   const flush = () => {
     // Only whitespace and breaks between two images: no paragraph.
-    if (run.some((item) => item.kind === 'file' || item.kind === 'mention' || (item.kind === 'char' && /\S/u.test(item.ch)))) {
+    if (
+      run.some(
+        (item) =>
+          item.kind === 'file' ||
+          item.kind === 'mention' ||
+          (item.kind === 'char' && /\S/u.test(item.ch)),
+      )
+    ) {
       nodes.push({ type: 'paragraph', content: contentFromItems(run) });
     }
     run = [];
@@ -322,8 +329,15 @@ function paragraphs(tokens: readonly Token[]): DocNodeJSON[] {
  * lone surrogates become U+FFFD. The result can still be too deep or too long for `validateDoc`,
  * which the caller runs. Time is linear in the input; callers cap its length first.
  */
-export function markdownToDoc(markdown: string): DocNodeJSON {
-  const tokens = md.parse(wellFormedText(markdown), {});
+export function markdownToDoc(
+  markdown: string,
+  options: {
+    /** For linking: put `LITERAL_MARK` where a mention was escaped, and remove it afterwards. */
+    readonly literalMark?: boolean;
+  } = {},
+): DocNodeJSON {
+  const env = options.literalMark === true ? { literalMark: true } : {};
+  const tokens = md.parse(wellFormedText(markdown), env);
   const content = filled(new Reader(tokens).blocks(null));
   return normalizeShape({ type: 'doc', content });
 }

@@ -5,10 +5,11 @@
  * doesn't answer stays as typed, so an invisible issue reads like one that doesn't exist.
  */
 import {
-  DISPLAY_NAME_MAX_LENGTH,
-  parseIssueRef,
+  LITERAL_MARK,
+  plainMentionsIn,
   type DocNodeJSON,
   type MentionRef,
+  type PlainMention,
 } from '@surface/domain';
 
 /**
@@ -16,8 +17,6 @@ import {
  * text (§4.3), so one request can't ask the database about an unbounded list.
  */
 export const LINK_KEYS_MAX = 500;
-/** Sentence punctuation a full-length name can still be followed by (`@ana...`). */
-const TRAILING_MAX = 3;
 
 export interface LinkLookup {
   /** Active users by display name; keys and names are lower case. */
@@ -26,68 +25,7 @@ export interface LinkLookup {
   issues(identifiers: readonly string[]): Promise<ReadonlyMap<string, string>>;
 }
 
-/** `@` at a word boundary: not after a letter, a digit or what an address or path is made of. */
-const HANDLE = /(?<![\p{L}\p{N}_@./\\-])@([A-Za-z0-9][A-Za-z0-9._-]*)(?![\p{L}\p{N}_@-])/gu;
-const IDENTIFIER =
-  /(?<![\p{L}\p{N}_@./\\-])[A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,10}(?![\p{L}\p{N}_-]|[./][\p{L}\p{N}])/gu;
-/**
- * A bare address stays text (`linkify` is off), and nothing inside it is a mention. The lookbehind
- * starts it only where a run of scheme characters starts: otherwise a long word is rescanned from
- * every letter of it.
- */
-const ADDRESS = /(?<![A-Za-z0-9+.-])[A-Za-z0-9+.-]+:\/\/\S+/g;
-
 const TEXT_BLOCKS = new Set(['paragraph', 'heading']);
-
-interface Match {
-  readonly start: number;
-  /** The spellings it could be, longest first: `@ana.` is `ana.` or `ana`. */
-  readonly options: readonly { readonly end: number; readonly key: string }[];
-  readonly kind: 'user' | 'issue';
-}
-
-/**
- * The names a run after `@` could mean, longest first, never longer than a display name can be. A
- * run too long to be a name and its punctuation is none, so the work per `@` is bounded.
- */
-function handleOptions(run: string, at: number): Match['options'] {
-  if (run.length > DISPLAY_NAME_MAX_LENGTH + TRAILING_MAX) return [];
-  const options: { end: number; key: string }[] = [];
-  for (let length = run.length; length > 0; length -= 1) {
-    if (length <= DISPLAY_NAME_MAX_LENGTH) {
-      options.push({ end: at + 1 + length, key: run.slice(0, length).toLowerCase() });
-    }
-    if (!'._-'.includes(run.charAt(length - 1))) break;
-  }
-  return options;
-}
-
-function matchesIn(text: string): Match[] {
-  const found: Match[] = [];
-  for (const match of text.matchAll(HANDLE)) {
-    const options = handleOptions(match[1] ?? '', match.index);
-    if (options.length > 0) found.push({ start: match.index, options, kind: 'user' });
-  }
-  for (const match of text.matchAll(IDENTIFIER)) {
-    const ref = parseIssueRef(match[0]);
-    if (ref?.by !== 'identifier') continue;
-    const end = match.index + match[0].length;
-    const key = `${ref.key}-${String(ref.number)}`;
-    found.push({ start: match.index, options: [{ end, key }], kind: 'issue' });
-  }
-  found.sort((a, b) => a.start - b.start);
-  // Both lists are in text order, so one pass over the addresses is enough.
-  const addresses = Array.from(text.matchAll(ADDRESS), (m) => ({
-    from: m.index,
-    to: m.index + m[0].length,
-  }));
-  let next = 0;
-  return found.filter((match) => {
-    while ((addresses[next]?.to ?? Infinity) <= match.start) next += 1;
-    const address = addresses[next];
-    return address === undefined || match.start < address.from;
-  });
-}
 
 /** One character per non-text inline node, so offsets line up and nothing matches across it. */
 function blockText(content: readonly DocNodeJSON[]): string {
@@ -101,11 +39,13 @@ function blockText(content: readonly DocNodeJSON[]): string {
 const plain = (node: DocNodeJSON): boolean =>
   !(node.marks ?? []).some((mark) => mark.type === 'code' || mark.type === 'link');
 
-type Found = (match: Match) => { readonly end: number; readonly mention: MentionRef } | undefined;
+type Found = (
+  match: PlainMention,
+) => { readonly end: number; readonly mention: MentionRef } | undefined;
 
 /** The block's content with each match that names something, inside one plain text, replaced. */
 function linkBlock(content: readonly DocNodeJSON[], find: Found): DocNodeJSON[] {
-  const matches = matchesIn(blockText(content));
+  const matches = plainMentionsIn(blockText(content));
   const out: DocNodeJSON[] = [];
   let offset = 0;
   // The first match that isn't behind the current node: both run in text order.
@@ -153,12 +93,36 @@ function mapBlocks(
   };
 }
 
-/** `doc` with every plain `@handle` and identifier that `lookup` answers made a mention. */
+/** The document without the marks `markdownToDoc` left before what was escaped. */
+function unmarked(node: DocNodeJSON): DocNodeJSON {
+  const clean = (value: unknown): unknown =>
+    typeof value === 'string' ? value.replaceAll(LITERAL_MARK, '') : value;
+  return {
+    ...node,
+    ...(node.text === undefined ? {} : { text: node.text.replaceAll(LITERAL_MARK, '') }),
+    ...(node.attrs === undefined
+      ? {}
+      : {
+          attrs: Object.fromEntries(Object.entries(node.attrs).map(([k, v]) => [k, clean(v)])),
+        }),
+    ...(node.content === undefined ? {} : { content: node.content.map(unmarked) }),
+  };
+}
+
+/**
+ * `doc` with every plain `@handle` and identifier that `lookup` answers made a mention, and
+ * without the marks of escaped ones. The same object when nothing changes.
+ */
 export async function linkMentions(doc: DocNodeJSON, lookup: LinkLookup): Promise<DocNodeJSON> {
+  const linked = await link(doc, lookup);
+  return JSON.stringify(linked).includes(LITERAL_MARK) ? unmarked(linked) : linked;
+}
+
+async function link(doc: DocNodeJSON, lookup: LinkLookup): Promise<DocNodeJSON> {
   const names = new Set<string>();
   const identifiers = new Set<string>();
   mapBlocks(doc, (content) => {
-    for (const match of matchesIn(blockText(content))) {
+    for (const match of plainMentionsIn(blockText(content))) {
       const keys = match.kind === 'user' ? names : identifiers;
       for (const { key } of match.options) if (keys.size < LINK_KEYS_MAX) keys.add(key);
     }

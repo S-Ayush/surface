@@ -217,7 +217,9 @@ function checkInv20(
  * validated and measured against `DOC_MAX_BYTES.description` (Q9). An empty description is valid.
  */
 export function descriptionDoc(input: string | object): DocNodeJSON {
-  const result = validateDoc(typeof input === 'string' ? markdownToDoc(input) : input);
+  const result = validateDoc(
+    typeof input === 'string' ? markdownToDoc(input, { literalMark: true }) : input,
+  );
   if (!result.ok) {
     const [first] = result.problems;
     throw new SurfaceError('INVALID_INPUT', first?.message ?? 'Description is not a document.', {

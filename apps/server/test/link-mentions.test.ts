@@ -129,3 +129,20 @@ describe('linkMentions does bounded work (SPEC-041 §4.3)', () => {
     expect(nodes.filter((node) => node.type === 'mention')).toHaveLength(3000);
   });
 });
+
+describe('escaped Markdown input (SPEC-041 §4.3)', () => {
+  const marked = (markdown: string) =>
+    linkMentions(markdownToDoc(markdown, { literalMark: true }), world().lookup);
+
+  it.each(['\\@ana', '\\ENG-42', '# \\@ana', '- [ ] \\ENG-42', '**\\@ana**'])(
+    'keeps %j as text, without the backslash or its mark',
+    async (markdown) => {
+      await expect(marked(markdown)).resolves.toEqual(markdownToDoc(markdown));
+    },
+  );
+
+  it('links what stands beside it', async () => {
+    const doc = await marked('\\@ana @ana \\ENG-42 ENG-42');
+    expect(left(doc)).toBe('@ana * ENG-42 *');
+  });
+});
