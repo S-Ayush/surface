@@ -187,6 +187,10 @@ describe('team template settings', () => {
   it('duplicates and deletes from the row menu', async () => {
     const { app } = await mount(list, [BUG]);
     const menu = async (item: string) => {
+      // A key press while the last menu is still closing is lost.
+      await vi.waitFor(() => {
+        expect(document.querySelector('[role="menu"]')).toBeNull();
+      });
       await inAct(() => {
         buttonNamed('Bug report options').dispatchEvent(
           new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
