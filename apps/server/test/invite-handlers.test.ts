@@ -168,7 +168,15 @@ describe('invite.create (SPEC-001 §3.4)', () => {
       },
     ]);
     // SPEC-001 §10: ids only, written once the attempt commits.
-    expect(audited).toEqual([{ event: 'user.invited', actorId: ADA, message: 'invite created' }]);
+    expect(audited).toEqual([
+      {
+        event: 'user.invited',
+        actorId: ADA,
+        inviteId: result.invite.id,
+        role: 'member',
+        message: 'invite created',
+      },
+    ]);
   });
 
   it('says it emailed nothing without SMTP or without an email, and still returns the link (AC-3)', async () => {
