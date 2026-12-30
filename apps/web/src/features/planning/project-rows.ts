@@ -25,6 +25,9 @@ import type { ReadonlyPool } from '@surface/sync-client';
 
 export interface ProjectListRow extends ProjectViewRow {
   readonly icon: string | null;
+  readonly color: string;
+  /** The project's live issues, as this replica sees them. */
+  readonly issueCount: number;
   /** Completed share of the scope by points, 0 to 100; null while the scope is empty. */
   readonly percent: number | null;
 }
@@ -42,11 +45,13 @@ export function readProjectList(pool: ReadonlyPool): ProjectListData {
   const categoryOf = new Map(pool.all(WorkflowStatus).map((s) => [s.id, s.category]));
 
   const progressIssues = new Map<string, ProgressIssue[]>();
+  const issueCounts = new Map<string, number>();
   for (const issue of pool.all(Issue)) {
     if (issue.projectId === null || issue.deletedAt !== null) continue;
     const category = categoryOf.get(issue.statusId);
     const team = teamById.get(issue.teamId);
     if (category === undefined || team === undefined) continue;
+    issueCounts.set(issue.projectId, (issueCounts.get(issue.projectId) ?? 0) + 1);
     const list = progressIssues.get(issue.projectId) ?? [];
     list.push({ category, points: issuePoints(issue.estimate, team) });
     progressIssues.set(issue.projectId, list);
@@ -74,6 +79,8 @@ export function readProjectList(pool: ReadonlyPool): ProjectListData {
         id: project.id,
         name: project.name,
         icon: project.icon,
+        color: project.color,
+        issueCount: issueCounts.get(project.id) ?? 0,
         status: project.status,
         priority: project.priority,
         leadId: project.leadId,

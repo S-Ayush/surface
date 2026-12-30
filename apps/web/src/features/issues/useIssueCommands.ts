@@ -10,7 +10,7 @@ import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askDelete } from './delete-flow.js';
-import { planCopy, runCopy, type CopyKind } from './copy-actions.js';
+import { planCopy, runCopy } from './copy-actions.js';
 import { planCopyMany, type CopyManyKind, type CopyManyTarget } from './copy-selection.js';
 import { estimatesOffMessage } from './picker-options.js';
 import { readComposerWorld } from './composer-world.js';
@@ -266,7 +266,7 @@ export function useIssueCommands(
     return store.pool.get(User, userId)?.displayName ?? '';
   };
   // Copies work on any issue, archived or deleted too (§3.8).
-  const copy = (kind: CopyKind) => () => {
+  const copy = (kind: CopyManyKind) => () => {
     const chosen = selected();
     if (chosen.length > 0) {
       // A selection: one line per issue, in view order (SPEC-022 §3.5 item 6, PLAN-022 S18).
@@ -274,7 +274,7 @@ export function useIssueCommands(
       return;
     }
     const current = subject();
-    if (current === undefined) return;
+    if (current === undefined || kind === 'everything') return;
     void runCopy(planCopy(kind, current, window.location.origin, displayName()), clipboard());
   };
   const clipboard = () => (typeof navigator === 'undefined' ? undefined : navigator.clipboard);
@@ -307,6 +307,9 @@ export function useIssueCommands(
   useCommand('issue:copy-title-link', copy('title-link'), anyIssue);
   useCommand('issue:copy-markdown', copy('markdown'), anyIssue);
   useCommand('issue:copy-branch', copy('branch'), anyIssue);
+  useCommand('issue:copy-everything', copy('everything'), {
+    when: () => selected().length > 0,
+  });
   // SPEC-023 §3.9 item 6: the link that opens a composer with this issue's values.
   useCommand(
     'issue:copy-create-url',

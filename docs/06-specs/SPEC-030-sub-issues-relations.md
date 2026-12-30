@@ -14,12 +14,12 @@ Out: convert to project (v2), notifications for relations (M4), "new sub-issue f
 
 ## 3. User flows
 
-- **Add a sub-issue.** `Mod+Shift+O` on an issue, or "Add sub-issues" under its description, opens an inline composer. It starts with the parent's team, project and priority. It takes the parent's cycle only when it is created in an Unstarted or Started status (FR-REL-01, as Linear does). Each value can be changed before saving.
-- **Paste a list.** Pasting two or more lines into the sub-issue title field asks "Create 6 sub-issues?". One operation creates them all, in line order. Leading list markers and checkboxes are stripped. Empty lines are skipped.
+- **Add a sub-issue.** `Mod+Shift+O` on an issue, or "Add sub-issues" under its description, opens an inline composer. It starts with the parent's team, project and priority. It takes the parent's cycle only when it is created in an Unstarted or Started status (FR-REL-01, as Linear does). Each value can be changed before saving. _Added 2026-12-30:_ choosing no cycle or no project means none: `issue.create` and `issue.bulkCreate` take `null` for both as "don't inherit" (a team's own auto-add to a cycle still applies).
+- **Paste a list.** Pasting two or more lines into the sub-issue title field asks "Create 6 sub-issues?", with the lines editable; the composer's status, priority, assignee, project and cycle apply to all of them, and the text is kept until the server accepts it (_added 2026-12-30_). One operation creates them all, in line order. Leading list markers and checkboxes are stripped. Empty lines are skipped.
 - **Set or remove a parent.** `Mod+Shift+P` opens an issue picker. Works on a selection. "Remove parent" is in the same picker.
 - **Relate.** `M` then `B` / `R` / `D` opens an issue picker for blocking / related / duplicate of. "Blocked by" is in the command menu and the Relations section.
 - **Duplicate.** Choosing the canonical issue moves this issue to its team's Duplicate status and links the two in one operation. Removing the relation moves it to the team's default status.
-- **See it.** The issue page shows "Sub-issues 2/5" with rows, a breadcrumb to the parent, and a Relations section. A blocked issue shows a blocked icon on its row and card; hovering lists the open blockers.
+- **See it.** The issue page shows "Sub-issues 2/5" (a progress ring and flat rows) under the description, "Sub-issue of …" above the title and a breadcrumb to the parent, and in the sidebar one section per kind of relation: Blocked by, Blocking, Related and Duplicate. _Changed 2026-12-30: was one Relations section in the body; the layout is Linear's._ A blocked issue shows a blocked icon on its row and card; hovering lists the open blockers.
 
 ## 4. Domain changes
 
@@ -77,7 +77,7 @@ History for a relation is written only on issues whose entire audience can see t
 | Operation | Notes |
 |---|---|
 | `issue.create`, `issue.update`, `issue.bulkUpdate` | New field `parent: IssueRef \| null`. Inverse restores the previous parent and sort key (ADR-0030) |
-| `issue.bulkCreate` | ≤ 50 issues, one team, optional shared `parent`, one transaction, consecutive numbers. Inverse: `issue.bulkDelete` |
+| `issue.bulkCreate` | ≤ 50 issues, one team, optional shared `parent`, `status`, `priority`, `assignee`, `cycle` and `project` (_added 2026-12-30_), one transaction, consecutive numbers. Optional `ids`: one client UUIDv7 per title, in order; the web app sends them, and undo needs them. Inverse: `issue.bulkDelete` of `ids` (none without them) |
 | `relation.create`, `relation.delete` | Inverse of each other. `type: duplicate` also sets the status |
 | `relation.list` | By issue; filtered by the actor's groups and a key's `teamIds` on **both** sides |
 | `issue.delete` | Deletes descendants the actor can see, sets their `deletedWithId`. Descendants it can't see are detached (`parentId = null`). `issue.restore` of the root restores exactly the rows with its `deletedWithId` |
@@ -90,7 +90,8 @@ Filter engine: `blocked` (bool), `parent` (ref, none, any). History kinds: `pare
 - Shortcuts as reserved in shortcuts.md. All actions are in `Mod+K` and the context menu.
 - Display option "Show sub-issues", on by default. Off hides issues with a `parentId` from lists and boards.
 - Delete dialog: `Delete "ENG-28 – <title>" and 3 sub-issues?`. The number is what the actor can see.
-- Empty and error states: "No sub-issues yet"; a refused parent keeps the picker open with the message.
+- Empty and error states: with no sub-issues the section is an "Add sub-issues" button (_changed 2026-12-30: was "No sub-issues yet"_); a refused parent is a toast.
+- Issue page (_added 2026-12-30_): relation rows show the status icon and title, four at first and then "Show N more"; remove appears on hover and focus. Set parent, add sub-issue, add relation and move to team are in the page's ⋯ menu; parent and relations are chosen in the command menu's issue search.
 
 ## 8. Edge cases
 
@@ -112,7 +113,7 @@ Filter engine: `blocked` (bool), `parent` (ref, none, any). History kinds: `pare
 - **AC-4** No sequence of concurrent operations produces a parent cycle or a depth over 10 (property test).
 - **AC-5** A parent in another private team is refused; an invisible parent is `NOT_FOUND`.
 - **AC-6** blocks, related and duplicate can be created, listed from both sides and removed.
-- **AC-7** Marking a duplicate sets the Duplicate status and the relation atomically; removing it sets the default status.
+- **AC-7** Marking a duplicate sets the Duplicate status and the relation atomically; removing it sets the default status. A status changed out of Duplicate since the mark stays. Undoing the removal links again and then puts such a status back.
 - **AC-8** A non-member of P receives no relation row, history entry, count or filter result that reveals an issue of P, in bootstrap, catch-up, live deltas and every read operation.
 - **AC-9** A relation between two different private teams is refused.
 - **AC-10** The blocked indicator and the `blocked` filter agree for any sequence of status changes, deletes, restores and archives.

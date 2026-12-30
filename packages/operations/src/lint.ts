@@ -242,15 +242,26 @@ function optimisticForUi(op: AnyOperation, add: Add): void {
  */
 export const OPAQUE_ID_OPERATIONS: readonly string[] = ['draft.save', 'draft.discard'];
 
+/** Creating mutations not named `create*`, whose top-level `id` is the client's id of the new row. */
+const OWN_ID_OPERATIONS: readonly string[] = ['favorite.add', 'recent.record'];
+
+/** The bulk create, whose top-level `ids` are the client's ids of its new rows, one per title. */
+const OWN_IDS_OPERATIONS: readonly string[] = ['issue.bulkCreate'];
+
 /**
  * A raw uuid names another entity in a form people and AI can't type; reference types accept
  * keys, identifiers and "me" too (§4). Exempt: a `create*` op's own top-level `id` (a
- * client-generated id, E7), internal ops, which only tests call, and `systemOnly` ops, which
- * only jobs call (SPEC-003 §11).
+ * client-generated id, E7), the same id of `favorite.add` and `recent.record` and the `ids` of
+ * `issue.bulkCreate`, internal ops, which only tests call, and `systemOnly` ops, which only jobs
+ * call (SPEC-003 §11).
  */
 function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
   if (!isPublicOperation(op)) return;
-  const ownId = verbOf(op).startsWith('create') ? 'id' : undefined;
+  const ownId = OWN_IDS_OPERATIONS.includes(op.name)
+    ? 'ids[]'
+    : verbOf(op).startsWith('create') || OWN_ID_OPERATIONS.includes(op.name)
+      ? 'id'
+      : undefined;
   // ADR-0025: only reviewed operations may skip resolution. Listing one more is a decision.
   if (op.opaqueIds !== undefined && !OPAQUE_ID_OPERATIONS.includes(op.name)) {
     add(
@@ -387,6 +398,10 @@ export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   { operation: 'issue.bulkUpdate', path: 'updates[].issue', form: 'eachOrSkip' },
   { operation: 'issue.bulkUpdate', path: 'updates[].status', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].assignee', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].cycle', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].project', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].milestone', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].parent', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].addLabels[]', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].removeLabels[]', form: 'elementFail' },
   // PLAN-022 S10: the neighbours of a patch's `position` are absent when they do not resolve.
@@ -395,6 +410,10 @@ export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   // PLAN-022 S11: an issue that does not resolve is skipped, never fails the call.
   { operation: 'issue.bulkDelete', path: 'issues[]', form: 'eachOrSkip' },
   { operation: 'issue.bulkRestore', path: 'issues[]', form: 'eachOrSkip' },
+  // SPEC-021 §6, SPEC-023 §6: removing a favorite or a recent that is already gone succeeds (the
+  // recent answers like an unknown one in its handler).
+  { operation: 'favorite.remove', path: 'favorite', form: 'orAbsent' },
+  { operation: 'recent.remove', path: 'recent', form: 'orAbsent' },
 ];
 
 /**
@@ -409,6 +428,9 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'issue.bulkDelete',
   'issue.restore',
   'issue.bulkRestore',
+  'issue.bulkCreate',
+  'relation.create',
+  'relation.delete',
   'attachment.delete',
 ];
 

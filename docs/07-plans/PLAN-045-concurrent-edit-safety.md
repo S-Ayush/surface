@@ -1,0 +1,81 @@
+# PLAN-045: Concurrent-edit safety
+
+Implements: [SPEC-045](../06-specs/SPEC-045-concurrent-edit-safety.md) · Status: **Draft** · Date: 2026-12-30 · Milestone: **M4**
+
+Prerequisites on main: PLAN-011, PLAN-012, PLAN-013, PLAN-033. No migration in this plan. The testing hold applies ([plans README §6](README.md#6-testing-hold-e2e-smoke-and-integration)); private-team leak tests are exempt from it.
+
+## 1. Slices
+
+```
+S1 content parents ─────────────┐
+S2 merge ──► S4 saver + dialog ─┼─► S5 live overview ─► S6 presence UI ─► S7 close-out
+S3 presence protocol ───────────┼──────────────────────► S6
+PLAN-043 S1 ─► PLAN-043 S2 ─────┘
+```
+
+S1, S2 and S3 start at once. **PLAN-043 S4 waits for S1 and S4**, so build those two first.
+
+### S1: Content parents of any kind · M
+The parent-kind map and codec; the server groups parents by kind in one snapshot and one budget; the client takes the kind from the pool, applies the team rule to issues only, and names the parent in refusals. `project.updateOverview` is not touched here. Needs: nothing.
+Owns: `packages/sync-protocol/src/content.ts`, `apps/server/src/sync/content.ts`, `packages/sync-client/src/content.ts`, `packages/sync-react/src/hooks.ts` (a `useContent(parent)` beside `useIssueContent`).
+Note: `document` is in the map from the start. Until PLAN-043 S1 registers the model, it answers as an unknown parent.
+
+### S2: Merge rules · M
+`mergeDocs`, `resolveMerge`, property tests and the perf test. Needs: nothing.
+Owns: `packages/domain/src/doc-merge.ts` and its tests, one export line in `packages/domain/src/index.ts`.
+
+### S3: Presence protocol · L
+The codecs, the hub's in-memory registry, the access check and re-check, throttling and expiry, the client's `presence` API, the `usePresence(subject, editing)` hook, the gauge and the leak test. Needs: nothing. It imports the kind map from S1; if S1 isn't merged, define `subject` with the same regular expression and swap it later.
+Owns: `packages/sync-protocol/src/socket.ts`, `apps/server/src/sync/presence.ts` (new), `apps/server/src/sync/hub.ts`, `apps/server/src/sync/socket-route.ts`, `packages/sync-client/src/socket.ts`, `packages/sync-client/src/presence.ts` (new), `packages/sync-react/src/presence.ts` (new).
+
+### S4: Shared save controller, banner and merge dialog · L
+Move `DescriptionSaver` to `apps/web/src/features/content/` as `ContentSaver` with adapters, keeping its tests green first and changing behaviour second. Then automatic merge, `ConflictBanner`, `MergeDialog`, and the detached-page toast. Issue descriptions use it. `RichTextEditor` gets a handle method that applies a merged document outside the undo history. Needs: S2.
+Owns: `apps/web/src/features/content/*` (new), `apps/web/src/features/issues/description-save*.ts` and `IssueDescription.tsx`, `packages/editor/src/RichTextEditor.tsx`, `packages/ui/src/components/ConflictBanner`, `MergeDialog`.
+
+### S5: Live project overview · M
+`contentParent`, `optimistic`, the stale constant and the file claim on `project.updateOverview`; the overview as an autosaving editor; the textarea removed. Needs: S1, S4, PLAN-043 S2 (files owned by a project).
+Owns: `apps/web/src/features/planning/ProjectOverview.tsx`, `project.updateOverview` in `packages/operations/src/ops/project.ts` and `apps/server/src/handlers/projects/index.ts`.
+
+### S6: Presence in the pages · M
+`PresenceAvatars` and `EditingNotice` with stories; wired into the issue page, peek and the project page. The document page (PLAN-043 S4) takes the same two components: whichever slice merges second wires them. Needs: S3, S5.
+Owns: `packages/ui/src/components/PresenceAvatars`, `EditingNotice`, `apps/web/src/features/content/usePagePresence.ts`; header lines in `IssuePage.tsx`, `Peek.tsx`, `ProjectPages.tsx`.
+
+### S7: Close-out · S
+Two-browser check by hand of AC-1, AC-2, AC-4, AC-7 and AC-11, the docs edits of SPEC-045 §12, "As built" notes. Needs: all, and PLAN-043 S4.
+
+## 2. Shared-file hot spots
+
+| File | Slices | Rule |
+|---|---|---|
+| `packages/sync-client/src/store.ts` | S1, S3 | S3 adds one member; S1 touches only what is passed to `ContentHydration` |
+| `packages/operations/src/ops/project.ts`, `handlers/projects/index.ts` | S5, PLAN-043 S3, the open M3 project work | S5 edits only the overview operation |
+| `apps/web/src/features/planning/ProjectPages.tsx` | S6, PLAN-043 S6, the open M3 project work | One line each |
+| `IssuePage.tsx` | S6, the notifications plans | One line in the header |
+
+## 3. Migration & rollback
+
+No database change. Presence is a new message type that the server sends only to clients that use it. Rolling back a slice needs no data step.
+
+## 4. Test plan
+
+| AC / E | Test |
+|---|---|
+| AC-1, AC-10, E-1, E-9, E-10 | `hub-presence.test.ts` (fake timers), `presence-client.test.ts` |
+| AC-2, AC-3, E-2, E-3, E-4 | `doc-merge.test.ts`, `doc-merge.prop.test.ts` |
+| AC-4, AC-5, E-5 | `content-saver.test.ts`, `merge-dialog.test.tsx` |
+| AC-6, E-6, E-7, E-8 | `content-saver.test.ts`, `editor-merge.test.tsx` |
+| AC-7, E-11 | `project-overview.test.ts`, `project-overview.test.tsx` |
+| AC-8 | `content-codec.test.ts`, `sync-content-route.test.ts`, `content-hydration.test.ts` |
+| AC-9 (§5.3 items 1–3) | `presence-leak.int.test.ts` |
+| AC-9 (§5.3 item 4) | `project-content-leak.int.test.ts`; documents in PLAN-043's leak test |
+| AC-11 | `merge-dialog.test.tsx`, `presence-ui.test.tsx` |
+| §10 | `doc-merge.perf.test.ts` (deep) |
+
+## 5. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Moving the saver breaks D31's guarantees | S4's first commit is a pure move with the existing tests unchanged |
+| A merged document is invalid | The property test validates every result against the schema; an invalid one becomes a conflict |
+| Presence tells someone about an item they lost | Access is read from the database at every message, and again when the subject's row changes |
+| Presence traffic with many viewers | One list per second per subject, and one waiting message per connection |

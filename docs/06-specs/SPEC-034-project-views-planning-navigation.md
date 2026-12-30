@@ -42,6 +42,7 @@ Out: the project page itself (SPEC-033), cycle pages (SPEC-032), timeline layout
 ## 7. UI
 
 - Routes: `/projects`, `/projects/view/:id`, `/team/:key/projects`.
+- The list is a table as in Linear (2026-12-30): name, priority, lead, teams, target date, issues, status with percent. "New project" is in the page header and opens a dialog. "Save view" shows once a filter or a display option differs.
 - Sidebar: **Projects** at workspace level; under each team **Cycles** (only when the team has cycles on, with Current and Upcoming) and **Projects**.
 - Command menu: a Projects section for typed queries after Quick results, the `p ` prefix mode, and actions "New project", "Go to current cycle", "Add to project…", "Add to cycle…".
 - Empty states: "No projects yet. Create one to group issues toward an outcome."; "No projects match these filters" with Clear filters.

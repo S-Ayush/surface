@@ -165,6 +165,7 @@ export function buildViewGroups(
       rows,
       rowKeys,
       count: group.count,
+      estimateSum: group.estimateSum,
       startsCollapsed: category !== undefined && startsCollapsed(category),
       // Only a status group has an icon and a `+` today; the board slices add the others.
       ...(category === undefined ? { plain: true as const } : {}),

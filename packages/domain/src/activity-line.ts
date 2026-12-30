@@ -35,24 +35,103 @@ function titles(attachments: readonly { readonly title: string }[]): string {
   return attachments.map((a) => a.title).join(', ');
 }
 
-// M3 properties store ids only (ADR-0035), so their lines say what changed without a name.
-const PLANNING_LINES = [
-  ['cycle', 'cycle'],
-  ['project', 'project'],
-  ['milestone', 'milestone'],
-  ['parent', 'parent issue'],
-] as const;
+/**
+ * Names of the rows an M3 entry points at (ADR-0035: entries store ids only), read from what the
+ * viewer can see. Undefined for a row they can't: the line then says nothing about it.
+ */
+export interface ActivityNames {
+  /** `ENG-4`. */
+  issue(id: string): string | undefined;
+  cycle(id: string): string | undefined;
+  project(id: string): string | undefined;
+  milestone(id: string): string | undefined;
+  /** The team key. */
+  team(id: string): string | undefined;
+}
 
-function planningLines(changes: unknown, who: string): string[] {
-  if (typeof changes !== 'object' || changes === null) return [];
-  const byField = new Map<string, unknown>(Object.entries(changes));
-  return PLANNING_LINES.flatMap(([field, noun]) => {
-    const change = byField.get(field);
-    if (typeof change !== 'object' || change === null || !('to' in change)) return [];
-    if (change.to === null) return [`${who} removed the ${noun}`];
-    const had = 'from' in change && change.from !== null && change.from !== undefined;
-    return [had ? `${who} changed the ${noun}` : `${who} set the ${noun}`];
+const NO_NAMES: ActivityNames = {
+  issue: () => undefined,
+  cycle: () => undefined,
+  project: () => undefined,
+  milestone: () => undefined,
+  team: () => undefined,
+};
+
+function field(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined;
+}
+
+/** The id of `{ id }`, or undefined. */
+function refId(value: unknown): string | undefined {
+  const id = field(value, 'id');
+  return typeof id === 'string' ? id : undefined;
+}
+
+const PLANNING = {
+  cycle: {
+    noun: 'cycle',
+    set: (name: string) => `moved to ${name}`,
+    removed: (name: string) => `removed from ${name}`,
+  },
+  project: {
+    noun: 'project',
+    set: (name: string) => `added to project ${name}`,
+    removed: (name: string) => `removed from project ${name}`,
+  },
+  milestone: {
+    noun: 'milestone',
+    set: (name: string) => `set the milestone to ${name}`,
+    removed: (name: string) => `removed the milestone ${name}`,
+  },
+  parent: {
+    noun: 'parent issue',
+    set: (name: string) => `set the parent to ${name}`,
+    removed: (name: string) => `removed the parent ${name}`,
+  },
+} as const;
+
+function planningLines(changes: unknown, who: string, names: ActivityNames): string[] {
+  return (['cycle', 'project', 'milestone', 'parent'] as const).flatMap((key) => {
+    const change = field(changes, key);
+    const to = field(change, 'to');
+    if (to === undefined) return [];
+    const words = PLANNING[key];
+    const resolve = (id: string | undefined) =>
+      id === undefined ? undefined : key === 'parent' ? names.issue(id) : names[key](id);
+    if (to === null) {
+      const gone = resolve(refId(field(change, 'from')));
+      return [`${who} ${gone === undefined ? `removed the ${words.noun}` : words.removed(gone)}`];
+    }
+    const name = resolve(refId(to));
+    if (name !== undefined) return [`${who} ${words.set(name)}`];
+    const from = field(change, 'from');
+    const had = from !== null && from !== undefined;
+    return [`${who} ${had ? 'changed' : 'set'} the ${words.noun}`];
   });
+}
+
+function relationLine(entry: ActivityEntry, who: string, names: ActivityNames): string {
+  const added = entry.kind === 'relation_added';
+  const type = field(entry.changes, 'type');
+  const source = field(entry.changes, 'side') === 'source';
+  const other = refId(field(entry.changes, 'issue'));
+  const name = other === undefined ? undefined : names.issue(other);
+  const words =
+    type === 'blocks'
+      ? source
+        ? 'blocking'
+        : 'blocked by'
+      : type === 'related'
+        ? 'related'
+        : type === 'duplicate'
+          ? source
+            ? 'duplicate of'
+            : 'duplicate'
+          : undefined;
+  if (name === undefined || words === undefined) {
+    return `${who} ${added ? 'added' : 'removed'} a relation`;
+  }
+  return `${who} ${added ? 'added' : 'removed'} ${words} ${name}`;
 }
 
 function priorityName(value: number): string {
@@ -63,7 +142,11 @@ function priorityName(value: number): string {
  * The lines of one entry, in field order: one per changed field of an `updated` entry, one for
  * every other kind. `actorName` is the actor's name (ignored for the system's own lines).
  */
-export function activityLines(entry: ActivityEntry, actorName: string): string[] {
+export function activityLines(
+  entry: ActivityEntry,
+  actorName: string,
+  resolve: ActivityNames = NO_NAMES,
+): string[] {
   const who = activityActor(actorName, entry.actorKind);
   const system = entry.actorKind === 'system';
   switch (entry.kind) {
@@ -75,15 +158,25 @@ export function activityLines(entry: ActivityEntry, actorName: string): string[]
       return [`${who} restored the issue`];
     case 'archived':
       return [system ? 'Issue was automatically archived' : `${who} archived the issue`];
-    // M3 kinds, without the names their UI slices resolve when reading.
     case 'relation_added':
-      return [`${who} added a relation`];
     case 'relation_removed':
-      return [`${who} removed a relation`];
-    case 'rolled_over':
-      return ['Issue was moved to the next cycle'];
-    case 'moved_team':
-      return [`${who} moved the issue from another team`];
+      return [relationLine(entry, who, resolve)];
+    case 'rolled_over': {
+      const to = refId(field(field(entry.changes, 'cycle'), 'to'));
+      const name = to === undefined ? undefined : resolve.cycle(to);
+      return [`Issue was moved to ${name ?? 'the next cycle'}`];
+    }
+    case 'moved_team': {
+      const team = field(entry.changes, 'team');
+      const fromId = refId(field(team, 'from'));
+      const toId = refId(field(team, 'to'));
+      const from = fromId === undefined ? undefined : resolve.team(fromId);
+      const to = toId === undefined ? undefined : resolve.team(toId);
+      if (from !== undefined && to !== undefined) {
+        return [`${who} moved the issue from ${from} to ${to}`];
+      }
+      return [`${who} moved the issue from ${from ?? 'another team'}`];
+    }
     case 'updated':
       break;
     default:
@@ -148,6 +241,6 @@ export function activityLines(entry: ActivityEntry, actorName: string): string[]
       );
     }
   }
-  lines.push(...planningLines(entry.changes, who));
+  lines.push(...planningLines(entry.changes, who, resolve));
   return lines.length > 0 ? lines : [`${who} updated the issue`];
 }

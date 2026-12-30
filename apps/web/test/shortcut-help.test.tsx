@@ -117,6 +117,17 @@ describe('SPEC-012: Mod+/ and platform-only keys', () => {
 
   it('shows every M1 binding for the platform in help once the build reaches M1', () => {
     const shown = new Set(ids(helpGroups(SHORTCUTS, { platform: 'mac', milestone: 'M1' })));
-    for (const entry of SHORTCUTS) expect(shown.has(entry.id), entry.id).toBe(true);
+    // Later milestones' bindings are not part of an M1 build (SPEC-005 AC-8).
+    for (const entry of inBuild(SHORTCUTS, 'M1')) expect(shown.has(entry.id), entry.id).toBe(true);
+    // And nothing this build ships is left out of its help.
+    const built = new Set(ids(helpGroups(SHORTCUTS, { platform: 'mac' })));
+    for (const entry of inBuild(SHORTCUTS)) expect(built.has(entry.id), entry.id).toBe(true);
+  });
+});
+
+describe('SPEC-023: Mod+/ in the command menu', () => {
+  it('is listed in help', () => {
+    const rows = helpGroups(SHORTCUTS, { platform: 'mac' }).flatMap((group) => group.rows);
+    expect(rows.map((row) => row.id)).toContain('commandMenu.search');
   });
 });

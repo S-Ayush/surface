@@ -24,6 +24,7 @@
     "@surface/ui": "workspace:*",
     "@tanstack/react-router": "^1.170.46",
     "lucide-react": "^1.70.0",
+    "minisearch": "7.3.0",
     "mobx": "^7.1.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

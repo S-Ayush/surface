@@ -15,6 +15,7 @@
  * so the client predicts what the server commits, apart from the number and `sortOrder` (§6.2).
  */
 import {
+  cyclePromotesStatus,
   DESCRIPTION_MESSAGES,
   descriptionInputBytes,
   DOC_MAX_BYTES,
@@ -261,6 +262,16 @@ function findStatus(store: OptimisticStore, teamId: string, ref: string): StoreS
   return id !== undefined && isStatusCategory(category) ? { id, category } : undefined;
 }
 
+function firstUnstarted(store: OptimisticStore, teamId: string): StoreStatus | undefined {
+  const position = (row: StoreRow) => text(row, 'position') ?? '';
+  const row = store
+    .find('WorkflowStatus', { teamId })
+    .filter((r) => r['category'] === 'unstarted')
+    .sort((a, b) => (position(a) < position(b) ? -1 : position(a) > position(b) ? 1 : 0))[0];
+  const id = text(row, 'id');
+  return id === undefined ? undefined : { id, category: 'unstarted' };
+}
+
 function categoryOf(store: OptimisticStore, statusId: string): StatusCategory | undefined {
   const category = text(store.get('WorkflowStatus', statusId), 'category');
   return isStatusCategory(category) ? category : undefined;
@@ -382,6 +393,12 @@ export const issueBulkCreate = defineOperation({
   input: z.object({
     team: TeamRef,
     parent: IssueRef.optional(),
+    /** Applied to every issue. cycle and project: null means none, even under a parent. */
+    status: StatusRef.optional(),
+    priority: Priority.optional(),
+    assignee: UserRef.optional(),
+    cycle: scopedTo(CycleRef, 'team').nullable().optional(),
+    project: ProjectRef.nullable().optional(),
     titles: z
       .array(z.string().max(10_000, 'Title must be 255 characters or fewer.'))
       .min(1, 'Give at least one title.')
@@ -398,10 +415,17 @@ export const issueBulkCreate = defineOperation({
           }
         });
       }),
+    /** Client-generated UUIDv7s, one per title in order, so the whole batch can be undone. */
+    ids: z.array(NewId.unwrap()).max(50, 'Create up to 50 issues at a time.').optional(),
   }),
   output: z.object({ issues: z.array(z.object({ id: z.uuid(), identifier: z.string() })) }),
   permission: (p) => p.any(),
   destructive: false,
+  // SPEC-030 §6: the inverse deletes them all. Without ids the client can't name them: no undo.
+  inverse: (input) =>
+    input.ids === undefined || input.ids.length !== input.titles.length
+      ? null
+      : [{ op: 'issue.bulkDelete', input: { issues: input.ids } }],
   // The numbers and ids are the server's: the rows arrive with its answer.
   optimistic: () => undefined,
   examples: [{ team: 'ENG', titles: ['Write the changelog', 'Tag the release'] }],
@@ -430,9 +454,10 @@ export const issueCreate = defineOperation({
       .optional(),
     estimate: Estimate.nullable().optional(),
     dueDate: DueDate.nullable().optional(),
-    /** A cycle of the team (SPEC-032 §6). */
-    cycle: scopedTo(CycleRef, 'team').optional(),
-    project: ProjectRef.optional(),
+    /** A cycle of the team (SPEC-032 §6). null: none, not even the parent's (SPEC-030 AC-1). */
+    cycle: scopedTo(CycleRef, 'team').nullable().optional(),
+    /** null: none, not even the parent's. */
+    project: ProjectRef.nullable().optional(),
     milestone: MilestoneRef.optional(),
     /** Makes it a sub-issue (SPEC-030 §6). */
     parent: IssueRef.optional(),
@@ -508,7 +533,10 @@ export const issueCreate = defineOperation({
       number: null,
       title: normalizeTitle(input.title),
       statusId: status.id,
-      priority: input.priority ?? 0,
+      // A sub-issue takes its parent's priority when none is given (SPEC-030 AC-1).
+      priority:
+        input.priority ??
+        (input.parent === undefined ? 0 : (store.get('Issue', input.parent)?.['priority'] ?? 0)),
       assigneeId,
       labelIds: merged.labelIds,
       estimate,
@@ -715,6 +743,17 @@ export function predictIssueUpdateOutcome(
     }
   }
   if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
+  // SPEC-032 §4.2: a Backlog issue put in a cycle moves to the team's first unstarted status.
+  if (typeof input.cycle === 'string' && store.get('Cycle', input.cycle) !== undefined) {
+    const category = status?.category ?? fromCategory;
+    if (category !== undefined && cyclePromotesStatus(category)) {
+      const first = firstUnstarted(store, teamId);
+      if (first !== undefined) {
+        status = first;
+        set('statusId', first.id);
+      }
+    }
+  }
   const sortOrder =
     input.position === undefined ? undefined : predictedKey(store, id, input.position);
   // A no-op writes nothing and moves no updatedAt (E12).

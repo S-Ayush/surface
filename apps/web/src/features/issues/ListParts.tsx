@@ -1,5 +1,6 @@
 // Pieces both list pages show: the delayed skeleton and the Create issue button.
-import { Button, Skeleton, VisuallyHidden } from '@surface/ui';
+import { Button, EmptyState, Skeleton, VisuallyHidden } from '@surface/ui';
+import { ListTree, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useObserved } from '../../app/context.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
@@ -53,4 +54,49 @@ export function CreateIssueButton() {
       Create issue
     </Button>
   );
+}
+
+/** The header's "+ New issue", as Linear's; hidden while the command has no handler. */
+export function NewIssueButton() {
+  const commands = useCommandRegistry();
+  const available = useObserved(
+    useCallback(() => commands.isAvailable('issue:create'), [commands]),
+  );
+  if (!available) return undefined;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={<Plus />}
+      onClick={() => {
+        commands.run('issue:create');
+      }}
+    >
+      New issue
+    </Button>
+  );
+}
+
+/** A list that is empty only because its sub-issues are switched off says so (SPEC-030 §3). */
+export function HiddenSubIssues({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <div className={styles.hidden}>
+      <EmptyState
+        icon={<ListTree />}
+        title="Sub-issues are hidden"
+        description={`${String(count)} ${count === 1 ? 'sub-issue is' : 'sub-issues are'} not shown here.`}
+        action={<Button onClick={onShow}>Show sub-issues</Button>}
+      />
+    </div>
+  );
+}
+
+/**
+ * Whether the list is coming back after "nothing matches" on the same page (`key`). That is not an
+ * arrival, so it takes no focus: the filter bar places it, or the person keeps it (SPEC-021 §3.2).
+ */
+export function useListReturns(key: string, unmatched: boolean): boolean {
+  const [emptied, setEmptied] = useState<string | null>(null);
+  if (unmatched && emptied !== key) setEmptied(key);
+  return emptied === key;
 }

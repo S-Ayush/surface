@@ -128,6 +128,20 @@ export function actionLabel(op: string, input: unknown, read: InverseRead): stri
         ? `${verb} ${issueName(read, issues[0])}`
         : `${verb} ${issuesNoun(issues.length)}`;
     }
+    case 'issue.bulkCreate': {
+      const titles = Array.isArray(fields['titles']) ? fields['titles'] : [];
+      return `create ${issuesNoun(titles.length)}`;
+    }
+    case 'relation.create': {
+      const from = issueName(read, fields['issue']);
+      const to = issueName(read, fields['target']);
+      if (fields['type'] === 'blocks') return `mark ${from} as blocking ${to}`;
+      if (fields['type'] === 'blocked_by') return `mark ${from} as blocked by ${to}`;
+      if (fields['type'] === 'duplicate') return `mark ${from} as a duplicate of ${to}`;
+      return `relate ${from} to ${to}`;
+    }
+    case 'relation.delete':
+      return `remove the relation between ${issueName(read, fields['issue'])} and ${issueName(read, fields['target'])}`;
     case 'attachment.delete': {
       const title = text(read.get('Attachment', String(fields['attachment']))?.['title']);
       return title === undefined ? 'remove the attachment' : `remove the attachment ${title}`;

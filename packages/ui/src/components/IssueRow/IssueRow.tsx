@@ -1,6 +1,6 @@
 import type { Priority, StatusCategory } from '@surface/domain';
 import { priorityLabel } from '@surface/domain';
-import { Ban } from 'lucide-react';
+import { Ban, Box, RefreshCw } from 'lucide-react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { cx } from '../../internal/cx.js';
 import { VisuallyHidden } from '../../visually-hidden.js';
@@ -66,6 +66,8 @@ export type IssueRowProps = {
    * accessible name, "Blocked by ENG-4 Fix the loop". The icon shows whatever the columns are.
    */
   blocked?: string;
+  /** Set on a parent: its visible sub-issues and how many are completed (SPEC-030 §5.3). */
+  subIssues?: { done: number; total: number };
   assignee?: { name: string; avatarUrl?: string } | null;
   /** The short created date ("Nov 6"). Hidden when undefined. For deleted issues, the deletion day. */
   createdLabel?: string;
@@ -133,6 +135,7 @@ export function IssueRow(props: IssueRowProps) {
     cycle,
     milestone,
     blocked,
+    subIssues,
     assignee,
     createdLabel,
     updatedLabel,
@@ -249,6 +252,26 @@ export function IssueRow(props: IssueRowProps) {
         </div>
       ) : (
         <>
+          {subIssues !== undefined && (
+            <div role="gridcell" className={cx(styles.cell, styles.subIssues)}>
+              <span className={styles.subIssueChip}>
+                <svg viewBox="0 0 16 16" aria-hidden="true" className={styles.ring}>
+                  <circle cx="8" cy="8" r="6" className={styles.ringTrack} />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="6"
+                    className={styles.ringValue}
+                    pathLength={100}
+                    strokeDasharray={`${String((subIssues.done / subIssues.total) * 100)} 100`}
+                    transform="rotate(-90 8 8)"
+                  />
+                </svg>
+                <span aria-hidden="true">{`${String(subIssues.done)}/${String(subIssues.total)}`}</span>
+                <VisuallyHidden>{`${String(subIssues.done)} of ${String(subIssues.total)} sub-issues done`}</VisuallyHidden>
+              </span>
+            </div>
+          )}
           {visible.has('labels') && (
             <div role="gridcell" className={cx(styles.cell, styles.labels)}>
               {labels.length > 0 &&
@@ -302,12 +325,26 @@ export function IssueRow(props: IssueRowProps) {
           )}
           {visible.has('project') && (
             <div role="gridcell" className={cx(styles.cell, styles.project)}>
-              {project && <PropertyPill property="Project" value={project} {...pill('project')} />}
+              {project && (
+                <PropertyPill
+                  property="Project"
+                  value={project}
+                  icon={<Box aria-hidden="true" />}
+                  {...pill('project')}
+                />
+              )}
             </div>
           )}
           {visible.has('cycle') && (
             <div role="gridcell" className={cx(styles.cell, styles.cycle)}>
-              {cycle && <PropertyPill property="Cycle" value={cycle} {...pill('cycle')} />}
+              {cycle && (
+                <PropertyPill
+                  property="Cycle"
+                  value={cycle}
+                  icon={<RefreshCw aria-hidden="true" />}
+                  {...pill('cycle')}
+                />
+              )}
             </div>
           )}
           {visible.has('milestone') && (

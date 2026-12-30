@@ -3,6 +3,7 @@
  */
 // PLAN-015 S4 (SPEC-015 §3.3, PLAN-012 S3): an expanded team in the sidebar lists its pages, with
 // the team's Archive page (the page `G` `X` opens) after Issues and Home.
+import { TooltipProvider } from '@surface/ui';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -54,9 +55,11 @@ async function render(shell: ShellStore, cycles = false): Promise<HTMLElement> {
   host.innerHTML = renderToString(
     <AppContext value={app}>
       <ShellContext value={shell}>
-        <ShortcutProvider>
-          <RouterProvider router={router} />
-        </ShortcutProvider>
+        <TooltipProvider>
+          <ShortcutProvider>
+            <RouterProvider router={router} />
+          </ShortcutProvider>
+        </TooltipProvider>
       </ShellContext>
     </AppContext>,
   );
@@ -70,14 +73,15 @@ describe('the sidebar team pages', () => {
       a.getAttribute('href'),
     ]);
 
-  it("lists Issues, Views, Home and the team's Archive page once the team is expanded", async () => {
+  it("lists Home, Issues, Projects, Views and the team's Archive page once expanded", async () => {
     const shell = new ShellStore(null);
     shell.toggleTeam(ENG);
     const host = await render(shell);
     expect(pagesOf(host)).toEqual([
-      ['Issues', '/team/ENG/all'],
-      ['Views', '/team/ENG/views'],
       ['Home', '/team/ENG'],
+      ['Issues', '/team/ENG/all'],
+      ['Projects', '/team/ENG/projects'],
+      ['Views', '/team/ENG/views'],
       ['Archive', '/team/ENG/archive'],
     ]);
     const archive = host.querySelector(`#sidebar-team-${ENG} a[href$="/archive"]`);
@@ -89,10 +93,11 @@ describe('the sidebar team pages', () => {
     shell.toggleTeam(ENG);
     const host = await render(shell, true);
     expect(pagesOf(host).map(([name]) => name)).toEqual([
-      'Issues',
-      'Views',
       'Home',
+      'Issues',
       'Cycles',
+      'Projects',
+      'Views',
       'Archive',
     ]);
     expect(host.querySelector(`#sidebar-team-${ENG} a[href="/team/ENG/cycles"]`)).not.toBeNull();
@@ -102,5 +107,84 @@ describe('the sidebar team pages', () => {
     const host = await render(new ShellStore(null));
     expect(host.querySelector(`#sidebar-team-${ENG}`)).toBeNull();
     expect(host.textContent).not.toContain('Archive');
+  });
+});
+
+describe('the sidebar on a team page', () => {
+  const at = async (path: string, app: AppModel, shell: ShellStore) => {
+    const router = createRouter({
+      routeTree: createRootRoute({ component: () => <Sidebar width={240} autoFocus={false} /> }),
+      history: createMemoryHistory({ initialEntries: [path] }),
+      origin: 'http://localhost',
+      isServer: false,
+      scrollRestoration: false,
+    });
+    await router.load();
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(
+      <AppContext value={app}>
+        <ShellContext value={shell}>
+          <TooltipProvider>
+            <ShortcutProvider>
+              <RouterProvider router={router} />
+            </ShortcutProvider>
+          </TooltipProvider>
+        </ShellContext>
+      </AppContext>,
+    );
+    return host;
+  };
+  const team = () => new TeamsApp([{ id: ENG, key: 'ENG', name: 'Engineering' }], true);
+  const expanded = () => {
+    const shell = new ShellStore(null);
+    shell.toggleTeam(ENG);
+    return shell;
+  };
+
+  it('marks only the page as selected, and the team name as the one it is in', async () => {
+    for (const path of ['/team/ENG/active', '/team/ENG']) {
+      const host = await at(path, team(), expanded());
+      const name = [...host.querySelectorAll('a')].find((a) => a.textContent === 'ENGEngineering');
+      expect(name?.hasAttribute('data-within'), path).toBe(true);
+      expect(name?.hasAttribute('data-open'), path).toBe(true);
+    }
+    const other = await at('/drafts', team(), expanded());
+    expect(other.querySelector('[data-within]')).toBeNull();
+  });
+
+  it('links Current and Upcoming to the active cycle and the next one', async () => {
+    const app = team();
+    const cycles = [
+      { teamId: ENG, number: 1, state: 'completed' },
+      { teamId: ENG, number: 2, state: 'active' },
+      { teamId: ENG, number: 4, state: 'upcoming' },
+      { teamId: ENG, number: 3, state: 'upcoming' },
+    ];
+    Object.defineProperty(app, 'readyStore', { value: { pool: { all: () => cycles } } });
+    const host = await at('/', app, expanded());
+    const link = (label: string) =>
+      host.querySelector(`[aria-label="Engineering ${label} cycle"]`)?.getAttribute('href');
+    expect(link('current')).toBe('/team/ENG/cycles/2');
+    expect(link('upcoming')).toBe('/team/ENG/cycles/3');
+  });
+
+  it('hides a section that was collapsed, and remembers it', async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+    new ShellStore(storage).toggleSection('teams');
+    const host = await at('/', team(), new ShellStore(storage));
+    const toggle = [...host.querySelectorAll('button[aria-expanded]')].find(
+      (el) => el.textContent === 'Your teams',
+    );
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('ul[aria-labelledby="sidebar-teams"]')?.hasAttribute('hidden')).toBe(
+      true,
+    );
+    expect(
+      host.querySelector('ul[aria-labelledby="sidebar-workspace"]')?.hasAttribute('hidden'),
+    ).toBe(false);
   });
 });

@@ -143,6 +143,7 @@
   width: var(--checkbox-size);
   height: var(--checkbox-size);
   margin: 0;
+  accent-color: var(--accent);
 }
 
 :is(.surface-editor-content, .surface-doc) li[data-type='taskItem'] > div {

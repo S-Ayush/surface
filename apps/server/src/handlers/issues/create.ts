@@ -18,8 +18,9 @@ export default handler(issueCreate, async (ctx, input) => {
     newId: id,
     statusId: optionalId(ctx, 'status'),
     input: {
-      cycleId: optionalId(ctx, 'cycle'),
-      projectId: optionalId(ctx, 'project'),
+      // `null` means "don't inherit the parent's"; the executor resolves only a present one.
+      cycleId: input.cycle === null ? null : optionalId(ctx, 'cycle'),
+      projectId: input.project === null ? null : optionalId(ctx, 'project'),
       milestoneId: optionalId(ctx, 'milestone'),
       parentId: optionalId(ctx, 'parent'),
     },
@@ -31,7 +32,7 @@ export default handler(issueCreate, async (ctx, input) => {
     title: input.title,
     statusId: plan.statusId ?? optionalId(ctx, 'status'),
     statusRef: input.status,
-    priority: input.priority,
+    priority: input.priority ?? plan.parentPriority,
     assigneeId: optionalId(ctx, 'assignee') ?? null,
     labelIds: resolvedIds(ctx.refs['labels']),
     estimate: input.estimate ?? null,

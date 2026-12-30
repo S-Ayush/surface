@@ -584,7 +584,7 @@ UI in `packages/ui/src/components/FilterBuilder/` (stories, axe) and `apps/web/s
 - **Covers:** AC-13, AC-14, AC-15 (`O` `F`), AC-26 (client), AC-21 (favorite moves); E9, E10, E11, E12, E29 (the favorite opens the new route), E30 (the item leaves), E31, E36.
 - **Docs:** `command-menu.md` and `shortcuts.md` (merged; check).
 
-> **As built (2026-12-30), state after review (not Done).** Part 4: `FavoriteItem` in packages/ui, the team menu, add toast, "Remove those" and titles limited to what the viewer can open. Missing: the member context (profiles set none), project and cycle favorites not tried in a browser; e2e not run.
+> **As built (2026-12-30), state after review (not Done).** Part 4: `FavoriteItem` in packages/ui, add toast, "Remove those" and titles limited to what the viewer can open. The sidebar team menu is left to PLAN-022's command-built menu. Missing: the member context (profiles set none), project and cycle favorites not tried in a browser; e2e not run.
 
 ### S20: Sidebar items and the team order · M
 > **As built 2026-12-16, part 1 (PARTIAL: not Done, nothing run, not tried in a browser).** Team headers reorder by drag (native drag and drop, `features/teams/TeamRow.tsx`), and the sidebar and `Ctrl+Shift+1…9` read `AppModel.sidebarTeams()`. Written, not run: `team-order.test.ts`. **Left:** (the workspace and team Views items are in the sidebar) the Search row's `/` hint, the Linear check (Q20) and the other listed tests. Existing sidebar tests may fake `app.teams()` only.
@@ -788,3 +788,5 @@ All in Chrome, by the coordinator or with the user, never with the Linear connec
 | Q22, D27: how a favorite team, label and user look in the sidebar, and where the star sits on a label view and a profile | S19 (the label page's star ships in S21) |
 | Q20, D26: whether Linear's team menu has Move up and Move down | S20 |
 | Optional, not an obligation: the `?filter=` value (Q4) and what Linear's Save menu holds (D4) | S14, S18 |
+
+**As built (2026-12-30), UI follow-up:** the team page's tabs are pills in the order Active, Backlog, All issues on a toolbar row with round Filter and Display buttons; no layout toggle in the header; star beside the breadcrumb; New issue in the header; the header count counts each issue once. Sidebar as SPEC-005 §7 (changed 2026-12-30). Not run: Storybook, visual snapshots, e2e.

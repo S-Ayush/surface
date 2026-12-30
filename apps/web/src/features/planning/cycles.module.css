@@ -1,0 +1,119 @@
+/* The team's cycle list and one cycle's header (SPEC-032 §7). Tokens only. */
+
+.sectionTitle {
+  margin: 0;
+  padding: var(--space-12) var(--space-16) var(--space-4);
+  color: var(--text-tertiary);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-line);
+}
+
+.rows {
+  margin: 0;
+  padding: 0 var(--space-8);
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--control-lg);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--bg-hover);
+}
+
+.row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.row svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-tertiary);
+}
+
+.name {
+  overflow: hidden;
+  font-weight: var(--weight-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  white-space: nowrap;
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin-left: auto;
+}
+
+.bar {
+  width: 6rem;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16) var(--space-16);
+  border-bottom: var(--hairline) solid var(--border-hairline);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.title {
+  margin: 0;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-12) 0;
+}
+
+.issues {
+  display: flex;
+  min-height: 24rem;
+  flex: 1;
+  flex-direction: column;
+}
+
+.body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.centre {
+  padding: var(--space-32) var(--space-16);
+}
+
+@media (max-width: 767.98px) {
+  .bar {
+    display: none;
+  }
+}

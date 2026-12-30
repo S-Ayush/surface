@@ -79,9 +79,11 @@ Anyone who can see a project can edit it (permissions §3.4). `project.delete` i
 
 `ProjectRef`: uuid or exact name (ambiguous names answer with the candidates the actor can see). Filter engine: `project`, `milestone`, both with none. Grouping: project. History: `project` and `milestone` in `updated`, stored as ids and resolved when read, because a public issue's viewers can't see a private project's name. Events: as in events.md.
 
+_Added 2026-12-30:_ `project: null` on `issue.create` and `issue.bulkCreate` means the new issue does not take its parent's project (SPEC-030 AC-1).
+
 ## 7. UI
 
-Route `/project/:id/:slug` with tabs Overview and Issues. Header: icon, name, status, target date, progress bar. Side panel: properties and milestones with per-milestone progress. Graph is the SVG component from SPEC-032 with a table fallback. Offline: everything eager renders; progress shows "Progress is available online".
+Routes `/project/:id` (Overview) and `/project/:id/issues`, as pill tabs (no slug, as built 2026-12-30). Header: breadcrumb, favorite and an actions menu (copy link, delete). Overview, as in Linear: icon, name, summary, property pills, description, milestones. Side column (can be hidden): properties, milestones with per-milestone progress, progress. Delete offers Restore in its toast, and a deleted project's address offers it for 30 days. Graph is the SVG component from SPEC-032 with a table fallback. Offline: everything eager renders; progress shows "Progress is available online".
 
 ## 8. Edge cases
 

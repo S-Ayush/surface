@@ -3,15 +3,18 @@
 // `issue.bulkUpdate` through `dispatchBulk`. A value the issues don't share has no check; a label
 // on only some of them shows a dash. The outcome is one toast (S14).
 import { parseDueDate } from '@surface/domain';
-import { DatePicker, PropertyPicker, type PropertyPickerOption } from '@surface/ui';
+import { DatePicker, PropertyPicker, toast, type PropertyPickerOption } from '@surface/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../../app/context.js';
+import { Issue } from '@surface/domain/model';
+import { AVAILABLE_WHEN_ONLINE, bulkAvailability } from '../bulk-availability.js';
 import type { BulkPatch } from '../bulk-dispatch.js';
 import {
   bulkDueDate,
   bulkLabelChoice,
   bulkPickerSpec,
   bulkSingleChoice,
+  MIXED_LABEL,
   type BulkPickerKind,
   type BulkPickerSpec,
 } from '../bulk-pickers.js';
@@ -61,6 +64,14 @@ function useBulkSpec(kind: BulkPickerKind, issueIds: readonly string[]) {
   const send = (build: (facts: IssueFacts[], teams: number) => BulkPatch[]) => {
     const store = app.readyStore;
     if (store === null) return;
+    const { available, hint } = bulkAvailability(issueIds, {
+      isHeld: (id) => store.pool.get(Issue, id) !== undefined,
+      online: store.connection === 'online',
+    });
+    if (!available) {
+      toast({ tone: 'danger', message: hint ?? AVAILABLE_WHEN_ONLINE });
+      return;
+    }
     const facts = readFacts(store.pool, issueIds);
     const teams = new Set(facts.map((f) => f.teamId)).size;
     sendBulk(store, build(facts, teams));
@@ -74,12 +85,6 @@ function useCloseWhenGone(gone: boolean, onClose: () => void): void {
     if (gone) onClose();
   }, [gone, onClose]);
 }
-
-const dash = (
-  <span aria-label="On some of the issues" role="img">
-    –
-  </span>
-);
 
 export function BulkPicker({ kind, issueIds, onClose, onBack, onQueryChange }: BulkPickerProps) {
   const { current, send } = useBulkSpec(kind, issueIds);
@@ -143,6 +148,7 @@ function BulkBody({
       <PropertyPicker
         mode="single"
         label={single.label}
+        {...(single.mixed ? { placeholder: `${MIXED_LABEL}. Search…` } : {})}
         value={single.value}
         options={withPickerIcons(
           {
@@ -168,7 +174,7 @@ function BulkBody({
   if (spec.mode === 'multi') {
     const labels: readonly PropertyPickerOption[] = spec.options.map((option) => ({
       ...option,
-      ...(spec.states[option.id] === 'some' ? { icon: dash } : {}),
+      ...(spec.states[option.id] === 'some' ? { mixed: true } : {}),
     }));
     return (
       <PropertyPicker
@@ -176,8 +182,8 @@ function BulkBody({
         label={spec.label}
         values={opened}
         options={labels}
-        onApply={(ids) => {
-          send((facts) => bulkLabelChoice(facts, opened, ids));
+        onApply={(ids, resolved) => {
+          send((facts) => bulkLabelChoice(facts, opened, ids, resolved));
         }}
         {...frame}
       />
@@ -188,6 +194,7 @@ function BulkBody({
     <DatePicker
       value={null}
       today={today}
+      {...(spec.mixed ? { placeholder: `${MIXED_LABEL}. Type a date…` } : {})}
       parse={(text) => parseDueDate(text, today)}
       onChange={(date) => {
         send((facts) => bulkDueDate(facts, date));

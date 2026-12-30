@@ -21,6 +21,8 @@ export type StorageLike = {
   setItem(key: string, value: string): void;
 };
 
+export type SidebarSection = 'workspace' | 'teams';
+
 export class ShellStore {
   width = SIDEBAR_DEFAULT;
   collapsed = false;
@@ -105,6 +107,15 @@ export class ShellStore {
     if (this.expanded.has(teamId)) this.expanded.delete(teamId);
     else this.expanded.add(teamId);
     this.#save();
+  }
+
+  /** "Workspace" and "Your teams" start open, so what is stored is that one was closed. */
+  sectionExpanded(section: SidebarSection): boolean {
+    return !this.expanded.has(`section:${section}:collapsed`);
+  }
+
+  toggleSection(section: SidebarSection): void {
+    this.toggleTeam(`section:${section}:collapsed`);
   }
 
   /**

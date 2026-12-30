@@ -928,7 +928,7 @@ async function lookupProject(value: string, ctx: LookupContext): Promise<Project
   const picked = pickByName(rows, (row) => row.name === value.trim());
   if (picked === undefined) throw refNotFound('ProjectRef', value, ctx.path);
   if (isAmbiguous(picked)) {
-    throw invalid(
+    throw ambiguousOrInactive(
       ctx,
       `${picked.ambiguous.length} projects match "${value}". Use the project id instead.`,
       candidates(picked.ambiguous, (p) => p.name),

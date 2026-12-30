@@ -46,6 +46,24 @@ export async function checkCollations(
   }
 }
 
+/** Postgres's `normalize()` (SPEC-023 §4.2, D34) fails unless the database encoding is UTF8. */
+export const REQUIRED_ENCODING = 'UTF8';
+
+/**
+ * Throws unless the database encoding is UTF8. Runs before any migration: with empty tables the
+ * search migration would succeed on another encoding and later writes would fail.
+ */
+export async function checkServerEncoding(db: Queryable): Promise<void> {
+  const { rows } = await db.query<{ encoding: string }>(
+    "SELECT current_setting('server_encoding') AS encoding",
+  );
+  const encoding = rows[0]?.encoding;
+  if (encoding === REQUIRED_ENCODING) return;
+  throw new StartupError(
+    `The PostgreSQL database uses the ${encoding ?? 'unknown'} encoding, but Surface needs ${REQUIRED_ENCODING} for search. Create the database with ENCODING 'UTF8' (the bundled postgres:${MIN_POSTGRES_MAJOR} image does), then restore your data into it with pg_dump and pg_restore.`,
+  );
+}
+
 /**
  * Make sure each required extension is installed, creating it when the database
  * user is allowed to. Otherwise exit with the exact SQL an administrator must run.

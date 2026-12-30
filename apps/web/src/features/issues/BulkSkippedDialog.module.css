@@ -1,0 +1,24 @@
+.list {
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  border-bottom: var(--border-width) solid var(--border-subtle);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.name {
+  flex: none;
+  min-width: var(--space-64);
+  color: var(--text-secondary);
+}

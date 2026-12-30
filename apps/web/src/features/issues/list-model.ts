@@ -84,6 +84,8 @@ export interface ListLookups {
    * id. Only blocked issues are in it (SPEC-030 §4.2).
    */
   readonly blocked?: ReadonlyMap<string, string>;
+  /** Sub-issue progress by parent id, over the children the replica holds (SPEC-030 §5.3). */
+  readonly subIssues?: ReadonlyMap<string, { readonly done: number; readonly total: number }>;
   readonly planning?: {
     readonly projects: ReadonlyMap<string, string>;
     readonly cycles: ReadonlyMap<string, string>;
@@ -118,9 +120,13 @@ export interface ListRow {
   readonly milestone?: string;
   /** Set while an open issue blocks this one: the icon's text. */
   readonly blocked?: string;
+  /** Set on a parent with visible sub-issues. */
+  readonly subIssues?: { readonly done: number; readonly total: number };
   readonly assignee: { readonly name: string; readonly avatarUrl?: string } | null;
   /** The created day; the archive day on the archived variant, the deletion day on the deleted. */
   readonly createdLabel: string;
+  /** The updated day, and the full time for its tooltip (SPEC-020 §3.8). */
+  readonly updated?: { readonly label: string; readonly title: string };
 }
 
 /** What the composer needs from a group's `+` (PLAN-012 S5): the status to start with. */
@@ -146,6 +152,8 @@ export interface ListGroup {
   readonly rowKeys?: readonly string[];
   /** The issues in the group, when its rows are in `subGroups`. */
   readonly count?: number;
+  /** The group's estimate total, shown in place of the count (SPEC-020 §3.3). */
+  readonly estimateSum?: number;
   readonly subGroups?: readonly ListGroup[];
   readonly startsCollapsed?: boolean;
   /** Not a status group: no status icon. */
@@ -242,6 +250,7 @@ export function toRow(
     estimate = { label: String(issue.estimate), offScale: true };
   }
   const blockedText = lookups.blocked?.get(issue.id);
+  const subIssues = lookups.subIssues?.get(issue.id);
   const planning = lookups.planning;
   const project = nameOf(planning?.projects, issue.projectId);
   const cycle = nameOf(planning?.cycles, issue.cycleId);
@@ -273,8 +282,13 @@ export function toRow(
     ...(cycle === undefined ? {} : { cycle }),
     ...(milestone === undefined ? {} : { milestone }),
     ...(blockedText === undefined ? {} : { blocked: blockedText }),
+    ...(subIssues === undefined ? {} : { subIssues }),
     assignee: assignee ?? null,
     createdLabel: formatCreated(dateShown(issue, variant), lookups.today),
+    updated: {
+      label: formatCreated(issue.updatedAt, lookups.today),
+      title: `Updated ${new Date(issue.updatedAt).toLocaleString('en-US')}`,
+    },
   };
 }
 

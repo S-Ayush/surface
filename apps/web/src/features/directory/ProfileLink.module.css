@@ -1,0 +1,9 @@
+/* A name, not a blue link: the text colour, underlined on hover. */
+.link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

@@ -3,15 +3,15 @@
 import type { BuiltInTab } from '@surface/domain';
 import { CustomView } from '@surface/domain/model';
 import { Link } from '@tanstack/react-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
 import styles from '../issues/IssueList.module.css';
 
 const TABS: readonly { readonly tab: BuiltInTab; readonly label: string }[] = [
-  { tab: 'all', label: 'All issues' },
   { tab: 'active', label: 'Active' },
   { tab: 'backlog', label: 'Backlog' },
+  { tab: 'all', label: 'All issues' },
 ];
 
 export function TeamTabs({
@@ -19,12 +19,15 @@ export function TeamTabs({
   teamKey,
   tab,
   viewId,
+  actions,
 }: {
   teamId: string;
   teamKey: string;
   tab: BuiltInTab;
   /** The open saved view, which is then the current tab. */
   viewId: string | null;
+  /** Filter and Display, at the right of the row. */
+  actions?: ReactNode;
 }) {
   const app = useApp();
   const stored = useObserved(
@@ -42,29 +45,32 @@ export function TeamTabs({
   );
   const views = useMemo(() => JSON.parse(stored) as { id: string; name: string }[], [stored]);
   return (
-    <nav aria-label="Issue views" className={styles.tabs}>
-      {TABS.map(({ tab: value, label }) => (
-        <Link
-          key={value}
-          to={teamTabPath(teamKey, value)}
-          activeOptions={{ exact: true }}
-          className={styles.tab}
-          aria-current={viewId === null && value === tab ? 'page' : undefined}
-        >
-          {label}
-        </Link>
-      ))}
-      {views.map((view) => (
-        <Link
-          key={view.id}
-          to={viewPath(view.id)}
-          activeOptions={{ exact: true }}
-          className={styles.tab}
-          aria-current={view.id === viewId ? 'page' : undefined}
-        >
-          {view.name}
-        </Link>
-      ))}
-    </nav>
+    <div className={styles.toolbar}>
+      <nav aria-label="Issue views" className={styles.tabs}>
+        {TABS.map(({ tab: value, label }) => (
+          <Link
+            key={value}
+            to={teamTabPath(teamKey, value)}
+            activeOptions={{ exact: true }}
+            className={styles.tab}
+            aria-current={viewId === null && value === tab ? 'page' : undefined}
+          >
+            {label}
+          </Link>
+        ))}
+        {views.map((view) => (
+          <Link
+            key={view.id}
+            to={viewPath(view.id)}
+            activeOptions={{ exact: true }}
+            className={styles.tab}
+            aria-current={view.id === viewId ? 'page' : undefined}
+          >
+            {view.name}
+          </Link>
+        ))}
+      </nav>
+      {actions !== undefined && <div className={styles.toolbarActions}>{actions}</div>}
+    </div>
   );
 }

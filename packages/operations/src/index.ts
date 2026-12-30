@@ -16,3 +16,4 @@ export * from './ops/index.js';
 export * from './ops/favorite.js';
 export * from './ops/recent.js';
 export { viewDelete, VIEW_DELETE_FORBIDDEN_MESSAGE } from './ops/view.js';
+export * from './ops/search.js';

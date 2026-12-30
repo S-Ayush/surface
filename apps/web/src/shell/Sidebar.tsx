@@ -1,10 +1,12 @@
 // The sidebar (SPEC-005 §7, M0): workspace and avatar menu, search, My issues, the user's teams
 // (live, expandable to their pages) with "Browse teams", and Settings. PLAN-012 S5 adds Drafts and
 // the New issue button. PLAN-015 S4 adds each team's Archive page (SPEC-015 §3.3; `G` `X`).
-import { IconButton, Kbd, SurfaceMark } from '@surface/ui';
-import { Link, useLocation } from '@tanstack/react-router';
+import { Cycle } from '@surface/domain/model';
+import { IconButton, Menu, SurfaceMark, Tooltip } from '@surface/ui';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import {
   Archive,
+  ChevronDown,
   ChevronRight,
   CircleDot,
   FilePen,
@@ -18,8 +20,9 @@ import {
   SquarePen,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../app/context.js';
+import { COMMANDS, type CommandId } from '../commands/catalog.js';
 import { FavoritesSection } from '../features/favorites/FavoritesSection.js';
 import { TeamRow } from '../features/teams/TeamRow.js';
 import { useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
@@ -30,11 +33,33 @@ import styles from './Shell.module.css';
 export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolean }) {
   const app = useApp();
   const shell = useShell();
-  const commands = useCommandRegistry();
-  const { workspace, logo, online, teams, expanded, withCycles } = useObserved(
+  const within = useLocation({
+    select: (location) => /^\/team\/([^/]+)/.exec(location.pathname)?.[1]?.toUpperCase(),
+  });
+  const { workspace, logo, online, teams, expanded, withCycles, cycles, sections } = useObserved(
     useCallback(() => {
       const teams = app.sidebarTeams();
+      const rows = app.readyStore?.pool.all(Cycle) ?? [];
       return {
+        sections: {
+          workspace: shell.sectionExpanded('workspace'),
+          teams: shell.sectionExpanded('teams'),
+        },
+        // The sidebar's "Current" and "Upcoming" links: the active cycle and the next one.
+        cycles: Object.fromEntries(
+          teams.map((team) => {
+            const own = rows
+              .filter((cycle) => cycle.teamId === team.id)
+              .sort((a, b) => a.number - b.number);
+            return [
+              team.id,
+              {
+                current: own.find((cycle) => cycle.state === 'active')?.number,
+                upcoming: own.find((cycle) => cycle.state === 'upcoming')?.number,
+              },
+            ];
+          }),
+        ),
         workspace: app.workspaceName(),
         logo: app.workspaceLogoSrc(),
         online: app.online(),
@@ -70,25 +95,14 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
       }}
     >
       <div className={styles.workspace}>
-        <span className={styles.workspaceTitle}>
-          {/* A reconnect remounts it, so a logo that failed offline loads again. */}
-          <WorkspaceLogo key={online ? 'online' : 'offline'} src={logo} />
-          <span className={styles.workspaceName}>{workspace}</span>
-        </span>
+        <WorkspaceMenu
+          name={workspace}
+          // A reconnect remounts it, so a logo that failed offline loads again.
+          logo={<WorkspaceLogo key={online ? 'online' : 'offline'} src={logo} />}
+        />
+        <SearchButton />
         <NewIssueButton />
-        <AvatarMenu />
       </div>
-      <button
-        type="button"
-        className={styles.search}
-        onClick={() => {
-          commands.run('ui:command-menu');
-        }}
-      >
-        <Search aria-hidden="true" />
-        <span>Search</span>
-        <Kbd keys="Mod+K" aria-hidden="true" />
-      </button>
       <ul className={styles.nav}>
         <li>
           <Link to="/my-issues" className={styles.item}>
@@ -102,6 +116,16 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
             Drafts
           </Link>
         </li>
+      </ul>
+      <SectionHeader
+        id="sidebar-workspace"
+        label="Workspace"
+        open={sections.workspace}
+        onToggle={() => {
+          shell.toggleSection('workspace');
+        }}
+      />
+      <ul className={styles.nav} aria-labelledby="sidebar-workspace" hidden={!sections.workspace}>
         <li>
           <Link to="/projects" className={styles.item}>
             <FolderKanban aria-hidden="true" />
@@ -116,19 +140,33 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
         </li>
       </ul>
       <FavoritesSection />
-      <div className={styles.sectionRow}>
-        <h2 className={styles.section} id="sidebar-teams">
-          Your teams
-        </h2>
-        <CreateTeamButton />
-      </div>
-      <ul className={styles.nav} aria-labelledby="sidebar-teams">
+      <SectionHeader
+        id="sidebar-teams"
+        label="Your teams"
+        open={sections.teams}
+        onToggle={() => {
+          shell.toggleSection('teams');
+        }}
+        action={<CreateTeamButton />}
+      />
+      <ul className={styles.nav} aria-labelledby="sidebar-teams" hidden={!sections.teams}>
         {teams.map((team) => {
           const open = expanded.includes(team.id);
           const pagesId = `sidebar-team-${team.id}`;
           return (
             <li key={team.id}>
               <TeamRow teamId={team.id} teamIds={teams.map((other) => other.id)}>
+                <Link
+                  to="/team/$key"
+                  params={{ key: team.key }}
+                  className={styles.item}
+                  activeOptions={{ exact: true }}
+                  data-within={within === team.key.toUpperCase() ? '' : undefined}
+                  data-open={open ? '' : undefined}
+                >
+                  <span className={styles.key}>{team.key}</span>
+                  {team.name}
+                </Link>
                 <button
                   type="button"
                   className={styles.disclosure}
@@ -141,15 +179,69 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                 >
                   <ChevronRight aria-hidden="true" />
                 </button>
-                <Link to="/team/$key" params={{ key: team.key }} className={styles.item}>
-                  <span className={styles.key}>{team.key}</span>
-                  {team.name}
-                </Link>
               </TeamRow>
               {open && (
                 <ul id={pagesId} className={styles.pages}>
                   <li>
+                    <Link
+                      to="/team/$key"
+                      params={{ key: team.key }}
+                      className={styles.item}
+                      activeOptions={{ exact: true }}
+                      aria-label={`${team.name} home`}
+                    >
+                      <House aria-hidden="true" />
+                      Home
+                    </Link>
+                  </li>
+                  <li>
                     <TeamIssuesLink teamKey={team.key} name={team.name} />
+                  </li>
+                  {withCycles.includes(team.id) && (
+                    <li>
+                      <Link
+                        to="/team/$key/cycles"
+                        params={{ key: team.key }}
+                        className={styles.item}
+                        activeOptions={{ exact: true }}
+                        aria-label={`${team.name} cycles`}
+                      >
+                        <IterationCw aria-hidden="true" />
+                        Cycles
+                      </Link>
+                      <ul className={styles.pages}>
+                        {(
+                          [
+                            ['Current', cycles[team.id]?.current],
+                            ['Upcoming', cycles[team.id]?.upcoming],
+                          ] as const
+                        ).map(([label, number]) =>
+                          number === undefined ? null : (
+                            <li key={label}>
+                              <Link
+                                to="/team/$key/cycles/$number"
+                                params={{ key: team.key, number: String(number) }}
+                                className={styles.item}
+                                aria-label={`${team.name} ${label.toLowerCase()} cycle`}
+                              >
+                                {label}
+                              </Link>
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    </li>
+                  )}
+                  <li>
+                    <Link
+                      to="/team/$key/projects"
+                      params={{ key: team.key }}
+                      className={styles.item}
+                      aria-label={`${team.name} projects`}
+                    >
+                      <FolderKanban aria-hidden="true" />
+                      Projects
+                    </Link>
                   </li>
                   <li>
                     <Link
@@ -162,30 +254,6 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                       Views
                     </Link>
                   </li>
-                  <li>
-                    <Link
-                      to="/team/$key"
-                      params={{ key: team.key }}
-                      className={styles.item}
-                      aria-label={`${team.name} home`}
-                    >
-                      <House aria-hidden="true" />
-                      Home
-                    </Link>
-                  </li>
-                  {withCycles.includes(team.id) && (
-                    <li>
-                      <Link
-                        to="/team/$key/cycles"
-                        params={{ key: team.key }}
-                        className={styles.item}
-                        aria-label={`${team.name} cycles`}
-                      >
-                        <IterationCw aria-hidden="true" />
-                        Cycles
-                      </Link>
-                    </li>
-                  )}
                   <li>
                     <Link
                       to="/team/$key/archive"
@@ -209,15 +277,97 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
           </Link>
         </li>
       </ul>
-      <ul className={`${styles.nav} ${styles.bottom}`}>
-        <li>
-          <Link to="/settings" className={styles.item}>
-            <Settings aria-hidden="true" />
-            Settings
-          </Link>
-        </li>
-      </ul>
+      <div className={`${styles.footer} ${styles.bottom}`}>
+        <Link to="/settings" className={styles.item}>
+          <Settings aria-hidden="true" />
+          Settings
+        </Link>
+        <AvatarMenu />
+      </div>
     </nav>
+  );
+}
+
+/** The search page's command (SPEC-023 §3.2), once a feature registers it. */
+const SEARCH_PAGE: string = 'nav:search';
+const isCommandId = (id: string): id is CommandId => id in COMMANDS;
+
+/** Opens the Search page; until that command exists, the command menu. */
+function SearchButton() {
+  const commands = useCommandRegistry();
+  const page = useObserved(
+    useCallback(() => isCommandId(SEARCH_PAGE) && commands.isAvailable(SEARCH_PAGE), [commands]),
+  );
+  return (
+    <Tooltip content="Search" shortcut={page ? '/' : 'Mod+K'}>
+      <IconButton
+        aria-label="Search"
+        size="sm"
+        icon={<Search />}
+        onClick={() => {
+          commands.run(page && isCommandId(SEARCH_PAGE) ? SEARCH_PAGE : 'ui:command-menu');
+        }}
+      />
+    </Tooltip>
+  );
+}
+
+/** The workspace name and its menu, as in Linear; the account menu is at the sidebar's foot. */
+function WorkspaceMenu({ name, logo }: { name: string; logo: ReactNode }) {
+  const navigate = useNavigate();
+  const go = (href: string) => () => {
+    void navigate({ href });
+  };
+  return (
+    <Menu
+      align="start"
+      trigger={
+        <button type="button" className={styles.workspaceTitle}>
+          {logo}
+          <span className={styles.workspaceName}>{name}</span>
+          <ChevronDown aria-hidden="true" className={styles.caret} />
+        </button>
+      }
+      items={[
+        { type: 'item', label: 'Settings', onSelect: go('/settings') },
+        { type: 'item', label: 'Members', onSelect: go('/settings/members') },
+        { type: 'item', label: 'Teams', onSelect: go('/settings/teams') },
+        { type: 'item', label: 'Labels', onSelect: go('/settings/labels') },
+      ]}
+    />
+  );
+}
+
+/** A collapsible section label with its caret after it. */
+function SectionHeader({
+  id,
+  label,
+  open,
+  onToggle,
+  action,
+}: {
+  id: string;
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  action?: ReactNode;
+}) {
+  const Caret = open ? ChevronDown : ChevronRight;
+  return (
+    <div className={styles.sectionRow}>
+      <h2 className={styles.section}>
+        <button
+          type="button"
+          className={styles.sectionToggle}
+          aria-expanded={open}
+          onClick={onToggle}
+        >
+          <span id={id}>{label}</span>
+          <Caret aria-hidden="true" className={styles.caret} />
+        </button>
+      </h2>
+      {action}
+    </div>
   );
 }
 

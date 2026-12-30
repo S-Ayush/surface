@@ -29,6 +29,9 @@ import {
   type Mounted,
 } from './issue-fixtures.js';
 
+// The header's favorite star reads the sync hooks' store, which these page tests don't provide.
+vi.mock('../src/features/favorites/FavoriteButton.js', () => ({ FavoriteButton: () => null }));
+
 vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
 
 const TEAM = '0192f0c1-7e5a-7b3c-9d4e-0000000000e1';
@@ -275,6 +278,7 @@ describe('an earlier save of this description still unconfirmed when the page op
     const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
     app.pending.push({
       seq: 1000,
+      localKey: 'tab-1:1000',
       op: 'issue.updateDescription',
       input: { issue: ISSUE_A, baseVersion: 5, description: docOfText('Mine') },
     });
@@ -329,6 +333,7 @@ describe('the queue and the overlay changing in separate actions (SPEC-012 D31)'
       runInAction(() => {
         app.pending.push({
           seq: 1000,
+          localKey: 'tab-1:1000',
           op: 'issue.updateDescription',
           input: { issue: ISSUE_A, baseVersion: 3, description: docOfText('Queued') },
         });
@@ -362,6 +367,7 @@ describe('closing the page while a save waits', () => {
     const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
     app.pending.push({
       seq: 1000,
+      localKey: 'tab-1:1000',
       op: 'issue.updateDescription',
       input: { issue: ISSUE_A, baseVersion: 5, description: docOfText('Mine') },
     });

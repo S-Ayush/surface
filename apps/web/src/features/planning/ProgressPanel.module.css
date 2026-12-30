@@ -1,0 +1,112 @@
+/* Cycle and project progress: totals that double as the legend, and the burn-up graph
+   (SPEC-032 §7, SPEC-033 §7). Lines differ by dash as well as colour. */
+
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-24);
+}
+
+.summary {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--space-12);
+  max-width: 20rem;
+}
+
+.totals {
+  border-collapse: collapse;
+  color: var(--text-primary);
+  font-feature-settings: var(--font-features-numeric);
+  font-size: var(--text-sm-size);
+}
+
+.totals caption {
+  padding-bottom: var(--space-8);
+  text-align: left;
+  font-weight: var(--weight-medium);
+}
+
+.totals th {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+  text-align: left;
+}
+
+.totals th,
+.totals td {
+  padding: var(--space-2) 0;
+}
+
+.totals td,
+.totals thead th:not(:first-child) {
+  text-align: right;
+}
+
+.swatch {
+  display: inline-block;
+  width: var(--space-12);
+  margin-right: var(--space-8);
+  vertical-align: middle;
+  border-top: var(--focus-ring-width) solid var(--border-control);
+}
+
+.swatch[data-line='started'] {
+  border-top-color: var(--warning);
+  border-top-style: dashed;
+}
+
+.swatch[data-line='completed'] {
+  border-top-color: var(--accent);
+}
+
+.figure {
+  flex: 3 1 24rem;
+  max-width: 44rem;
+  margin: 0;
+}
+
+.graph {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grid {
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+
+.label {
+  fill: var(--text-tertiary);
+  font-size: var(--text-label-size);
+}
+
+.today {
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.line {
+  fill: none;
+  stroke: var(--border-control);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.line[data-line='started'] {
+  stroke: var(--warning);
+  stroke-dasharray: 5 4;
+}
+
+.line[data-line='completed'] {
+  stroke: var(--accent);
+}
+
+.caption {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}

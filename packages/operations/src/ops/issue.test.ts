@@ -8,7 +8,13 @@ import { NEW_TEAM_SETTINGS, isFractionalKey, isUuid } from '@surface/domain';
 import { PRODUCTION_MODELS } from '@surface/domain/model';
 import { describe, expect, it } from 'vitest';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
-import { issueCreate, issueList, issueUpdate, issueUpdateDescription } from './issue.js';
+import {
+  issueBulkCreate,
+  issueCreate,
+  issueList,
+  issueUpdate,
+  issueUpdateDescription,
+} from './issue.js';
 
 const ENG = '0192f0c1-7e5a-7b3c-9d4e-0000000000e1';
 const DES = '0192f0c1-7e5a-7b3c-9d4e-0000000000e2';
@@ -514,5 +520,45 @@ describe('issue.list orderBy estimate (AC-22)', () => {
     );
     expect(example).toBeDefined();
     expect(issueList.input.safeParse(example).success).toBe(true);
+  });
+});
+
+describe('sub-issue defaults (SPEC-030 AC-1)', () => {
+  const create = (store: Store, extra: Record<string, unknown>) =>
+    issueCreate.optimistic?.(
+      store,
+      issueCreate.input.parse({ id: NEW_ID, team: ENG, title: 'Child', ...extra }),
+    );
+
+  it('predicts the parent priority when none is given, and keeps a given 0', () => {
+    const store = seeded();
+    const parent = { parent: EXISTING };
+    create(store, parent);
+    expect(store.get('Issue', NEW_ID)?.['priority']).toBe(
+      store.get('Issue', EXISTING)?.['priority'],
+    );
+    const other = seeded();
+    create(other, { ...parent, priority: 0 });
+    expect(other.get('Issue', NEW_ID)?.['priority']).toBe(0);
+  });
+
+  it('takes null for cycle and project, meaning none', () => {
+    const store = seeded();
+    create(store, { parent: EXISTING, cycle: null, project: null });
+    expect(store.get('Issue', NEW_ID)).toMatchObject({ cycleId: null, projectId: null });
+  });
+
+  it('takes the same properties for every line of issue.bulkCreate', () => {
+    const input = {
+      team: ENG,
+      parent: EXISTING,
+      titles: ['a'],
+      status: 'Todo',
+      priority: 2,
+      assignee: 'me',
+      cycle: null,
+      project: null,
+    };
+    expect(issueBulkCreate.input.parse(input)).toMatchObject(input);
   });
 });

@@ -6,6 +6,7 @@
 import { User, Workspace } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import type * as Ui from '@surface/ui';
+import { TooltipProvider } from '@surface/ui';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -72,9 +73,11 @@ async function render(app: AppModel, page: () => React.ReactNode): Promise<strin
   return renderToString(
     <AppContext value={app}>
       <ShellContext value={new ShellStore(null)}>
-        <ShortcutProvider>
-          <RouterProvider router={router} />
-        </ShortcutProvider>
+        <TooltipProvider>
+          <ShortcutProvider>
+            <RouterProvider router={router} />
+          </ShortcutProvider>
+        </TooltipProvider>
       </ShellContext>
     </AppContext>,
   );

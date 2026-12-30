@@ -14,7 +14,7 @@ import { Persistence } from '../../src/persistence.js';
 import type { DispatchOptions, MutationOutcome, PendingView, Rejection } from '../../src/queue.js';
 import { MutationQueue } from '../../src/queue.js';
 import { MemoryStorage } from '../../src/storage/memory.js';
-import type { PendingRecord, QueueWrite } from '../../src/storage/types.js';
+import type { PendingRecord, QueueWrite, SyncStorage } from '../../src/storage/types.js';
 import { debugRename, debugTouch } from './ops.js';
 import { TEST_MODELS, USER_ID } from './models.js';
 import { TEST_SCHEMA_HASH } from './server.js';
@@ -330,6 +330,12 @@ export class Harness {
   readonly replica: Replica = { head: 100 };
   readonly sessions: Session[] = [];
   #owner = 0;
+  /** The storage the queue writes: `storage`, unless a test runs it on another backend. */
+  readonly #backing: SyncStorage;
+
+  constructor(backing?: SyncStorage) {
+    this.#backing = backing ?? this.storage;
+  }
 
   get live(): Session {
     const session = this.sessions.at(-1);
@@ -345,7 +351,7 @@ export class Harness {
     const id = this.#owner;
     this.server.session = id;
     const timers = new ManualTimers();
-    const persistence = new Persistence(this.storage, undefined);
+    const persistence = new Persistence(this.#backing, undefined);
     const ownership = await claimQueue({
       persistence,
       replica: 'skip',
@@ -405,9 +411,9 @@ export class Harness {
     const tracked: Dispatched = { seq: -1, outcomes: [], results: [], events: [] };
     const outcome = this.live.queue.dispatch(op, input, {
       ...extra,
-      onQueued: ({ seq }) => {
-        (tracked as { seq: number }).seq = seq;
-        extra.onQueued?.({ clientId: SKIP_CLIENT, seq });
+      onQueued: (key) => {
+        (tracked as { seq: number }).seq = key.seq;
+        extra.onQueued?.({ ...key, clientId: SKIP_CLIENT });
       },
       onResult: (result) => {
         tracked.results.push(result);
@@ -448,7 +454,7 @@ export class Harness {
 
   /** The records now in storage, as another tab would read them. */
   async stored(): Promise<readonly PendingRecord[]> {
-    return (await this.storage.readQueue()).pending;
+    return (await this.#backing.readQueue()).pending;
   }
 
   pendingOf(session = this.live): readonly PendingView[] {

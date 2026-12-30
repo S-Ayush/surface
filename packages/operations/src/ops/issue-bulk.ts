@@ -9,12 +9,15 @@
  * A status and its labels resolve in the team of their element's issue (`scopedTo(…, 'issue')`).
  */
 import {
+  CycleRef,
   eachOrSkip,
   elementFail,
   IssueRef,
   ISSUE_LABEL_LIMIT,
   LabelRef,
+  MilestoneRef,
   orAbsent,
+  ProjectRef,
   scopedTo,
   StatusRef,
   UserRef,
@@ -47,6 +50,10 @@ const CHANGE_FIELDS = [
   'addLabels',
   'removeLabels',
   'position',
+  'cycle',
+  'project',
+  'milestone',
+  'parent',
 ] as const;
 
 const BulkPatch = z
@@ -57,6 +64,11 @@ const BulkPatch = z
     assignee: elementFail(UserRef).nullable().optional(),
     estimate: IssueEstimate.nullable().optional(),
     dueDate: IssueDueDate.nullable().optional(),
+    // SPEC-030, SPEC-032 §6, SPEC-033 §6: as `issue.update`'s, per element; `null` clears.
+    cycle: elementFail(scopedTo(CycleRef, 'issue')).nullable().optional(),
+    project: elementFail(ProjectRef).nullable().optional(),
+    milestone: elementFail(MilestoneRef).nullable().optional(),
+    parent: elementFail(IssueRef).nullable().optional(),
     // The limit is per issue and per list, with `issue.update`'s message (the user's decision of
     // 2026-12-01, SPEC-022 §12): it applies at the schema, before any reference is looked up.
     addLabels: z
@@ -111,7 +123,7 @@ export const issueBulkUpdate = defineOperation({
   domain: 'issue',
   summary: 'Change many issues at once, a patch for each',
   description:
-    'Takes one patch per issue (1 to 250), with the fields of issue.update: status, priority, assignee, estimate, dueDate, addLabels and removeLabels. Each issue can be named once. A patch that cannot be applied (unknown or hidden issue, archived or deleted, a status or label its issue’s team does not have) is left out and listed in skipped with the reason; the others apply.',
+    'Takes one patch per issue (1 to 250) with the fields of issue.update: status, priority, assignee, estimate, dueDate, cycle, project, milestone, parent, addLabels and removeLabels. Each issue can be named once. A patch that cannot be applied (unknown, hidden, archived or deleted issue, or a value its issue can’t take) is left out and listed in skipped with the reason; the others apply.',
   keywords: [
     'bulk update issues',
     'change many issues',

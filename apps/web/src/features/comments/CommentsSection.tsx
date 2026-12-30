@@ -14,6 +14,7 @@ import { docToMarkdown } from '@surface/editor/schema';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
 import { activityItems, historyRows, type HistoryRow } from '../issues/activity-model.js';
 import { ActivityStream } from '../issues/ActivityStream.js';
+import { useActivityNames } from '../issues/use-activity-names.js';
 import { useIssueContentView } from '../issues/server-issue.js';
 import { CommentBox } from './CommentBox.js';
 import { CommentTarget } from './CommentTarget.js';
@@ -52,6 +53,7 @@ export function CommentsSection({ issueId }: SlotProps) {
   const threads = useMemo(() => buildThreads(comments), [comments]);
   const history = useMemo(() => historyRows(content.rows['IssueHistory']), [content.rows]);
   const items = useMemo(() => activityItems(history, threads), [history, threads]);
+  const names = useActivityNames(history);
 
   const [request, setRequest] = useState<CommentRequest | undefined>(undefined);
   const counter = useRef(0);
@@ -208,6 +210,7 @@ export function CommentsSection({ issueId }: SlotProps) {
           <ActivityStream
             items={items}
             actorName={actorName}
+            names={names}
             now={now}
             renderThread={(thread) => (
               <ThreadView

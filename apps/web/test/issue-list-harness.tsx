@@ -3,12 +3,14 @@
 // app gives it, and an issue route that shows the router state it was opened with. Not a test file.
 import { userActor, type Actor } from '@surface/domain';
 import {
+  Cycle,
   CustomView,
   Issue,
   Label,
   Team,
   TeamMembership,
   User,
+  ViewPreference,
   WorkflowStatus,
 } from '@surface/domain/model';
 import { OverlayProvider } from '@surface/ui';
@@ -35,6 +37,7 @@ import { ArchiveScreen } from '../src/features/archive/ArchiveScreen.js';
 import { IssueApiContext } from '../src/features/issues/issue-api.js';
 import { IssueListPage } from '../src/features/issues/IssueListPage.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
+import { CyclePage, TeamCyclesPage } from '../src/features/planning/CyclePages.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
 import type { ListIssue } from '../src/features/issues/list-model.js';
 import { LabelPage } from '../src/features/labels/LabelPage.js';
@@ -70,6 +73,7 @@ const team = (id: string, key: string, name: string, scale: string) => ({
   color: 'blue',
   timezone: 'UTC',
   private: false,
+  cyclesEnabled: true,
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
@@ -103,8 +107,14 @@ export class IssueApp extends AppModel {
   workspaceLabels: readonly Record<string, unknown>[] = [];
   /** Teams shown as private. */
   readonly privateTeams = observable.set<string>();
+  /** Teams that have left the replica (the viewer lost them). */
+  readonly lostTeams = observable.set<string>();
   /** The server's refusal of the next dispatch, if a test sets one. */
   refuseNext: { code: string; message: string } | undefined;
+  /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
+  readonly displayChoices: unknown[] = [];
+  /** The teams' cycles; set before mounting. */
+  readonly cycles: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -119,9 +129,9 @@ export class IssueApp extends AppModel {
       [
         Team,
         () =>
-          [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')].map(
-            (row) => ({ ...row, private: this.privateTeams.has(row.id) }),
-          ),
+          [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')]
+            .map((row) => ({ ...row, private: this.privateTeams.has(row.id) }))
+            .filter((row) => !this.lostTeams.has(row.id)),
       ],
       [CustomView, () => this.views.get()],
       [TeamMembership, () => this.memberOf.map((teamId) => ({ teamId, userId: ME }))],
@@ -144,9 +154,23 @@ export class IssueApp extends AppModel {
       ],
       [
         Label,
-        () => [{ id: uuid(1), name: 'Perf', color: 'blue', teamId: ENG }, ...this.workspaceLabels],
+        () => [
+          ...['Perf', 'Web'].map((name, index) => ({
+            id: uuid(index + 1),
+            name,
+            color: 'blue',
+            teamId: ENG,
+            parentId: null,
+            isGroup: false,
+            exclusive: false,
+            archivedAt: null,
+          })),
+          ...this.workspaceLabels,
+        ],
       ],
       [Issue, () => this.issues.get()],
+      [ViewPreference, () => this.displayChoices],
+      [Cycle, () => this.cycles],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;
@@ -294,6 +318,15 @@ export async function mountLists(
       return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
     },
   });
+  // All issues' own address (SPEC-021 D3); the app redirects `/issues` to it.
+  const all = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/all',
+    component: function All() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
+    },
+  });
   const assigned = createRoute({
     getParentRoute: () => root,
     path: 'my-issues',
@@ -355,9 +388,23 @@ export async function mountLists(
       return <LabelPage labelId={typeof params.id === 'string' ? params.id : ''} teamKey={null} />;
     },
   });
+  const cycleList = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles',
+    component: () => <TeamCyclesPage teamKey="ENG" />,
+  });
+  const cyclePage = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles/$number',
+    component: function OneCycle() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <CyclePage teamKey="ENG" number={String(params.number)} />;
+    },
+  });
   const router = createRouter({
     routeTree: root.addChildren([
       team,
+      all,
       assigned,
       created,
       issueRoute,
@@ -367,6 +414,8 @@ export async function mountLists(
       newView,
       views,
       label,
+      cycleList,
+      cyclePage,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
     origin: 'http://localhost',

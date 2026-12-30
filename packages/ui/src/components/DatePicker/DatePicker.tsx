@@ -23,6 +23,8 @@ export type DatePickerProps = {
   label?: string;
   /** A BCP 47 tag for month and weekday names. Defaults to the browser's language. */
   locale?: string;
+  /** The typed-date field's hint ("Mixed" for a selection whose dates differ). */
+  placeholder?: string;
   className?: string;
 };
 
@@ -46,6 +48,7 @@ export function DatePicker({
   clearable = true,
   label = 'Due date',
   locale,
+  placeholder = 'Try tomorrow or next friday',
   className,
 }: DatePickerProps) {
   const inputId = useId();
@@ -100,7 +103,7 @@ export function DatePicker({
         autoComplete="off"
         spellCheck={false}
         className={styles.input}
-        placeholder="Try tomorrow or next friday"
+        placeholder={placeholder}
         value={text}
         onChange={(event) => {
           setText(event.target.value);

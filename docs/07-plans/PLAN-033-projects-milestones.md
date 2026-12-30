@@ -21,6 +21,10 @@ Migration, Project / ProjectTeam / ProjectMember sync models with group builders
 ### S3: Project and milestone on issues · L
 Milestone model and operations, `issues.project_id` and `project_milestone_id`, issue operation fields with inverses, INV-12, INV-17, lock order, history. Needs: S2.
 
+> **As built (2026-12-30).** `issue.bulkUpdate` takes `project` and `milestone` (SPEC-033 §6) with `issue.update`’s rules through `planIssueWrite`/`applyIssuePlan`: a refused element is skipped, parents are re-checked just before each write (no loop inside one call, each sub-issue its own place), a project’s team is added once and only when an element is applied, and a status change also refreshes `sourceOpen` and queues the automations (bulk did neither before). The prediction now moves a Backlog issue put in a cycle to the first unstarted status, so undo restores it. Unit tests pass; `bulk-planning.int.test.ts` not run. No web UI.
+>
+> After review the same day: bulk no longer calls `planIssueWrite`. `bulk-planning.ts` applies the same rules (the pure checks in `planning.ts`) to rows read once per call under the same locks, projects locked in ascending id; a parent is checked before the order keys are laid out.
+
 ### S4: Overview content · M
 `ProjectContent`, `/sync/content` project parents, `project.updateOverview`, client hydration. Needs: S2.
 
@@ -76,3 +80,15 @@ Built on branch `m3-build`, 2026-12-16.
 - **Also done:** the overview on the project page (Markdown, online only), the project purge step and auto-archive in `trash-purge`, `project` and `milestone` filters by id (not in the filter menu).
 - **Not built:** `/sync/content` for a project parent, teams and members editing in the UI, undo inverses.
 - **Deviations:** `MilestoneRef` takes an id only. Project pages use plain form controls, not Linear-style pickers.
+
+## As built (2026-12-30): project page in Linear's layout (S7, S8)
+
+- **Built:** `/project/:id` (Overview) and `/project/:id/issues` (Issues) as pill tabs; icon and colour picker, inline name and summary, property pills, the description in the issue editor (saved on blur and on leaving; a stale save keeps the text and offers a reload), milestones (add, rename, describe, date, reorder by drag, row menu or `Alt+↑`/`Alt+↓`, delete, progress), a column with Properties, Milestones and Progress cards that can be hidden (remembered per browser), members and teams with the make-public confirmation, delete in the "…" menu with Restore in the toast and on the deleted project's address (30 days).
+- **Issues tab:** the team lists' filter bar and display options. The display is not saved and there is no board layout here.
+- **Not built:** Recently deleted does not list projects; the description has no attachments and does not update live while open (AC-9's live part).
+- **`packages/ui`:** `ViewIconPicker` gained `customColor` (a project's colour is a palette hue).
+- **Run:** unit tests of the files touched; web and ui typecheck, ESLint, Stylelint, dependency-cruiser; a manual pass in Chrome, dark and light. **Not run:** `pnpm check`, integration and e2e tests.
+
+## As built (2026-12-30): issue page and composer (S6)
+
+Built: project and milestone as sidebar pills, the milestone step after picking a project (pill, `Shift+P` and composer), and project, milestone and cycle pills in the composer. Composer drafts keep the three (optional fields in the draft's JSON, no migration). Not run: browser tests.

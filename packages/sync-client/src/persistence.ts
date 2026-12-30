@@ -39,6 +39,11 @@ export class Persistence {
     return this.storage.kind === 'indexeddb' && this.#lost.get() === undefined;
   }
 
+  /** A write failed: nothing is stored any more. */
+  get lost(): boolean {
+    return this.#lost.get() !== undefined;
+  }
+
   /** Why data won't survive a reload, for the warning banner. Observable. */
   get warning(): string | undefined {
     return this.#lost.get() ?? this.#fallback;

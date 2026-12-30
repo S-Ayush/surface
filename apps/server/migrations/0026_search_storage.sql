@@ -1,0 +1,5 @@
+ALTER TABLE "issue_search_text" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (to_tsvector('english'::regconfig, CASE WHEN octet_length(normalize(description_text, NFC)) > 204800 THEN left(normalize(description_text, NFC), 51200) ELSE normalize(description_text, NFC) END)) STORED NOT NULL;--> statement-breakpoint
+ALTER TABLE "comment_search_text" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (to_tsvector('english'::regconfig, CASE WHEN octet_length(normalize(text, NFC)) > 204800 THEN left(normalize(text, NFC), 51200) ELSE normalize(text, NFC) END)) STORED NOT NULL;--> statement-breakpoint
+CREATE INDEX "issue_search_text_search_vector_idx" ON "issue_search_text" USING gin ("search_vector");--> statement-breakpoint
+CREATE INDEX "issues_title_tsv_idx" ON "issues" USING gin (to_tsvector('english'::regconfig, normalize(title, NFC)));--> statement-breakpoint
+CREATE INDEX "comment_search_text_search_vector_idx" ON "comment_search_text" USING gin ("search_vector");

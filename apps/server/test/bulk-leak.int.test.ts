@@ -9,7 +9,7 @@
 // no teams, and an Admin outside SEC are covered by `callers`.
 import { randomUUID } from 'node:crypto';
 import { propertyParameters } from '@surface/config/properties';
-import type { Actor } from '@surface/domain';
+import { systemActor, type Actor } from '@surface/domain';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidv7 } from '../src/db/uuidv7.js';
@@ -222,4 +222,56 @@ describe('issue.bulkUpdate: any mix of callers and refs keeps hidden and unknown
       propertyParameters({ seed: 20261206, numRuns: 40 }, { full: true }),
     );
   });
+});
+
+// SPEC-030, SPEC-032 §6, SPEC-033 §6: the planning references of an element. WRITTEN, NOT RUN.
+describe('issue.bulkUpdate: a private team’s cycle, project, milestone and parent', () => {
+  const project = uuidv7();
+  const milestone = uuidv7();
+  let cycle = '';
+
+  async function ok(operation: string, input: object, who: Actor): Promise<void> {
+    const result = await executor.execute(operation, input, who);
+    if (!result.ok) throw new Error(`${operation}: ${result.error.message}`);
+  }
+
+  beforeAll(async () => {
+    const sec = callers['member'] as Actor;
+    await ok('project.create', { id: project, team: 'SEC', name: 'Operation nightjar' }, sec);
+    await ok('milestone.create', { id: milestone, project, name: 'Dawn' }, sec);
+    await ok('team.updateCycleSettings', { team: 'SEC', enabled: true }, sec);
+    await ok('cycle.tick', { team: 'SEC' }, systemActor());
+    const { rows } = await h.pool.query<{ id: string }>(
+      'SELECT id FROM cycles WHERE team_id = $1 ORDER BY number LIMIT 1',
+      [h.teams.sec],
+    );
+    cycle = rows[0]?.id ?? '';
+  });
+
+  it.each(['nonMember', 'adminOutside', 'keyEng', 'keyNoTeams'])(
+    'answers %s exactly as for an unknown reference, and changes nothing',
+    async (name) => {
+      const who = callers[name] as Actor;
+      const cases = [
+        ['cycle', cycle, uuidv7()],
+        ['project', project, uuidv7()],
+        ['project', 'Operation nightjar', 'Operation nowhere'],
+        ['milestone', milestone, uuidv7()],
+        ['parent', 'SEC-1', 'SEC-999'],
+        ['parent', secIssue, uuidv7()],
+      ] as const;
+      const before = await h.pool.query('SELECT * FROM issues ORDER BY id');
+      for (const [field, hidden, unknown] of cases) {
+        const [a] = (await api(who, [{ issue: 'ENG-1', [field]: hidden }])).skipped;
+        const [b] = (await api(who, [{ issue: 'ENG-1', [field]: unknown }])).skipped;
+        expect(a, field).toBeDefined();
+        expect(b, field).toBeDefined();
+        if (a === undefined || b === undefined) continue;
+        expect(bare(a, hidden), field).toEqual(bare(b, unknown));
+      }
+      const after = await h.pool.query('SELECT * FROM issues ORDER BY id');
+      // A key with no teams can't edit ENG-1 either; nobody's call wrote anything.
+      expect(after.rows).toEqual(before.rows);
+    },
+  );
 });

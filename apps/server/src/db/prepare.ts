@@ -3,7 +3,12 @@
  * and `surface migrate`.
  */
 import type { Logger } from 'pino';
-import { checkCollations, checkPostgresVersion, ensureExtensions } from './checks.js';
+import {
+  checkCollations,
+  checkPostgresVersion,
+  checkServerEncoding,
+  ensureExtensions,
+} from './checks.js';
 import { migrate, type Migration } from './migrate.js';
 import type { Pool } from './pool.js';
 
@@ -19,7 +24,7 @@ export interface PrepareResult {
 }
 
 /**
- * Check the Postgres version and collations, then, under the migrations lock, create missing
+ * Check the Postgres version, collations and encoding, then, under the migrations lock, create missing
  * extensions and apply pending migrations. Nothing is changed on an incompatible
  * server, and concurrent replicas never race on CREATE EXTENSION.
  */
@@ -29,6 +34,8 @@ export async function prepareDatabase(
 ): Promise<PrepareResult> {
   const postgresVersion = await checkPostgresVersion(pool);
   await checkCollations(pool);
+  // Before migrate(): normalize() in the search columns needs UTF8 (SPEC-023 D34).
+  await checkServerEncoding(pool);
   const { applied } = await migrate(pool, {
     log,
     appVersion,

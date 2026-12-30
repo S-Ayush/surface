@@ -1,9 +1,10 @@
-import { ArrowDownUp, Columns3, List } from 'lucide-react';
+import { ArrowDownUp, ChevronDown, Columns3, List } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { cx } from '../../internal/cx.js';
 import { VisuallyHidden } from '../../visually-hidden.js';
 import { Button } from '../Button/Button.js';
 import { IconButton } from '../IconButton/IconButton.js';
+import { Menu } from '../Menu/Menu.js';
 import { SegmentedControl } from '../SegmentedControl/SegmentedControl.js';
 import { Switch } from '../Switch/Switch.js';
 import { Tooltip } from '../Tooltip/Tooltip.js';
@@ -13,7 +14,7 @@ export type DisplayLayout = 'list' | 'board';
 
 export type DisplayChoice = { value: string; label: string };
 
-/** One select. The page decides which choices apply (SPEC-020 §3.1 item 4); this only shows them. */
+/** One choice. The page decides which choices apply (SPEC-020 §3.1 item 4); this only shows them. */
 export type DisplaySelect = {
   value: string;
   choices: readonly DisplayChoice[];
@@ -52,6 +53,8 @@ export type DisplayOptionsProps = {
   completed?: DisplaySelect;
   /** Omit it while grouping is None. Named "Show empty columns" on a board. */
   showEmpty?: { checked: boolean; onCheckedChange: (checked: boolean) => void };
+  /** "Show sub-issues" (SPEC-030 §3). */
+  subIssues?: { checked: boolean; onCheckedChange: (checked: boolean) => void };
   properties: readonly DisplayProperty[];
   onPropertyToggle: (id: string, shown: boolean) => void;
   /** The footer slot: PLAN-021 S16 passes the handlers (SPEC-021 §3.6). */
@@ -71,33 +74,37 @@ const LAYOUT_OPTIONS = [
   { value: 'board', label: 'Board', icon: <Columns3 /> },
 ] as const;
 
-function Field({ label, id, children }: { label: string; id: string; children: ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={styles.field}>
-      <label htmlFor={id} className={styles.label}>
-        {label}
-      </label>
+      <span className={styles.label}>{label}</span>
       <div className={styles.control}>{children}</div>
     </div>
   );
 }
 
-function Select({ id, select }: { id: string; select: DisplaySelect }) {
+/** One choice from a few, as a menu; its button says the property and the current choice. */
+function Select({ label, select }: { label: string; select: DisplaySelect }) {
+  const current = select.choices.find((choice) => choice.value === select.value)?.label ?? '';
   return (
-    <select
-      id={id}
-      className={styles.select}
-      value={select.value}
-      onChange={(event) => {
-        select.onChange(event.target.value);
-      }}
-    >
-      {select.choices.map((choice) => (
-        <option key={choice.value} value={choice.value}>
-          {choice.label}
-        </option>
-      ))}
-    </select>
+    <Menu
+      align="end"
+      trigger={
+        <Button size="sm" className={styles.select} aria-label={`${label}: ${current}`}>
+          {current}
+          <ChevronDown aria-hidden="true" className={styles.chevron} />
+        </Button>
+      }
+      items={[
+        {
+          type: 'radio',
+          label,
+          value: select.value,
+          options: select.choices,
+          onValueChange: select.onChange,
+        },
+      ]}
+    />
   );
 }
 
@@ -118,6 +125,7 @@ export function DisplayOptions({
   reverseDisabled = false,
   completed,
   showEmpty,
+  subIssues,
   properties,
   onPropertyToggle,
   showReset = false,
@@ -147,16 +155,16 @@ export function DisplayOptions({
           </div>
         </div>
       )}
-      <Field label={board ? 'Columns' : 'Grouping'} id={`${ids}-grouping`}>
-        <Select id={`${ids}-grouping`} select={grouping} />
+      <Field label={board ? 'Columns' : 'Grouping'}>
+        <Select label={board ? 'Columns' : 'Grouping'} select={grouping} />
       </Field>
       {subGrouping !== undefined && (
-        <Field label={board ? 'Rows' : 'Sub-grouping'} id={`${ids}-sub`}>
-          <Select id={`${ids}-sub`} select={subGrouping} />
+        <Field label={board ? 'Rows' : 'Sub-grouping'}>
+          <Select label={board ? 'Rows' : 'Sub-grouping'} select={subGrouping} />
         </Field>
       )}
-      <Field label="Ordering" id={`${ids}-ordering`}>
-        <Select id={`${ids}-ordering`} select={ordering} />
+      <Field label="Ordering">
+        <Select label="Ordering" select={ordering} />
         <Tooltip content={reverseDisabled ? REVERSE_DISABLED_REASON : 'Reverse order'}>
           <IconButton
             size="sm"
@@ -176,8 +184,8 @@ export function DisplayOptions({
         )}
       </Field>
       {completed !== undefined && (
-        <Field label="Completed issues" id={`${ids}-completed`}>
-          <Select id={`${ids}-completed`} select={completed} />
+        <Field label="Completed issues">
+          <Select label="Completed issues" select={completed} />
         </Field>
       )}
       {showEmpty !== undefined && (
@@ -186,6 +194,15 @@ export function DisplayOptions({
             label={board ? 'Show empty columns' : 'Show empty groups'}
             checked={showEmpty.checked}
             onCheckedChange={showEmpty.onCheckedChange}
+          />
+        </div>
+      )}
+      {subIssues !== undefined && (
+        <div className={styles.field}>
+          <Switch
+            label="Show sub-issues"
+            checked={subIssues.checked}
+            onCheckedChange={subIssues.onCheckedChange}
           />
         </div>
       )}

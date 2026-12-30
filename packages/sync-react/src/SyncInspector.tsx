@@ -127,10 +127,16 @@ export function InspectorView({
         title="Pending"
         count={s.pending.length}
         empty="Nothing waiting for the server."
-        head={['Seq', 'Operation', 'State', 'Age']}
+        head={['Seq', 'Key', 'Operation', 'State', 'Age']}
         rows={s.pending.map((p) => ({
           key: p.seq,
-          cells: [p.seq, p.op, p.state, formatDuration(now - Date.parse(p.at))],
+          cells: [
+            p.seq,
+            <code key="key">{p.localKey ?? '—'}</code>,
+            p.op,
+            p.state,
+            formatDuration(now - Date.parse(p.at)),
+          ],
         }))}
       />
       <Table

@@ -186,6 +186,9 @@ importers:
       lucide-react:
         specifier: ^1.70.0
         version: 1.70.0(@types/react@19.3.0)(react@19.3.1)
+      minisearch:
+        specifier: 7.3.0
+        version: 7.3.0
       mobx:
         specifier: ^7.1.5
         version: 7.1.5

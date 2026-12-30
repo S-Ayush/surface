@@ -4,11 +4,12 @@
 // PLAN-012 S3 (SPEC-012 §3.3, §3.9, §7.2, §7.4; AC-4, AC-5, AC-19, E1, E2): the team list and My
 // issues rendered from the replica, with the keys the `list` scope runs and focus following the
 // issue. The non-member team load (AC-27, E28) is `issue-list-team-load.test.tsx`.
+import { DEFAULT_VIEW_STATE } from '@surface/domain';
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { announcer } from '../src/features/issues/announcer.js';
 import { focusMemory } from '../src/features/issues/focus-model.js';
-import { ENG, ENG_DOING, ENG_DONE, ENG_TODO, ME, OTHER } from './issue-list-fixtures.js';
+import { ENG, ENG_DOING, ENG_DONE, ENG_TODO, ME, OTHER, uuid } from './issue-list-fixtures.js';
 import { pickerRequests } from '../src/features/issues/pickers/picker-request.js';
 import { IssueApp, issue, mountLists, type Mounted } from './issue-list-harness.js';
 
@@ -114,11 +115,30 @@ describe('team issue list', () => {
     expect(countText(mounted.host)).toBe('1,234 issues');
   });
 
+  it.each([
+    ['sub-grouping', { grouping: 'status', subGrouping: 'priority' }],
+    ['label grouping with two labels on one issue', { grouping: 'label' }],
+  ])('counts each issue once in the header with %s', async (_name, display) => {
+    const app = new IssueApp([
+      issue({ number: 1, statusId: ENG_TODO, labelIds: [uuid(1), uuid(2)] }),
+      issue({ number: 2, statusId: ENG_DOING, labelIds: [] }),
+    ]);
+    app.displayChoices.push({
+      target: 'team',
+      teamId: ENG,
+      tab: 'all',
+      display: { ...DEFAULT_VIEW_STATE, ...display },
+    });
+    mounted = await mountLists(app, '/team/ENG/issues');
+    expect(mounted.host.querySelector('header')?.textContent).toContain('2 issues');
+  });
+
   it('states an empty team and offers no Create button before the composer exists', async () => {
     mounted = await mountLists(new IssueApp([]), '/team/ENG/issues');
     expect(mounted.host.textContent).toContain('No issues in ENG yet');
     expect(mounted.host.textContent).toContain('Create one with ');
-    expect(mounted.host.querySelector('button')).toBeNull();
+    const labels = [...mounted.host.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels.filter((label) => /create issue|new issue/i.test(label))).toEqual([]);
   });
 
   it('shows the Create issue button once issue:create has a handler', async () => {
@@ -225,7 +245,7 @@ describe('list keys', () => {
       document.querySelector('[data-testid="issue-source"]')?.textContent ?? 'null',
     ) as { href: string; routeKey: string; issueIds: string[] };
     expect(source).toEqual({
-      href: '/team/ENG/issues',
+      href: '/team/ENG/all',
       routeKey: 'team:ENG',
       issueIds: [a.id, b.id, c.id].sort(
         (x, y) => [a, b, c].findIndex((i) => i.id === x) - [a, b, c].findIndex((i) => i.id === y),

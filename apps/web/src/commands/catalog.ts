@@ -13,6 +13,11 @@ export const COMMANDS = {
   'nav:open-favorite': { title: 'Open favorite…' },
   'nav:open-view': { title: 'Open view…' },
   'nav:open-team': { title: 'Open team…' },
+  // SPEC-023 §3.2, §3.11.
+  'nav:search': { title: 'Search' },
+  'ui:menu-search': { title: 'Search for the typed text (command menu)' },
+  'nav:open-recent-issue': { title: 'Open issue…' },
+  'nav:open-person': { title: 'Open person…' },
   // SPEC-034 §3.
   'nav:projects': { title: 'Go to projects' },
   'nav:current-cycle': { title: 'Go to current cycle' },
@@ -82,6 +87,7 @@ export const COMMANDS = {
   'issue:copy-title': { title: 'Copy title' },
   'issue:copy-title-link': { title: 'Copy title as link' },
   'issue:copy-markdown': { title: 'Copy issue as Markdown' },
+  'issue:copy-everything': { title: 'Copy everything as Markdown' },
   // SPEC-023 §3.9 item 6: `Mod+K` only, no key.
   'issue:copy-create-url': { title: 'Copy pre-filled create issue URL' },
   'issue:delete': { title: 'Delete issue' },

@@ -127,6 +127,8 @@ export interface IssueShape {
   readonly issue: string;
   readonly children: readonly IssueChildRef[];
   readonly content: readonly IssueChildRef[];
+  /** Models held by their `groups` (IssueRelation): see `PartialLoading.relations`. */
+  readonly relations?: readonly string[];
 }
 
 /**
@@ -255,6 +257,11 @@ export interface PendingRecord {
    * replays its result. Optional: older records have none.
    */
   readonly acked?: boolean;
+  /**
+   * A UUIDv7 made at dispatch that survives renumbering and adoption (SPEC-022 §4.3). Optional:
+   * records written before it get one when they are loaded.
+   */
+  readonly localKey?: string;
 }
 
 export interface QueueSnapshot {

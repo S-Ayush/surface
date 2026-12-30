@@ -9,6 +9,7 @@ import { registerDisplay } from './active-display.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { displayControls, type LabelGroupChoice } from './display-options-model.js';
+import { useGroupCount } from './use-group-count.js';
 import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
 
 export interface TeamDisplayToolbarProps {
@@ -52,7 +53,26 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
     if (draft === undefined) sender.setViewState(target, next);
     else draft.change(next);
   };
-  const controls = displayControls(state, tab, groups, change);
+  const count = useGroupCount(teamId, target, state);
+  const reset = () => {
+    if (draft === undefined) void sender.resetViewState(target);
+    else draft.reset();
+    setOpen(false);
+  };
+  const setDefault = () => {
+    void sender.setViewStateDefault(target, state);
+    setOpen(false);
+  };
+  // A view not saved yet has nothing to set a default on.
+  const canSetDefault = draft === undefined && (teamId !== null || 'view' in target);
+  const controls = {
+    ...displayControls(state, tab, groups, change),
+    ...(count === undefined
+      ? {}
+      : { groupCount: { estimate: count.mode === 'estimate', toggle: count.toggle } }),
+    ...(personal ? { reset } : {}),
+    ...(canSetDefault ? { setDefault } : {}),
+  };
   const latest = useRef(controls);
   useEffect(() => {
     latest.current = controls;
@@ -92,6 +112,8 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
       layout={layout}
       onLayoutChange={onLayoutChange}
       narrow={narrow}
+      // As Linear: List and Board are chosen inside Display options (and with Mod+B).
+      layoutToggle={false}
       displayOpen={open}
       onDisplayOpenChange={setOpen}
       displayOptions={
@@ -101,16 +123,9 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
           onLayoutChange={onLayoutChange}
           narrow={narrow}
           showReset={personal}
-          onReset={() => {
-            if (draft === undefined) void sender.resetViewState(target);
-            else draft.reset();
-            setOpen(false);
-          }}
-          showSetDefault={draft === undefined && (teamId !== null || 'view' in target)}
-          onSetDefault={() => {
-            void sender.setViewStateDefault(target, state);
-            setOpen(false);
-          }}
+          onReset={reset}
+          showSetDefault={canSetDefault}
+          onSetDefault={setDefault}
         />
       }
     />

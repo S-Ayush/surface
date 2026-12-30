@@ -15,15 +15,15 @@ export default handler(issueBulkCreate, async (ctx, input) => {
   const teamId = resolved(ctx.refs['team'], 'team').id;
   const parentId = optionalId(ctx, 'parent');
   const created: { id: string; identifier: string }[] = [];
-  for (const title of input.titles) {
-    const id = uuidv7();
+  for (const [at, title] of input.titles.entries()) {
+    const id = input.ids?.[at] ?? uuidv7();
     const plan = await planIssueWrite(ctx, {
       teamId,
       newId: id,
-      statusId: undefined,
+      statusId: optionalId(ctx, 'status'),
       input: {
-        cycleId: undefined,
-        projectId: undefined,
+        cycleId: input.cycle === null ? null : optionalId(ctx, 'cycle'),
+        projectId: input.project === null ? null : optionalId(ctx, 'project'),
         milestoneId: undefined,
         parentId,
       },
@@ -33,10 +33,10 @@ export default handler(issueBulkCreate, async (ctx, input) => {
       team: { id: teamId },
       teamRef: input.team,
       title,
-      statusId: plan.statusId,
-      statusRef: undefined,
-      priority: undefined,
-      assigneeId: null,
+      statusId: plan.statusId ?? optionalId(ctx, 'status'),
+      statusRef: input.status,
+      priority: input.priority ?? plan.parentPriority,
+      assigneeId: optionalId(ctx, 'assignee') ?? null,
       labelIds: [],
       estimate: null,
       dueDate: null,

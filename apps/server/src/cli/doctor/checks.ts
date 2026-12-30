@@ -16,6 +16,7 @@ export const CHECKS = {
   database: 'Database',
   postgres: 'PostgreSQL version',
   collations: 'Collations',
+  encoding: 'Encoding',
   extensions: 'Extensions',
   migrations: 'Migrations',
   dataDir: 'Data directory',
@@ -103,6 +104,12 @@ export function collationsCheck(
 ): CheckResult {
   if (problem !== undefined) return fail('collations', problem);
   return ok('collations', `${names.join(', ')} available`);
+}
+
+/** UTF8 encoding for search (SPEC-023 D34). `problem` is startup's own message. */
+export function encodingCheck(problem: string | undefined): CheckResult {
+  if (problem !== undefined) return fail('encoding', problem);
+  return ok('encoding', 'UTF8');
 }
 
 export interface ExtensionFacts {

@@ -16,6 +16,7 @@ import {
 import { useCommand, useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
 import { CommandMenu, PERF } from './CommandMenu.js';
 import { ContextMenuHost } from './ContextMenuHost.js';
+import type { Mode } from './modes.js';
 import { TargetContext, TargetStore, useCurrentTarget } from './context.js';
 import { Frecency } from './frecency.js';
 import type {
@@ -85,7 +86,11 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
  * no longer waits for focus when the menu closes.
  */
 type OpenState =
-  | { readonly page?: 'teams' | 'favorites' | 'projects' | 'views'; readonly request?: undefined }
+  | {
+      readonly page?: 'teams' | 'favorites' | 'projects' | 'views';
+      readonly mode?: Mode;
+      readonly request?: undefined;
+    }
   | { readonly request: PickerRequest; readonly released: boolean }
   /** A command chosen in a context menu that opens a page: shown for that menu's target. */
   | {
@@ -214,6 +219,8 @@ function MenuHost({
   });
   useCommand('nav:open-favorite', () => show({ page: 'favorites' }));
   useCommand('nav:open-view', () => show({ page: 'views' }));
+  useCommand('nav:open-recent-issue', () => show({ mode: 'issues' }));
+  useCommand('nav:open-person', () => show({ mode: 'people' }));
   useCommand('nav:open-project', () => show({ page: 'projects' }), {
     when: () => navigate !== undefined && store !== null,
   });
@@ -238,6 +245,9 @@ function MenuHost({
       />
       <CommandMenu
         key={adoptions}
+        {...(open !== null && 'mode' in open && open.mode !== undefined
+          ? { initialMode: open.mode }
+          : {})}
         open={open !== null}
         onClose={finish}
         onPageBack={() => {

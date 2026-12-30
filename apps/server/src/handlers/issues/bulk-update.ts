@@ -32,6 +32,7 @@ import { refNotFound } from '../../executor/refs/resolve.js';
 import { refusalOf } from '../../issues/lifecycle.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
 import { resolvedIds } from './shared.js';
+import type { BulkHooks, BulkItem, SentPosition } from './bulk-hooks.js';
 import {
   addLabelGroups,
   checkUpdate,
@@ -39,13 +40,14 @@ import {
   requireLabels,
   STATUS_GONE,
   writeUpdate,
+  type IssueRow,
   type IssueTeam,
   type IssueWriteContext,
   type StatusFacts,
   type UpdateCheck,
-  type UpdateIssueInput,
 } from './core.js';
 import { issueWriteContext } from './access.js';
+import { bulkPlanning } from './bulk-planning.js';
 import {
   effectivePlacements,
   lockPlan,
@@ -67,28 +69,12 @@ export const errorCodeOf = (code: string): ErrorCode => {
   return known;
 };
 
+export type { BulkHooks, BulkItem, SentPosition };
+
 export interface PendingSkip {
   readonly index: number;
   readonly error: SurfaceError;
   readonly path: readonly (string | number)[] | undefined;
-}
-
-/** An element whose references resolved, with what the checks need. */
-export interface BulkItem {
-  readonly index: number;
-  readonly sent: string;
-  readonly issueId: string;
-  readonly teamId: string;
-  readonly statusId: string | undefined;
-  readonly input: UpdateIssueInput;
-  /** The neighbours as the caller wrote them: the key of one that did not resolve (part C). */
-  readonly positionText?: SentPosition | undefined;
-}
-
-/** The neighbours of a `position`, as the caller wrote them (absent: not given). */
-export interface SentPosition {
-  readonly after?: string | null | undefined;
-  readonly before?: string | null | undefined;
 }
 
 /**
@@ -156,6 +142,9 @@ export function bulkItems(
       throw new Error(`issue.bulkUpdate: element ${index} has no resolved issue`);
     }
     const statusId = idOf(result.refs['status']);
+    // `null` clears a property; a reference is resolved only when one was given.
+    const planned = (value: unknown, name: string) =>
+      value === null ? null : idOf(result.refs[name]);
     items.push({
       index,
       sent: patch.issue,
@@ -163,6 +152,12 @@ export function bulkItems(
       issueId,
       teamId,
       statusId,
+      planning: {
+        cycleId: planned(patch.cycle, 'cycle'),
+        projectId: planned(patch.project, 'project'),
+        milestoneId: planned(patch.milestone, 'milestone'),
+        parentId: planned(patch.parent, 'parent'),
+      },
       input: {
         issueId,
         teamId,
@@ -191,7 +186,7 @@ export function bulkItems(
 
 export default handler(issueBulkUpdate, async (ctx, input) => {
   const { items, skipped, failed } = bulkItems(input.updates, ctx.elementRefs('updates'));
-  const done = await applyBulkUpdate(issueWriteContext(ctx), items, failed);
+  const done = await applyBulkUpdate(issueWriteContext(ctx), items, failed, bulkPlanning(ctx));
   skipped.push(...done.skipped);
   // The skips go in last, in input order, after every write has been made.
   for (const { index, error, path } of [...skipped].sort((a, b) => a.index - b.index)) {
@@ -288,6 +283,7 @@ export async function applyBulkUpdate(
   wctx: IssueWriteContext,
   items: readonly BulkItem[],
   failed: readonly BulkFailed[] = [],
+  hooks?: BulkHooks,
 ): Promise<{
   readonly updated: { id: string; identifier: string }[];
   readonly skipped: PendingSkip[];
@@ -311,9 +307,10 @@ export async function applyBulkUpdate(
     const team = await access.readTeam(teamId);
     if (team !== undefined) teams.set(teamId, team);
   }
+  const planStatuses = (await hooks?.lock(items)) ?? [];
   const keys = await lockUpdateKeys(
     access,
-    items.flatMap((i) => (i.statusId === undefined ? [] : [i.statusId])),
+    [...items.flatMap((i) => (i.statusId === undefined ? [] : [i.statusId])), ...planStatuses],
     items.flatMap((i) => i.input.addLabelIds),
   );
   await addLabelGroups(access, keys.labels);
@@ -336,6 +333,7 @@ export async function applyBulkUpdate(
   const locked = new Map<string, LockedIssue>(
     (await access.lockIssues(items.map((i) => i.issueId))).map((row) => [row.id, row]),
   );
+  await hooks?.load(items);
 
   // The check (part C): one plain query in every call, after all the locks, which of the issues the
   // call names (its elements' and the neighbours of those with a `position`) the caller can still
@@ -399,27 +397,30 @@ export async function applyBulkUpdate(
       continue;
     }
     try {
+      // An issue that moved is refused by `checkUpdate`; its old team's rules never apply to it.
+      const element = row.teamId === team.id ? (hooks?.plan(item, row) ?? item) : item;
       // A status or label found for the issue's old team is never used: if the issue moved,
       // `checkUpdate` refuses first, so nothing of the old team is read.
       const moved = row.teamId !== team.id;
       const status =
-        moved || item.statusId === undefined ? undefined : keys.statuses.get(item.statusId);
+        moved || element.statusId === undefined ? undefined : keys.statuses.get(element.statusId);
       if (!moved) {
-        if (item.statusId !== undefined && status === undefined) {
+        if (element.statusId !== undefined && status === undefined) {
           throw new SurfaceError('CONFLICT', STATUS_GONE, {
             issues: [{ path: ['status'], message: STATUS_GONE }],
           });
         }
-        requireLabels(keys.labels, item.input.addLabelIds, 'addLabels');
+        requireLabels(keys.labels, element.input.addLabelIds, 'addLabels');
       }
       const check = await checkUpdate(
         access,
         team,
         row,
         { status, labels: keys.labels },
-        item.input,
+        element.input,
       );
-      planned.push({ item, row, team, status, check });
+      hooks?.accept(element);
+      planned.push({ item: element, row, team, status, check });
     } catch (error) {
       if (error instanceof SurfaceError && SKIPPABLE.has(error.code)) skip(item.index, error);
       else throw error;
@@ -460,18 +461,23 @@ export async function applyBulkUpdate(
   // Phase 4: writes, in input order, only for elements that passed. A no-op writes nothing; a
   // position-only change writes the key alone, without `updatedAt`, history or event (§4.3 item 5).
   const updated: { id: string; identifier: string }[] = [];
-  for (const { row, team, status, check } of planned) {
+  for (const { item, row, team, status, check } of planned) {
     const sortOrder = keysByIssue.get(row.id);
+    let written: IssueRow = row;
     if (Object.keys(check.changes).length > 0) {
-      await writeUpdate(wctx, team, row, status, check, sortOrder);
+      written = await writeUpdate(wctx, team, row, status, check, sortOrder);
     } else if (sortOrder !== undefined) {
       await wctx.repo.updateWhere('Issue', [row.id], { sortOrder }, { touchUpdatedAt: false });
+      written = { ...row, sortOrder };
     }
+    await hooks?.written(item, written, check);
     updated.push({
       id: row.id,
       identifier: row.number === null ? team.key : issueIdentifier(team.key, row.number),
     });
   }
+
+  await hooks?.finish();
 
   return { updated, skipped };
 }

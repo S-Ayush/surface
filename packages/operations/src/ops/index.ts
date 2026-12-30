@@ -71,6 +71,7 @@ import {
 } from './issue-lifecycle.js';
 import { issueMoveTeam, issueMoveTeamPreview } from './issue-move.js';
 import { issueBulkUpdate } from './issue-bulk.js';
+import { issueSearch } from './search.js';
 import { draftDiscard, draftSave } from './draft.js';
 import {
   commentCreate,
@@ -270,6 +271,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   issueBulkRestore,
   // The Recently deleted tab's read (PLAN-015 S4): it lists the seed's deleted ENG-4, purged next.
   issueListDeleted,
+  // Reads the seed after the edits above (SPEC-023 §6).
+  issueSearch,
   // The seed's deleted ENG-4 (PLAN-015 S2), purged for good.
   issuePurge,
   // System only: the jobs call them (SPEC-015 §6.1); no seed example runs.

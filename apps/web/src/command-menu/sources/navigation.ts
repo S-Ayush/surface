@@ -21,6 +21,13 @@ export const NAV_ROUTES: readonly {
   path: string;
   keywords: readonly string[];
 }[] = [
+  // SPEC-023 §3.2 (`/`).
+  {
+    id: 'nav:search',
+    title: commandTitle('nav:search'),
+    path: '/search',
+    keywords: ['find', 'advanced search'],
+  },
   {
     id: 'nav:my-issues',
     title: 'Go to My issues',

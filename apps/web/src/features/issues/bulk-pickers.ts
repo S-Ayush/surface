@@ -273,8 +273,11 @@ export function bulkLabelChoice(
   facts: readonly IssueFacts[],
   opened: readonly string[],
   chosen: readonly string[],
+  /** Labels only some issues had that were toggled: unchecked now means remove them. */
+  resolved: readonly string[] = [],
 ): BulkPatch[] {
-  const toggles = labelChange(opened, chosen);
+  const cleared = resolved.filter((id) => !chosen.includes(id));
+  const toggles = labelChange([...opened, ...cleared], chosen);
   if (toggles === undefined) return [];
   const patches: BulkPatch[] = [];
   for (const f of facts) {

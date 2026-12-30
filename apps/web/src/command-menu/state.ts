@@ -1,6 +1,8 @@
 // The command menu's state and keyboard behaviour (command-menu.md §3–4), as a pure reducer so
 // it is tested without a DOM. The view renders `rows` and forwards keys to `keyToAction`.
+import type { Entity } from './entity.js';
 import type { Command, CommandContext, CommandPage, Section } from './model.js';
+import { readPrefix, type Mode } from './modes.js';
 import { isOffered, type RankedItem, type RankedSection } from './ranking.js';
 
 export type Frame = {
@@ -22,11 +24,14 @@ export type MenuState = {
   readonly activeId: string | null;
   /** The context chip is shown; Backspace on an empty root query removes it (§1). */
   readonly chip: boolean;
+  /** A prefix mode (SPEC-023 §3.1 item 8), shown as a chip after the context chip. */
+  readonly mode: Mode | null;
   /** An error from a command run with Mod+Enter, shown inline (the menu stayed open). */
   readonly error: string | null;
 };
 
-export const initialState = (options: { chip: boolean; page?: Frame }): MenuState => ({
+export const initialState = (options: { chip: boolean; page?: Frame; mode?: Mode }): MenuState => ({
+  mode: options.mode ?? null,
   pages: options.page ? [options.page] : [],
   query: '',
   active: 0,
@@ -42,7 +47,16 @@ export type Row =
       readonly id: string;
       readonly entry: RankedSection['items'][number];
     }
-  | { readonly kind: 'item'; readonly id: string; readonly entry: RankedItem };
+  | { readonly kind: 'item'; readonly id: string; readonly entry: RankedItem }
+  /** A search result or a recent (SPEC-023 §3.1). */
+  | {
+      readonly kind: 'entity';
+      readonly id: string;
+      readonly section: Section;
+      readonly entity: Entity;
+    }
+  /** A line that can't be chosen: "Indexing issues…". */
+  | { readonly kind: 'note'; readonly id: string; readonly text: string };
 
 /** Flattens sections (or a page's items) into rows; options are the non-header rows. */
 export function toRows(content: RankedSection[] | RankedItem[]): Row[] {
@@ -58,7 +72,8 @@ export function toRows(content: RankedSection[] | RankedItem[]): Row[] {
   return rows;
 }
 
-export const optionsOf = (rows: readonly Row[]) => rows.filter((row) => row.kind !== 'header');
+export const optionsOf = (rows: readonly Row[]) =>
+  rows.filter((row) => row.kind !== 'header' && row.kind !== 'note');
 
 /** The selected option's index: the row the user pointed at, while it is still listed. */
 export function activeIndex(state: MenuState, options: readonly Row[]): number {
@@ -82,15 +97,26 @@ export type MenuAction =
   | { type: 'push'; frame: Omit<Frame, 'query'> }
   | { type: 'back' }
   | { type: 'remove-chip' }
+  | { type: 'remove-mode' }
   /** Pages from `depth` up belong to commands that are no longer offered (E4): close them. */
   | { type: 'revoke'; depth: number; message: string }
   | { type: 'error'; message: string | null };
 
 export function reduce(state: MenuState, action: MenuAction): MenuState {
   switch (action.type) {
-    case 'query':
+    case 'query': {
+      const prefixed =
+        state.mode === null && state.pages.length === 0 ? readPrefix(action.query) : undefined;
       // Typing starts again from the best match.
-      return { ...state, query: action.query, active: 0, activeId: null, error: null };
+      return {
+        ...state,
+        mode: prefixed?.mode ?? state.mode,
+        query: prefixed?.rest ?? action.query,
+        active: 0,
+        activeId: null,
+        error: null,
+      };
+    }
     case 'move': {
       const options = optionsOf(action.rows);
       if (options.length === 0) return state;
@@ -140,6 +166,8 @@ export function reduce(state: MenuState, action: MenuAction): MenuState {
         error: action.message,
       };
     }
+    case 'remove-mode':
+      return { ...state, mode: null, active: 0, activeId: null };
     case 'remove-chip':
       return { ...state, chip: false, active: 0, activeId: null };
     case 'error':
@@ -157,6 +185,7 @@ function sectionJump(rows: readonly Row[], active: number, direction: 1 | -1): n
       headerSeen = true;
       continue;
     }
+    if (row.kind === 'note') continue;
     if (headerSeen || starts.length === 0) starts.push(option);
     headerSeen = false;
     option += 1;
@@ -216,6 +245,7 @@ export function keyToAction(
   // A held Backspace clears the query; it must not go on to close pages or drop the chip.
   if (event.key === 'Backspace' && state.query === '' && !modHeld && event.repeat !== true) {
     if (state.pages.length > 0) return { kind: 'action', action: { type: 'back' } };
+    if (state.mode !== null) return { kind: 'action', action: { type: 'remove-mode' } };
     if (state.chip) return { kind: 'action', action: { type: 'remove-chip' } };
   }
   return { kind: 'none' };
@@ -240,7 +270,11 @@ export type Execution =
 
 /** Runs `row`: the clicked option, or the selected one for a key. */
 export function execute(row: Row | undefined, keepOpen: boolean, ctx: CommandContext): Execution {
-  if (row === undefined || row.kind === 'header') return { kind: 'none' };
+  if (row === undefined || row.kind === 'header' || row.kind === 'note') return { kind: 'none' };
+  if (row.kind === 'entity') {
+    const { path } = row.entity;
+    return { kind: 'run', effect: () => ctx.navigate?.(path), keepOpen, record: null };
+  }
   if (row.kind === 'item') {
     const item = row.entry.item;
     return { kind: 'run', effect: () => item.run(), keepOpen, record: null };

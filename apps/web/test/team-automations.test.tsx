@@ -126,6 +126,13 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
     expect(switches()).toHaveLength(4);
   });
 
+  it('describes the auto-archive control with its hint', async () => {
+    await mount(new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses }), page);
+    const pill = selectLabelled('Auto-archive closed items after');
+    const hint = document.getElementById(pill?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toContain('Automatically archive closed issues');
+  });
+
   it('shows auto-close off by default, with its selects hidden and the sub-issue automations off', async () => {
     await mount(new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses }), page);
     expect(switches()[0]?.getAttribute('aria-checked')).toBe('false');

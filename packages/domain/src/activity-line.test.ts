@@ -141,3 +141,45 @@ describe('activity lines (§4.4 table)', () => {
     ]);
   });
 });
+
+describe('M3 entries name what the viewer can see (SPEC-030 §6, SPEC-031 §7)', () => {
+  const names = {
+    issue: (id: string) => (id === 'i4' ? 'ENG-4' : undefined),
+    cycle: () => 'Cycle 3',
+    project: (id: string) => (id === 'p' ? 'Checkout' : undefined),
+    milestone: () => undefined,
+    team: (id: string) => (id === 'eng' ? 'ENG' : undefined),
+  };
+  const line = (kind: ActivityEntry['kind'], changes: unknown) =>
+    activityLines(byAda({ kind, changes }), 'Ada', names);
+
+  it('names a relation by its other issue, from either side', () => {
+    const rel = { type: 'blocks', issue: { id: 'i4' } };
+    expect(line('relation_added', { ...rel, side: 'target' })).toEqual([
+      'Ada added blocked by ENG-4',
+    ]);
+    expect(line('relation_removed', { ...rel, side: 'source' })).toEqual([
+      'Ada removed blocking ENG-4',
+    ]);
+  });
+
+  it('says nothing about a target the viewer cannot see', () => {
+    const hidden = { type: 'blocks', side: 'source', issue: { id: 'secret' } };
+    expect(line('relation_added', hidden)).toEqual(['Ada added a relation']);
+    expect(line('updated', { project: { from: null, to: { id: 'secret' } } })).toEqual([
+      'Ada set the project',
+    ]);
+    expect(line('moved_team', { team: { from: { id: 'sec' }, to: { id: 'eng' } } })).toEqual([
+      'Ada moved the issue from another team',
+    ]);
+  });
+
+  it('names cycle and project changes', () => {
+    expect(
+      line('updated', {
+        cycle: { from: null, to: { id: 'c' } },
+        project: { from: null, to: { id: 'p' } },
+      }),
+    ).toEqual(['Ada moved to Cycle 3', 'Ada added to project Checkout']);
+  });
+});

@@ -12,16 +12,23 @@ import {
   type ReactNode,
 } from 'react';
 import { Dialog, Kbd, VisuallyHidden, ariaKeyShortcuts, usePlatform } from '@surface/ui';
+import { useSearch } from '../search/current.js';
+import { searchPath } from '../features/search/search-url.js';
+import { EntityRow } from './EntityRow.js';
 import type { Frecency } from './frecency.js';
 import {
   GLOBAL_TARGET,
   SECTION_LABELS,
+  type Command,
   type CommandContext,
   type CommandSource,
   type CommandTarget,
 } from './model.js';
-import { collect, rankCommands, rankPageItems } from './ranking.js';
+import { collect, isOffered, rankCommands, rankPageItems } from './ranking.js';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
+import { MODES, type Mode } from './modes.js';
+import { recordCommand } from './record-command.js';
+import { MENU_SEARCH, MODE_SEARCH, menuRows } from './search-rows.js';
 import { withIssueFastPath } from './sources/navigation.js';
 import { useReactive } from './reactive.js';
 import {
@@ -63,6 +70,8 @@ export type CommandMenuProps = {
   initialPage?: (ctx: CommandContext) => Omit<Frame, 'query'> | undefined;
   /** The user went back from a page the menu opened on (Backspace). */
   onPageBack?: () => void;
+  /** Open in a prefix mode (`O` `I`, `O` `U`). */
+  initialMode?: Mode;
 };
 
 export function CommandMenu({ open, onClose, ...props }: CommandMenuProps) {
@@ -124,6 +133,17 @@ function sameResult(
   );
 }
 
+const SEARCH_ID = 'action:search';
+
+/** "Search for …": the Search page with what is typed (SPEC-023 §3.1 item 7). */
+const searchFor = (query: string): Command => ({
+  id: SEARCH_ID,
+  title: `Search for “${query.trim()}”`,
+  section: 'search',
+  shortcuts: ['Mod+/'],
+  run: (ctx) => ctx.navigate?.(searchPath(query)),
+});
+
 function Highlight({ text, indices }: { text: string; indices: readonly number[] }) {
   if (indices.length === 0) return <>{text}</>;
   const marked = new Set(indices);
@@ -162,6 +182,7 @@ function MenuBody({
   frecency,
   initialPage,
   onPageBack,
+  initialMode,
   onRun,
   onDismiss,
 }: Omit<CommandMenuProps, 'open' | 'onClose'> & {
@@ -176,30 +197,71 @@ function MenuBody({
     const page = initialPage?.(context(target));
     return initialState({
       chip: target.kind !== 'global',
+      ...(initialMode ? { mode: initialMode } : {}),
       ...(page ? { page: { ...page, query: '' } } : {}),
     });
   });
+  const searching = state.pages.length === 0;
+  const found = useSearch(
+    searching ? state.query : '',
+    state.mode === null ? MENU_SEARCH : MODE_SEARCH,
+  );
   const compute = useCallback(() => {
     const start = performance.now();
     // Backspace on the chip makes commands apply globally (command-menu.md §1).
     const ctx = context(state.chip ? target : GLOBAL_TARGET);
     const page = state.pages.at(-1)?.page;
-    const rows = toRows(
-      page
-        ? rankPageItems(page, state.query)
-        : withIssueFastPath(
-            rankCommands(collect(sources, ctx), state.query, ctx, frecency),
-            state.query,
-            ctx,
-          ),
-    );
+    let rows: Row[];
+    if (page) {
+      rows = toRows(rankPageItems(page, state.query));
+    } else {
+      const commands = collect(sources, ctx);
+      const userId = ctx.actor?.userId ?? null;
+      const ranked =
+        state.mode === null
+          ? withIssueFastPath(rankCommands(commands, state.query, ctx, frecency), state.query, ctx)
+          : [];
+      const teams = ctx.teams();
+      const onScreen = /^\/team\/([^/]+)/.exec(ctx.route)?.[1]?.toLowerCase();
+      rows = menuRows({
+        commands: ranked,
+        offered: (id) => commands.find((c) => c.id === id && isOffered(c, ctx)),
+        query: state.query,
+        mode: state.mode,
+        entities:
+          ctx.store === null
+            ? null
+            : {
+                pool: ctx.store.pool,
+                labelTeamKey: (teams.find((t) => t.key.toLowerCase() === onScreen) ?? teams[0])
+                  ?.key,
+              },
+        userId,
+        result: found.result,
+        building: found.incomplete,
+        unavailable: found.unavailable,
+        ...(ctx.navigate ? { search: searchFor(state.query) } : {}),
+      });
+    }
     // Read inside the reaction, so a role change closes a page it no longer allows (E4).
     const revoked = revokedDepth(state.pages, ctx);
     // AC-9. The reaction's tracking run repeats the same ranking, so either run is representative.
     performance.clearMeasures(PERF.filter);
     performance.measure(PERF.filter, { start, end: performance.now() });
     return { rows, ctx, revoked };
-  }, [context, target, state.chip, state.pages, state.query, sources, frecency]);
+  }, [
+    context,
+    target,
+    state.chip,
+    state.mode,
+    state.pages,
+    state.query,
+    sources,
+    frecency,
+    found.result,
+    found.incomplete,
+    found.unavailable,
+  ]);
   const { rows, ctx, revoked } = useReactive(compute, sameResult);
   const options = optionsOf(rows);
   const active = activeIndex(state, options);
@@ -235,10 +297,14 @@ function MenuBody({
         return;
       case 'push':
         frecency.record(execution.record);
+        recordCommand(ctx.store, execution.record);
         dispatch({ type: 'push', frame: execution.frame });
         return;
       case 'run':
-        if (execution.record !== null) frecency.record(execution.record);
+        if (execution.record !== null) {
+          frecency.record(execution.record);
+          recordCommand(ctx.store, execution.record);
+        }
         if (execution.keepOpen) attempt(execution.effect);
         else onRun(execution.effect);
     }
@@ -259,6 +325,18 @@ function MenuBody({
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const mod = platform === 'mac' ? 'meta' : 'ctrl';
+    // `Mod+/` searches for what is typed; the global help keeps it while the menu is closed
+    // (SPEC-023 §3.1 item 7).
+    const modHeld = mod === 'meta' ? event.metaKey : event.ctrlKey;
+    if (modHeld && event.key === '/') {
+      const search = options.find((row) => row.id === SEARCH_ID);
+      if (search !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        perform(search, false);
+        return;
+      }
+    }
     const result = keyToAction(event.nativeEvent, state, rows, mod);
     if (result.kind === 'none') return;
     event.preventDefault();
@@ -309,21 +387,30 @@ function MenuBody({
   const [pageQuery, setPageQuery] = useState('');
   const chipLabel =
     page?.page.chip ?? (state.chip && target.kind !== 'global' ? target.label : null);
+  // An empty list says nothing while the answer, or the index, is still on its way.
+  const waiting =
+    ctx.store !== null &&
+    state.query.trim() !== '' &&
+    state.pages.length === 0 &&
+    (found.pending || found.incomplete);
   const resultsLabel =
-    options.length === 0
-      ? 'No results'
-      : options.length === 1
-        ? '1 result'
-        : `${options.length} results`;
+    waiting && options.length === 0
+      ? ''
+      : options.length === 0
+        ? 'No results'
+        : options.length === 1
+          ? '1 result'
+          : `${options.length} results`;
   const optionIndex = new Map(options.map((row, i) => [row, i]));
   const sections = rows.flatMap((row) => (row.kind === 'header' ? [row.section] : []));
 
   return (
     <div className={styles.root}>
       <div className={styles.head} data-bare={bodyPage === undefined ? undefined : ''}>
-        {(chipLabel !== null || state.pages.length > 0) && (
+        {(chipLabel !== null || state.mode !== null || state.pages.length > 0) && (
           <div className={styles.trail}>
             {chipLabel !== null && <span className={styles.chip}>{chipLabel}</span>}
+            {state.mode !== null && <span className={styles.chip}>{MODES[state.mode].chip}</span>}
             {state.pages.map((frame, i) => (
               <span key={i} className={styles.crumb}>
                 {(i > 0 || chipLabel !== null) && <span aria-hidden="true">›</span>}
@@ -342,7 +429,10 @@ function MenuBody({
             aria-autocomplete="list"
             aria-activedescendant={activeRow ? optionId(activeRow) : undefined}
             aria-label={page ? page.page.title : 'Command menu'}
-            placeholder={page?.page.placeholder ?? 'Type a command or search…'}
+            placeholder={
+              page?.page.placeholder ??
+              (state.mode === null ? 'Type a command or search…' : MODES[state.mode].hint)
+            }
             value={state.query}
             onChange={(event) => dispatch({ type: 'query', query: event.target.value })}
             onKeyDown={onKeyDown}
@@ -385,12 +475,42 @@ function MenuBody({
                 className={styles.header}
                 data-row
               >
-                {SECTION_LABELS[row.section]}
+                {row.section === 'quick'
+                  ? `Quick results for “${state.query.trim()}”`
+                  : SECTION_LABELS[row.section]}
+              </div>
+            );
+          }
+          if (row.kind === 'note') {
+            return (
+              <div key={row.id} role="presentation" className={styles.header} data-row>
+                {row.text}
               </div>
             );
           }
           const index = optionIndex.get(row) ?? -1;
           const selected = index === active;
+          if (row.kind === 'entity') {
+            const handlers = optionHandlers(row, index, selected, { dispatch, perform });
+            return (
+              <div
+                key={row.id}
+                id={optionId(row)}
+                role="option"
+                aria-selected={selected}
+                aria-setsize={options.length}
+                aria-posinset={index + 1}
+                aria-describedby={sectionId(row.section)}
+                className={styles.option}
+                data-row
+                onMouseMove={handlers.onMouseMove}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={handlers.onClick}
+              >
+                <EntityRow entity={row.entity} />
+              </div>
+            );
+          }
           const title = row.kind === 'command' ? row.entry.command.title : row.entry.item.title;
           const shortcuts = row.kind === 'command' ? (row.entry.command.shortcuts ?? []) : [];
           const single = shortcuts.find((keys) => typeof keys === 'string');
@@ -440,11 +560,18 @@ function MenuBody({
         )}
       </div>
       {/* Outside the listbox, which may own options only (axe aria-required-children). */}
-      {bodyPage === undefined && options.length === 0 && (
-        <p className={styles.empty}>
-          {page && state.query === '' && page.page.empty ? page.page.empty : 'No results'}
-        </p>
-      )}
+      {bodyPage === undefined &&
+        !waiting &&
+        !(found.unavailable && state.query !== '') &&
+        options.every((row) => row.id === SEARCH_ID) && (
+          <p className={styles.empty}>
+            {page && state.query === '' && page.page.empty
+              ? page.page.empty
+              : state.mode !== null && state.query === ''
+                ? MODES[state.mode].hint
+                : 'No results found'}
+          </p>
+        )}
       {state.error !== null && (
         <p role="alert" className={styles.error}>
           {state.error}

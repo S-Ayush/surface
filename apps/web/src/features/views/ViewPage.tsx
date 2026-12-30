@@ -17,7 +17,8 @@ import type { SavedViewRef } from './saved-view.js';
 import styles from '../issues/IssueList.module.css';
 
 export const VIEW_NOT_FOUND = "This view doesn't exist, or you don't have access to it.";
-export const VIEW_DELETED = 'This view was deleted.';
+/** Deleted and moved out of reach read the same: telling them apart would confirm it exists. */
+export const VIEW_DELETED = 'This view was deleted or is no longer shared with you.';
 
 function Gone({ title }: { title: string }) {
   return (
@@ -39,6 +40,15 @@ type Shown = {
  */
 function DeletedView({ shown }: { shown: Shown }) {
   const filter = useLinkFilter();
+  const app = useApp();
+  // A team the viewer lost can't be saved to, and its filter must not widen: the copy is personal.
+  const teamHeld = useObserved(
+    useCallback(
+      () => shown.teamId !== null && app.readyStore?.pool.get(Team, shown.teamId) !== undefined,
+      [app, shown.teamId],
+    ),
+  );
+  const teamId = teamHeld ? (shown.teamId ?? undefined) : undefined;
   const [saving, setSaving] = useState(false);
   // The list that had the focus is gone, and `Alt+V` acts from a list.
   const focus = useCallback((element: HTMLDivElement | null) => {
@@ -58,8 +68,8 @@ function DeletedView({ shown }: { shown: Shown }) {
         <CreateViewDialog
           open
           onOpenChange={setSaving}
-          teamId={shown.teamId ?? undefined}
-          scope={shown.scope === 'team' ? (shown.teamId ?? 'workspace') : shown.scope}
+          teamId={teamId}
+          scope={shown.scope === 'team' ? (teamId ?? 'personal') : shown.scope}
           builtIn={undefined}
           filter={filter}
           display={DEFAULT_VIEW_STATE}
@@ -113,21 +123,9 @@ export function ViewPage({ viewId }: { viewId: string }) {
   if (typeof view !== 'string' && shown?.id !== view.id) {
     setShown({ id: view.id, teamId: view.teamId, scope: view.scope });
   }
-  // A team view whose team left the replica too was taken from the viewer, not deleted.
-  const teamGone = useObserved(
-    useCallback(
-      () => shown?.teamId != null && app.readyStore?.pool.get(Team, shown.teamId) === undefined,
-      [app, shown],
-    ),
-  );
-
   if (view === 'loading') return null;
   if (view === 'missing') {
-    return shown?.id === viewId && !teamGone ? (
-      <DeletedView shown={shown} />
-    ) : (
-      <Gone title={VIEW_NOT_FOUND} />
-    );
+    return shown?.id === viewId ? <DeletedView shown={shown} /> : <Gone title={VIEW_NOT_FOUND} />;
   }
   // SPEC-034 E-2: a project view is never drawn as an issue view.
   if (view.model === 'project') {

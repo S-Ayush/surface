@@ -4,6 +4,7 @@
  */
 import {
   finalCanonicalId,
+  issueChangeSet,
   issueIdentifier,
   normalizeRelation,
   relationHistorySides,
@@ -21,6 +22,7 @@ import { uuidv7 } from '../../db/uuidv7.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
+import { historyWriteContext, writeUpdatedHistory } from '../../issues/history.js';
 import { lockIssueForWrite, type LockedIssue } from '../../issues/lifecycle.js';
 import { writePlanningHistory } from '../../issues/planning-history.js';
 import { refreshSourceOpen } from '../../issues/relations.js';
@@ -258,6 +260,39 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   return relationList(ctx, locked.issue.id);
 });
 
+/**
+ * Removing the duplicate relation puts the issue in its team's default status (SPEC-030 AC-7),
+ * unless its status was changed since the mark: a newer one stays. Call it under the issue lock.
+ */
+async function unmark(ctx: HandlerContext, issue: LockedIssue) {
+  const [current] = await ctx.tx
+    .select({ category: workflowStatuses.category })
+    .from(workflowStatuses)
+    .where(eq(workflowStatuses.id, issue.statusId));
+  if (current?.category !== 'duplicate') return undefined;
+  const [fallback] = await ctx.tx
+    .select({ statusId: teams.defaultStatusId, category: workflowStatuses.category })
+    .from(teams)
+    .innerJoin(workflowStatuses, eq(workflowStatuses.id, teams.defaultStatusId))
+    .where(eq(teams.id, issue.teamId));
+  if (fallback === undefined || !isStatusCategory(fallback.category))
+    throw new Error(`Team ${issue.teamId} has no default status`);
+  const { statusId } = fallback;
+  const stamps = statusSideEffects<Date>('duplicate', fallback.category, ctx.now(), issue);
+  await ctx.repo.update('Issue', issue.id, {
+    statusId,
+    ...(stamps.startedAt !== issue.startedAt && { startedAt: stamps.startedAt }),
+    ...(stamps.completedAt !== issue.completedAt && { completedAt: stamps.completedAt }),
+    ...(stamps.canceledAt !== issue.canceledAt && { canceledAt: stamps.canceledAt }),
+  });
+  await refreshSourceOpen(ctx, issue.id);
+  const changes = issueChangeSet(issue, { ...issue, statusId });
+  await writeUpdatedHistory(historyWriteContext(ctx), issue, changes, {
+    defaultStatusId: statusId,
+  });
+  return changes;
+}
+
 const remove = handler(ops.relationDelete, async (ctx, input) => {
   const locked = await lockBoth(ctx);
   const { type, source, target } = orient(input.type, locked.issue, locked.target);
@@ -277,8 +312,13 @@ const remove = handler(ops.relationDelete, async (ctx, input) => {
       'id',
       rows.map((row) => row.id),
     );
+    const changes = type === 'duplicate' ? await unmark(ctx, source) : undefined;
     await recordHistory(ctx, 'relation_removed', type, source, target);
-    ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: locked.issue.id } });
+    ctx.emit({
+      type: 'issue.updated',
+      subject: { type: 'issue', id: locked.issue.id },
+      ...(changes && { changes }),
+    });
   }
   return relationList(ctx, locked.issue.id);
 });

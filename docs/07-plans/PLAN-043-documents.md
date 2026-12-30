@@ -1,0 +1,100 @@
+# PLAN-043: Documents, project resources and the team home page
+
+Implements: [SPEC-043](../06-specs/SPEC-043-documents.md) · Status: **Draft** · Date: 2026-12-30 · Milestone: **M4**
+
+Prerequisites on main: PLAN-014, PLAN-021, PLAN-033, PLAN-034. S4 needs PLAN-045 S1 and S4. S7 needs PLAN-023 S6a and S7 (search storage and `issue.search`), and its page part S16. The testing hold applies; private-team leak tests are exempt from it.
+
+## 1. Slices
+
+```
+S1 ─┬─► S2 files ──┬─► S3 operations ─┬─► S5 project resources, team home
+    │              │                  ├─► S6 favorites, menu, shortcuts
+    │              └─► PLAN-045 S5    ├─► S7 search
+    │                                 └─► S4 document pages ◄─ PLAN-045 S1, S4
+    └► S9 mentions and notifications (after S3 and the SPEC-040, SPEC-041 plans)
+       S8 leak sweep and close-out (after all)
+```
+
+S4 to S7 run in parallel once S3 is merged.
+
+### S1: Storage and models · L · **migration: documents**
+All of this plan's storage: `documents`, `document_content`, `document_search_text`, `resource_links`, `files.document_id` and `files.project_id` with the owner check and the changed partial index, `favorites.document_id` with its checks and indexes. The domain rules, three models, groups builders and `SYNCED_MODELS` entries. Because the partial index changes here, S1 also changes every "unclaimed" condition to all three owners (SPEC-043 §4.2), so no commit leaves clean-up wrong. Needs: nothing.
+Owns: `packages/domain/src/document.ts`, `packages/domain/src/model/document-models.ts`, `packages/domain/src/model/favorite.ts` (the target), `apps/server/src/db/schema/documents.ts`, `files.ts`, `favorites.ts`, the migration, `apps/server/src/sync/models.ts`, and the "unclaimed" conditions in `apps/server/src/files/bytes.ts`, `store.ts` and `jobs/files.ts`.
+
+### S2: Files of documents and projects · M
+`ClaimTarget` by kind, copies per owner, and the visibility of a file through its document or project, with key narrowing. Existing issue callers pass `kind: 'issue'`. Needs: S1.
+Owns: `apps/server/src/files/claim.ts`, `store.ts`, `bytes.ts` (the claim part), and the call sites in `handlers/issues` and `handlers/comments`.
+
+### S3: Operations · L
+Every operation of SPEC-043 §6 except `document.search`; `DocumentRef` and `ResourceLinkRef`; key narrowing; events; purge steps for documents and for projects; the rewrite in `project.addTeam`; `project.get`'s new fields; inverses. Leak tests for operations and refs. Needs: S2.
+Owns: `packages/operations/src/ops/document.ts`, `resource-link.ts`, `apps/server/src/handlers/documents/*`, `apps/server/src/jobs/document-expiry.ts`, `packages/domain/src/refs.ts`, `packages/sync-client/src/refs.ts`, `apps/server/src/executor/refs/*`, `executor/key-scope.ts`, and the project edits named above in `handlers/projects/index.ts`.
+For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`.
+
+### S4: Document pages · L
+`/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.
+Owns: `apps/web/src/features/documents/*`, the document adapter in `features/content/`, its routes in `router.tsx`, the sidebar entry.
+
+### S5: Project resources and team home · L
+`ResourceList` and the link dialog, Resources on the project page, the make-public dialog text, and the three team home tabs. It can start before S4: until then "New document" runs `document.create` and navigates to `/document/:id`. Needs: S3.
+Owns: `apps/web/src/features/resources/*` (new), `apps/web/src/pages/TeamHomePage.tsx`, its two routes.
+
+### S6: Favorites, command menu, shortcuts · M
+The document target in `favorite.add`, `.remove`, `.list` and the target guard; the sidebar star; the Documents source, `d `, `O` `D`, context menu entries. Needs: S3.
+Owns: `packages/operations/src/ops/favorite.ts`, `apps/server/src/handlers/favorites/*`, `handlers/personal/lock-target.ts`, `apps/web/src/features/favorites/*`, `apps/web/src/command-menu/sources/documents.ts`, the registry lines.
+
+### S7: Search · M
+`document.search` on the search helpers of `issue.search`, and the Documents tab. Leak test. The server part needs S3 and PLAN-023 S7; the tab also needs PLAN-023 S16. Ship the server part alone if the page isn't merged.
+Owns: `packages/operations/src/ops/document-search.ts`, `apps/server/src/handlers/documents/search.ts`, the Documents tab component.
+
+### S9: Mentions and notifications · M
+SPEC-043 §6.1: the `document` mention kind with its chip, `@` group and Markdown form; `data.mentioned` on document events; the notification row, its Inbox link and its purge. Needs: S3, and the plans of SPEC-040 and SPEC-041 merged. If they aren't ready, S9 is the only slice that waits.
+Owns: the document lines in the mention files of SPEC-041's plan and the notification fan-out of SPEC-040's plan.
+
+### S8: Leak sweep and close-out · M
+SPEC-043 §5.4 over all paths together, documents and links in the sync property generators, the make-public transition, the docs edits of §12 with the new ADR, a by-hand pass of §3, "As built" notes. Needs: all.
+
+## 2. Shared-file hot spots
+
+| File | Slices | Rule |
+|---|---|---|
+| `packages/operations/src/ops/index.ts`, `catalog.snapshot.json`, `apps/server/src/handlers/index.ts` | S3, S6, S7, PLAN-044 S2, other M4 plans | Append only. Regenerate the snapshot after a rebase, never merge it by hand |
+| `apps/server/migrations/` and `meta/` | S1, PLAN-044 S1, PLAN-023, other M4 plans | Take the next free number at merge. After a rebase delete and generate again |
+| `apps/server/src/sync/models.ts`, `packages/domain/src/model/index.ts` | S1, PLAN-044 S1, other M4 plans | One entry each |
+| `apps/server/src/handlers/projects/index.ts`, `ops/project.ts` | S3, PLAN-045 S5 | Different operations |
+| `packages/domain/src/refs.ts` and the three resolvers | S3, PLAN-044 S2 | Merge one after the other |
+| `apps/web/src/app/router.tsx`, `shell/Sidebar.tsx` | S4, S5, PLAN-044 S3 | One route block each |
+| `apps/web/src/shortcuts/registry.ts`, `conflicts.ts`, `milestone.ts` | S6, PLAN-044 S4, other M4 plans | The coordinator raises `BUILD_MILESTONE` to `M4` once, before the first of these merges |
+| `ProjectPages.tsx` | S5, PLAN-045 S6 | S5 adds one section |
+
+## 3. Migration & rollback
+
+One migration, all additive: four tables, two columns on `files`, one on `favorites`, with changed checks and one replaced partial index. The schema hash changes, so clients reload once. Rolling back the image keeps the new tables unused, but an older server's clean-up would treat document images as unclaimed: **restore the backup rather than running an older image** once documents hold files. State this in `docs/ops/upgrade.md`.
+
+## 4. Test plan
+
+| AC / E | Test |
+|---|---|
+| AC-1, E-1, E-9 | `document-ops.test.ts`, `document-page.test.tsx` |
+| AC-2, E-8 | `document-rules.test.ts`, `resource-link-ops.test.ts` |
+| AC-3 | `document-leak.int.test.ts` |
+| AC-4 | `document-make-public.test.ts`, `document-leak.int.test.ts` |
+| AC-5 | `document-offline.test.ts` |
+| AC-6, E-2, E-3, E-7 | `document-lifecycle.test.ts`; the purge selection in `trash-purge.test.ts` |
+| AC-7 | `project-resources.test.tsx` |
+| AC-8, E-5 | `team-home.test.tsx` |
+| AC-9, E-4 | `favorite-document.test.ts`; `favorite-document-leak.int.test.ts` |
+| AC-10 | `document-search.test.ts`; `document-search-leak.int.test.ts` |
+| AC-11, AC-14 | `document-commands.test.ts` |
+| AC-12, E-6 | `document-files.test.ts`, `files-cleanup.test.ts`; `document-files-leak.int.test.ts` |
+| AC-13 | `document-key-scope.test.ts`, `document-leak.int.test.ts` |
+| AC-15 | `document-mentions.test.ts`; `document-notification-leak.int.test.ts` |
+| E-10 | Obligation recorded for the M7 plan |
+
+## 5. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Clean-up deletes a document's images | S1 changes every condition together with the index; `files-cleanup.test.ts` has a document-owned and a project-owned file |
+| A project child is forgotten when the project becomes public | A test lists every synced model that refers to Project and fails if the rewrite misses one |
+| Body saves go to every client, as they are in `workspace` | Same as project overviews. Clients drop content they haven't opened. Saves are at least 2 s apart per editor |
+| Search helpers of PLAN-023 are private to issues | S7 moves shared parts to a common file only after PLAN-023 S7 is merged |

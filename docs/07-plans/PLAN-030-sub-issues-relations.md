@@ -21,6 +21,10 @@ Prerequisites on main: M2 bulk operations and undo (PLAN-022), display options (
 ### S2: Parent on the issue, server · L
 Migration (`parent_id`, `sub_issue_sort_order`, `deleted_with_id`, index on `parent_id`), `parent` on create / update / bulkUpdate with inverses, `issue-tree` lock, scope check, history. Schema hash bump. Needs: S1.
 
+> **As built (2026-12-30).** `issue.bulkUpdate` takes `parent` (SPEC-030) with `issue.update`’s rules through `planIssueWrite`/`applyIssuePlan`: a refused element is skipped, parents are re-checked just before each write (no loop inside one call, each sub-issue its own place), a project’s team is added once and only when an element is applied, and a status change also refreshes `sourceOpen` and queues the automations (bulk did neither before). The prediction now moves a Backlog issue put in a cycle to the first unstarted status, so undo restores it. Unit tests pass; `bulk-planning.int.test.ts` not run. No web UI.
+>
+> After review the same day: bulk no longer calls `planIssueWrite`. `bulk-planning.ts` applies the same rules (the pure checks in `planning.ts`) to rows read once per call under the same locks, projects locked in ascending id; a parent is checked before the order keys are laid out.
+
 ### S3: Bulk create · M
 `issue.bulkCreate` with consecutive numbers, shared parent, inverse. Needs: S2.
 
@@ -29,6 +33,8 @@ Cascade, detach of invisible descendants, `deletedWithId` restore, purge `SET NU
 
 ### S5: Relations, server · L
 `IssueRelation` model, group builder per SPEC-030 §5.1, `relation.*` operations, duplicate status, `sourceOpen` maintenance in every status and lifecycle path, purge step, history. Leak tests in this slice. Needs: S2.
+
+> **As built (2026-12-30).** The partial bootstrap streams a followed team’s `IssueRelation` rows, filtered by the same sync groups as its issues, so a relation reaches only a client following the team it belongs to and never one whose groups hide it. The client keeps those rows, sweeps them on a new answer and removes them with the team (`partial.ts`, `partial-plan.ts`, `subscriptions.ts`). The bootstrap leak test against Postgres is written and not run.
 
 ### S6: Status automations · M
 `issue-automations` queue, the three team settings, Automations page toggles. Needs: S2.
@@ -91,3 +97,11 @@ Built on branch `m3-build`, 2026-12-16.
   - **Not verified:** no browser check or visual snapshot of the icon.
 
 **Open for the owner:** with the M3 columns, the average Issue replica row measures 748 bytes against SPEC-011 AC-14's 650-byte budget.
+
+## As built (2026-12-30): issue page layout (S8, S9)
+
+Built: relation sections in the sidebar, the sub-issues section with its progress ring and inline composer (status, priority, assignee, project, cycle), "Sub-issue of" above the title, issue search from the command menu for parent and relations, activity lines that name the other issue, and a sub-issue taking its parent's priority (AC-1; server and optimistic create). The body's form controls are gone. Removing a duplicate from the canonical issue's side now sends the delete from the duplicate's side. Not built: actions on a selection. Not run: integration and browser tests; the priority rule has unit tests only.
+
+Review fixes (2026-12-30): `null` cycle and project mean "don't inherit"; `issue.bulkCreate` takes the composer's properties; pasted text is kept until accepted; focus returns after closing or removing.
+
+AC-7 (2026-12-30): `relation.delete` of a duplicate sets the team's default status with an activity entry, only while the issue is still in Duplicate; the optimistic patch and the undo entry do the same. `M B` / `M R` / `M D` and the other `issue` keys now work on a freshly opened issue page (it declares the `issue` scope as a page scope). `relation.create` still writes no status activity for the move to Duplicate. Unit tests only.

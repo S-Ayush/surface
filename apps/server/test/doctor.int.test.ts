@@ -128,6 +128,7 @@ describe('surface doctor', () => {
       ['database', 'ok'],
       ['postgres', 'ok'],
       ['collations', 'ok'],
+      ['encoding', 'ok'],
       ['extensions', 'ok'],
       ['migrations', 'ok'],
       ['dataDir', 'ok'],
@@ -137,6 +138,7 @@ describe('surface doctor', () => {
     ]);
     expect(r.postgres.message).toMatch(/^1[7-9]\./);
     expect(r.collations.message).toBe('und-x-icu available');
+    expect(r.encoding.message).toBe('UTF8');
     expect(r.extensions.message).toBe('pg_trgm installed');
     expect(r.publicUrl.message).toBe(`${publicUrl} reaches Surface`);
     await expect.poll(() => smtp.received.join('')).toBe('QUIT\r\n');
@@ -150,7 +152,13 @@ describe('surface doctor', () => {
       const host = new URL(migrated.url).hostname;
       expect(r.database.message).toContain(`Could not reach the database at ${host}:${port}/`);
       expect(r.database.message).toContain('ECONNREFUSED');
-      for (const id of ['postgres', 'collations', 'extensions', 'migrations'] as const) {
+      for (const id of [
+        'postgres',
+        'collations',
+        'encoding',
+        'extensions',
+        'migrations',
+      ] as const) {
         expect(r[id]).toMatchObject({
           status: 'skip',
           message: 'skipped: needs a database connection',
@@ -364,6 +372,7 @@ describe('surface doctor', () => {
         'database',
         'postgres',
         'collations',
+        'encoding',
         'extensions',
         'migrations',
         'dataDir',

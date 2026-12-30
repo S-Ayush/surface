@@ -3,6 +3,7 @@
  */
 // SPEC-021 §3.4, §4.4, §7.2 (PLAN-021 S18): the view page, a new view and their dialog.
 import { DEFAULT_VIEW_STATE, type Filter } from '@surface/domain';
+import { runInAction } from 'mobx';
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EditViewDialog } from '../src/features/views/EditViewDialog.js';
@@ -127,7 +128,7 @@ describe('a view that cannot be saved (§4.4, §7.2)', () => {
     await createView();
     expect(text()).toContain('The owner must be able to see DES.');
     expect(button('Create view')).toBeDefined();
-    expect(text()).not.toContain('This view was deleted.');
+    expect(text()).not.toContain('This view was deleted or is no longer shared with you.');
   });
 });
 
@@ -217,16 +218,16 @@ describe('a view over several teams', () => {
 
   it('can be saved as a new view with Alt+V on /views/new and on a label page', async () => {
     const app = new IssueApp([issue()]);
-    app.workspaceLabels = [{ id: uuid(2), name: 'Bug', color: 'red', teamId: null }];
+    app.workspaceLabels = [{ id: uuid(7), name: 'Bug', color: 'red', teamId: null }];
     await open(app, `/views/new`);
     expect(mounted?.commands().isAvailable('view:save-as')).toBe(false);
-    await mounted?.navigate(`/label/${uuid(2)}?filter=`);
+    await mounted?.navigate(`/label/${uuid(7)}?filter=`);
     await settle();
     expect(text()).toContain('Bug');
     expect(mounted?.commands().isAvailable('view:save-as')).toBe(false);
     await mounted?.unmount();
     const link = btoa(JSON.stringify({ and: [all] })).replaceAll('=', '');
-    await open(app, `/label/${uuid(2)}?filter=${link}`);
+    await open(app, `/label/${uuid(7)}?filter=${link}`);
     expect(mounted?.commands().isAvailable('view:save-as')).toBe(true);
   });
 });
@@ -277,14 +278,35 @@ describe('a view that is gone (§7.2)', () => {
       await Promise.resolve();
     });
     await settle();
-    expect(text()).toContain('This view was deleted.');
+    expect(text()).toContain('This view was deleted or is no longer shared with you.');
     await run('view:save-as');
     expect(button('Create view')).toBeDefined();
   });
 });
 
+describe('a view moved out of reach (§3.4 item 8, E5)', () => {
+  it('reads as deleted, and saves unsaved filters as a personal view', async () => {
+    const app = new IssueApp([issue()]);
+    app.setViews([view({ scope: 'team', teamId: DES })]);
+    const link = btoa(
+      JSON.stringify({ and: [{ field: 'priority', op: 'eq', value: 1 }] }),
+    ).replaceAll('=', '');
+    await open(app, `/view/${VIEW}?filter=${link}`);
+    await act(async () => {
+      runInAction(() => app.lostTeams.add(DES));
+      app.setViews([]);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(text()).toContain('This view was deleted or is no longer shared with you.');
+    await run('view:save-as');
+    await createView();
+    expect(created(app).at(-1)?.scope).toBe('personal');
+  });
+});
+
 describe('a workspace label page (AC-29)', () => {
-  const LABEL = uuid(2);
+  const LABEL = uuid(7);
 
   it('shows exactly the issues with the label', async () => {
     const app = new IssueApp([
@@ -298,7 +320,7 @@ describe('a workspace label page (AC-29)', () => {
   });
 
   it('says an unknown label does not exist, the same as an invisible one', async () => {
-    await open(new IssueApp([issue()]), `/label/${uuid(3)}`);
+    await open(new IssueApp([issue()]), `/label/${uuid(8)}`);
     expect(text()).toContain("This label doesn't exist, or you don't have access to it.");
   });
 });

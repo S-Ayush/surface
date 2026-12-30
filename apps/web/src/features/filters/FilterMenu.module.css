@@ -57,7 +57,15 @@
   font-size: var(--text-sm-size);
 }
 
-/* The Filter button. */
+/* The Filter button: a round icon button on the view's toolbar row. */
+button.filterButton {
+  width: var(--control-md);
+  height: var(--control-md);
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-full);
+}
+
 .filterButton[data-active='true'] {
   color: var(--accent);
 }
