@@ -21,6 +21,8 @@ export type DatePickerProps = {
   clearable?: boolean;
   /** A BCP 47 tag for month and weekday names. Defaults to the browser's language. */
   locale?: string;
+  /** The typed-date field's name. Default "Due date". */
+  inputLabel?: string;
   /** The typed-date field's hint ("Mixed" for a selection whose dates differ). */
   placeholder?: string;
   className?: string;
@@ -46,6 +48,7 @@ export function DatePicker({
   clearable = true,
   locale,
   placeholder = 'Try tomorrow or next friday',
+  inputLabel = 'Due date',
   className,
 }: DatePickerProps) {
   const inputId = useId();
@@ -94,7 +97,7 @@ export function DatePicker({
       <input
         id={inputId}
         autoFocus
-        aria-label="Due date"
+        aria-label={inputLabel}
         aria-describedby={`${inputId}-status`}
         aria-invalid={problem || undefined}
         autoComplete="off"

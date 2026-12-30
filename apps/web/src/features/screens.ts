@@ -24,6 +24,7 @@ import { TeamCyclesScreen } from './planning/TeamCyclesScreen.js';
 import { ProfileScreen } from './profile/ProfileScreen.js';
 import { SecurityScreen } from './security/SecurityScreen.js';
 import { ApiSettingsScreen } from './api-settings/ApiSettingsScreen.js';
+import { AuditLogScreen } from './audit/AuditLogScreen.js';
 
 export const SCREENS: ScreenRegistry = {
   'settings/account/preferences': PreferencesScreen,
@@ -46,4 +47,5 @@ export const SCREENS: ScreenRegistry = {
   'settings/teams/estimates': EstimatesScreen,
   'settings/teams/automations': TeamAutomationsScreen,
   'settings/teams/cycles': TeamCyclesScreen,
+  'settings/workspace/audit-log': AuditLogScreen,
 };

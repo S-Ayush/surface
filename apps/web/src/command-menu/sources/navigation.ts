@@ -176,6 +176,16 @@ export const OPEN_FAVORITE: Command = {
   }),
 };
 
+/** SPEC-071 §7: Admins only, no chord. */
+export const OPEN_AUDIT_LOG: Command = {
+  id: 'nav:audit-log',
+  title: 'Open audit log',
+  section: 'navigation',
+  keywords: ['security', 'events', 'sign-ins', 'who did what'],
+  when: (ctx) => canNavigate(ctx) && ctx.actor?.role === 'admin',
+  run: (ctx) => ctx.navigate?.('/settings/workspace/audit-log'),
+};
+
 export const navigationSource: CommandSource = (ctx) => [
   OPEN_FAVORITE,
   OPEN_PROJECT,
@@ -270,6 +280,7 @@ export const navigationSource: CommandSource = (ctx) => [
       run: (c) => c.navigate?.(teamArchivePath(team.key, 'deleted')),
     },
   ]),
+  OPEN_AUDIT_LOG,
 ];
 
 /**

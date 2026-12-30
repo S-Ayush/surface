@@ -1,0 +1,155 @@
+/* Settings → Audit log (SPEC-071 §7). Tokens only; dense rows, like a list view. */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.ip {
+  width: calc(var(--space-64) * 3);
+}
+
+.table {
+  --audit-time: calc(var(--space-64) * 2);
+  --audit-columns: var(--audit-time) minmax(0, var(--audit-time)) minmax(0, 1.4fr) minmax(0, 1fr)
+    var(--space-48) var(--audit-time);
+
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: var(--audit-columns);
+  align-items: center;
+  gap: var(--space-12);
+  padding: 0 var(--space-12);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+.head {
+  min-height: var(--space-32);
+  border-bottom: var(--border-width) solid var(--border-subtle);
+  color: var(--text-tertiary);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li + li {
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.row {
+  width: 100%;
+  min-height: var(--space-40);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover,
+.row[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
+
+.row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time,
+.extra,
+.source,
+.address {
+  color: var(--text-secondary);
+}
+
+.time,
+.address {
+  font-feature-settings: var(--font-features-numeric);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-8) var(--space-12) var(--space-12);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: calc(var(--space-64) * 2) minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.pair dt {
+  color: var(--text-tertiary);
+}
+
+.pair dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.link {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  color: var(--danger);
+}
+
+.problem p {
+  margin: 0;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+}
+
+.footer {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}
+
+/* A narrow window keeps time, person and event; the rest is in the opened row. */
+@media (max-width: 1099.98px) {
+  .table {
+    --audit-columns: var(--audit-time) minmax(0, var(--audit-time)) minmax(0, 1fr);
+  }
+
+  .head > :nth-child(n + 4),
+  .row > :nth-child(n + 4) {
+    display: none;
+  }
+}
