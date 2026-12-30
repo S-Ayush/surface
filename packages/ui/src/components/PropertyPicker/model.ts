@@ -11,6 +11,8 @@ export interface PickerOption {
   /** Extra words that match the query (an email, a display name). */
   keywords?: string;
   disabled?: boolean;
+  /** Multi mode: on only some of the items being changed (a dash until toggled). */
+  mixed?: boolean;
   /** A heading the option sits under; options of one group are listed together by the caller. */
   group?: string;
   /** Choosing this option unchecks the others of the same exclusive group (INV-07). */
@@ -31,10 +33,14 @@ export interface PickerState {
   initial: readonly string[];
   /** A toggle happened since the picker opened (`Enter` then applies instead of toggling). */
   touched: boolean;
+  /** Mixed options the user has toggled: their dash is gone and their state is what is checked. */
+  resolved?: readonly string[];
 }
 
 export type PickerEffect =
-  { type: 'select'; id: string } | { type: 'apply'; ids: readonly string[] } | { type: 'close' };
+  | { type: 'select'; id: string }
+  | { type: 'apply'; ids: readonly string[]; resolved?: readonly string[] }
+  | { type: 'close' };
 
 export interface KeyResult {
   state: PickerState;
@@ -122,7 +128,11 @@ export function toggle(
       id,
     ];
   }
-  return { ...state, selected, touched: true };
+  const resolved =
+    option.mixed === true && !(state.resolved ?? []).includes(id)
+      ? { resolved: [...(state.resolved ?? []), id] }
+      : {};
+  return { ...state, ...resolved, selected, touched: true };
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -131,9 +141,14 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 
 /** The effects of closing a multi picker: one apply with every toggle, or nothing when unchanged. */
 export function closeEffects(state: PickerState): PickerEffect[] {
-  return sameIds(state.selected, state.initial)
+  const { resolved } = state;
+  // A mixed option set to unchecked looks like the start, but it is a removal.
+  return sameIds(state.selected, state.initial) && resolved === undefined
     ? [{ type: 'close' }]
-    : [{ type: 'apply', ids: state.selected }, { type: 'close' }];
+    : [
+        { type: 'apply', ids: state.selected, ...(resolved === undefined ? {} : { resolved }) },
+        { type: 'close' },
+      ];
 }
 
 /**

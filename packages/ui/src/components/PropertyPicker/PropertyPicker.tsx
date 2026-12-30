@@ -1,6 +1,7 @@
-import { Check } from 'lucide-react';
+import { Check, Minus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from '../../internal/cx.js';
+import { VisuallyHidden } from '../../visually-hidden.js';
 import { Kbd } from '../Kbd/Kbd.js';
 import {
   closeEffects,
@@ -52,8 +53,11 @@ export type PropertyPickerProps = Common &
         mode: 'multi';
         /** The ids checked now. */
         values: readonly string[];
-        /** Every toggle at once, when the picker closes in any way (`Enter`, `Esc`, outside click). */
-        onApply: (ids: readonly string[]) => void;
+        /**
+         * Every toggle at once, when the picker closes in any way (`Enter`, `Esc`, outside click).
+         * `resolved`: the `mixed` options that were toggled.
+         */
+        onApply: (ids: readonly string[], resolved?: readonly string[]) => void;
       }
   );
 
@@ -92,7 +96,7 @@ export function PropertyPicker(props: PropertyPickerProps) {
       if (effect.type === 'select' && current.mode === 'single') current.onSelect(effect.id);
       else if (effect.type === 'apply' && current.mode === 'multi') {
         didApply = true;
-        current.onApply(effect.ids);
+        current.onApply(effect.ids, effect.resolved);
       } else if (effect.type === 'close') current.onClose?.();
     }
     return didApply;
@@ -104,7 +108,7 @@ export function PropertyPicker(props: PropertyPickerProps) {
       const { state: last, props: current } = latest.current;
       if (current.mode !== 'multi' || applied.current) return;
       for (const effect of closeEffects(last)) {
-        if (effect.type === 'apply') current.onApply(effect.ids);
+        if (effect.type === 'apply') current.onApply(effect.ids, effect.resolved);
       }
     },
     [],
@@ -148,6 +152,7 @@ export function PropertyPicker(props: PropertyPickerProps) {
       mode === 'single'
         ? props.mode === 'single' && props.value === option.id
         : state.selected.includes(option.id);
+    const mixed = option.mixed === true && !(state.resolved ?? []).includes(option.id);
     return (
       <div
         key={option.id}
@@ -165,11 +170,12 @@ export function PropertyPicker(props: PropertyPickerProps) {
         }}
         onClick={() => choose(option.id)}
       >
-        <span className={cx(styles.check, !selected && styles.unchecked)}>
-          <Check aria-hidden="true" />
+        <span className={cx(styles.check, !selected && !mixed && styles.unchecked)}>
+          {mixed ? <Minus aria-hidden="true" /> : <Check aria-hidden="true" />}
         </span>
         {option.icon !== undefined && <span className={styles.icon}>{option.icon}</span>}
         <span className={styles.label}>{option.label}</span>
+        {mixed && <VisuallyHidden>(mixed)</VisuallyHidden>}
         {showHints && option.quickKey !== undefined && (
           <Kbd keys={option.quickKey} className={styles.hint} aria-hidden="true" />
         )}
