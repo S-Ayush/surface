@@ -410,7 +410,10 @@ export function serializeInline(
     bareBang = ch === '!';
   };
 
-  const literal = escapedMentions(items);
+  // On the way to linking, the marks already say what was escaped. Escaping a plain `@handle` too
+  // would read back as one more mark, and that handle would no longer be linked.
+  const marked = items.some((item) => item.kind === 'char' && item.ch === LITERAL_MARK);
+  const literal = marked ? new Set<number>() : escapedMentions(items);
 
   let i = 0;
   while (i < items.length) {

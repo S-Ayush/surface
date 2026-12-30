@@ -80,6 +80,30 @@ describe('the escape mark and formatting', () => {
   );
 });
 
+describe('escaped and plain mentions in one block', () => {
+  it.each(['\\@ana @ana', '@ana \\@ana', '\\ENG-42 @ana', '# \\@ana @ana', '**\\@ana** *@ana*'])(
+    'marks only the escaped one: %j',
+    (markdown) => {
+      const read = markdownToDoc(markdown, { literalMark: true });
+      expect(unmarked(read)).toEqual(markdownToDoc(markdown));
+      expect(JSON.stringify(read).split(LITERAL_MARK)).toHaveLength(2);
+    },
+  );
+
+  it('reads any mix as it reads without the marks', () => {
+    const part = fc.constantFrom('@ana', '\\@ana', 'ENG-42', '\\ENG-42', ' ', '**', '*', '(', 'x');
+    fc.assert(
+      fc.property(fc.array(part, { minLength: 1, maxLength: 10 }), (parts) => {
+        const markdown = parts.join('');
+        expect(unmarked(markdownToDoc(markdown, { literalMark: true }))).toEqual(
+          markdownToDoc(markdown),
+        );
+      }),
+      propertyParameters({ seed: 20261231, numRuns: 20000 }),
+    );
+  });
+});
+
 describe('round trip over mention-like text (SPEC-041 §4.3)', () => {
   const part = fc.constantFrom(...'@EeNn4- .\\/_*()![]:#&\n'.split(''), 'ENG-4', '@an');
   const run = fc.record({
