@@ -88,4 +88,14 @@ describe('issue.bulkUpdate planning fields', () => {
       { op: 'issue.bulkUpdate', input: { updates: [{ issue: 'i1', cycle: null }] } },
     ]);
   });
+
+  it('undoes a new project and milestone together, back to the old pair', () => {
+    const inverse = issueBulkUpdate.inverse?.(input({ project: 'p1' }), workspace());
+    expect(inverse).toEqual([
+      {
+        op: 'issue.bulkUpdate',
+        input: { updates: [{ issue: 'i1', project: 'p0', milestone: 'm0' }] },
+      },
+    ]);
+  });
 });

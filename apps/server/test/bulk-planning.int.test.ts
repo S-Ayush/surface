@@ -53,7 +53,15 @@ describe('issue.bulkUpdate planning fields', () => {
   });
 
   it('gives each sub-issue its own place and adds a project’s team once', async () => {
-    await ok('project.create', { name: 'Checkout', team: 'ENG' });
+    // Led by another public team, so ENG has to be added.
+    const admin = { ...actor, role: 'admin' } as const;
+    const made = await executor.execute('team.create', { name: 'Design', key: 'DES' }, admin);
+    if (!made.ok) throw new Error(made.error.message);
+    const { rows: teams } = await h.pool.query<{ id: string }>(
+      "SELECT id FROM teams WHERE key = 'DES'",
+    );
+    actor = { ...actor, publicTeams: [...actor.publicTeams, teams[0]?.id ?? ''] };
+    await ok('project.create', { name: 'Checkout', team: 'DES' });
     const done = await ok<Answer>('issue.bulkUpdate', {
       updates: [
         { issue: 'ENG-2', parent: 'ENG-3', project: 'Checkout' },
@@ -65,5 +73,10 @@ describe('issue.bulkUpdate planning fields', () => {
       'SELECT count(DISTINCT sub_issue_sort_order)::int AS n FROM issues WHERE parent_id IS NOT NULL',
     );
     expect(rows[0]?.n).toBe(2);
+    const joined = await h.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM project_teams pt JOIN teams t ON t.id = pt.team_id
+        WHERE t.key = 'ENG'`,
+    );
+    expect(joined.rows[0]?.n).toBe(1);
   });
 });
