@@ -5,6 +5,7 @@ import type { Rejection } from '@surface/sync-client';
 import type { ToastOptions } from '@surface/ui';
 import {
   refusedDescription,
+  refusedDraftText,
   refusedTextToast,
   type CopyTextDeps,
 } from '../features/issues/locked-refusal.js';
@@ -26,9 +27,11 @@ export function reportRejection(rejection: Rejection, deps: RejectionReportDeps)
   if (deps.queuedComment(rejection)) return;
   // SPEC-015 E1 (PLAN-015 S4): a description save refused because the issue was deleted or
   // archived meanwhile offers **Copy text**.
-  const description = refusedDescription(rejection.op, rejection.input);
-  if (description !== undefined) {
-    deps.toast(refusedTextToast(rejection.message, description, deps.copyText));
+  const text =
+    refusedDescription(rejection.op, rejection.input) ??
+    refusedDraftText(rejection.op, rejection.input, rejection.message);
+  if (text !== undefined) {
+    deps.toast(refusedTextToast(rejection.message, text, deps.copyText));
     return;
   }
   deps.toast({ tone: 'danger', message: deps.statusGone(rejection) });

@@ -4,6 +4,9 @@
 // picker's loader doesn't change between renders.
 import type { DocViewProps, RichTextEditorProps } from '@surface/editor';
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { renderMentionChip } from '../mentions/MentionChip.js';
+import type { MentionScope } from '../mentions/provider.js';
+import { useMentionProvider } from '../mentions/useMentions.js';
 import styles from './comments.module.css';
 
 const LazyEditor = lazy(() =>
@@ -13,10 +16,17 @@ const LazyDocView = lazy(() =>
   import('@surface/editor').then((module) => ({ default: module.DocView })),
 );
 
-export function CommentEditor(props: RichTextEditorProps) {
+export function CommentEditor({
+  mentionScope,
+  ...props
+}: RichTextEditorProps & {
+  /** Where the text is, so only people who can read it are offered (SPEC-041 §7). */
+  readonly mentionScope?: MentionScope;
+}) {
+  const mentions = useMentionProvider(mentionScope);
   return (
     <Suspense fallback={<div className={styles.editorLoading} aria-busy="true" />}>
-      <LazyEditor {...props} />
+      <LazyEditor {...(mentions === undefined ? {} : { mentions })} {...props} />
     </Suspense>
   );
 }
@@ -24,7 +34,7 @@ export function CommentEditor(props: RichTextEditorProps) {
 export function CommentDoc(props: DocViewProps) {
   return (
     <Suspense fallback={<div className={styles.editorLoading} aria-busy="true" />}>
-      <LazyDocView {...props} />
+      <LazyDocView renderMention={renderMentionChip} {...props} />
     </Suspense>
   );
 }

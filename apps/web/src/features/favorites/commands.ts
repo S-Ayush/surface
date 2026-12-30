@@ -57,5 +57,5 @@ function remove(ctx: CommandContext): void {
 
 export const FAVORITE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   'favorite.add': { suggest: false, refs: () => ({}), run: add },
-  'favorite.remove': { suggest: false, refs: () => ({}), run: remove },
+  'favorite.remove': { suggest: false, destructive: false, refs: () => ({}), run: remove },
 };

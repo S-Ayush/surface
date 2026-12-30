@@ -3,6 +3,7 @@
 // tested without a DOM.
 import { EMPTY_DOC, summariseReactions, type DocNodeJSON } from '@surface/domain';
 import { Comment, Reaction, type ModelRow, type RowOfModel } from '@surface/domain/model';
+import { docHasContent } from '@surface/editor/schema';
 import type { ReactionChipData } from '@surface/ui';
 
 /** A comment row with its body as a document (the model stores it as JSON). */
@@ -80,12 +81,12 @@ export function firstLineOf(doc: DocNodeJSON): string {
   return parts.join('').trim().replace(/\s+/g, ' ');
 }
 
-/** Whether a document has text, an image or a file: an empty comment can't be sent (§3.1 item 3). */
+/**
+ * Whether there is something to send: an empty comment can't be (§3.1 item 3). The same check the
+ * server makes, so a comment holding only a mention can be sent (SPEC-041 AC-9).
+ */
 export function hasContent(doc: DocNodeJSON | null | undefined): boolean {
-  if (doc === null || doc === undefined) return false;
-  if (doc.type === 'image' || doc.type === 'file') return true;
-  if (doc.text !== undefined && doc.text.trim() !== '') return true;
-  return (doc.content ?? []).some((child) => hasContent(child));
+  return doc !== null && doc !== undefined && docHasContent(doc);
 }
 
 /** The document with the checklist item at `path` set (§4.4: the host's author rule decides who). */

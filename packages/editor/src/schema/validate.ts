@@ -8,6 +8,7 @@ import type { DocNodeJSON } from '@surface/domain';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Mark } from '@tiptap/pm/model';
 import { fileIdOfSrc, isAllowedHref, isCodeLanguage, isWellFormedText } from './links.js';
+import { isMentionId, isMentionKind, withoutMentionMarks } from './mentions.js';
 import { nodeJSON, schema } from './schema.js';
 
 export type DocPath = (string | number)[];
@@ -92,6 +93,11 @@ const ATTRS: Record<string, Record<string, AttrCheck>> = {
       return isWellFormedText(value) ? null : DOC_MESSAGES.brokenText;
     },
   },
+  mention: {
+    kind: (value) =>
+      isMentionKind(value) ? null : 'A mention is of a user, issue, project or document.',
+    id: (value) => (isMentionId(value) ? null : 'A mention needs a lowercase UUID as its id.'),
+  },
   link: {
     href: (value) => {
       if (typeof value !== 'string' || !isAllowedHref(value)) return DOC_MESSAGES.badLink;
@@ -106,6 +112,7 @@ const REQUIRED_ATTRS: Record<string, readonly string[]> = {
   image: ['src'],
   file: ['src', 'name'],
   link: ['href'],
+  mention: ['kind', 'id'],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -276,7 +283,8 @@ export function validateDoc(json: unknown): ValidateDocResult {
 
   let node: PMNode;
   try {
-    node = schema.nodeFromJSON(json);
+    // Marks don't apply to a mention (SPEC-041 §4.1): they are dropped, never an error.
+    node = schema.nodeFromJSON(withoutMentionMarks(json));
   } catch {
     return { ok: false, problems: [{ path: [], message: DOC_MESSAGES.notADoc }] };
   }

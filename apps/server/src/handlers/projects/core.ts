@@ -9,6 +9,7 @@ import {
   type ProjectTeamFacts,
 } from '@surface/domain';
 import { docToMarkdown } from '@surface/editor/schema';
+import { mentionLabels } from '../../mentions/lookups.js';
 import type { ProjectDetailSchema } from '@surface/operations';
 import { and, asc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -146,7 +147,10 @@ export async function projectDetail(
     teams: teamRows,
     members,
     milestones: milestones.map(milestoneOutput),
-    overview: { markdown: docToMarkdown(overview), json: { ...overview } },
+    overview: {
+      markdown: docToMarkdown(overview, await mentionLabels(ctx, [overview])),
+      json: { ...overview },
+    },
     version: content?.version ?? 1,
   };
 }

@@ -97,6 +97,12 @@ const inlineNode: fc.Arbitrary<DocNodeJSON> = fc.oneof(
   { weight: 8, arbitrary: textNode },
   { weight: 1, arbitrary: fc.constant({ type: 'hardBreak' }) },
   {
+    weight: 2,
+    arbitrary: fc
+      .tuple(fc.constantFrom('user', 'issue', 'project', 'document'), fileId)
+      .map(([kind, id]) => ({ type: 'mention', attrs: { kind, id } })),
+  },
+  {
     weight: 1,
     arbitrary: fc
       .tuple(fileSrc, text)

@@ -18,6 +18,7 @@ import { useApp } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { announce } from '../issues/announcer.js';
+import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import { BulkBar } from '../issues/BulkBar.js';
 import { readIssueFacts } from '../issues/issue-pickers.js';
 import { PeekHost } from '../issues/Peek.js';
@@ -131,25 +132,37 @@ export function SearchResults(props: SearchResultsProps) {
     }, 0);
   };
 
-  const subject = (): IssueSubject | undefined => {
-    if (focused?.visual.type !== 'issue') return undefined;
+  const subjectOf = (found: ResultRow | undefined): IssueSubject | undefined => {
+    if (found?.visual.type !== 'issue') return undefined;
     const facts =
-      app.readyStore === null ? undefined : readIssueFacts(app.readyStore.pool, focused.id);
-    const { identifier } = focused.visual;
+      app.readyStore === null ? undefined : readIssueFacts(app.readyStore.pool, found.id);
+    const { identifier } = found.visual;
     return {
-      id: focused.id,
+      id: found.id,
       identifier: identifier === '' ? null : identifier,
-      title: focused.title,
+      title: found.title,
       teamKey: identifier.slice(0, identifier.lastIndexOf('-')),
       // Unheld rows: nothing to edit or delete, and the keys say why.
       lifecycle: facts?.lifecycle ?? 'live',
       editable: facts?.lifecycle === 'live',
-      ...(focused.held
+      ...(found.held
         ? {}
         : { blocked: `${identifier} isn’t on this device, so it can’t be edited here.` }),
     };
   };
-  useIssueCommands(subject, {
+  // The issue menu of a result this device holds (SPEC-022 §3.11); others are only opened.
+  const heldIssue = (id: string) => issues.find((hit) => hit.id === id && hit.held);
+  useIssueMenuSource({
+    selection: () => selected.ids,
+    subject: (id) => subjectOf(heldIssue(id)),
+    anchor: rowElement,
+    refocus,
+    rename: (id) => {
+      const found = heldIssue(id);
+      if (found !== undefined) void navigate({ href: found.path });
+    },
+  });
+  useIssueCommands(() => subjectOf(focused), {
     anchor: () => (focused === undefined ? null : rowElement(focused.id)),
     onOverlayClosed: refocus,
     // No inline title edit here: the issue page has it.
@@ -341,6 +354,7 @@ export function SearchResults(props: SearchResultsProps) {
                       className={styles.row}
                       data-result
                       data-id={hit.id}
+                      {...(issue !== undefined && hit.held ? issueMenuProps(hit.id) : {})}
                       onClick={(event) => {
                         open(event, hit);
                       }}

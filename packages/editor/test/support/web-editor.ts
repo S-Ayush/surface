@@ -5,6 +5,8 @@ import { vi } from 'vitest';
 import { toContent } from '../../src/content.js';
 import { webEditorOptions, webExtensions } from '../../src/extensions.web.js';
 import type { KeyHandlers } from '../../src/keymap.js';
+import type { MentionCandidate, MentionProvider } from '../../src/mention/provider.js';
+import type { SuggestionState } from '../../src/suggestion.js';
 import { nodeJSON } from '../../src/schema/schema.js';
 import type { UploadFile } from '../../src/upload.js';
 import './layout.js';
@@ -15,6 +17,8 @@ export interface Harness {
   readonly openLink: ReturnType<typeof vi.fn>;
   readonly upload: ReturnType<typeof vi.fn<UploadFile>>;
   readonly errors: string[];
+  /** The `@` list as last published. */
+  mentionList(): SuggestionState<MentionCandidate> | null;
   json(): DocNodeJSON;
   destroy(): void;
 }
@@ -22,7 +26,11 @@ export interface Harness {
 const live: Harness[] = [];
 
 export function makeEditor(
-  options: { mode?: 'comment' | 'description'; content?: DocNodeJSON } = {},
+  options: {
+    mode?: 'comment' | 'description';
+    content?: DocNodeJSON;
+    mentions?: MentionProvider;
+  } = {},
 ): Harness {
   const submit = vi.fn();
   const openLink = vi.fn();
@@ -31,6 +39,7 @@ export function makeEditor(
   const handlers = {
     current: { mode: options.mode ?? 'comment', onSubmit: submit, openLink } satisfies KeyHandlers,
   };
+  let list: SuggestionState<MentionCandidate> | null = null;
   const element = document.createElement('div');
   document.body.append(element);
   const editor = new Editor({
@@ -44,6 +53,10 @@ export function makeEditor(
       canToggle: (editable) => editable,
       onSlash: () => undefined,
       onEmoji: () => undefined,
+      onMention: (state) => {
+        list = state;
+      },
+      mentions: () => options.mentions,
       chooseFile: () => undefined,
     }),
     content: toContent(options.content ?? EMPTY_DOC),
@@ -54,6 +67,7 @@ export function makeEditor(
     openLink,
     upload,
     errors,
+    mentionList: () => list,
     json: () => nodeJSON(editor.state.doc),
     destroy: () => {
       editor.destroy();

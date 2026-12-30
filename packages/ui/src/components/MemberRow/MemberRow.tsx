@@ -43,6 +43,9 @@ export type MemberRowProps = {
   /** Click on the row. Absent, the row isn't a link and shows no pointer. */
   onOpen?: () => void;
   onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
+  /** Marks the row as a right-click target (SPEC-022 §3.11). */
+  'data-context-target'?: string;
+  'data-context-id'?: string;
 };
 
 /**
@@ -69,6 +72,8 @@ export function MemberRow({
   className,
   onOpen,
   onContextMenu,
+  'data-context-target': contextTarget,
+  'data-context-id': contextId,
 }: MemberRowProps) {
   const shown = teams.slice(0, maxTeams ?? (compact ? 2 : 4));
   const hidden = teams.length - shown.length;
@@ -87,6 +92,8 @@ export function MemberRow({
       style={style}
       onClick={onOpen}
       onContextMenu={onContextMenu}
+      data-context-target={contextTarget}
+      data-context-id={contextId}
     >
       <div role="gridcell" className={cx(styles.cell, styles.person)}>
         <Avatar name={name} src={avatarUrl} size={24} />

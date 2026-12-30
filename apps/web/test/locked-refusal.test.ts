@@ -2,7 +2,7 @@
 // archived meanwhile offers **Copy text**, so the typing isn't lost; other refusals don't. After the
 // page closed or a reload it is the shell's one toast (`reportRejection`); while the page is open,
 // `issue-description.test.tsx`.
-import type { DocNodeJSON } from '@surface/domain';
+import { OUTDATED_TEXT_MESSAGE, type DocNodeJSON } from '@surface/domain';
 import type { Rejection } from '@surface/sync-client';
 import type { ToastOptions } from '@surface/ui';
 import { describe, expect, it } from 'vitest';
@@ -104,5 +104,30 @@ describe("the shell's report of a description refused after the page closed or a
       ['Gone: Not found.', undefined],
     ]);
     expect(report(rejection('comment.create', { body: DOC }), true).shown).toEqual([]);
+  });
+});
+
+describe('a refusal because this app is too old to write over the text (SPEC-041 §4.5)', () => {
+  it.each([
+    ['issue.updateDescription', { issue: 'i1', baseVersion: 3, description: DOC }],
+    ['draft.save', { kind: 'comment', issueId: 'i1', data: { text: DOC } }],
+    ['draft.save', { kind: 'composer', teamId: 't1', data: { description: DOC } }],
+  ])('offers Copy text for %s, so the typing is not lost', (op, input) => {
+    const shown: ToastOptions[] = [];
+    const { copied, deps: copyText } = deps();
+    reportRejection(
+      { op, input, message: OUTDATED_TEXT_MESSAGE, code: 'CONFLICT', clientId: 'c1', seq: 1 },
+      {
+        queuedComment: () => false,
+        statusGone: (rejected) => rejected.message,
+        toast: (options) => shown.push(options),
+        copyText,
+      },
+    );
+    expect(shown.map((t) => [t.message, t.action?.label])).toEqual([
+      [OUTDATED_TEXT_MESSAGE, 'Copy text'],
+    ]);
+    shown[0]?.action?.onAction();
+    expect(copied).toEqual(['"Half a thought"']);
   });
 });

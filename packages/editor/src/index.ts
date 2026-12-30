@@ -6,6 +6,7 @@ export { DocView, MISSING_IMAGE_MESSAGE } from './DocView.js';
 export type { DocViewProps } from './DocView.js';
 export type { UploadedFile, UploadFile } from './upload.js';
 export type { EditorMode } from './keymap.js';
+export type { MentionCandidate, MentionDisplay, MentionProvider } from './mention/provider.js';
 export { loadEmoji, loadedEmoji } from './emoji/data.js';
 export type { Emoji } from './emoji/data.js';
 export { searchEmoji } from './emoji/autocomplete.js';
