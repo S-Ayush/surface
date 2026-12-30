@@ -107,6 +107,8 @@ describe('the permission of every public operation that is not session-only (SPE
     'issue.groupBy': 'read',
     'issue.list': 'read',
     'issue.listDeleted': 'read',
+    // SPEC-040 §6 (PLAN-040 S4): a query; visibility and the key's teams are in its SQL.
+    'issue.lookup': 'read',
     'issue.search': 'read',
     'label.list': 'read',
     'label.usage': 'read',
