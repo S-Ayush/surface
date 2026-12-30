@@ -1,0 +1,200 @@
+/**
+ * @vitest-environment jsdom
+ */
+// PLAN-044 S3 (SPEC-044 §7, AC-1): the template settings pages over a fake store: list, create,
+// edit with a status (the update names the team), stale values, leaving with changes, delete and
+// duplicate.
+import { OverlayProvider, overlayManager } from '@surface/ui';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  useParams,
+} from '@tanstack/react-router';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppContext } from '../src/app/context.js';
+import { TeamTemplateScreen } from '../src/features/templates/settings/TemplateEditorScreen.js';
+import { TeamTemplatesScreen } from '../src/features/templates/settings/TemplatesScreen.js';
+import { ShellContext } from '../src/shell/ShellContext.js';
+import { ShellStore } from '../src/shell/ShellStore.js';
+import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
+import { buttonNamed, ComposerApp, dialogNamed, ENG, ENG_TODO } from './composer-harness.js';
+import { inAct, setValue } from './issue-fixtures.js';
+import { templateRow } from './template-fixtures.js';
+
+vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
+
+const BUG = templateRow(1, 'Bug report', { title: 'Bug: ' }, { note: 'Broken things' });
+const STALE = templateRow(2, 'Stale', { labelIds: ['0192f0c1-7e5a-7b3c-9d4e-000000000999'] });
+
+let unmount: (() => void) | undefined;
+afterEach(() => {
+  unmount?.();
+  unmount = undefined;
+  overlayManager.clear();
+  document.body.innerHTML = '';
+});
+
+async function mount(path: string, templates: readonly Record<string, unknown>[] = [BUG, STALE]) {
+  const app = new ComposerApp({ templates });
+  const root = createRootRoute();
+  const param = () => useParams({ strict: false }) as Record<string, string>;
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: 'settings/teams/$key/templates',
+        component: function List() {
+          return <TeamTemplatesScreen params={param()} />;
+        },
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: 'settings/teams/$key/templates/$templateId',
+        component: function Edit() {
+          return <TeamTemplateScreen params={param()} />;
+        },
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+    origin: 'http://localhost',
+    isServer: false,
+    scrollRestoration: false,
+  });
+  await router.load();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const mounted = createRoot(host);
+  await act(async () => {
+    mounted.render(
+      <AppContext value={app}>
+        <ShellContext value={new ShellStore(null)}>
+          <OverlayProvider>
+            <ShortcutProvider>
+              <RouterProvider router={router} />
+            </ShortcutProvider>
+          </OverlayProvider>
+        </ShellContext>
+      </AppContext>,
+    );
+    await Promise.resolve();
+  });
+  unmount = () => {
+    act(() => {
+      mounted.unmount();
+    });
+  };
+  return { app, path: () => router.state.location.pathname };
+}
+
+const click = (element: Element) =>
+  inAct(() => {
+    (element as HTMLElement).click();
+  });
+const field = (label: string): HTMLInputElement => {
+  const found =
+    document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ??
+    [...document.querySelectorAll('label')]
+      .filter((l) => l.textContent === label)
+      .map((l) => document.getElementById(l.htmlFor) as HTMLInputElement | null)[0];
+  if (!found) throw new Error(`no field ${label}`);
+  return found;
+};
+const list = '/settings/teams/ENG/templates';
+const editor = (id: string) => `${list}/${id}`;
+
+describe('team template settings', () => {
+  it('lists the team’s templates with their notes', async () => {
+    await mount(list);
+    expect(document.body.textContent).toContain('Bug report');
+    expect(document.body.textContent).toContain('Broken things');
+  });
+
+  it('creates a template', async () => {
+    const { app } = await mount(editor('new'));
+    await setValue(field('Name'), 'Chore');
+    await click(buttonNamed('Save template'));
+    expect(app.dispatched[0]).toMatchObject({
+      op: 'template.create',
+      input: { team: ENG, name: 'Chore' },
+    });
+  });
+
+  it('asks for a name', async () => {
+    const { app } = await mount(editor('new'));
+    await click(buttonNamed('Save template'));
+    expect(document.body.textContent).toContain('required');
+    expect(app.ops()).toEqual([]);
+  });
+
+  it('sends only what changed, and names the team for the status', async () => {
+    const { app } = await mount(editor(BUG.id));
+    const status = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.startsWith('Status'),
+    );
+    if (!status) throw new Error('no status pill');
+    await click(status);
+    const todo = [...document.querySelectorAll('[role="option"]')].find((o) =>
+      o.textContent?.includes('Todo'),
+    );
+    if (!todo) throw new Error('no Todo');
+    await click(todo);
+    await click(buttonNamed('Save template'));
+    expect(app.dispatched[0]?.input).toEqual({ template: BUG.id, team: ENG, status: ENG_TODO });
+  });
+
+  it('shows a deleted label as unknown and removes it on save', async () => {
+    const { app } = await mount(editor(STALE.id));
+    expect(document.body.textContent).toContain('Unknown label');
+    await click(buttonNamed('Save template'));
+    expect(app.dispatched[0]?.input).toEqual({ template: STALE.id, team: ENG, labels: [] });
+  });
+
+  it('asks before leaving with changes', async () => {
+    const { path } = await mount(editor(BUG.id));
+    await setValue(field('Name'), 'Renamed');
+    await click(buttonNamed('Cancel'));
+    expect(dialogNamed('Discard changes to this template?')).toBeDefined();
+    expect(path()).toBe(editor(BUG.id));
+    await click(buttonNamed('Discard changes'));
+    expect(path()).toBe(list);
+  });
+
+  it('leaves without asking when nothing changed', async () => {
+    const { path } = await mount(editor(BUG.id));
+    await click(buttonNamed('Cancel'));
+    expect(path()).toBe(list);
+  });
+
+  it('duplicates and deletes from the row menu', async () => {
+    const { app } = await mount(list, [BUG]);
+    const menu = async (item: string) => {
+      await inAct(() => {
+        buttonNamed('Bug report options').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+      const entry = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
+        m.textContent?.startsWith(item),
+      );
+      if (!entry) throw new Error(`no ${item}`);
+      await click(entry);
+    };
+    await menu('Duplicate');
+    expect(app.dispatched[0]).toMatchObject({
+      op: 'template.create',
+      input: { name: 'Bug report (copy)', title: 'Bug: ' },
+    });
+    await menu('Delete');
+    await click(buttonNamed('Delete template'));
+    expect(app.dispatched[1]).toMatchObject({
+      op: 'template.delete',
+      input: { template: BUG.id },
+    });
+  });
+});
+

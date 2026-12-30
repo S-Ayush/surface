@@ -11,6 +11,7 @@ import {
   Menu,
   SettingsGroup,
   SettingsRow,
+  toast,
 } from '@surface/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FileText, MoreHorizontal } from 'lucide-react';
@@ -54,13 +55,13 @@ function Templates({ details }: { readonly details: TeamDetails }) {
       template.name,
       templates.map((t) => t.name),
     );
-    const input = createTemplateInput(
-      team.id,
-      name,
-      template.note,
-      usableData(world, own, template.data).data,
-    );
-    toastIfFailed(await submitMutation(store, templateCreate, input));
+    const usable = usableData(world, own, template.data);
+    const input = createTemplateInput(team.id, name, template.note, usable.data);
+    const result = await submitMutation(store, templateCreate, input);
+    toastIfFailed(result);
+    if (usable.dropped.length > 0 && result.kind !== 'failed' && result.kind !== 'rejected') {
+      toast({ message: `Duplicated without ${usable.dropped.join(', ')}.` });
+    }
   };
 
   const remove = async (template: TemplateItem) => {

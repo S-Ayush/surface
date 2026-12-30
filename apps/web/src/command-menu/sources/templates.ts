@@ -1,6 +1,7 @@
 // Templates in the command menu (SPEC-044 §3.1, §7): "Create issue from template…" (`Alt+C`)
 // lists the templates of the user's teams, the team on screen first; "New template" opens the
 // editor of that team.
+import { Team } from '@surface/domain/model';
 import { commandTitle } from '../../commands/catalog.js';
 import { readTemplates } from '../../features/templates/model.js';
 import { templateRequest } from '../../features/templates/use/request.js';
@@ -9,23 +10,26 @@ import { shortcutsFor } from './shortcuts.js';
 
 const routeKey = (ctx: CommandContext) => /\/(?:team|teams)\/([^/]+)/.exec(ctx.route)?.[1];
 
-/** The user's teams, the one on screen first. */
+/** The team on screen (one the user can see, a member or not), then the user's other teams. */
 function orderedTeams(ctx: CommandContext) {
   const key = routeKey(ctx)?.toUpperCase();
-  return [...ctx.teams()].sort(
-    (a, b) => Number(b.key.toUpperCase() === key) - Number(a.key.toUpperCase() === key),
-  );
+  const current = ctx.store?.pool.all(Team).find((t) => t.key.toUpperCase() === key);
+  const mine = ctx.teams().filter((t) => t.id !== current?.id);
+  return current === undefined
+    ? mine
+    : [{ id: current.id, key: current.key, name: current.name }, ...mine];
 }
 
 function templatesPage(ctx: CommandContext): CommandPage {
   return {
     title: 'Create issue from template',
     placeholder: 'Search templates…',
-    empty: 'None of your teams has templates. Add one in a team’s settings.',
+    empty: 'No matching templates',
     items: () => {
       if (ctx.store === null) return [];
       const templates = readTemplates(ctx.store.pool);
-      return orderedTeams(ctx).flatMap((team) =>
+      const teams = orderedTeams(ctx);
+      const items = teams.flatMap((team) =>
         templates
           .filter((t) => t.teamId === team.id)
           .map((t) => ({
@@ -37,6 +41,16 @@ function templatesPage(ctx: CommandContext): CommandPage {
             },
           })),
       );
+      const first = teams[0];
+      if (items.length > 0 || first === undefined) return items;
+      // §7: nothing anywhere, so the list offers the way to add one.
+      return [
+        {
+          id: 'templates-empty',
+          title: `None of your teams has templates. Open ${first.key} template settings`,
+          run: () => ctx.navigate?.(`/settings/teams/${first.key}/templates`),
+        },
+      ];
     },
   };
 }
@@ -58,7 +72,9 @@ const newTemplate: Command = {
   keywords: ['create template', 'issue template'],
   when: (ctx) => ctx.navigate !== undefined && ctx.teams().length > 0,
   run: (ctx) => {
-    const team = orderedTeams(ctx)[0];
+    // A member's team: the editor isn't offered to someone who can't save.
+    const key = routeKey(ctx)?.toUpperCase();
+    const team = ctx.teams().find((t) => t.key.toUpperCase() === key) ?? ctx.teams()[0];
     if (team !== undefined) ctx.navigate?.(`/settings/teams/${team.key}/templates/new`);
   },
 };

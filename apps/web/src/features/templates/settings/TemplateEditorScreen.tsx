@@ -21,7 +21,6 @@ import { CommentEditor as LazyEditor } from '../../comments/editor-host.js';
 import { Pills } from '../../issues/Composer.js';
 import {
   composerDescription,
-  droppedNote,
   type ComposerState,
   type ComposerTeam,
   type ComposerWorld,
@@ -57,9 +56,13 @@ function Loaded({
   readonly templateId: string;
 }) {
   const data = useTeamTemplates(details.team.id, details.member);
+  const [seen, setSeen] = useState<TemplateItem>();
   if (data === null) return null;
   const team = data.world.teams.find((t) => t.id === details.team.id);
-  const template = data.templates.find((t) => t.id === templateId);
+  const live = data.templates.find((t) => t.id === templateId);
+  // Deleted elsewhere while open: the editor stays, with what was typed.
+  if (live !== undefined && seen?.id !== live.id) setSeen(live);
+  const template = live ?? seen;
   // A new template's id is not in the replica until it is saved.
   if (team === undefined || (templateId !== 'new' && template === undefined)) {
     return <NotFoundPage />;
@@ -74,6 +77,7 @@ function Loaded({
       pool={data.store.pool}
       canEdit={data.canEdit}
       {...(template === undefined ? {} : { template })}
+      deleted={template !== undefined && live === undefined}
     />
   );
 }
@@ -84,6 +88,9 @@ interface Form {
   readonly data: TemplateData;
 }
 
+/** A deleted label reads as SPEC-044 §4 names it. */
+const staleName = (dropped: string) => (dropped === 'a deleted label' ? 'Unknown label' : dropped);
+
 /** The `template.update` fields for what differs from `before`. */
 function changes(before: Form, now: Form): Omit<InputOf<typeof templateUpdate>, 'template'> {
   const a = before.data;
@@ -92,7 +99,7 @@ function changes(before: Form, now: Form): Omit<InputOf<typeof templateUpdate>, 
   return {
     ...(now.name.trim() === before.name ? {} : { name: now.name.trim() }),
     ...(now.note.trim() === before.note ? {} : { note: now.note.trim() }),
-    ...(b.title.trim() === a.title ? {} : { title: b.title.trim() }),
+    ...(b.title.trim() === a.title.trim() ? {} : { title: b.title.trim() }),
     ...(same(a.description, b.description)
       ? {}
       : { description: b.description === null ? null : docInput(b.description) }),
@@ -113,6 +120,7 @@ function Editor({
   pool,
   canEdit,
   template,
+  deleted,
 }: {
   readonly teamKey: string;
   readonly team: ComposerTeam;
@@ -121,6 +129,7 @@ function Editor({
   readonly pool: ReadonlyPool;
   readonly canEdit: boolean;
   readonly template?: TemplateItem;
+  readonly deleted: boolean;
 }) {
   const navigate = useNavigate();
   const showsRejection = useShowsRejection();
@@ -133,6 +142,7 @@ function Editor({
     };
   });
   const [form, setForm] = useState<Form>(initial);
+  const [stored] = useState<Form>(() => ({ ...initial, data: template?.data ?? initial.data }));
   const [nameError, setNameError] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -163,19 +173,22 @@ function Editor({
     setError(undefined);
     setBusy(true);
     const data = { ...form.data, title: form.data.title.trim() };
+    // Against the stored values, so what is no longer available is removed, as the note says.
+    const patch = changes(stored, { ...form, data });
     const result =
-      template === undefined
+      template === undefined || deleted
         ? await submitMutation(
             store,
             templateCreate,
             createTemplateInput(team.id, name, form.note.trim(), data),
             { showsRejection },
           )
-        : dirty
+        : Object.keys(patch).length > 0
           ? await submitMutation(
               store,
               templateUpdate,
-              { template: template.id, ...changes(initial, form) },
+              // `status` is a reference within a team, so the update names it.
+              { template: template.id, team: team.id, ...patch },
               { showsRejection },
             )
           : ({ kind: 'confirmed' } as const);
@@ -208,7 +221,6 @@ function Editor({
   const [typed, setTyped] = useState<DocNodeJSON>(initial.data.description ?? EMPTY_DOC);
   const description =
     form.data.description ?? (composerDescription(typed) === null ? typed : EMPTY_DOC);
-  const note = droppedNote(dropped);
 
   return (
     <form
@@ -221,9 +233,15 @@ function Editor({
       }}
     >
       {!canEdit && <p className={styles.note}>Join the team to edit its templates.</p>}
-      {note !== undefined && (
+      {deleted && (
+        <p className={styles.note} role="alert">
+          This template was deleted. Saving creates it again.
+        </p>
+      )}
+      {dropped.length > 0 && (
         <p className={styles.note} role="status">
-          No longer available. {note}
+          No longer available: {dropped.map(staleName).join(', ')}.
+          {canEdit ? ' Saving removes them.' : ''}
         </p>
       )}
       <fieldset className={styles.fields} disabled={!canEdit}>
