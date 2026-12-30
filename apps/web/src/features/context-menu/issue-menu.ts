@@ -4,7 +4,7 @@
 // submenu, what it offers, and their order. The list and the board say what only they know through
 // `useIssueMenuSource`; the rest is read from the replica.
 import { PRIORITIES } from '@surface/domain';
-import { Favorite, Team } from '@surface/domain/model';
+import { Favorite, Issue, Team } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { PriorityIcon, StatusIcon, type MenuEntry } from '@surface/ui';
 import {
@@ -317,8 +317,8 @@ export const ISSUE_MENU_ORDER: readonly string[] = [
   'prop:issue.moveTeam',
   ...MOVES,
   'issue:favorite',
-  'op:issue.restore',
   ...COPIES,
+  'op:issue.restore',
 ];
 
 const icon = (Icon: typeof Tag): ReactNode => createElement(Icon, { 'aria-hidden': true });
@@ -328,6 +328,14 @@ const isFavorite = (store: SyncStore, me: string, issueId: string): boolean =>
   store.pool
     .all(Favorite)
     .some((f) => f.userId === me && f.target === 'issue' && f.issueId === issueId);
+
+const isArchived = (store: SyncStore, ids: readonly string[]): boolean =>
+  ids.some((id) => {
+    const subject = menuSource().lifecycle?.(id);
+    return subject === undefined
+      ? store.pool.get(Issue, id)?.archivedAt != null
+      : subject.lifecycle !== 'live';
+  });
 
 export function presentIssue(
   command: { readonly id: string; readonly title: string },
@@ -347,7 +355,8 @@ export function presentIssue(
   }
   if (MOVES.includes(command.id)) return { group: { label: 'Move' } };
   if (COPIES.includes(command.id)) {
-    return { group: { label: 'Copy', icon: icon(Copy), atEnd: true } };
+    // An archived issue reads Copy, Restore, Delete (SPEC-022 §3.11); a live one ends with Copy.
+    return { group: { label: 'Copy', icon: icon(Copy), atEnd: !isArchived(store, ids) } };
   }
   if (command.id === 'issue:rename') return { label: 'Rename…', icon: icon(Pencil) };
   if (command.id === 'prop:issue.moveTeam') return { icon: icon(Users) };

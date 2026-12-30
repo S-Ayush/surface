@@ -39,7 +39,8 @@ const sectionIndex = (command: Command): number => SECTIONS.indexOf(command.sect
 /** Stable sort by the table's `order`; commands it does not name follow, by section, then source order. */
 function sortCommands(commands: readonly Command[], order: readonly string[]): Command[] {
   const rank = (command: Command): number => {
-    const named = order.indexOf(command.id);
+    // A name also covers its per-item ids: `favorite:team` is `favorite:team:<id>`.
+    const named = order.findIndex((id) => command.id === id || command.id.startsWith(`${id}:`));
     return named >= 0 ? named : order.length + sectionIndex(command);
   };
   return commands

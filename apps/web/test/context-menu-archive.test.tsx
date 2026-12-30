@@ -10,7 +10,7 @@ import { deleteIssues, deleteRequests } from '../src/features/issues/delete-flow
 import { focusMemory } from '../src/features/issues/focus-model.js';
 import { summary } from './archive-fixtures.js';
 import { IssueApp, type Mounted } from './issue-list-harness.js';
-import { choose, menuItems, mountWithMenu, rightClick, settle } from './menu-harness.js';
+import { choose, menuItems, menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class NoResize {
@@ -20,7 +20,7 @@ class NoResize {
 }
 globalThis.ResizeObserver ??= NoResize;
 window.scrollTo = () => undefined;
-Element.prototype.scrollIntoView ??= () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 });
 
 let mounted: Mounted | undefined;
@@ -58,6 +58,13 @@ describe('a selection on the archive page', () => {
     const { app, row } = await selected();
     await rightClick(row);
     expect(menuItems('Delete 2 issues…')).toHaveLength(1);
+    // §3.11: Copy, Restore, Delete.
+    const labels = [...(menus()[0]?.querySelectorAll('[role="menuitem"] [class*="label"]') ?? [])];
+    expect(labels.map((l) => l.textContent)).toEqual([
+      'Copy',
+      'Restore 2 issues',
+      'Delete 2 issues…',
+    ]);
     await choose('Restore 2 issues');
     expect(app.dispatched).toEqual([
       { op: 'issue.bulkRestore', input: { issues: [first.id, second.id] } },

@@ -17,7 +17,7 @@ class NoResize {
 }
 globalThis.ResizeObserver ??= NoResize;
 window.scrollTo = () => undefined;
-Element.prototype.scrollIntoView ??= () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 
 let mounted: Mounted | undefined;
 afterEach(async () => {

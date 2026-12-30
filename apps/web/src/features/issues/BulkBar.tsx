@@ -1,7 +1,7 @@
 // The bulk action bar of a list (SPEC-022 §3.3; PLAN-022 S17): shown while issues are selected, with
 // the actions of `bulk-bar-model.ts`. Each picker action opens S15's bulk picker anchored to its
 // button; Delete runs the `issue:delete` command, which routes by the selection (S16).
-import { BulkActionBar, type BulkAction } from '@surface/ui';
+import { Button, BulkActionBar, type BulkAction } from '@surface/ui';
 import { useApp, useObserved } from '../../app/context.js';
 import { openContextMenuAt } from '../../command-menu/context-targets.js';
 import { issueMenuProps } from '../context-menu/issue-menu.js';
@@ -76,26 +76,34 @@ export function BulkBar({ issueIds, onClear, onOverlayClosed }: BulkBarProps) {
       onAction: onAction(id),
     };
   });
-  // "More…": the selection's full context menu (SPEC-022 §3.3), opened at the button.
-  actions.push({
-    id: 'more',
-    label: 'More…',
-    onAction: (button) => {
-      const first = issueIds[0];
-      if (first === undefined) return;
-      for (const [name, value] of Object.entries(issueMenuProps(first))) {
-        button.setAttribute(name, value);
-      }
-      const box = button.getBoundingClientRect();
-      openContextMenuAt(button, { x: box.left, y: box.top });
-    },
-  });
+  /** "More…": the selection's full context menu (SPEC-022 §3.3), opened at the button. */
+  const more = (button: HTMLElement) => {
+    const first = issueIds[0];
+    if (first === undefined) return;
+    for (const [name, value] of Object.entries(issueMenuProps(first))) {
+      button.setAttribute(name, value);
+    }
+    const box = button.getBoundingClientRect();
+    openContextMenuAt(button, { x: box.left, y: box.top });
+  };
   return (
     <BulkActionBar
       label={barLabel(count)}
       summary={barSummary({ count })}
       actions={actions}
       onClear={onClear}
+      // Outside the actions, so it stays below 768 px where they are hidden.
+      trailing={
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={(event) => {
+            more(event.currentTarget);
+          }}
+        >
+          More…
+        </Button>
+      }
     />
   );
 }

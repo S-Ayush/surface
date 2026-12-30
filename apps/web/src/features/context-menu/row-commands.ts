@@ -4,14 +4,7 @@
 // A row says what it can do with `useRowTarget`; the commands that need only the replica
 // (favorites, copy URL, team settings) are built from it, for any surface that marks an element.
 import { uuidv7, type BuiltInTab } from '@surface/domain';
-import {
-  CustomView,
-  Favorite,
-  Label,
-  Team,
-  User,
-  WorkflowStatus,
-} from '@surface/domain/model';
+import { CustomView, Favorite, Label, Team, User, WorkflowStatus } from '@surface/domain/model';
 import { favoriteAdd, favoriteRemove } from '@surface/operations';
 import { observable, runInAction } from 'mobx';
 import type { SyncStore } from '@surface/sync-client';
@@ -56,10 +49,27 @@ export const ROW_COMMANDS = {
   ],
   view: ['view:edit', 'view:duplicate', 'view:copy-url', 'view:favorite', 'view:delete'],
   favorite: ['favorite:copy-url', 'favorite:remove'],
-  teamTab: ['teamTab:favorite'],
-  team: ['op:issue.create', 'team:settings'],
-  comment: [],
-  attachment: [],
+  teamTab: ['teamTab:favorite', 'teamTab:set-default', 'teamTab:reset-display'],
+  team: ['op:issue.create', 'team:settings', 'favorite:team', 'op:team.join', 'op:team.leave'],
+  comment: [
+    'op:comment.update',
+    'comment:edit',
+    'reaction:add',
+    'op:reaction.set',
+    'op:comment.resolve',
+    'op:comment.reopen',
+    'comment:copy-link',
+    'comment:copy-markdown',
+    'comment:new-issue',
+    'op:comment.delete',
+  ],
+  attachment: [
+    'attachment:open',
+    'attachment:download',
+    'attachment:copy-link',
+    'op:attachment.update',
+    'op:attachment.delete',
+  ],
 } as const satisfies Partial<Record<TargetContext, readonly string[]>>;
 
 export type RowKind = keyof typeof ROW_COMMANDS;

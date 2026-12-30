@@ -38,7 +38,16 @@ function targetIssueRefs({ target }: CommandContext) {
 }
 
 export const ISSUE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
-  'issue.create': { opens: 'issue:create', refs: targetTeamRefs },
+  'issue.create': {
+    opens: 'issue:create',
+    refs: targetTeamRefs,
+    // On a team item the menu says which team (SPEC-022 §3.11).
+    title: (ctx) => {
+      const id = ctx.target.kind === 'team' ? ctx.target.ids[0] : undefined;
+      const key = id === undefined ? undefined : ctx.store?.pool.get(Team, id)?.key;
+      return key === undefined ? 'Create issue…' : `Create issue in ${key}`;
+    },
+  },
   'issue.delete': {
     opens: 'issue:delete',
     refs: targetIssueRefs,

@@ -156,14 +156,15 @@ export function LabelRow({
   const contextMenu = useRowTarget(
     'label',
     label.name,
-    canEdit
-      ? items.map((item) => ({
-          id: LABEL_COMMANDS[item.label] ?? 'label:add-to-group',
-          title: item.label === 'Edit label name' ? 'Edit label name…' : item.label,
-          destructive: item.label === 'Delete…',
-          run: item.onSelect,
-        }))
-      : [],
+    // Someone who can't edit still gets the reading command (SPEC-022 §3.11).
+    items
+      .filter((item) => canEdit || item.label === 'View labeled issues')
+      .map((item) => ({
+        id: LABEL_COMMANDS[item.label] ?? 'label:add-to-group',
+        title: item.label === 'Edit label name' ? 'Edit label name…' : item.label,
+        destructive: item.label === 'Delete…',
+        run: item.onSelect,
+      })),
     label.id,
   );
   return (

@@ -2,11 +2,14 @@
 // tabs, then the team's saved views by name. Each is its own address.
 import type { BuiltInTab } from '@surface/domain';
 import { CustomView } from '@surface/domain/model';
+import { useSyncStore } from '@surface/sync-react';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
-import { rowTargetProps, teamTabId } from '../context-menu/row-commands.js';
+import { rowTargetProps, teamTabId, useRowTarget } from '../context-menu/row-commands.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
+import { useStoredViewState } from './use-tab-view-state.js';
+import { viewStateSenderFor } from './view-state-sender.js';
 import styles from '../issues/IssueList.module.css';
 
 const TABS: readonly { readonly tab: BuiltInTab; readonly label: string }[] = [
@@ -14,6 +17,61 @@ const TABS: readonly { readonly tab: BuiltInTab; readonly label: string }[] = [
   { tab: 'backlog', label: 'Backlog' },
   { tab: 'all', label: 'All issues' },
 ];
+
+/** A built-in tab, with its own display commands in its menu (SPEC-022 §3.11). */
+function TeamTab({
+  teamId,
+  teamKey,
+  tab,
+  label,
+  current,
+}: {
+  teamId: string;
+  teamKey: string;
+  tab: BuiltInTab;
+  label: string;
+  current: boolean;
+}) {
+  const store = useSyncStore();
+  const target = { team: teamId, tab };
+  const { state, personal } = useStoredViewState(target);
+  const menu = useRowTarget(
+    'teamTab',
+    label,
+    [
+      {
+        id: 'teamTab:set-default',
+        title: 'Set display as default',
+        run: () => {
+          void viewStateSenderFor(store).setViewStateDefault(target, state);
+        },
+      },
+      ...(personal
+        ? [
+            {
+              id: 'teamTab:reset-display',
+              title: 'Reset display to default',
+              run: () => {
+                void viewStateSenderFor(store).resetViewState(target);
+              },
+            },
+          ]
+        : []),
+    ],
+    teamTabId(teamId, tab),
+  );
+  return (
+    <Link
+      to={teamTabPath(teamKey, tab)}
+      activeOptions={{ exact: true }}
+      className={styles.tab}
+      aria-current={current ? 'page' : undefined}
+      {...menu}
+    >
+      {label}
+    </Link>
+  );
+}
 
 export function TeamTabs({
   teamId,
@@ -49,16 +107,14 @@ export function TeamTabs({
     <div className={styles.toolbar}>
       <nav aria-label="Issue views" className={styles.tabs}>
         {TABS.map(({ tab: value, label }) => (
-          <Link
+          <TeamTab
             key={value}
-            to={teamTabPath(teamKey, value)}
-            activeOptions={{ exact: true }}
-            className={styles.tab}
-            aria-current={viewId === null && value === tab ? 'page' : undefined}
-            {...rowTargetProps('teamTab', teamTabId(teamId, value))}
-          >
-            {label}
-          </Link>
+            teamId={teamId}
+            teamKey={teamKey}
+            tab={value}
+            label={label}
+            current={viewId === null && value === tab}
+          />
         ))}
         {views.map((view) => (
           <Link

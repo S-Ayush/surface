@@ -17,7 +17,7 @@ class NoResize {
 }
 globalThis.ResizeObserver ??= NoResize;
 window.scrollTo = () => undefined;
-Element.prototype.scrollIntoView ??= () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 });
 
 let mounted: Mounted | undefined;
@@ -93,5 +93,29 @@ describe('a command that lists issues', () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.querySelector('input')).not.toBeNull();
     expect(dialog?.textContent).toContain('ENG-43 · Ship it');
+  });
+});
+
+describe('the bulk bar’s More', () => {
+  it('sits outside the actions that a narrow screen hides, and opens the selection’s menu', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    await settle(() => mounted?.commands().invoke('list:select-all'));
+    const more = [...document.querySelectorAll('button')].find((b) => b.textContent === 'More…');
+    expect(more?.parentElement?.className).toContain('trailing');
+    await settle(() => more?.click());
+    expect(menus()[0]?.textContent).toContain('2 issues');
+  });
+});
+
+describe('a built-in tab', () => {
+  it('saves the display on screen as the team’s default', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    const tab = [...document.querySelectorAll('nav a')].find((a) => a.textContent === 'All issues');
+    if (tab === undefined) throw new Error('No tab');
+    await rightClick(tab);
+    await choose('Set display as default');
+    expect(app.dispatched.map((call) => call.op)).toEqual(['view.setDefaultDisplay']);
   });
 });
