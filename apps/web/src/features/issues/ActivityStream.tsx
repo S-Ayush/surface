@@ -3,7 +3,12 @@
 // above them. Presentational: the caller hands the items, the actor names and how a thread renders
 // (`ThreadView`, which reads the comments' context). "Show N earlier" moves focus to the first
 // item it reveals, since the button itself goes away.
-import { activityActor, activityLines, parseHistoryChanges } from '@surface/domain';
+import {
+  activityActor,
+  activityLines,
+  parseHistoryChanges,
+  type ActivityNames,
+} from '@surface/domain';
 import { Button } from '@surface/ui';
 import {
   Archive,
@@ -39,9 +44,17 @@ export interface ActivityStreamProps {
   readonly now: Date;
   /** One thread as a list item (`ThreadView` renders an `li`). */
   readonly renderThread: (thread: Thread) => ReactNode;
+  /** Names what M3 entries point at (issues, cycles, projects); without it they stay unnamed. */
+  readonly names?: ActivityNames;
 }
 
-export function ActivityStream({ items, actorName, now, renderThread }: ActivityStreamProps) {
+export function ActivityStream({
+  items,
+  actorName,
+  now,
+  renderThread,
+  names,
+}: ActivityStreamProps) {
   const [expanded, setExpanded] = useState(false);
   // Set by the click, read once the revealed items are in the DOM.
   const focusFirst = useRef(false);
@@ -72,7 +85,13 @@ export function ActivityStream({ items, actorName, now, renderThread }: Activity
       <ol ref={list} className={styles.list} aria-label="Activity">
         {shown.map((item) =>
           item.kind === 'history' ? (
-            <HistoryItem key={item.id} entry={item.entry} name={actorName(item.entry)} now={now} />
+            <HistoryItem
+              key={item.id}
+              entry={item.entry}
+              name={actorName(item.entry)}
+              now={now}
+              names={names}
+            />
           ) : (
             <Fragment key={item.id}>{renderThread(item.thread)}</Fragment>
           ),
@@ -117,8 +136,18 @@ function eventIcon(entry: HistoryRow): ReactNode {
  * One history entry: its lines as text (§7.4: never colour alone), the relative time with the full
  * one in a tooltip, and an `article` labelled with the actor and the time.
  */
-export function HistoryItem({ entry, name, now }: { entry: HistoryRow; name: string; now: Date }) {
-  const lines = activityLines(entry, name);
+export function HistoryItem({
+  entry,
+  name,
+  now,
+  names,
+}: {
+  entry: HistoryRow;
+  name: string;
+  now: Date;
+  names?: ActivityNames | undefined;
+}) {
+  const lines = activityLines(entry, name, names);
   const who = entry.actorKind === 'system' ? 'Surface' : activityActor(name, entry.actorKind);
   const at = entry.createdAt;
   return (
