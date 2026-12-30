@@ -10,7 +10,7 @@ command uses that file.
 docker compose exec app surface doctor
 ```
 
-It checks the configuration, the database (reachable, version, ICU collations, extensions,
+It checks the configuration, the database (reachable, version, ICU collations, UTF8 encoding, extensions,
 migrations), the data directory, free disk space, SMTP and the public URL. It changes nothing and
 never prints secrets.
 
@@ -21,6 +21,7 @@ Surface doctor · version 1.4.2 (a20608a)
 ✓ Database            connected to db:5432/surface
 ✓ PostgreSQL version  17.11 (Debian 17.11-1.pgdg13+2)
 ✓ Collations          und-x-icu available
+✓ Encoding            UTF8
 ✓ Extensions          pg_trgm installed
 ✓ Migrations          all 2 applied
 ✓ Data directory      /data is writable
@@ -134,6 +135,39 @@ Surface lowercases text for filters with the ICU root collation. The official `p
 most managed databases include ICU; some self-compiled or minimal builds don't. Switch to a build
 with ICU, or move to the bundled `postgres:17` by restoring a dump
 ([backup-manual.md](backup-manual.md)). Surface stops before changing anything.
+
+### The PostgreSQL database doesn't use UTF8
+
+```
+The PostgreSQL database uses the SQL_ASCII encoding, but Surface needs UTF8 for search. Create the database with ENCODING 'UTF8' (the bundled postgres:17 image does), then restore your data into it with pg_dump and pg_restore.
+```
+
+Search compares text in Unicode form (PostgreSQL's `normalize()`), which only works in a UTF8
+database. Surface stops before changing anything. Check with `SHOW server_encoding;`. The only way
+to change a database's encoding is to dump it and restore it into a new one, and a restore that
+skips errors can leave rows behind, so follow these steps in order:
+
+1. **Stop Surface** (`docker compose stop app`), so nothing is written during the move.
+2. Dump the old database: `pg_dump --format=custom --file surface.dump surface`
+   ([backup-manual.md](backup-manual.md)). Keep the old database and the dump.
+3. Create the new database from `template0` with UTF8 and a UTF8 locale that your server has (see
+   `locale -a`). The bundled `postgres:17` image uses `en_US.utf8`:
+   `CREATE DATABASE surface_utf8 OWNER surface TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'en_US.utf8' LC_CTYPE 'en_US.utf8';`
+   **Don't use `C` for `LC_CTYPE`**: search then treats every non-ASCII character as a letter.
+   `LC_COLLATE` doesn't matter to Surface: its startup check only looks for the ICU collation
+   `und-x-icu`, which doesn't depend on the database's own locale.
+4. Restore, and stop at the first error:
+   `pg_restore --exit-on-error --dbname surface_utf8 surface.dump`
+5. Compare the row counts of every table in both databases (for example with
+   `SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY 1;` after `ANALYZE;`, or
+   `SELECT count(*)` per table). **Don't switch until every count matches.** Keep the old
+   database until they do and until Surface has run on the new one.
+6. Point `DATABASE_URL` at `surface_utf8` and start Surface.
+
+If the dump or the restore fails because some text isn't valid in the old encoding (for example
+"invalid byte sequence" or "character has no equivalent"), **stop**. Fix those rows in the old
+database, then dump again. Never skip or drop the rows that fail, and don't strip characters
+with a tool such as `iconv -c`: the data would be lost without a trace.
 
 ### The PostgreSQL extension pg_trgm is not installed
 

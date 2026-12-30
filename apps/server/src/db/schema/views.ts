@@ -52,7 +52,7 @@ export const customViews = pgTable(
     updatedAt: instant().notNull().defaultNow(),
   },
   (t) => [
-    check('custom_views_model_check', oneOf(t.model, [...VIEW_MODELS, 'project'])),
+    check('custom_views_model_check', oneOf(t.model, VIEW_MODELS)),
     check('custom_views_scope_check', oneOf(t.scope, VIEW_SCOPES)),
     // `scope` is NOT NULL, so both sides are plain booleans: a team view with no team, and any
     // other view with one, are both refused.

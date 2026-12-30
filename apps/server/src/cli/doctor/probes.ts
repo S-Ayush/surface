@@ -6,7 +6,12 @@
 import { statfs } from 'node:fs/promises';
 import net from 'node:net';
 import tls from 'node:tls';
-import { checkCollations, REQUIRED_COLLATIONS, REQUIRED_EXTENSIONS } from '../../db/checks.js';
+import {
+  checkCollations,
+  checkServerEncoding,
+  REQUIRED_COLLATIONS,
+  REQUIRED_EXTENSIONS,
+} from '../../db/checks.js';
 import { migrationStatus, type Migration } from '../../db/migrate.js';
 import type { Pool } from '../../db/pool.js';
 import { StartupError } from '../../startup-error.js';
@@ -42,6 +47,17 @@ export async function collationProblem(
 ): Promise<string | undefined> {
   try {
     await checkCollations(pool, names);
+    return undefined;
+  } catch (error) {
+    if (error instanceof StartupError) return error.message;
+    throw error;
+  }
+}
+
+/** Runs startup's encoding check (read-only) and returns its message when the database isn't UTF8. */
+export async function encodingProblem(pool: Pool): Promise<string | undefined> {
+  try {
+    await checkServerEncoding(pool);
     return undefined;
   } catch (error) {
     if (error instanceof StartupError) return error.message;

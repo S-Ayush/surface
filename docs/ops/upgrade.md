@@ -1,7 +1,8 @@
 # Upgrading Surface
 
 An upgrade is a tag change: set the new version, pull, and recreate the container. Surface applies
-its database migrations itself at startup (SPEC-004 §8). Expect under a minute of downtime.
+its database migrations itself at startup (SPEC-004 §8). Expect under a minute of downtime, except for a release whose migration builds search
+indexes (see below).
 
 **Migrations are forward-only.** Once a new version has migrated the database, an older version
 refuses to start on it. Rolling back means restoring the backup you take in step 1.
@@ -123,7 +124,19 @@ migration commits on its own, so the ones before the failure stay applied. To go
 Anything changed in Surface since that backup is lost. Prefer fixing forward when you can: report
 the problem and wait for a patch release.
 
+## The release that adds search
+
+Its migration (the one named `…_search_storage`) fills a full-text vector for every description and comment and builds three
+indexes. SPEC-023 §10 budgets **under 2 minutes** at 100,000 issues and 500,000 comments on the
+minimum VM. **Writes wait until it finishes**, and Surface doesn't start serving until then. That
+time **has not been measured yet**: this note is replaced by the measured number when it is.
+Take a backup first, as for any upgrade.
+
 ## PostgreSQL
+
+Before upgrading, check that `SHOW server_encoding;` says `UTF8`: search needs it, and Surface
+stops at startup with an explanation if the database uses another encoding
+([troubleshooting](troubleshooting.md)).
 
 Surface needs PostgreSQL 17 or newer. The bundled `postgres:17` image gets bug-fix updates with:
 
