@@ -103,6 +103,8 @@ export interface BackupDb {
   /** Deletes rows older than 90 days, except the newest success. */
   pruneRuns(): Promise<void>;
   sizes(): Promise<{ databaseBytes: number; uploadsBytes: number }>;
+  /** The live workspace's id, outside any snapshot; `null` before setup. */
+  workspaceId(): Promise<string | null>;
   serverMajor(): Promise<number>;
 }
 
@@ -284,6 +286,12 @@ export function pgBackupDb(pool: Pool, { pollMs }: { pollMs?: number } = {}): Ba
         databaseBytes: Number(rows[0]?.database),
         uploadsBytes: Number(rows[0]?.uploads),
       };
+    },
+    async workspaceId() {
+      const found = await unlessMissing(() =>
+        pool.query<{ id: string }>('SELECT id FROM workspace LIMIT 1'),
+      );
+      return found?.rows[0]?.id ?? null;
     },
     async serverMajor() {
       const { rows } = await pool.query<{ num: string }>(

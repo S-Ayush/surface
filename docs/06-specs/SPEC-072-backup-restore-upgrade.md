@@ -65,6 +65,8 @@ A wrong value stops the start with: "BACKUP_SCHEDULE must be off or UTC times li
 2. `database.dump`: `pg_dump --format=custom --no-owner --no-privileges --exclude-schema=pgboss`, with table data excluded for sessions, magic-link tokens, password-reset tokens, login attempts and `backup_runs`.
 3. `uploads/sha256/ab/cd/<hash>`: every file known to the database. No temporary files.
 
+`format` changes only when an older Surface could no longer restore the file correctly: restore ignores manifest fields it doesn't know, and refuses a newer `format` by saying which version to install.
+
 The file holds everything in the workspace, private teams included, plus password hashes, API key hashes and the token hashes of invites. Its checksums find damage, not tampering: restore only files you trust. The CLI says both. It never holds `SESSION_SECRET`, `DATABASE_URL`, `SMTP_URL`, `.env` or live sessions. The guide says: keep it as safe as the server, and copy it off the machine. A backup on the same disk doesn't survive that disk.
 
 ### 4.4 Taking a backup
@@ -78,7 +80,7 @@ One function for the job and the CLI:
 5. Export a snapshot (a repeatable-read transaction, released once the dump is written and the reads of step 6 are made, before the archive is written; the server's `idle_in_transaction_session_timeout` and `transaction_timeout` are off inside it) and dump it (`pg_dump --snapshot`) to a temporary file. The password goes in `PGPASSWORD` in the child's environment, never in arguments. Check with `pg_restore --list`. Hash it.
 6. Read the list of files, the migrations and the sync position from that same snapshot, so a file deleted while the dump runs is still listed (its bytes stay: step 1), then write the tar to `<name>.tar.partial`. A missing blob, or one whose bytes no longer match its name, is left out, counted in the manifest, logged by its storage key, and doesn't stop the backup. An upload that arrives after the snapshot isn't included.
 7. `fsync`, rename, `fsync` the folder. Mark `succeeded`.
-8. Only now, only for `auto`, prune. Only `auto` files whose manifest names the current workspace are candidates. Of those, keep the newest `BACKUP_RETENTION` and the newest complete one (`skipped` 0), and delete the rest: a file that is gone for good can't fill the disk, and incomplete backups can't push out the last whole one. Never deleted: a `manual` file, another workspace's (a database set up again), one whose manifest can't be read, and one named later than the new one (which also holds no slot). Nothing is deleted when there is no workspace. Waiting for `LOCKS.backupFiles` (step 1) asks again every second, so a stopped backup leaves nothing queued on the server.
+8. Only now, only for `auto`, prune. Only `auto` files whose manifest names the current workspace are candidates. Of those, keep the newest `BACKUP_RETENTION` and the newest complete one (`skipped` 0), and delete the rest: a file that is gone for good can't fill the disk, and incomplete backups can't push out the last whole one. Never deleted: a `manual` file, another workspace's (a database set up again), one whose manifest can't be read, and one named later than the new one (which also holds no slot). Nothing is deleted when there is no workspace. The files it never deletes for their workspace or manifest take space for good: doctor warns with their count and size, and `NO_SPACE` names them. Waiting for `LOCKS.backupFiles` (step 1) asks again every second, so a stopped backup leaves nothing queued on the server.
 
 Any failure: delete the partial and temporary files, mark `failed` with an `error_code` (`BACKUP_RUNNING`, `NO_SPACE`, `POSTGRES_NEWER`, `DUMP_FAILED`, `WRITE_FAILED`, `ABORTED` for a run that was stopped, such as at shutdown, `INTERNAL`). Tool output is redacted for the connection string and password before it is logged.
 
@@ -111,7 +113,7 @@ Exit codes: 0 done, 1 failed with nothing changed, 2 failed after the database w
 
 - `surface backup [--json]`: a manual backup. Works while Surface runs. Prints the path and size.
 - `surface restore <file> [--replace] [--skip-space-check] [--json]`. No prompt, so scripts work.
-- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Fail also: the newest backup left files out; the first ten storage keys are listed. Warn: backups off, or less free space than the next backup needs (§4.4 step 3).
+- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Fail also: the newest backup left files out; the first ten storage keys are listed. Warn: backups off, less free space than the next backup needs (§4.4 step 3), or automatic files that belong to another workspace or can't be read (their count and total size).
 
 ### 4.8 Upgrades
 

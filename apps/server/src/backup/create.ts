@@ -18,8 +18,9 @@ import {
   type Manifest,
 } from './manifest.js';
 import { ToolError, type PgTools } from './pg-tools.js';
-import { pruneBackups } from './retention.js';
+import { pruneBackups, strandedBackups } from './retention.js';
 import { backupName, removePartials, type BackupDb } from './store.js';
+import { strandedNote } from '../cli/doctor/checks.js';
 import { tarWriter } from './tar.js';
 
 export type BackupErrorCode =
@@ -196,7 +197,10 @@ async function writeArchive(
   if (free < spaceNeeded(sizes)) {
     throw new BackupError(
       'NO_SPACE',
-      'Not enough free space for a backup. Free up space, lower BACKUP_RETENTION or grow the volume.',
+      await withStranded(
+        deps,
+        'Not enough free space for a backup. Free up space, lower BACKUP_RETENTION or grow the volume.',
+      ),
     );
   }
   const server = await db.serverMajor();
@@ -266,6 +270,16 @@ async function writeArchive(
   return { uploads: found.length, skipped: skipped.length, workspace: read.workspace !== null };
 }
 
+/** `message`, and what takes up space that Surface will never free by itself. */
+async function withStranded({ db, dir }: CreateBackupDeps, message: string): Promise<string> {
+  const note = await db
+    .workspaceId()
+    .then((id) => strandedBackups(dir, id))
+    .then(strandedNote)
+    .catch(() => undefined);
+  return note ? `${message} ${note}` : message;
+}
+
 function failureOf(error: unknown): BackupError {
   if (error instanceof BackupError) return error;
   const code = codeOf(error);
@@ -327,6 +341,10 @@ export async function createBackup(
             cause: error,
           })
         : failureOf(error);
+      if (failure.code === 'NO_SPACE' && failure.cause) {
+        // The disk filled up on the way: the partial files are gone, so this counts the rest.
+        failure.message = await withStranded(deps, failure.message);
+      }
       if (runId !== undefined) {
         await db
           .failRun(runId, failure.code)
