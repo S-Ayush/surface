@@ -23,6 +23,12 @@ Commands:
   version [--json]        Print the version, commit and schema level
   setup-token             Print a fresh setup link while setup is incomplete
   reset-password <email>  Print a one-time password reset link for a user
+  backup [--json]         Back up the database and uploads to DATA_DIR/backups. The file holds
+                          everything, password hashes included
+  restore <file> [--replace] [--skip-space-check] [--json]
+                          Restore a backup, with Surface stopped; --replace deletes what is there,
+                          --skip-space-check restores without looking at the free disk space.
+                          Checksums find damage, not tampering: restore only files you trust
 
 Options:
   -h, --help              Show this help
@@ -37,6 +43,10 @@ interface CommandSpec {
   /** A sample of `args`, shown when they are missing. */
   example?: string;
   json: boolean;
+  /** Takes `--replace`. */
+  replace?: boolean;
+  /** Takes `--skip-space-check`. */
+  skipSpaceCheck?: boolean;
 }
 
 const COMMANDS = {
@@ -46,6 +56,14 @@ const COMMANDS = {
   version: { args: [], json: true },
   'setup-token': { args: [], json: false },
   'reset-password': { args: ['email'], example: 'ada@example.com', json: false },
+  backup: { args: [], json: true },
+  restore: {
+    args: ['file'],
+    example: 'surface-auto-20261230T020000Z-v1.0.0.tar',
+    json: true,
+    replace: true,
+    skipSpaceCheck: true,
+  },
 } as const satisfies Record<string, CommandSpec>;
 
 type CommandName = keyof typeof COMMANDS;
@@ -59,6 +77,8 @@ class UsageError extends Error {}
 interface Invocation {
   command: CommandName | 'help';
   json: boolean;
+  replace: boolean;
+  skipSpaceCheck: boolean;
   /** The positional arguments after the command name, as many as `COMMANDS` declares. */
   args: readonly string[];
 }
@@ -73,6 +93,8 @@ function parseFlags(argv: string[]) {
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'V' },
         json: { type: 'boolean' },
+        replace: { type: 'boolean' },
+        'skip-space-check': { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -83,12 +105,16 @@ function parseFlags(argv: string[]) {
 
 function parse(argv: string[]): Invocation {
   const { values, positionals } = parseFlags(argv);
-  if (values.help) return { command: 'help', json: false, args: [] };
+  if (values.help) {
+    return { command: 'help', json: false, replace: false, skipSpaceCheck: false, args: [] };
+  }
 
   if (values.version && positionals.length > 0) {
     throw new UsageError(`--version can't be combined with a command ("${positionals[0]}").`);
   }
-  const [name = values.version ? 'version' : 'serve', ...rest] = positionals;
+  // `docker compose run --rm app surface backup` passes "surface" on to the image's entrypoint.
+  const words = positionals[0] === 'surface' ? positionals.slice(1) : positionals;
+  const [name = values.version ? 'version' : 'serve', ...rest] = words;
   if (!isCommand(name)) throw new UsageError(`Unknown command "${name}".`);
 
   const spec: CommandSpec = COMMANDS[name];
@@ -101,7 +127,19 @@ function parse(argv: string[]): Invocation {
     throw new UsageError(`surface ${name} does not take "${rest[spec.args.length]}".`);
   }
   if (values.json && !spec.json) throw new UsageError(`surface ${name} does not support --json.`);
-  return { command: name, json: values.json ?? false, args: rest };
+  if (values.replace && !spec.replace) {
+    throw new UsageError(`surface ${name} does not support --replace.`);
+  }
+  if (values['skip-space-check'] && !spec.skipSpaceCheck) {
+    throw new UsageError(`surface ${name} does not support --skip-space-check.`);
+  }
+  return {
+    command: name,
+    json: values.json ?? false,
+    replace: values.replace ?? false,
+    skipSpaceCheck: values['skip-space-check'] ?? false,
+    args: rest,
+  };
 }
 
 /** Load and validate config, printing the problems when it is invalid. */
@@ -163,6 +201,24 @@ export async function runCli(argv: string[], io: CliIo, options: CliOptions = {}
       if (!config) return EXIT.failure;
       const { setupTokenCommand } = await import('./setup-token.js');
       return setupTokenCommand(io, config);
+    }
+
+    case 'backup': {
+      const config = configOrExit(io, options.env);
+      if (!config) return EXIT.failure;
+      const { backupCommand } = await import('./backup.js');
+      return backupCommand(io, config, { json: invocation.json });
+    }
+
+    case 'restore': {
+      const config = configOrExit(io, options.env);
+      if (!config) return EXIT.failure;
+      const { restoreCommand } = await import('./restore.js');
+      return restoreCommand(io, config, invocation.args[0] ?? '', {
+        json: invocation.json,
+        replace: invocation.replace,
+        skipSpaceCheck: invocation.skipSpaceCheck,
+      });
     }
 
     case 'reset-password': {

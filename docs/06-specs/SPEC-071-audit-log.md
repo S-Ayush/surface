@@ -98,6 +98,7 @@ Names on the page come from the current rows at read time. A sentence about a su
 - **Dead magic and reset links** are counted like refused invite accepts, apart from password sign-in: 20 per address (IPv6 /64) in 15 minutes, then `429` and no row. A live link still works for a locked address.
 - **In a query** (exports): the query's transaction stays read-only. Its entries are written on their own after it succeeds, and if that write fails the query is refused.
 - **On the command line** (`surface reset-password`): on the link's own transaction, so there is no link without its entry.
+- **After a restore** (`surface restore`): written into the restored database once it is migrated. A failed insert is logged and never fails the restore. `audit-prune`, like the other daily jobs, then waits for its schedule (SPEC-072).
 - **The address** is stored without an IPv6 zone, and an IPv4-mapped one as plain IPv4.
 - **Client IP:** the executor's origin gains `ip?: string`, set by the HTTP, sync and MCP entry points. Jobs have none.
 

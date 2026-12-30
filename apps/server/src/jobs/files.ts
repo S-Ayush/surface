@@ -124,11 +124,30 @@ export function sweepFiles({
  */
 export function fileJobs(deps: FileJobDeps) {
   const { log } = deps;
+  // Once `signal` aborts, nothing more is unlinked (SPEC-072 AC-10).
+  const until = (signal: AbortSignal | undefined): FileJobDeps => {
+    if (!signal) return deps;
+    const { blobs } = deps;
+    return {
+      ...deps,
+      blobs: {
+        ...blobs,
+        delete: (key) => {
+          signal.throwIfAborted();
+          return blobs.delete(key);
+        },
+        discard: (tempPath) => {
+          signal.throwIfAborted();
+          return blobs.discard(tempPath);
+        },
+      },
+    };
+  };
   const logged =
-    <T extends object>(message: string, run: () => Promise<T>) =>
-    async (queue: string) => {
+    <T extends object>(message: string, run: (deps: FileJobDeps) => Promise<T>) =>
+    async (queue: string, signal?: AbortSignal) => {
       try {
-        log.info({ queue, ...(await run()) }, message);
+        log.info({ queue, ...(await run(until(signal))) }, message);
       } catch (error) {
         log.error({ queue, err: loggableFileError(error) }, `${message} failed`);
         throw error;
@@ -136,7 +155,7 @@ export function fileJobs(deps: FileJobDeps) {
     };
   // Properties, not methods: `registerJobs` hands them to pg-boss on their own.
   return {
-    cleanup: logged('files cleanup', () => cleanupFiles(deps)),
-    sweep: logged('files sweep', () => sweepFiles(deps)),
+    cleanup: logged('files cleanup', cleanupFiles),
+    sweep: logged('files sweep', sweepFiles),
   };
 }
