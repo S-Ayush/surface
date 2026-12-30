@@ -3,7 +3,7 @@
  * reads the issues the actor may see and passes them in; nothing here is stored except a cycle's
  * snapshot, which holds these numbers only.
  *
- * Canceled and Duplicate issues are out of scope. `started` counts issues in a Started status
+ * Triage, Canceled and Duplicate issues are out of scope. `started` counts issues in a Started status
  * only, `completed` those in a Completed one; both are parts of `scope`.
  */
 import type { StatusCategory } from './status-category.js';
@@ -54,7 +54,8 @@ export const EMPTY_PROGRESS: ProgressTotals = Object.freeze({
 export function progressTotals(issues: Iterable<ProgressIssue>): ProgressTotals {
   let { scope, started, completed } = EMPTY_PROGRESS;
   for (const { category, points } of issues) {
-    if (category === 'canceled' || category === 'duplicate') continue;
+    // Triage issues are not yet accepted, so they are no part of a plan (SPEC-042 §4.6).
+    if (category === 'canceled' || category === 'duplicate' || category === 'triage') continue;
     scope = add(scope, points);
     if (category === 'started') started = add(started, points);
     if (category === 'completed') completed = add(completed, points);

@@ -53,7 +53,7 @@ export function useArchivedCount(team: {
     if (!online || api.count === undefined) return;
     let current = true;
     void api
-      .count({ team: teamKey, includeArchived: true, filter: ARCHIVED_FILTER })
+      .count({ team: teamKey, includeArchived: true, includeTriage: true, filter: ARCHIVED_FILTER })
       .then((result) => {
         if (current && result.ok) setAnswer({ key: teamKey, count: result.result.count });
       });

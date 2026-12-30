@@ -1,5 +1,6 @@
 // PLAN-042 S1: the pure triage rules (SPEC-042 §4, §5).
 import { describe, expect, it } from 'vitest';
+import { progressTotals } from './progress.js';
 import { issueStatusProblem } from './issue.js';
 import { STATUS_CATEGORIES } from './status-category.js';
 import {
@@ -96,5 +97,15 @@ describe('showsTriage (§4.6)', () => {
     [{ and: [] }],
   ] as const)('is false otherwise: %j', (filter) => {
     expect(showsTriage(filter as never, statuses)).toBe(false);
+  });
+});
+
+describe('Triage in progress (SPEC-042 §4.6)', () => {
+  it('leaves Triage issues out of the totals', () => {
+    const totals = progressTotals([
+      { category: 'triage', points: 3 },
+      { category: 'unstarted', points: 2 },
+    ]);
+    expect(totals.scope).toEqual({ count: 1, points: 2 });
   });
 });

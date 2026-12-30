@@ -40,6 +40,8 @@ export function fetchArchivePage(
     api.list?.({
       ...page,
       includeArchived: true,
+      // The archive shows Triage issues too (SPEC-042 §4.6).
+      includeTriage: true,
       filter: ARCHIVED_FILTER,
       orderBy: { field: 'archivedAt', direction: 'desc' },
     }) ?? Promise.resolve(NO_API)

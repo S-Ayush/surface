@@ -58,7 +58,8 @@ export function useMemberRows(userId: string, tab: ProfileTab, own: boolean): Me
             : null;
       return {
         ready: true,
-        groups: buildGroups(scope, 'active', issues, readListLookups(pool)),
+        // Profile lists leave Triage issues out, the Created tab too (SPEC-042 §4.6).
+        groups: buildGroups(scope, 'active', issues, readListLookups(pool), false),
         note,
       };
     }, [app, read, userId, tab, own]),

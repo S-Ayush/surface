@@ -119,6 +119,17 @@ export const issueListModel = defineListModel({
 });
 
 /**
+ * `issueListModel` without the Triage issues, for a `list`, `count` or `groupBy` whose filter
+ * doesn't name Triage (SPEC-042 §4.6). It only hides: visibility is applied as for the other.
+ */
+export const issueListHidingTriageModel = defineListModel({
+  ...issueListModel,
+  scope: () =>
+    sql`NOT EXISTS (SELECT 1 FROM workflow_statuses s
+      WHERE s.id = ${issues.statusId} AND s.category = 'triage')`,
+});
+
+/**
  * The Recently deleted list, `issue.listDeleted` (SPEC-015 §3.3, §6.1): deleted issues only,
  * archived or not, and only while `now < purgeAfter` (`deleted_at + 720 h`), so an issue leaves
  * the list at its boundary even before the `trash-purge` job runs (D6). The condition is the

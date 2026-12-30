@@ -54,6 +54,8 @@ Any change to a status outside Triage leaves it: the four actions, the status pi
 
 A plain status change maps to an outcome by category: Canceled is `declined`, Duplicate is `duplicate`, all others `accepted`.
 
+*As built (2026-12-30).* `issue.automate` leaves a Triage issue alone, as auto-close does. Sub-issue progress ("1/5") still counts Triage sub-issues, since sub-issue lists show them. Snoozing has no undo.
+
 ### 4.4 Snooze
 
 `snoozedUntil` hides the issue from the queue **for everyone** until then. As in SPEC-040 §4.5 no job runs: an issue is snoozed while `snoozedUntil > now`. **A new comment ends the snooze** in the comment's transaction. Same choices and limits as SPEC-040 §4.5.

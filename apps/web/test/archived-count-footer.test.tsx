@@ -51,6 +51,7 @@ describe('"N archived issues" at the end of the team list (§3.3)', () => {
       input: {
         team: 'ENG',
         includeArchived: true,
+        includeTriage: true,
         filter: { field: 'archivedAt', op: 'exists', value: true },
       },
     });

@@ -427,8 +427,9 @@ const progress = handler(ops.projectProgress, async (ctx) => {
         visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
       ),
     );
+  // Triage issues are no part of the totals or the graph (SPEC-042 §4.6).
   const counted = rows.flatMap((row) =>
-    isStatusCategory(row.category)
+    isStatusCategory(row.category) && row.category !== 'triage'
       ? [{ ...row, category: row.category, points: issuePoints(row.estimate, row) }]
       : [],
   );

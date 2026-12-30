@@ -181,10 +181,17 @@ export function selectIssues<I extends ListIssue>(
   variant: ListVariant,
   issues: readonly I[],
   statuses: readonly GroupableStatus[],
+  /**
+   * Whether Triage issues stay (SPEC-042 §4.6): true when the page's filters name Triage. Left
+   * out, only Created shows them. The archive and Recently deleted always do.
+   */
+  showTriage: boolean = scope.kind === 'created',
 ): I[] {
   const category = new Map(statuses.map((status) => [status.id, status.category]));
   // Every list view filters by lifecycle (SPEC-015 §5.2), so no view forgets.
   return forListVariant(issues, variant).filter((issue) => {
+    if (!showTriage && variant === 'active' && category.get(issue.statusId) === 'triage')
+      return false;
     switch (scope.kind) {
       case 'team':
         return issue.teamId === scope.teamId;
@@ -327,9 +334,10 @@ export function buildGroups(
   variant: ListVariant,
   issues: readonly ListIssue[],
   lookups: ListLookups,
+  showTriage?: boolean,
 ): ListGroup[] {
   const statusById = new Map(lookups.statuses.map((status) => [status.id, status]));
-  const selected = selectIssues(scope, variant, issues, lookups.statuses);
+  const selected = selectIssues(scope, variant, issues, lookups.statuses, showTriage);
   const grouped: IssueGroup<ListIssue>[] =
     scope.kind === 'team'
       ? statusGroups(lookups.statuses, selected)

@@ -1000,6 +1000,17 @@ const scopeInput = {
   }).optional(),
 };
 
+/** SPEC-042 §4.6: Triage issues are left out unless asked for, here or by the filter. */
+const triageInput = {
+  includeTriage: z
+    .boolean()
+    .meta({
+      description:
+        'Also read Triage issues. Without it they are left out unless the filter names Triage.',
+    })
+    .optional(),
+};
+
 const issueListFilters =
   'Filters: team, number, title, status, status.category, priority, assignee (me works), creator, labels, estimate, dueDate, createdAt, updatedAt, startedAt, completedAt, canceledAt, archivedAt.';
 
@@ -1013,6 +1024,7 @@ export const issueList = defineOperation({
   input: z.object({
     ...listInput,
     ...scopeInput,
+    ...triageInput,
     team: TeamRef.optional(),
     withTotal: z.boolean().optional(),
   }),
@@ -1041,7 +1053,7 @@ export const issueCount = defineOperation({
   summary: 'Count issues',
   description: `Counts the issues issue.list would return for the same filter, without listing them. Deleted issues are never counted; archived ones only with includeArchived. ${issueListFilters}`,
   keywords: ['count issues', 'how many issues', 'number of open bugs'],
-  input: z.object({ ...countInput, ...scopeInput, team: TeamRef.optional() }),
+  input: z.object({ ...countInput, ...scopeInput, ...triageInput, team: TeamRef.optional() }),
   output: CountOutput,
   permission: (p) => p.any(),
   destructive: false,
@@ -1062,6 +1074,7 @@ export const issueGroupBy = defineOperation({
   keywords: ['group issues', 'issues per status', 'workload by assignee', 'breakdown by label'],
   input: z.object({
     ...countInput,
+    ...triageInput,
     team: TeamRef.optional(),
     by: z.enum(ISSUE_GROUPINGS, 'Group by status, assignee, priority, label or team'),
   }),
