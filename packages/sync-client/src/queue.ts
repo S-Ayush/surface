@@ -544,8 +544,7 @@ export class MutationQueue {
       }
       target.record = revised.record;
       target.parsed = revised.parsed;
-      this.#publish();
-      this.#options.onRebuild();
+      this.#revisedInMemory();
       return 'ok';
     }
 
@@ -575,10 +574,16 @@ export class MutationQueue {
         put: added.map(({ record }) => record),
       });
     }
-    this.#publish();
-    this.#options.onRebuild();
+    this.#revisedInMemory();
     target.settle(WITHDRAWN);
     return 'ok';
+  }
+
+  /** Show a revision. A queue that closed while it was written has no one left to show it to. */
+  #revisedInMemory(): void {
+    if (this.#stopped) return;
+    this.#publish();
+    this.#options.onRebuild();
   }
 
   /** The record with its new input, checked like a dispatch; undefined when it doesn't pass. */
@@ -599,7 +604,8 @@ export class MutationQueue {
 
   /**
    * One write that must have happened before memory changes. A fenced or failing queue says no; a
-   * queue already held in memory only (storage lost earlier) has nothing to wait for.
+   * queue already held in memory only (storage lost earlier) has nothing to wait for. A write that
+   * landed counts even if the queue closed meanwhile: the next start sends what storage holds.
    */
   async #commit(write: Omit<QueueWrite, 'clientId' | 'owner'>): Promise<boolean> {
     const lostBefore = this.#persistence.lost;
@@ -607,7 +613,7 @@ export class MutationQueue {
     await this.#write(write, () => {
       wrote = true;
     });
-    return !this.#stopped && (wrote || lostBefore);
+    return wrote || (lostBefore && !this.#stopped);
   }
 
   /**
