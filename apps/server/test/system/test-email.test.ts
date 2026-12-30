@@ -1,6 +1,6 @@
 // SPEC-072 §6, AC-12: the test email goes to the caller alone, needs SMTP, and is limited.
 import type { Actor } from '@surface/domain';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { HandlerContext } from '../../src/executor/context.js';
 import { SurfaceError } from '../../src/executor/errors.js';
 import send, { EMAIL_NOT_SET_UP } from '../../src/handlers/system/send-test-email.js';
@@ -88,24 +88,21 @@ describe('the limit of 5 an hour', () => {
     expect(nextTestEmail(at, HOUR + 1).allowed).toBe(true);
   });
 
-  it('keeps the count in system_status, locked, and writes nothing when refusing', async () => {
+  it('keeps the count in system_status, locked, on the operation’s connection', async () => {
     const run = async (previous: number[]) => {
       const queries: string[] = [];
-      const client = {
-        on: vi.fn(),
-        removeAllListeners: vi.fn(),
-        release: vi.fn(),
+      const db = {
         query: (text: string) => {
           queries.push(text);
           return Promise.resolve({ rows: [{ value: { at: previous } }] });
         },
-      };
-      const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
-      const wait = await allowTestEmail(pool, 'me', new Date(HOUR));
+      } as unknown as Pool;
+      const wait = await allowTestEmail(db, 'me', new Date(HOUR));
       return { wait, queries };
     };
 
     const allowed = await run([]);
+    expect(allowed.queries.some((q) => q.startsWith('BEGIN') || q === 'COMMIT')).toBe(false);
     expect(allowed.wait).toBeUndefined();
     expect(allowed.queries.some((q) => q.includes('FOR UPDATE'))).toBe(true);
     expect(allowed.queries.some((q) => q.startsWith('UPDATE system_status'))).toBe(true);

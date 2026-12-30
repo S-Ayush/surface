@@ -87,7 +87,7 @@ Any failure: delete the partial and temporary files, mark `failed` with an `erro
 
 ### 4.5 Schedule
 
-The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed. Before the workspace is set up (or after the database was lost) no scheduled backup runs. If past runs can't be read, there is no catch-up. A start never waits for a lock and never fails because of backups.
+The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed. Before the workspace is set up (or after the database was lost) no scheduled backup runs. If past runs can't be read, there is no catch-up. A backup file counts as a past success, for the schedule and the System page, only if its manifest reads and names this workspace. A start never waits for a lock and never fails because of backups.
 
 ### 4.6 Restoring
 
@@ -140,7 +140,7 @@ Secrets: `system.get` returns the SMTP **host, port and from address** only. No 
 
 `system.get` output: `version`, `commit`, `schema`, `startedAt`; `database: { ok, version, bytes }`; `email: { configured, host, port, from, lastSuccessAt, lastFailureAt, lastErrorCode }`; `backup: { schedule, retention, overdue, lastSuccess: { at, kind, fileName, bytes, skipped } | null, lastFailure: { at, errorCode } | null, running }`; `storage: { uploadsBytes, uploadsCount, backupsBytes, freeBytes }`.
 
-Each part is read by itself. A part that fails is `null` and the rest is returned (`schema` too). Sizes (database, uploads, backups, free space) are cached for 60 seconds. `lastSuccess` is the newest successful run, or a newer backup file that no run records (after a restore); `skipped` above 0 means that backup is incomplete. `running` is whether a backup holds the lock, so a killed run doesn't show as running. An `SMTP_URL` that parses with credentials where the host belongs shows no host or port.
+Each part is read by itself. A part that fails is `null` and the rest is returned (`schema` too). Sizes (database, uploads, backups, free space) are cached for 60 seconds. `lastSuccess` is the newest successful run, or a newer backup file of this workspace that no run records (after a restore); `skipped` above 0 means that backup is incomplete. `running` is whether a backup holds the lock, so a killed run doesn't show as running. An `SMTP_URL` that parses with credentials where the host belongs shows no host or port.
 
 `system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events. No audit entry either (SPEC-071 §4.2): it is session-only, so never `operation.executed`, it mails nobody but the caller and it changes no data or access.
 

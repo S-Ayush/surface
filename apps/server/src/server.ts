@@ -234,7 +234,6 @@ export async function startServer(
           mcpAvailable: config.mcpEnabled,
           system: createSystemService({
             config,
-            pool,
             build: info,
             startedAt,
             log: logger.child({ component: 'system' }),

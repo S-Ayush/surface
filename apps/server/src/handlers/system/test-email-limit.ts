@@ -1,9 +1,9 @@
 /**
  * "At most 5 an hour per person" (SPEC-072 §6). Counted in `system_status`, so a restart or another
- * replica sees it, and on its own transaction, so it is a count of what was asked for.
+ * replica sees it.
  */
 import { z } from 'zod';
-import type { Pool } from '../../db/pool.js';
+import type { Queryable } from '../../db/pool.js';
 
 export const TEST_EMAILS_PER_HOUR = 5;
 const HOUR = 60 * 60_000;
@@ -23,41 +23,30 @@ export function nextTestEmail(
   return { allowed: true, at: [...recent, now] };
 }
 
+/**
+ * On the operation's own transaction: the row stays locked until it commits, so two requests at
+ * once count each other, and a request that is refused or fails afterwards is not counted.
+ */
 export async function allowTestEmail(
-  pool: Pool,
+  db: Queryable,
   userId: string,
   now: Date,
 ): Promise<number | undefined> {
   const key = `testEmail:${userId}`;
-  const client = await pool.connect();
-  let healthy = true;
-  client.on('error', () => (healthy = false));
-  try {
-    await client.query('BEGIN');
-    await client.query(
-      `INSERT INTO system_status (key, value) VALUES ($1, '{"at":[]}') ON CONFLICT (key) DO NOTHING`,
-      [key],
-    );
-    // Locked, so two requests at once count each other.
-    const { rows } = await client.query<{ value: unknown }>(
-      'SELECT value FROM system_status WHERE key = $1 FOR UPDATE',
-      [key],
-    );
-    const sent = Sent.safeParse(rows[0]?.value);
-    const next = nextTestEmail(sent.success ? sent.data.at : [], now.getTime());
-    if (next.allowed) {
-      await client.query('UPDATE system_status SET value = $2, updated_at = now() WHERE key = $1', [
-        key,
-        JSON.stringify({ at: next.at }),
-      ]);
-    }
-    await client.query('COMMIT');
-    return next.allowed ? undefined : next.retryAfterSeconds;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => (healthy = false));
-    throw error;
-  } finally {
-    client.removeAllListeners('error');
-    client.release(!healthy);
-  }
+  await db.query(
+    `INSERT INTO system_status (key, value) VALUES ($1, '{"at":[]}') ON CONFLICT (key) DO NOTHING`,
+    [key],
+  );
+  const { rows } = await db.query<{ value: unknown }>(
+    'SELECT value FROM system_status WHERE key = $1 FOR UPDATE',
+    [key],
+  );
+  const sent = Sent.safeParse(rows[0]?.value);
+  const next = nextTestEmail(sent.success ? sent.data.at : [], now.getTime());
+  if (!next.allowed) return next.retryAfterSeconds;
+  await db.query('UPDATE system_status SET value = $2, updated_at = now() WHERE key = $1', [
+    key,
+    JSON.stringify({ at: next.at }),
+  ]);
+  return undefined;
 }

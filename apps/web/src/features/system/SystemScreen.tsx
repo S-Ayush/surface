@@ -11,6 +11,7 @@ import {
   ago,
   backupFailed,
   backupIncomplete,
+  backupState,
   backupStatus,
   copyDetails,
   databaseState,
@@ -213,6 +214,9 @@ function BackupsSection({ backup, now }: { backup: SystemStatus['backup']; now: 
     <Section title="Backups" level={state.level}>
       <SettingsPanel>
         <p className={styles.summary}>{state.summary}</p>
+        {backup.running && backupState(backup) !== 'running' && (
+          <p className={styles.note}>A backup is running.</p>
+        )}
         {backupFailed(backup) && lastFailure !== null && (
           <p className={styles.error}>
             Failed {ago(lastFailure.at, now)}. {howToFix(lastFailure.errorCode)}

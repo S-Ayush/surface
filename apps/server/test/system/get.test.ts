@@ -1,16 +1,21 @@
 // SPEC-072 §6: what `system.get` returns (AC-11), and who may call it (AC-13).
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { bindPredicates, userActor } from '@surface/domain';
 import { systemGet, systemSendTestEmail, SystemStatusSchema } from '@surface/operations';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBackup } from '../../src/backup/create.js';
+import { needsCatchUp } from '../../src/backup/schedule.js';
+import { withFiles } from '../../src/backup/store.js';
 import get from '../../src/handlers/system/get.js';
 import { createSystemService, type SystemServiceDeps } from '../../src/handlers/system/service.js';
 import type { HandlerContext } from '../../src/executor/context.js';
 import { HANDLERS } from '../../src/handlers/index.js';
-import { statusPool, type StatusFacts } from './fake-status-db.js';
+import { deps, fakeDb } from '../backup/fixtures.js';
+import { statusPool, WORKSPACE, type StatusFacts } from './fake-status-db.js';
 
+const OTHER_WORKSPACE = '01930000-0000-7000-8000-000000000002';
 const NOW = new Date('2026-12-30T12:00:00Z');
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
 
@@ -29,14 +34,13 @@ function service(facts: StatusFacts = {}, over: Partial<SystemServiceDeps['confi
       dataDir,
       ...over,
     },
-    pool: db.pool,
     build: { version: '1.2.0', commit: 'abc1234' },
     startedAt: hoursAgo(5),
     log: { warn: (object) => warned.push(object) },
     now: () => new Date(now),
     freeBytes: () => Promise.resolve(5_000_000_000),
   });
-  return { ...db, service: created, warned, pass: (ms: number) => (now += ms) };
+  return { ...db, service: created.on(db.pool), warned, pass: (ms: number) => (now += ms) };
 }
 
 const success = (hours: number, skipped = 0) => ({
@@ -105,19 +109,77 @@ describe('system.get', () => {
     expect(off.backup).toMatchObject({ schedule: null, overdue: false });
   });
 
-  it('counts a backup file no run records, as after a restore', async () => {
+  /** A backup file as `surface backup` writes it, taken at `at` by `workspaceId`. */
+  async function backupFile(at: string, workspaceId = WORKSPACE) {
     const dir = path.join(dataDir, 'backups');
-    await mkdir(dir);
-    await writeFile(path.join(dir, 'surface-manual-20261230T090000Z-v1.2.0.tar'), 'abc');
+    const uploads = path.join(dataDir, 'uploads');
+    await mkdir(dir, { recursive: true });
+    await mkdir(uploads, { recursive: true });
+    const { db } = fakeDb({ workspaceId: () => Promise.resolve(workspaceId) });
+    return createBackup(deps({ dir, uploads }, { db, now: () => new Date(at) }), 'auto');
+  }
+
+  it('counts a backup file no run records, as after a restore', async () => {
+    const file = await backupFile('2026-12-30T09:00:00Z');
 
     const status = await service().service.read();
 
-    expect(status.backup?.lastSuccess).toMatchObject({
-      at: '2026-12-30T09:00:00.000Z',
-      kind: 'manual',
-      bytes: 3,
+    expect(status.backup).toMatchObject({
+      overdue: false,
+      lastSuccess: { at: '2026-12-30T09:00:00.000Z', kind: 'auto', bytes: file.bytes },
     });
-    expect(status.storage?.backupsBytes).toBe(3);
+    expect(status.storage?.backupsBytes).toBe(file.bytes);
+  });
+
+  it.each([
+    [
+      'another workspace’s',
+      async () => void (await backupFile('2026-12-30T09:00:00Z', OTHER_WORKSPACE)),
+    ],
+    [
+      'a damaged one',
+      async () => {
+        const dir = path.join(dataDir, 'backups');
+        await mkdir(dir, { recursive: true });
+        await writeFile(path.join(dir, 'surface-auto-20261230T090000Z-v1.2.0.tar'), 'garbage');
+      },
+    ],
+    [
+      'a truncated one',
+      async () => {
+        const file = await backupFile('2026-12-30T09:00:00Z');
+        await truncate(file.path, 700);
+      },
+    ],
+  ])('takes no backup file that is %s for a success', async (_name, make) => {
+    await make();
+
+    const status = await service().service.read();
+    expect(status.backup).toMatchObject({ lastSuccess: null, overdue: true });
+
+    // Neither does the catch-up at start: the run that is due still happens.
+    const history = await withFiles(
+      {
+        readable: true,
+        lastSkipped: 0,
+        lastSuccess: undefined,
+        workspaceCreatedAt: hoursAgo(1000),
+        workspaceId: WORKSPACE,
+      },
+      path.join(dataDir, 'backups'),
+      NOW,
+    );
+    expect(needsCatchUp(['02:00'], history, NOW)).toBe(true);
+  });
+
+  it('reads once for calls that arrive together', async () => {
+    const { service: system, queries } = service();
+
+    const [a, b, c] = await Promise.all([system.read(), system.read(), system.read()]);
+
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    expect(queries.filter((q) => q.includes('schema_migrations'))).toHaveLength(1);
   });
 
   it.each([

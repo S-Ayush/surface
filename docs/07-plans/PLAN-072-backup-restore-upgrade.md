@@ -68,10 +68,17 @@ Needs: S1's tables. Operations, email result, page.
 
 **As built (2026-12-30).**
 
-- Built: `system.get`, `system.sendTestEmail`, `handlers/system/*` (`ctx.system`, which reads each part on its own connection), `mail/status.ts` (the email worker records how each send went), the `test` email, `/settings/workspace/system`, "Open system status" and "Send test email" in the menu, and the dot in the settings navigation.
+- Built: `system.get`, `system.sendTestEmail`, `handlers/system/*` (`ctx.system`), `mail/status.ts` (the email worker records how each send went), the `test` email, `/settings/workspace/system`, "Open system status" and "Send test email" in the menu, and the dot in the settings navigation.
 - Added to the spec: `lastSuccess.skipped`, and the `testEmail:<user id>` rows of `system_status`.
 - The dot is read when the settings sidebar appears, and again when the System page loads; it is not live.
 - **Seen in a browser** (development server, both themes): never backed up, failed, overdue, email off and failing, a test email queued from the page and from the menu. Running and incomplete have unit tests only. No mail was delivered: the SMTP address had no server.
+
+**As built (2026-12-30), after review.**
+
+- A backup file counts as a success (System page, schedule, `doctor`) only if its manifest reads and names this workspace.
+- `ctx.system` runs on the operation's own connection, a savepoint per part, and calls at once share one read, so they can't use up the pool. The test email count is part of the operation's transaction.
+- A running backup no longer hides "failed", "overdue" or "incomplete".
+- `test/docs-links.test.ts` fails on a link to a heading that doesn't exist.
 
 ### S5: Guides · S
 Needs: S2, S3.

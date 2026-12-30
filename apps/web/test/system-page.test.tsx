@@ -83,6 +83,8 @@ describe('the backup states', () => {
     ['never', backup({ lastSuccess: null }), false],
     ['off', backup({ schedule: null }), false],
     ['running', backup({ running: true }), false],
+    ['failed', backup({ running: true, lastFailure: newer }), true],
+    ['overdue', backup({ running: true, overdue: true }), true],
     ['failed', backup({ lastFailure: newer }), true],
     ['ok', backup({ lastFailure: older }), false],
     ['failed', backup({ lastSuccess: null, lastFailure: newer }), true],
@@ -95,6 +97,7 @@ describe('the backup states', () => {
 
   it('says how to fix each failure', () => {
     expect(howToFix('NO_SPACE')).toContain('Free up space');
+    expect(howToFix('NO_SPACE')).toContain('surface doctor');
     expect(howToFix('SOMETHING_NEW')).toContain('server log');
   });
 });

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+The commands that start with `docker compose` have not been run against the published image yet.
+
 Run the commands here in the `docker/` directory. With your own PostgreSQL, set
 `COMPOSE_FILE=docker-compose.external-db.yml` in `.env` (README step 4), so every `docker compose`
 command uses that file.
@@ -187,7 +189,7 @@ Database was migrated by a newer Surface (1.5.0). Restore a backup or upgrade.
 
 You started an older image on a database a newer one has migrated. Set `SURFACE_VERSION` to the
 version named in the message or newer, or restore a backup taken with the older one. See
-[upgrade.md](upgrade.md#rolling-back).
+[upgrade.md](upgrade.md#going-back-after-a-failed-upgrade).
 
 ### Migration … has changed since it was applied
 
@@ -203,7 +205,7 @@ in the same upgrade stay applied. Keep the log line and report it.
 - No `applied migration` lines before the failure: set `SURFACE_VERSION` back to the previous
   version and run `docker compose up -d`.
 - `applied migration` lines before it: the previous version will refuse the database. Restore the
-  backup taken before the upgrade ([upgrade.md](upgrade.md#rolling-back)), or wait for a fix.
+  backup taken before the upgrade ([upgrade.md](upgrade.md#going-back-after-a-failed-upgrade)), or wait for a fix.
 
 ## Backups and restore
 

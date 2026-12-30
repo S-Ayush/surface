@@ -4,7 +4,7 @@
  * `ctx.now()`, and never commit, retry or call the network.
  */
 import type { AttemptStore } from '../auth/attempts.js';
-import type { SystemService } from '../handlers/system/service.js';
+import type { SystemAccess } from '../handlers/system/service.js';
 import type { AuditEvent, AuditFields } from '../auth/audit.js';
 import type { Actor, ResolvedRefs } from '@surface/domain';
 import type { AnyOperation, OperationSkips, ParsedInputOf } from '@surface/operations';
@@ -172,10 +172,9 @@ export interface HandlerContext {
   readonly attempts: AttemptStore;
   /**
    * What `system.*` reads and counts (SPEC-072 §6): the configuration's facts and the backups
-   * folder, on its own connections, so a part that fails leaves this transaction usable. An
-   * executor built without one (tests) fails a handler that uses it.
+   * folder, on this operation's connection, a savepoint per part. An executor built without one (tests) fails a handler that uses it.
    */
-  readonly system: SystemService;
+  readonly system: SystemAccess;
   /**
    * Reports an input element of an operation that declares `skips` as left out
    * (`ctx.skips.add(index, error, path?)`, SPEC-022 §6.2 item 4). A new, empty channel for every

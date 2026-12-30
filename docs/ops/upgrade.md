@@ -4,6 +4,8 @@ An upgrade is a tag change: set the new version, pull, and recreate the containe
 its database migrations itself at startup (SPEC-004 §8). Expect under a minute of downtime, except for a release whose migration builds search
 indexes (see below).
 
+The commands that start with `docker compose` have not been run against the published image yet.
+
 **Migrations are forward-only.** Once a new version has migrated the database, an older version
 refuses to start on it. Rolling back means restoring the backup you take in step 1.
 

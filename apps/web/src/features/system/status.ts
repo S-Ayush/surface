@@ -34,10 +34,11 @@ export type BackupState =
 
 export function backupState(backup: Backup | null): BackupState {
   if (backup === null) return 'unknown';
-  if (backup.running) return 'running';
+  // What is wrong stays said while the next run is going.
   if (backupFailed(backup)) return 'failed';
   if (backup.overdue) return 'overdue';
   if (backupIncomplete(backup)) return 'incomplete';
+  if (backup.running) return 'running';
   if (backup.schedule === null) return 'off';
   if (backup.lastSuccess === null) return 'never';
   return 'ok';
@@ -57,7 +58,8 @@ const BACKUP_STATES: Record<BackupState, { level: Level; summary: string }> = {
 export const backupStatus = (backup: Backup | null) => BACKUP_STATES[backupState(backup)];
 
 const FIXES: Record<string, string> = {
-  NO_SPACE: 'The disk was too full. Free up space, then run: surface backup',
+  NO_SPACE:
+    'The disk was too full. Free up space (surface doctor lists backup files that are never deleted), then run: surface backup',
   POSTGRES_NEWER: 'PostgreSQL is newer than the backup tools of this version. Update Surface.',
   DUMP_FAILED: 'The database could not be dumped. Check the server log for "backup".',
   WRITE_FAILED: "The backups folder couldn't be written. Check its space and permissions.",

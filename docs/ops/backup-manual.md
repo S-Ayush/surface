@@ -66,7 +66,9 @@ docker compose exec app ls -lh /data/backups
    ```
 
 To do this every night, put both steps in a script and run it from `cron` a while after the backup,
-such as `0 3 * * *`. Delete `backup-copies` before each copy, or it keeps files that Surface has
+such as `0 3 * * *`. `cron` uses the machine's local time and backups run at 02:00 **UTC**, so
+work out the local hour first (`date -u` shows the time in UTC): pick one after the backup is made.
+Delete `backup-copies` before each copy, or it keeps files that Surface has
 already pruned. Check now and then that new files arrive: nothing in Surface can tell you that.
 
 ## Restore
@@ -146,6 +148,16 @@ docker compose exec -T app tar czf - -C /data uploads > uploads-$(date +%F).tar.
 ```
 
 Check that the first file is more than a few hundred bytes: a failed dump still writes a small one.
+
+**With your own PostgreSQL** there is no `db` service. Dump with the `pg_dump` 17 in the Surface
+image, which reads the same `DATABASE_URL`, in place of the first `docker compose` line:
+
+```sh
+docker compose exec -T app sh -c 'pg_dump --no-owner --no-privileges "$DATABASE_URL"' | gzip > surface-$(date +%F).sql.gz
+```
+
+`pg_dump` refuses to dump a server newer than itself. For PostgreSQL 18 or later, use that server's
+own `pg_dump` or your provider's backups.
 To go back to it, with the old version set in `.env`:
 
 ```sh

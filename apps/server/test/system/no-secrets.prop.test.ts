@@ -48,13 +48,12 @@ describe('system.get holds no credential (AC-14)', () => {
           accepted++;
           const service = createSystemService({
             config,
-            pool: statusPool().pool,
             build: { version: '1.0.0', commit: 'dev' },
             startedAt: new Date(0),
             log: { warn: () => undefined },
             freeBytes: () => Promise.resolve(1),
           });
-          const answer = JSON.stringify(await service.read());
+          const answer = JSON.stringify(await service.on(statusPool().pool).read());
           expect(answer).not.toContain(MARK);
           expect(answer).not.toContain('db.internal');
           expect(answer).not.toContain('nonexistent-surface-data');

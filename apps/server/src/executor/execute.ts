@@ -149,10 +149,12 @@ const NO_ATTEMPT_STORE: AttemptStore = {
 
 const noSystemService = () => Promise.reject(new Error('ctx.system needs the executor’s system'));
 const NO_SYSTEM_SERVICE: SystemService = {
-  read: noSystemService,
-  emailConfigured: false,
-  recipient: noSystemService,
-  countTestEmail: noSystemService,
+  on: () => ({
+    read: noSystemService,
+    emailConfigured: false,
+    recipient: noSystemService,
+    countTestEmail: noSystemService,
+  }),
 };
 
 /** Step 10: automations and invariant checks, run after the handler inside the transaction. */
@@ -582,7 +584,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       links: handlerLinks(client, deps.publicUrl, now),
       publicUrl: deps.publicUrl,
       mcpAvailable: deps.mcpAvailable ?? false,
-      system: deps.system ?? NO_SYSTEM_SERVICE,
+      system: (deps.system ?? NO_SYSTEM_SERVICE).on(client),
       attempts: deps.attempts ?? NO_ATTEMPT_STORE,
       skips,
       // New for every attempt (SPEC-020 §4.3 item 6): `respace` is the call's mode, not a cache.
