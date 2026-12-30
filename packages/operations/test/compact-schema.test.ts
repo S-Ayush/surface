@@ -18,8 +18,8 @@ const LARGE_OPERATIONS = [
   'viewPreference.set',
 ] as const;
 const LARGE_TOKEN_BUDGET = 600;
-/** Not registered yet: PLAN-021 S8 adds the first, S5 the second. Remove each name when its slice lands. */
-const NOT_REGISTERED_YET: readonly string[] = ['view.setDefaultDisplay', 'viewPreference.set'];
+/** Named in LARGE_OPERATIONS before its slice registers it. Empty since PLAN-021 S5 and S8. */
+const NOT_REGISTERED_YET: readonly string[] = [];
 
 const budgetOf = (name: string): number =>
   (LARGE_OPERATIONS as readonly string[]).includes(name) ? LARGE_TOKEN_BUDGET : TOKEN_BUDGET;
