@@ -55,32 +55,50 @@ export const CHIP_WIDTH = {
   updated: 60,
   overflow: 32,
 } as const;
+/** A text chip has no border or padding: 7 px a character (at most) and 8 px to the next chip. */
+const TEXT_PER_CHAR = 7;
+const TEXT_GAP = 8;
+const WIDE_GLYPH =
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]/u;
+const CAPITAL = /\p{Lu}/u;
+const WIDE_EXTRA = 6;
+const BROAD_EXTRA = 5;
+const CAPITAL_EXTRA = 1.5;
 /** Measured: "Bug" 54.4, "Web" 57.7, a 17-letter name 141.8 (capped at the chip's max width of 120). */
 const LABEL_BASE = 38;
-const LABEL_PER_CHAR = 7;
 /** The chip's `max-width` (`--board-card-label-max-width`). */
 export const CARD_LABEL_MAX_WIDTH = 120;
 /** The 4 px between chips (`--space-4`), folded into every chip width. */
 export const CHIP_GAP = 4;
 
-export function labelChipWidth(name: string): number {
-  // min(120, 38 + 7n) + 4 is min(124, 42 + 7n): the gap added to both the cap and the fixed part.
-  return Math.min(
-    CARD_LABEL_MAX_WIDTH + CHIP_GAP,
-    LABEL_BASE + CHIP_GAP + LABEL_PER_CHAR * Array.from(name).length,
-  );
+/**
+ * A name's width at 7 px a character, plus what wider glyphs add: CJK and full-width characters are
+ * a full em, and capitals after the first (M and W most of all) are wider than lower case. Too
+ * narrow an estimate would wrap a chip onto a line the card has no room for.
+ */
+function nameWidth(name: string): number {
+  let width = 0;
+  for (const [index, char] of Array.from(name).entries()) {
+    width += TEXT_PER_CHAR;
+    if (WIDE_GLYPH.test(char)) width += WIDE_EXTRA;
+    else if ('MW@%'.includes(char)) width += BROAD_EXTRA;
+    else if (index > 0 && CAPITAL.test(char)) width += CAPITAL_EXTRA;
+  }
+  return width;
 }
 
-/** A text chip has no border or padding: 7 px a character (at most) and 8 px to the next chip. */
-const TEXT_PER_CHAR = 7;
-const TEXT_GAP = 8;
+export function labelChipWidth(name: string): number {
+  // min(120, 38 + 7n) + 4 is min(124, 42 + 7n): the gap added to both the cap and the fixed part.
+  return Math.min(CARD_LABEL_MAX_WIDTH + CHIP_GAP, LABEL_BASE + CHIP_GAP + nameWidth(name));
+}
+
 const DIGIT_PER_CHAR = 6;
 const DIGIT_FIXED = 5;
 /** A status chip's icon and the 6 px after it. */
 const STATUS_ICON = 20;
 
 function textChipWidth(text: string): number {
-  return Math.min(CARD_LABEL_MAX_WIDTH, TEXT_PER_CHAR * Array.from(text).length) + TEXT_GAP;
+  return Math.min(CARD_LABEL_MAX_WIDTH, nameWidth(text)) + TEXT_GAP;
 }
 
 function chipWidth(chip: ChipSpec): number {

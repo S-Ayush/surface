@@ -31,6 +31,13 @@ describe('labelChipWidth: min(124, 42 + 7 * name length), SPEC-020 §4.5 item 2'
     expect(labelChipWidth('a'.repeat(500))).toBe(124);
   });
 
+  it('gives CJK, M, W and capitals more room than lower case', () => {
+    expect(labelChipWidth('設計')).toBe(42 + 2 * 13);
+    expect(labelChipWidth('WM')).toBe(42 + 2 * 12);
+    expect(labelChipWidth('QA')).toBe(42 + 14 + 1.5);
+    expect(labelChipWidth('Qa')).toBe(42 + 14);
+  });
+
   it('counts code points, so an emoji is one character', () => {
     expect(labelChipWidth('😀😀')).toBe(56);
   });

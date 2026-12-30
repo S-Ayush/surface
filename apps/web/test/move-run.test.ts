@@ -196,10 +196,11 @@ describe('what a partial move says', () => {
         { id: 'a', identifier: 'ENG-1', from },
         { id: 'gone', identifier: 'ENG-2', from },
         { id: 'c', identifier: 'ENG-3', from: to },
+        { id: 'gone too', identifier: 'ENG-4', from },
       ],
     });
     await Promise.resolve();
     await Promise.resolve();
-    expect(announcer.snapshot().text).toMatch(/^Moved 1 of 2 issues\. 1 wasn't moved: /);
+    expect(announcer.snapshot().text).toMatch(/^Moved 1 of 3 issues\. 2 weren't moved: /);
   });
 });
