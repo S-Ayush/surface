@@ -23,6 +23,8 @@ export interface BulkBarProps {
   /** The selected issues, in view order. */
   readonly issueIds: readonly string[];
   readonly onClear: () => void;
+  /** A server-paged list with results not loaded yet (SPEC-022 §3.7): the bar says so. */
+  readonly moreNotLoaded?: boolean;
   /** Called once a picker or the delete dialog has closed: the list takes focus back. */
   readonly onOverlayClosed?: () => void;
 }
@@ -33,7 +35,12 @@ function hintFor(command: string): string | undefined {
   return typeof first === 'string' ? first : undefined;
 }
 
-export function BulkBar({ issueIds, onClear, onOverlayClosed }: BulkBarProps) {
+export function BulkBar({
+  issueIds,
+  onClear,
+  onOverlayClosed,
+  moreNotLoaded = false,
+}: BulkBarProps) {
   const app = useApp();
   const commands = useCommandRegistry();
   const read = useCallback(() => {
@@ -77,7 +84,7 @@ export function BulkBar({ issueIds, onClear, onOverlayClosed }: BulkBarProps) {
   return (
     <BulkActionBar
       label={barLabel(count)}
-      summary={barSummary({ count })}
+      summary={barSummary({ count, moreNotLoaded })}
       actions={actions}
       onClear={onClear}
     />

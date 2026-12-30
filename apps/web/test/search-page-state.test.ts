@@ -4,7 +4,7 @@ import {
   readSearchDisplay,
   saveSearchDisplay,
 } from '../src/features/search/display-preferences.js';
-import { mergeServerResults, type ServerHit } from '../src/features/search/search-server.js';
+import { mergeServerResults, type ResultRow } from '../src/features/search/search-rows.js';
 import {
   readSearchQuery,
   searchPath,
@@ -55,7 +55,7 @@ describe('what the device remembers', () => {
 });
 
 describe('the server seam', () => {
-  const hit = (id: string) => ({ id }) as ServerHit;
+  const hit = (id: string) => ({ id }) as ResultRow;
 
   it('takes the server’s list, keeping local rows it can’t know yet', () => {
     const merged = mergeServerResults(
