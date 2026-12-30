@@ -17,15 +17,15 @@ S3 and S4 run in parallel. S4 needs only S1, since it reads the replica.
 
 ### S1: Storage, model and fill rules · M · **migration: templates**
 The `templates` table with its unique index and checks, the `Template` model and its groups, `TemplateData` with `readTemplateData`, and the pure rules of SPEC-044 §3.1 (`fillFromTemplate`, `clearTemplate`) with property tests. Needs: nothing.
-⏳ Not done: the migration is pending.
-**As built (2026-12-30).** Built except the migration, which is **pending** (other branches hold the migration turn): generate it from `db/schema/templates.ts` before release. Not run: any Postgres integration test.
+✅ Done 2026-12-30
+**As built (2026-12-30).** Migration `0030_templates`, generated after the audit log's 0029; applied to an empty database and to a copy of a small populated one (20 issues), both dropped.
 Owns: `packages/domain/src/template.ts`, `packages/domain/src/template-fill.ts`, `packages/domain/src/model/template-models.ts`, `apps/server/src/db/schema/templates.ts`, the migration, one entry in `apps/server/src/sync/models.ts`.
 Fill rules take plain values, not the web's `ComposerState`, so the package boundary holds.
 
 ### S2: Operations · M
 `template.list`, `.get`, `.create`, `.update`, `.delete`; `TemplateRef`; the audience check; optimistic parts and inverses; events; leak tests. Needs: S1.
 ✅ Done 2026-12-30
-**As built (2026-12-30).** `template.list` is ordered by name. `template.update` and `.delete` are undoable (SPEC-022 §4.3 updated). Not run: `template-leak.int.test.ts` (needs the migration). The description goes through mentions' overwrite guard, and its mentions through the audience check.
+**As built (2026-12-30).** `template.list` is ordered by name. `template.update` and `.delete` are undoable (SPEC-022 §4.3 updated). `template-leak.int.test.ts` passes (7), and five of its cases fail with the visibility checks removed. It found that `template=` by name never resolved on the server (`TemplateRef` was missing from the optionally scoped types in `refs/plan.ts`); fixed. In the audit log, API and MCP template changes are `operation.executed` entries with the template's team, so a private team's are hidden. The description goes through mentions' overwrite guard, and its mentions through the audience check.
 Owns: `packages/operations/src/ops/template.ts`, `apps/server/src/handlers/templates/*`, the `TemplateRef` lines in `packages/domain/src/refs.ts`, `packages/sync-client/src/refs.ts`, `apps/server/src/executor/refs/*`, `executor/key-scope.ts`.
 
 ### S3: Settings page · M
@@ -42,7 +42,7 @@ Owns: `apps/web/src/features/templates/use/*`, `apps/web/src/features/issues/com
 
 ### S5: Close-out · S
 Leak sweep with templates in the sync property generators, a by-hand pass of §3, the docs edits of §12, "As built" notes. Needs: S3, S4.
-**Partly done (2026-12-30).** The §12 docs edits and the S3/S4 component tests are in. Left, all needing the migration: run `template-leak.int.test.ts`, show it fails with the visibility check removed, templates in the sync property generators, and the by-hand pass of §3 (E-6 through `Mod+K` included).
+**Partly done (2026-12-30).** The §12 docs edits and the S3/S4 component tests are in. Left: templates in the sync property generators and the by-hand pass of §3 (E-6 through `Mod+K` included).
 
 ## 2. Shared-file hot spots
 

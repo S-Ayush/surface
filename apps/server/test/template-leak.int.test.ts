@@ -2,7 +2,7 @@
 // (Member or Admin) and a SEC member's key narrowed to ENG never get private team SEC's templates,
 // by list, id or name, and every answer matches the one for a template that never existed; SEC's
 // rows are logged to its group only, and bootstrap, catch-up and live deltas carry them to SEC's
-// members alone. NOT RUN: the `templates` migration is pending.
+// members alone.
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@surface/domain';
 import {
@@ -97,6 +97,14 @@ beforeAll(async () => {
     samActor,
   );
   expect(made).toMatchObject({ ok: true });
+  // A public template written after it: a catch-up can only be seen to end on a visible row.
+  expect(
+    await executor.execute(
+      'template.create',
+      { id: uuidv7(), team: 'ENG', name: 'Bug' },
+      actorFor({ id: ana, memberships: eng }),
+    ),
+  ).toMatchObject({ ok: true });
 
   const config = testConfig();
   const lifecycle = new Lifecycle();
@@ -218,6 +226,15 @@ describe('a private team’s templates', () => {
     }
   });
 
+  it('are found by name by a member', async () => {
+    const result = await executor.execute(
+      'template.get',
+      { template: 'Incident', team: 'SEC' },
+      samActor,
+    );
+    expect(result).toMatchObject({ ok: true, result: { id: secTemplate } });
+  });
+
   it('are logged to the private group only', async () => {
     const { rows } = await h.pool.query<{ groups: string[] }>(
       `SELECT groups FROM sync_log WHERE model = 'Template' AND model_id = $1`,
@@ -271,6 +288,43 @@ describe('a private team’s templates', () => {
     } finally {
       outsider.close();
       member.close();
+    }
+  });
+
+  // SPEC-071 §5: the Template model is no audit record, so the entry relies on the team its rows
+  // are in. A delete has no row, only the row's groups.
+  it('are hidden in the audit log from an Admin outside the team', async () => {
+    const id = uuidv7();
+    const apiKey = { id: uuidv7(), permissions: null, teamIds: null, allowDestructive: true };
+    const samKey = actorFor(
+      { id: sam, memberships: [{ teamId: h.teams.sec, private: true }] },
+      { kind: 'api', apiKey },
+    );
+    for (const [op, input] of [
+      ['template.create', { id, team: 'SEC', name: 'Audited' }],
+      ['template.update', { template: id, title: 'Canary-audited' }],
+      ['template.delete', { template: id }],
+    ] as const) {
+      expect(await executor.execute(op, input, samKey)).toMatchObject({ ok: true });
+    }
+    const { rows } = await h.pool.query<{ teams: string[] }>(
+      `SELECT team_ids AS teams FROM audit_log
+        WHERE action = 'operation.executed' AND data->>'operation' LIKE 'template.%'`,
+    );
+    expect(rows.map((r) => r.teams)).toEqual([[h.teams.sec], [h.teams.sec], [h.teams.sec]]);
+
+    const listed = await executor.execute(
+      'audit.list',
+      { actions: ['operation.executed'] },
+      outsiders[1] as Actor,
+    );
+    if (!listed.ok) throw new Error(listed.error.message);
+    const { entries } = listed.result as {
+      entries: { detailHidden: boolean; data: object; target: unknown }[];
+    };
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({ detailHidden: true, data: {} });
     }
   });
 });

@@ -38,4 +38,11 @@ describe('template.update’s references', () => {
       status: { id: status },
     });
   });
+
+  it('resolves a name within the team, and asks for the team without one', async () => {
+    await expect(resolve({ template: 'Bug', team: 'ENG' })).resolves.toMatchObject({
+      template: { id: template },
+    });
+    await expect(resolve({ template: 'Bug' })).rejects.toThrow(/needs a team/);
+  });
 });
