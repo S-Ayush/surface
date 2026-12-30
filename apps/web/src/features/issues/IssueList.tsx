@@ -721,6 +721,11 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
           hover.enter(row.issueId);
         }}
         onPointerLeave={hover.leave}
+        // Shift-click selects rows, not the text between them (which would also leave the next
+        // right-click to the browser's menu).
+        onMouseDown={(event) => {
+          if (selectable && event.shiftKey) event.preventDefault();
+        }}
         onClickCapture={(event) => {
           if (!selectable) return;
           if (event.shiftKey) {
