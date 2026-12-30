@@ -353,3 +353,22 @@ describe('digits after a hyphen in the last token', () => {
     ]);
   });
 });
+
+describe('a last token joined by punctuation', () => {
+  const compound = (query: string) => parseSearchQuery(query).compound?.text;
+
+  it('is also kept whole, without the punctuation around it', () => {
+    expect(compound('open Index.TS')).toBe('index.ts');
+    expect(compound('(example.com),')).toBe('example.com');
+    expect(compound('v2.5')).toBe('v2.5');
+    expect(compound('src/app/main')).toBe('src/app/main');
+    expect(parseSearchQuery('index.ts').terms.map((t) => t.text)).toEqual(['index', 'ts']);
+  });
+
+  it('is not one for plain words, hyphens, a trailing dot or an earlier token', () => {
+    expect(compound('two-factor')).toBeUndefined();
+    expect(compound('index.')).toBeUndefined();
+    expect(compound('index.ts later')).toBeUndefined();
+    expect(compound('"a.b"')).toBeUndefined();
+  });
+});

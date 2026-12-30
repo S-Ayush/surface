@@ -17,3 +17,40 @@ export function viewListRows<T extends ViewListRow>(
     .filter((view) => teamId === null || (view.scope === 'team' && view.teamId === teamId))
     .sort((a, b) => a.name.localeCompare(b.name, 'en') || (a.id < b.id ? -1 : 1));
 }
+
+export interface ViewSection<T> {
+  readonly key: string;
+  readonly title: string;
+  readonly rows: readonly T[];
+}
+
+/**
+ * The sections of `/views` (SPEC-021 §3.5): workspace views, each team's views with the viewer's
+ * own teams first (`teams` comes in sidebar order, then the others by name), then the viewer's personal views. Empty sections are left out.
+ */
+export function viewSections<T extends ViewListRow>(
+  rows: readonly T[],
+  teams: ReadonlyMap<string, { readonly name: string; readonly mine: boolean }>,
+): ViewSection<T>[] {
+  const sorted = viewListRows(rows, null);
+  const byTeam = [...teams]
+    .sort(([, a], [, b]) => Number(b.mine) - Number(a.mine))
+    .map(([id, team]) => ({
+      key: id,
+      title: `${team.name} views`,
+      rows: viewListRows(sorted, id),
+    }));
+  return [
+    {
+      key: 'workspace',
+      title: 'Workspace views',
+      rows: sorted.filter((view) => view.scope === 'workspace'),
+    },
+    ...byTeam,
+    {
+      key: 'personal',
+      title: 'Your views',
+      rows: sorted.filter((view) => view.scope === 'personal'),
+    },
+  ].filter((section) => section.rows.length > 0);
+}

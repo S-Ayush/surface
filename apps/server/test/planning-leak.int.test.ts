@@ -119,7 +119,7 @@ afterAll(async () => {
 describe('relations (SPEC-030 AC-8, AC-9)', () => {
   it('a relation with a private issue is listed for members only and never synced outside', async () => {
     await ok('relation.create', { issue: secIssue, type: 'blocks', target: engIssue }, samInSec);
-    expect(await ok('relation.list', { issue: engIssue }, ana)).toEqual({ relations: [] });
+    expect(await ok('relation.list', { issue: engIssue }, ana)).toMatchObject({ nodes: [] });
     const members = JSON.stringify(await ok('relation.list', { issue: engIssue }, samInSec));
     expect(members).toContain('Rotate the leaked token');
     const seen = await seenByAna();

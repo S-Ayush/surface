@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { teamGroup } from '@surface/domain';
 import {
+  contentParent,
   ContentStreamReader,
   encodeContentQuery,
   issueParent,
@@ -56,6 +57,9 @@ const engHistory = [randomUUID(), randomUUID()];
 const secHistory = randomUUID();
 /** A visible issue without content rows (an issue from before S6 has none). */
 const bareIssue = randomUUID();
+/** A public project and a private one, each with its overview row. */
+const engProject = randomUUID();
+const secProject = randomUUID();
 /** Visible issues in the archive and in the trash: content is still served for them. */
 const archivedIssue = randomUUID();
 const trashedIssue = randomUUID();
@@ -101,6 +105,22 @@ function tables(): Record<string, Row[]> {
       { id: archivedIssue, __groups: engIssueGroups, __archived: true },
       { id: trashedIssue, __groups: engIssueGroups, __deleted: true },
     ],
+    projects: [
+      { id: engProject, __groups: [teamGroup(ENG)] },
+      { id: secProject, __groups: [teamGroup(SEC)] },
+    ],
+    project_content: [
+      {
+        ...content(engProject, ENG),
+        projectId: engProject,
+        overview: { type: 'doc', content: [] },
+      },
+      {
+        ...content(secProject, SEC),
+        projectId: secProject,
+        overview: { type: 'doc', content: [] },
+      },
+    ],
     issue_content: [
       content(engIssue, ENG),
       content(secIssue, SEC),
@@ -144,10 +164,12 @@ function fakePool({ failOn }: { failOn?: string } = {}) {
         Promise.resolve({ rows: rows.filter((r): r is R => typeof r === 'object') });
       if (text.startsWith('SELECT last_sync_id')) return answer([{ last: '42' }]);
       const table = /FROM "?(\w+)"?/.exec(text)?.[1];
-      if (table === 'issues') {
+      // A content row's parent: its project's, else its issue's.
+      const parentOf = (r: Row) => (text.includes('project_id') ? r['projectId'] : r['issueId']);
+      if (table === 'issues' || table === 'projects') {
         const [ids, groups] = values;
         return answer(
-          (data['issues'] ?? [])
+          (data[table] ?? [])
             .filter((r) => Array.isArray(ids) && ids.includes(r['id']) && overlaps(r, groups))
             .filter((r) => !(r['__archived'] === true && /archived_at IS NULL/i.test(text)))
             .filter((r) => !(r['__deleted'] === true && /deleted_at IS NULL/i.test(text)))
@@ -159,13 +181,13 @@ function fakePool({ failOn }: { failOn?: string } = {}) {
       if (table !== undefined && table in data) {
         const [groups, parents] = values;
         const rows = (data[table] ?? []).filter(
-          (r) => overlaps(r, groups) && Array.isArray(parents) && parents.includes(r['issueId']),
+          (r) => overlaps(r, groups) && Array.isArray(parents) && parents.includes(parentOf(r)),
         );
         // The budget's size query (D16): bytes per parent, here each row's JSON length.
         if (text.includes('GROUP BY')) {
           const sizes = new Map<string, number>();
           for (const r of rows) {
-            const parent = String(r['issueId']);
+            const parent = String(parentOf(r));
             sizes.set(parent, (sizes.get(parent) ?? 0) + JSON.stringify(r).length);
           }
           return answer([...sizes].map(([parent, bytes]) => ({ parent, bytes: String(bytes) })));
@@ -568,5 +590,40 @@ describe('a content answer’s byte budget (SPEC-011 §5.2, D16; PLAN-011 S6)', 
       parents: [issueParent(engIssue)],
     });
     expect(pool.statements.some((s) => s.text.includes('GROUP BY'))).toBe(false);
+  });
+});
+
+describe('GET /sync/content serves every parent kind (SPEC-045 AC-8)', () => {
+  const project = (id: string) => contentParent('project', id);
+  const document = (id: string) => contentParent('document', id);
+
+  async function get(parents: readonly ContentParent[], fake = fakePool()) {
+    const res = await (
+      await app({ pool: fake.pool })
+    ).inject({ url: url(parents, 'ana'), headers: { 'x-test-actor': 'ana' } });
+    expect(res.statusCode).toBe(200);
+    return framesOf(res.rawPayload, parents);
+  }
+
+  it('answers issues and projects mixed, in one snapshot and in request order', async () => {
+    const fake = fakePool();
+    const parents = [project(engProject), issueParent(engIssue)];
+    const frames = await get(parents, fake);
+    expect(frames[0]).toMatchObject({ parents, rows: 4 });
+    expect(rowsOf(frames)[0]).toEqual(['ProjectContent', engProject]);
+    expect(fake.statements.filter((s) => s.text.startsWith('BEGIN'))).toHaveLength(1);
+  });
+
+  it('leaves out a private project and a document like an unknown id', async () => {
+    const hidden = await get([project(secProject), document(randomUUID())]);
+    const unknown = await get([project(randomUUID()), document(randomUUID())]);
+    expect(hidden).toEqual(unknown);
+    expect(hidden[0]).toMatchObject({ parents: [], rows: 0 });
+  });
+
+  it('asks only about issues for an issue-only request', async () => {
+    const fake = fakePool();
+    await get([issueParent(engIssue)], fake);
+    expect(fake.statements.some((s) => s.text.includes('project'))).toBe(false);
   });
 });

@@ -22,6 +22,11 @@ export interface TeamDisplayToolbarProps {
   /** Whether the user has a display of their own for this tab: Reset is offered then. */
   readonly personal: boolean;
   readonly narrow: boolean;
+  /**
+   * A page with nothing stored yet (`/views/new`): changes stay in the page until it is saved, so
+   * there is no team default to set.
+   */
+  readonly draft?: { readonly change: (next: ViewState) => void; readonly reset: () => void };
 }
 
 export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
@@ -43,24 +48,30 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
     }, [app, teamId]),
   );
   const groups = useMemo(() => JSON.parse(stored) as LabelGroupChoice[], [stored]);
+  const { draft } = props;
+  const change = (next: ViewState) => {
+    if (draft === undefined) sender.setViewState(target, next);
+    else draft.change(next);
+  };
   const count = useGroupCount(teamId, target, state);
   const reset = () => {
-    void sender.resetViewState(target);
+    if (draft === undefined) void sender.resetViewState(target);
+    else draft.reset();
     setOpen(false);
   };
   const setDefault = () => {
     void sender.setViewStateDefault(target, state);
     setOpen(false);
   };
+  // A view not saved yet has nothing to set a default on.
+  const canSetDefault = draft === undefined && (teamId !== null || 'view' in target);
   const controls = {
-    ...displayControls(state, tab, groups, (next) => {
-      sender.setViewState(target, next);
-    }),
+    ...displayControls(state, tab, groups, change),
     ...(count === undefined
       ? {}
       : { groupCount: { estimate: count.mode === 'estimate', toggle: count.toggle } }),
     ...(personal ? { reset } : {}),
-    ...(teamId === null ? {} : { setDefault }),
+    ...(canSetDefault ? { setDefault } : {}),
   };
   const latest = useRef(controls);
   useEffect(() => {
@@ -70,7 +81,7 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   // Below 768 px a saved board shows as a list and stays saved (SPEC-020 E16).
   const layout = narrow ? 'list' : state.layout;
   const onLayoutChange = (next: ViewState['layout']) => {
-    sender.setViewState(target, { ...state, layout: next });
+    change({ ...state, layout: next });
   };
   useCommand(
     'view:toggle-layout',
@@ -113,7 +124,7 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
           narrow={narrow}
           showReset={personal}
           onReset={reset}
-          showSetDefault={teamId !== null}
+          showSetDefault={canSetDefault}
           onSetDefault={setDefault}
         />
       }

@@ -10,6 +10,7 @@ import {
 import { Button, ColorPicker, Input } from '@surface/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { groupChoices, type LabelItem } from './model.js';
+import { SelectPill } from '../teams/SelectPill.js';
 import styles from './labels.module.css';
 
 export type LabelFormValues = {
@@ -113,21 +114,18 @@ export function LabelForm({ label, scope, scopeLabels, onSubmit, onCancel }: Lab
           onChange={(event) => edit({ name: event.target.value })}
         />
         {!label.isGroup && (
-          <label className={styles.field}>
-            <span>Group</span>
-            <select
-              className={styles.select}
-              value={values.groupId ?? ''}
-              onChange={(event) => edit({ groupId: event.target.value || null })}
-            >
-              <option value="">No group</option>
-              {choices.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.archived ? `${g.name} (archived)` : g.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectPill
+            label="Group"
+            value={values.groupId ?? ''}
+            options={[
+              { id: '', label: 'No group' },
+              ...choices.map((g) => ({
+                id: g.id,
+                label: g.archived ? `${g.name} (archived)` : g.name,
+              })),
+            ]}
+            onChange={(id) => edit({ groupId: id || null })}
+          />
         )}
       </div>
       <div className={styles.actions}>

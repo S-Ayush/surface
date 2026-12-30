@@ -32,6 +32,8 @@ import {
   SOCKET_PATH,
   computeSchemaHash,
   encodeSocketConnectParams,
+  CONTENT_PARENT_MODELS,
+  splitParent,
 } from '@surface/sync-protocol';
 import type { IObservableValue } from 'mobx';
 import { observable, reaction, runInAction } from 'mobx';
@@ -57,6 +59,8 @@ import type { HydrateResult } from './hydrate.js';
 import { hydrate } from './hydrate.js';
 import type { LockMode, ReplicaLocks } from './locks.js';
 import { replicaLockName, webLocks } from './locks.js';
+import { documentVisibility, PresenceClient } from './presence.js';
+import type { PresenceHandle, PresenceSubject, PresenceUser } from './presence.js';
 import { PrefetchScheduler } from './prefetch.js';
 import { OverlayEngine } from './overlay.js';
 import type { QueueOwnership } from './owner.js';
@@ -289,6 +293,7 @@ export class SyncStore {
   readonly #rules: PartialRules | undefined;
   readonly #teams: TeamSubscriptions | undefined;
   readonly #content: ContentHydration;
+  readonly #presence: PresenceClient;
   readonly #prefetch: PrefetchScheduler;
   /**
    * Content dispatches wait for their issue in call order (SPEC-011 §5.3 step 6): a later
@@ -312,6 +317,13 @@ export class SyncStore {
     this.#prefetch = new PrefetchScheduler(this.#timers, (ids) => this.#content.prefetch(ids));
     const connection = options.connection ?? {};
     const online = connection.online ?? windowOnline();
+    this.#presence = new PresenceClient({
+      send: (message) => this.#socket.send(message),
+      online: () => this.#socket.state === 'online',
+      holds: (subject) => this.#holdsSubject(subject),
+      timers: this.#timers,
+      visibility: documentVisibility(),
+    });
     this.#socket = new SyncSocket({
       url: () =>
         socketUrl(
@@ -331,8 +343,10 @@ export class SyncStore {
       onSubscription: (message) => {
         if (this.status === 'ready') this.#teams?.onAck(message);
       },
+      onPresence: (message) => this.#presence.receive(message),
       onRevoked: () => options.onSessionRevoked?.(),
       onOpen: () => {
+        this.#presence.connected();
         if (this.#resyncPending) this.#resyncFromServer();
       },
       ...(connection.timers ? { timers: connection.timers } : {}),
@@ -500,6 +514,27 @@ export class SyncStore {
     const parsed = op.input.safeParse(input);
     if (!parsed.success) throw new InvalidInputError(op.name, parsed.error.issues);
     return op.contentParent(parsed.data);
+  }
+
+  /** Who else is on a page, and announcing this tab's (SPEC-045 §5.2). `users` is observable. */
+  get presence(): {
+    open(subject: PresenceSubject): PresenceHandle;
+    users(subject: PresenceSubject): readonly PresenceUser[];
+  } {
+    const presence = this.#presence;
+    return {
+      open: (subject) => presence.open(subject),
+      users: (subject) => presence.users(subject),
+    };
+  }
+
+  /** Whether the replica shows a presence subject's row, not deleted. */
+  #holdsSubject(subject: PresenceSubject): boolean {
+    const { kind, id } = splitParent(subject);
+    const model = CONTENT_PARENT_MODELS[kind];
+    if (!this.#options.models.some((def) => def.name === model)) return false;
+    const row = this.#pool.get(model, id);
+    return row !== undefined && !row['deletedAt'];
   }
 
   /** Per-issue content: open, read and watch it (SPEC-011 §5.3, §5.4). */
@@ -752,6 +787,7 @@ export class SyncStore {
     this.#teams?.close();
     this.#prefetch.close();
     this.#content.close();
+    this.#presence.close();
     this.#abort.abort();
     this.#abort = new AbortController();
     // Queued, so the running task settles first and a later `start` runs after.

@@ -45,6 +45,7 @@ export function useBoardRows(
     const statuses = new Map(lookups.statuses.map((status) => [status.id, status]));
     let kept = pool.all(Issue);
     if (scope.kind === 'team') kept = kept.filter((issue) => issue.teamId === scope.teamId);
+    if (scope.kind === 'teams') kept = kept.filter((i) => scope.teamIds.includes(i.teamId));
     if (passes !== undefined) {
       // The same rows the list filters, with `blocked`, `parent` and the planning facts.
       const facts = planningFilterFacts(pool);

@@ -6,5 +6,8 @@ export interface SavedViewRef {
   readonly id: string;
   readonly name: string;
   readonly ownerId: string;
+  /** Who sees it: a copy of the view starts with the same (§3.4 item 2). */
+  readonly scope: 'workspace' | 'team' | 'personal';
+  readonly teamId: string | null;
   readonly filters: Filter;
 }

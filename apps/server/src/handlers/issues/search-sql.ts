@@ -33,14 +33,37 @@ function termTsQuery(term: SearchTerm): SQL {
 
 const sqlKind = (term: SearchTerm): string => (term.signed ? `signed-${term.kind}` : term.kind);
 
+/**
+ * A joined token as one quoted, prefixed operand (`'index.ts':*`). The text stays a bound
+ * parameter; Postgres doubles its backslashes and quotes, so none of it is read as syntax.
+ */
+function wholeTsQuery(text: string): SQL {
+  return sql`to_tsquery('english'::regconfig,
+    '''' || replace(replace(${text}::text, '\\', '\\\\'), '''', '''''') || ''':*')`;
+}
+
+const and = (parts: readonly SQL[]): SQL =>
+  parts.length === 0 ? sql`''::tsquery` : sql`(${sql.join([...parts], sql` && `)})`;
+
 /** The tsquery of the whole search: every term ANDed; a stop word adds nothing. */
 export function searchTsQuery(query: SearchQuery): SQL {
-  const parts = query.terms.map(termTsQuery);
-  return parts.length === 0 ? sql`''::tsquery` : sql`(${sql.join(parts, sql` && `)})`;
+  const { compound, terms } = query;
+  if (compound === undefined) return and(terms.map(termTsQuery));
+  const rest = terms.filter((term) => term.token !== compound.token).map(termTsQuery);
+  const own = terms.filter((term) => term.token === compound.token).map(termTsQuery);
+  return and([...rest, sql`(${and(own)} || ${wholeTsQuery(compound.text)})`]);
 }
 
 const array = (values: readonly (string | number)[], type: 'text' | 'int'): SQL =>
   sql`${sql.param([...values])}::${sql.raw(type)}[]`;
+
+/** In the identifier query a part of a joined token is also met by the whole token. */
+const unlessWhole = ({ compound }: SearchQuery): SQL =>
+  compound === undefined
+    ? sql``
+    : sql`
+            AND NOT (term.term_token = ${compound.token}::int
+              AND ${titleVector} @@ ${wholeTsQuery(compound.text)})`;
 
 /** Issues named by identifier whose title holds every other term (§3.3, D29). */
 function identifierBranch(query: SearchQuery, visible: SQL, q: SQL): SQL {
@@ -89,7 +112,7 @@ function identifierBranch(query: SearchQuery, visible: SQL, q: SQL): SQL {
                   )}) AS ex(ex_ident, ex_token)
                    WHERE ex.ex_ident = ident.idx AND ex.ex_token = term.term_token)
             AND numnode(built.tq) > 0
-            AND NOT (${titleVector} @@ built.tq))`;
+            AND NOT (${titleVector} @@ built.tq)${unlessWhole(query)})`;
 }
 
 /**

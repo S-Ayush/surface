@@ -21,6 +21,8 @@ export { Checkbox } from './components/Checkbox/Checkbox.js';
 export type { CheckboxProps } from './components/Checkbox/Checkbox.js';
 export { ColorPicker, HUE_NAMES } from './components/ColorPicker/ColorPicker.js';
 export type { ColorPickerProps } from './components/ColorPicker/ColorPicker.js';
+export { FavoriteItem } from './components/FavoriteItem/FavoriteItem.js';
+export type { FavoriteItemProps } from './components/FavoriteItem/FavoriteItem.js';
 export { EmptyState } from './components/EmptyState/EmptyState.js';
 export type { EmptyStateProps } from './components/EmptyState/EmptyState.js';
 export { IconButton } from './components/IconButton/IconButton.js';
