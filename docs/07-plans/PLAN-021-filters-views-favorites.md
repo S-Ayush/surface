@@ -772,3 +772,5 @@ All in Chrome, by the coordinator or with the user, never with the Linear connec
 | Q22, D27: how a favorite team, label and user look in the sidebar, and where the star sits on a label view and a profile | S19 (the label page's star ships in S21) |
 | Q20, D26: whether Linear's team menu has Move up and Move down | S20 |
 | Optional, not an obligation: the `?filter=` value (Q4) and what Linear's Save menu holds (D4) | S14, S18 |
+
+**As built (2026-12-30), UI follow-up:** the team page's tabs are pills in the order Active, Backlog, All issues on a toolbar row with round Filter and Display buttons; no layout toggle in the header; star beside the breadcrumb; New issue in the header; the header count counts each issue once. Sidebar as SPEC-005 §7 (changed 2026-12-30). Not run: Storybook, visual snapshots, e2e.
