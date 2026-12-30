@@ -32,7 +32,7 @@ One new inline atom in the document schema:
 - **It stores no label.** A label would copy a private issue's identifier or title into a public comment. Every reader resolves the id with their own access.
 - `validateDoc` checks the kind and the uuid shape, and nothing else. The server does not check that the id exists or that the author can see it: it stores whatever id was sent, and each viewer resolves it. So saving can't be used to test whether something exists.
 - `DOC_SCHEMA_VERSION` becomes 2. Every version 1 document is valid in version 2, so the release rewrites no rows (ADR-0023 applies to the version bump only).
-- Marks don't apply to a mention. It can't be in a code block.
+- Marks don't apply to a mention. It can't be in a code block: *(added 2026-12-30)* turning a block with chips into a code block first writes each chip as the label its viewer sees.
 
 ### 4.2 Text
 
@@ -46,6 +46,8 @@ One new inline atom in the document schema:
 - **In:** that link form becomes a mention and its label is dropped. A `surface:` address of any other shape stays text.
 - **In, plain:** when an operation's input is Markdown (not editor JSON), text `@handle` that equals an active user's display name, ignoring case, becomes a mention, and text like `ENG-42` that names an issue the actor can see becomes one too. Both only at a word boundary, and never inside code or a link. Anything else stays as typed, with no message.
 - `markdownToDoc(docToMarkdown(doc))` equals `doc` for any document with mentions.
+- *Added 2026-12-30:* **Plain text stays plain.** `\@ana` and `\ENG-42` in Markdown are text: the backslash is removed and nothing is linked. Markdown output puts that backslash before any plain text that would otherwise be read as a mention, whether or not the name or issue exists (so the output reveals nothing). Where it couldn't link anyway (an e-mail address, a path, an address, code, link text) the text is written as it is.
+- *Added 2026-12-30:* **Bounds.** A run after `@` longer than a display name (32 characters, plus three of punctuation) is not a handle. One document looks up at most 500 distinct names and 500 distinct identifiers, in document order; what is past that stays text, with no message.
 
 ### 4.4 Newly mentioned people
 
@@ -81,6 +83,7 @@ Label lookup for outputs is one query per kind and response, never one per menti
   - People: active users, by display name, then name; for a private team's issue, project or document, only its members. "Me" is listed too, and mentioning yourself notifies nobody.
   - Issues: the replica's issues by identifier or title, ranked as in `Mod+K`. Projects by name, documents by title.
   - At most 5 per section with a query, and 5 people alone without one. An empty result closes the list.
+  - *Added 2026-12-30:* the query may hold spaces (a full name, a title), not as its first character, up to 64 characters. The list stays while something matches.
 - **Typed identifiers:** `ENG-42` followed by a space or punctuation becomes a chip when the replica holds that issue. Undo brings the text back. Not in code.
 - **Pasted addresses:** a lone `https://<this Surface>/issue/ENG-42…` or `/project/<id>…` becomes a chip when it resolves in the replica. With text selected it stays a link, as today.
 - **Chips:** a person as `@ana` in the accent colour, with a stronger background when it is you; an issue as status icon, identifier and title (struck through when closed); a project as icon and name; a document as icon and title. Title cut at 40 characters, full title in the tooltip.
@@ -126,7 +129,7 @@ None that need the user.
 
 ## 12. Changes to other docs
 
-Not applied yet.
+Applied 2026-12-30, except the tick in permissions §5, which waits for `mention-leak.int.test.ts` to pass.
 
 | Doc | Change |
 |---|---|
