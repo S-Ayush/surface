@@ -2,17 +2,17 @@
 // comment box.
 import type { SyncStore } from '@surface/sync-client';
 import { describe, expect, it } from 'vitest';
-import type { DescriptionSaver } from '../src/features/issues/description-save.js';
+import type { ContentSaver } from '../src/features/content/content-saver.js';
 import { commentFromDescription, saversOf } from '../src/features/issues/description-savers.js';
 
 // Only what the helper calls: it never reads the store, which just keys the savers.
 const storeStub = (): SyncStore => ({}) as unknown as SyncStore;
-const saverStub = (calls: string[]): DescriptionSaver =>
+const saverStub = (calls: string[]): ContentSaver =>
   ({
     saveNow: () => {
       calls.push('save');
     },
-  }) as unknown as DescriptionSaver;
+  }) as unknown as ContentSaver;
 
 describe('Comment from the description', () => {
   it('saves the description, then focuses the comment box', () => {

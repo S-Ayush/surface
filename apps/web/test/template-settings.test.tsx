@@ -22,7 +22,15 @@ import { TeamTemplatesScreen } from '../src/features/templates/settings/Template
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
-import { buttonNamed, ComposerApp, dialogNamed, ENG, ENG_TODO } from './composer-harness.js';
+import {
+  buttonNamed,
+  ComposerApp,
+  dialogNamed,
+  ENG,
+  ENG_TODO,
+  id,
+  SEC,
+} from './composer-harness.js';
 import { inAct, setValue } from './issue-fixtures.js';
 import { templateRow } from './template-fixtures.js';
 
@@ -39,8 +47,12 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function mount(path: string, templates: readonly Record<string, unknown>[] = [BUG, STALE]) {
-  const app = new ComposerApp({ templates });
+async function mount(
+  path: string,
+  templates: readonly Record<string, unknown>[] = [BUG, STALE],
+  options: ConstructorParameters<typeof ComposerApp>[0] = {},
+) {
+  const app = new ComposerApp({ ...options, templates });
   const root = createRootRoute();
   function useParam(): Record<string, string> {
     return useParams({ strict: false });
@@ -180,22 +192,63 @@ describe('team template settings', () => {
           new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
         );
       });
-      const entry = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
-        m.textContent?.startsWith(item),
-      );
-      if (!entry) throw new Error(`no ${item}`);
+      // The menu opens and the dialog follows a render or two later, more under load.
+      const entry = await vi.waitFor(() => {
+        const found = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
+          m.textContent?.startsWith(item),
+        );
+        if (!found) throw new Error(`no ${item}`);
+        return found;
+      });
       await click(entry);
     };
     await menu('Duplicate');
+    await vi.waitFor(() => {
+      expect(app.dispatched).toHaveLength(1);
+    });
     expect(app.dispatched[0]).toMatchObject({
       op: 'template.create',
       input: { name: 'Bug report (copy)', title: 'Bug: ' },
     });
     await menu('Delete');
-    await click(buttonNamed('Delete template'));
+    await click(await vi.waitFor(() => buttonNamed('Delete template')));
+    await vi.waitFor(() => {
+      expect(app.dispatched).toHaveLength(2);
+    });
     expect(app.dispatched[1]).toMatchObject({
       op: 'template.delete',
       input: { template: BUG.id },
     });
+  });
+
+  it.each([
+    ['trashed', { teamId: ENG, deletedAt: '2026-12-01T00:00:00.000Z' }],
+    ['private', { teamId: SEC, deletedAt: null }],
+    ['not held here', undefined],
+  ])('duplicates a mention of an issue that is %s as plain words, and says so', async (_w, row) => {
+    const mention = { type: 'mention', attrs: { kind: 'issue', id: id(950) } };
+    const template = templateRow(3, 'Linked', {
+      description: { type: 'doc', content: [{ type: 'paragraph', content: [mention] }] },
+    });
+    const { app } = await mount(list, [template], {
+      privateTeam: true,
+      issues: row === undefined ? [] : [{ id: id(950), ...row }],
+    });
+    await inAct(() => {
+      buttonNamed('Linked options').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    const entry = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
+      m.textContent?.startsWith('Duplicate'),
+    );
+    if (!entry) throw new Error('no Duplicate');
+    await click(entry);
+    expect(JSON.stringify(app.dispatched[0]?.input)).toContain('Inaccessible issue');
+    expect(JSON.stringify(app.dispatched[0]?.input)).not.toContain('mention');
+    await inAct(() => {
+      app.dispatched[0]?.settle({ status: 'confirmed' });
+    });
+    expect(document.body.textContent).toContain('Duplicated without a mention.');
   });
 });

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // SPEC-012 §3.4 item 3, §3.7, AC-12, AC-21, E5; PLAN-012 S4b: the description on the issue page,
 // wired to the store. The save rules themselves (idle, one in flight, the dropped queued save, no
-// same-text save) are `issue-description-save.test.ts`; here: blur and `Mod+Enter` send
-// `issue.updateDescription` with the loaded `baseVersion`, the CONFLICT banner and its two buttons,
+// same-text save) are `content-saver.test.ts`; here: blur and `Mod+Enter` send
+// `issue.updateDescription` with the loaded `baseVersion`, the automatic merge, the CONFLICT banner and its
+// buttons,
 // a remote save while typing (E5), the loading and offline states, and "Copy issue as Markdown"
 // carrying the description.
-import { DESCRIPTION_MESSAGES } from '@surface/domain';
+import { DESCRIPTION_MESSAGES, type DocNodeJSON } from '@surface/domain';
 import type { MutationOutcome } from '@surface/sync-client';
 import { overlayManager } from '@surface/ui';
 import { observable, runInAction } from 'mobx';
@@ -15,7 +16,10 @@ import {
   DESCRIPTION_CONFLICT_MESSAGE,
   DESCRIPTION_OFFLINE_MESSAGE,
 } from '../src/features/issues/IssueDescription.js';
-import { descriptionAbandonedMessage } from '../src/features/issues/description-save.js';
+import {
+  descriptionAbandonedMessage,
+  descriptionLostMessage,
+} from '../src/features/issues/description-adapter.js';
 import { countFilePicker } from './attachments-page.js';
 import { docOfText, editorUploads } from './comment-editor-fake.js';
 import {
@@ -60,6 +64,11 @@ function contentWorld(
     gone() {
       runInAction(() => {
         gone.set(true);
+      });
+    },
+    remoteDoc(description: DocNodeJSON, version: number) {
+      runInAction(() => {
+        row.set({ ...row.get(), description, version });
       });
     },
     remote(text: string, version: number) {
@@ -117,6 +126,201 @@ async function settle(): Promise<void> {
   }
 }
 
+describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
+  const NOT_FOUND = { ok: false, code: 'NOT_FOUND', message: 'No such issue.' };
+  const nothingPrivate = () => {
+    expect(document.body.textContent).toContain("doesn't exist, or you don't have access");
+    expect(document.body.textContent).not.toContain('Secret plans');
+    expect(document.body.textContent).not.toContain('Login page flickers');
+    expect(editor()).toBeNull();
+  };
+
+  it.each([
+    ['the server says NOT_FOUND', () => Promise.resolve(NOT_FOUND), 'online'],
+    ['the server doesn’t answer', () => new Promise(() => undefined), 'online'],
+    [
+      'the server fails',
+      () => Promise.resolve({ ok: false, code: 'INTERNAL', message: 'Failed.' }),
+      'online',
+    ],
+    ['the client is offline', () => new Promise(() => undefined), 'offline'],
+  ])(
+    'leaves nothing private on screen when access is lost and %s',
+    async (_name, get, connection) => {
+      const content = contentWorld('ready', 'Secret plans');
+      const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+      page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+      await type('Secret plans, and my words');
+      await inAct(() => {
+        app.connection.set(connection);
+        app.loseTeam(TEAM);
+        content.gone();
+      });
+      await settle();
+      nothingPrivate();
+      expect(saves(app)).toEqual([]);
+      expect(kept().map((t) => t.message)).toEqual([descriptionLostMessage('ENG-42')]);
+      await inAct(() => {
+        app.connection.set('offline');
+      });
+      await settle();
+      nothingPrivate();
+    },
+  );
+
+  it('doesn’t bring the row back offline after the server said not found', async () => {
+    const content = contentWorld('ready', 'Secret plans');
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => Promise.resolve(NOT_FOUND);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await inAct(() => {
+      app.removeIssue(ISSUE_A);
+      content.gone();
+    });
+    await settle();
+    nothingPrivate();
+    await inAct(() => {
+      app.connection.set('offline');
+    });
+    await settle();
+    nothingPrivate();
+  });
+
+  it('keeps showing a public team’s row that is only unloaded, offline too', async () => {
+    const content = contentWorld('ready', 'Steps to reproduce');
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => new Promise(() => undefined);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await inAct(() => {
+      app.connection.set('offline');
+      app.removeIssue(ISSUE_A);
+    });
+    await settle();
+    expect(document.body.textContent).toContain('Login page flickers');
+  });
+
+  // After a resync the store is `ready` before a public team the person isn't in is loaded again.
+  it.each([
+    ['sends the text once the team is loaded with the issue', true],
+    ['says it wasn’t saved once the team is loaded without it', false],
+  ])('waits for the team after a resync: %s', async (_name, back) => {
+    const content = contentWorld();
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => new Promise(() => undefined);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await type('My version');
+    await inAct(() => {
+      app.status.set('loading');
+      app.removeIssue(ISSUE_A);
+    });
+    await settle();
+    await inAct(() => {
+      app.teamState.set('loading');
+      app.status.set('ready');
+    });
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(saves(app)).toEqual([]);
+    await inAct(() => {
+      if (back) {
+        app.issues.push(observable(issueRow(ISSUE_A, 42)));
+      }
+      app.teamState.set('ready');
+    });
+    await settle();
+    expect(saves(app)).toHaveLength(back ? 1 : 0);
+    expect(kept().map((t) => t.message)).toEqual(back ? [] : [descriptionLostMessage('ENG-42')]);
+  });
+
+  // First in the file: a saver an earlier test left holding text would answer for it.
+  it('is still guarded under StrictMode, which detaches and attaches again', async () => {
+    const content = contentWorld();
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () =>
+        Promise.resolve({
+          status: 'rejected',
+          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
+        }),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42', strict: true });
+    expect(askedBeforeUnload()).toBe(false);
+    await type('My version');
+    content.remote('Their version', 4);
+    await blur();
+    await settle();
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(askedBeforeUnload()).toBe(true);
+  });
+
+  it('offers only Copy my text and Discard when the other version is from a newer app', async () => {
+    const content = contentWorld();
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () =>
+        Promise.resolve({
+          status: 'rejected',
+          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
+        }),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('My version');
+    content.remoteDoc(
+      { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'poll' }] }] },
+      4,
+    );
+    await blur();
+    await settle();
+    const banner = document.querySelector('[role="alert"]');
+    expect([...(banner?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
+      'Copy my text',
+      'Discard',
+    ]);
+  });
+
+  const kept = () => {
+    const { visibleToasts, queuedToasts } = overlayManager.getSnapshot();
+    return [...visibleToasts, ...queuedToasts].filter((t) => t.action?.label === 'Copy text');
+  };
+  const askedBeforeUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  afterEach(() => {
+    overlayManager.clear();
+  });
+
+  it.each([
+    [
+      'is archived',
+      (app: FakeApp) =>
+        runInAction(() => {
+          app.issues.replace(app.issues.map((row) => ({ ...row, archivedAt: AT })));
+        }),
+    ],
+    [
+      'leaves the replica (deleted, moved, access lost)',
+      (app: FakeApp) => app.removeIssue(ISSUE_A),
+    ],
+  ])('is offered when the issue %s, and nothing is sent', async (_name, leave) => {
+    const content = contentWorld();
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('Not saved yet');
+    await inAct(() => {
+      leave(app);
+    });
+    await settle();
+    expect(saves(app)).toEqual([]);
+    expect(kept()).toHaveLength(1);
+    // Closing the tab now would drop it.
+    expect(askedBeforeUnload()).toBe(true);
+  });
+});
+
 describe('the description on the issue page (AC-12)', () => {
   it('opens the issue’s content and shows its description in the editor', async () => {
     const content = contentWorld();
@@ -154,7 +358,7 @@ describe('the description on the issue page (AC-12)', () => {
     expect(saves(app)).toHaveLength(1);
   });
 
-  it('keeps the text on CONFLICT, shows the banner, and "Discard and reload" loads the replica’s version', async () => {
+  it('keeps the text on CONFLICT, shows the banner, and "Discard mine" loads the replica’s version', async () => {
     const content = contentWorld();
     const conflict: MutationOutcome = {
       status: 'rejected',
@@ -185,11 +389,38 @@ describe('the description on the issue page (AC-12)', () => {
     expect(saves(app)).toHaveLength(1);
 
     const discard = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Discard and reload',
+      (button) => button.textContent === 'Discard mine',
     );
     await inAct(() => discard?.click());
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(editor()?.value).toBe('Their version');
+  });
+
+  it('merges an edit that doesn’t touch mine, without a banner (SPEC-045 AC-2)', async () => {
+    const content = contentWorld('ready', 'One\nTwo\nThree', 3);
+    const answers: MutationOutcome[] = [
+      { status: 'rejected', error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale } },
+      { status: 'confirmed' },
+    ];
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () => Promise.resolve(answers.shift() as MutationOutcome),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('One, mine\nTwo\nThree');
+    content.remote('One\nTwo\nThree, theirs', 4);
+    await settle();
+    await blur();
+    await settle();
+    const merged = 'One, mine\nTwo\nThree, theirs';
+    expect(editor()?.value).toBe(merged);
+    expect(saves(app)[1]).toEqual({
+      issue: ISSUE_A,
+      baseVersion: 4,
+      description: docOfText(merged),
+    });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('takes a remote save when nothing is unsaved (E5)', async () => {

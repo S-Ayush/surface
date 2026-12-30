@@ -420,6 +420,10 @@ export const ISSUE_LIFECYCLE_RULES: Readonly<Record<string, LifecycleRule>> = {
   'label.delete': { ...CASCADE, kind: 'operation', spec: 'SPEC-010' },
   // The preview job's write (PLAN-014 S4a builds the operation, S4b the job that runs it).
   'attachment.setPreview': { ...CASCADE, kind: 'operation', spec: 'SPEC-014' },
+  // Writes the actor's Subscription row, never the issue (SPEC-040 §5.1). The row below is what
+  // leaving does in every state; `subscribed: true` on a deleted issue is the handler's own
+  // CONFLICT, which one outcome per state can't express.
+  'subscription.set': { ...CASCADE, kind: 'operation', spec: 'SPEC-040' },
   // Deletes detached attachment files on any issue; it writes no issue row and takes no issue lock
   // (its row locks are the `files` rows', SPEC-014 §4.5), so its "lock" is the cascade's in name only.
   'files-cleanup': { ...CASCADE, kind: 'job', spec: 'SPEC-014' },

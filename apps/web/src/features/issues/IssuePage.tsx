@@ -51,6 +51,7 @@ import { ancestorLinks } from '../planning/planning-data.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
 import { useApp, useObserved } from '../../app/context.js';
+import { PresenceHeader, PresenceNotice, usePresenceAnnounce } from '../content/usePagePresence.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { askDelete } from './delete-flow.js';
 import { lifecycleEvents } from '../archive/lifecycle-events.js';
@@ -149,9 +150,13 @@ function useIssueSource(issueRef: string) {
 
   // Both are tied to the ref they were made for, so stepping to another issue never shows the
   // previous one while the next loads.
-  const [last, setLast] = useState<{ readonly ref: string; readonly view: IssueView } | undefined>(
-    undefined,
-  );
+  // `view` undefined: the row is dropped for good, because the server answered NOT_FOUND or access
+  // to its private team ended (SPEC-045 E-6, permissions §5).
+  const [last, setLast] = useState<
+    { readonly ref: string; readonly view: IssueView | undefined } | undefined
+  >(undefined);
+  // The team of the issue shown, once the replica has had it.
+  const [held, setHeld] = useState<{ readonly ref: string; readonly teamId: string }>();
   const [loaded, setLoaded] = useState<
     { readonly ref: string; readonly result: IssueLoadResult } | undefined
   >(undefined);
@@ -192,7 +197,10 @@ function useIssueSource(issueRef: string) {
   }, [app, replicaTeam]);
   // Adjusting state while rendering (react.dev "storing information from previous renders"): the
   // last row the replica had, shown read-only if it leaves the replica while open (E3).
-  if (replica !== undefined && (last?.ref !== issueRef || !structurallyEqual(replica, last.view))) {
+  if (
+    replica !== undefined &&
+    (last?.ref !== issueRef || last.view === undefined || !structurallyEqual(replica, last.view))
+  ) {
     setLast({ ref: issueRef, view: replica });
   }
   // An answer from before the row was (again) in the replica says nothing about it once it leaves.
@@ -255,6 +263,32 @@ function useIssueSource(issueRef: string) {
   } else if (deletedHere !== undefined && (replica !== undefined || deletedHere !== shownId)) {
     setDeletedHere(undefined);
   }
+  const teamId = (replica ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined))?.teamId;
+  if (
+    typeof teamId === 'string' &&
+    (held?.ref !== issueRef || held.teamId !== teamId) &&
+    app.store?.pool.get(Team, teamId) !== undefined
+  ) {
+    setHeld({ ref: issueRef, teamId });
+  }
+  // A public team stays in the replica, so one that leaves it is a private team the person can no
+  // longer see: nothing kept from it stays, without asking the server, which may not answer.
+  const heldTeam = held?.ref === issueRef ? held.teamId : undefined;
+  const teamGone = useObserved(
+    useCallback(() => {
+      const store = app.store;
+      if (heldTeam === undefined || store === null || store.status !== 'ready') return false;
+      return store.pool.get(Team, heldTeam) === undefined;
+    }, [app, heldTeam]),
+  );
+  const lost = teamGone && replica === undefined;
+  if (lost && loadedHere?.kind === 'remote' && loadedHere.view.teamId === heldTeam) {
+    setLoaded(undefined);
+  }
+  const dropped = last?.ref === issueRef && last.view === undefined;
+  if (!dropped && (lost || (replica === undefined && loadedHere?.kind === 'not-found'))) {
+    setLast({ ref: issueRef, view: undefined });
+  }
   return {
     ready,
     refresh,
@@ -267,6 +301,7 @@ function useIssueSource(issueRef: string) {
       replica,
       rejected,
       last: lastView,
+      dropped,
       loaded: loadedHere,
       deletedHere: deletedHere !== undefined && deletedHere === shownId,
     }),
@@ -612,6 +647,8 @@ function IssueBody({
     deletedAt: view.deletedAt ?? null,
   };
   useLifecycleCommands(() => lifecycle);
+  const present = view.lifecycle === 'live' ? (`issue:${view.id}` as const) : '';
+  const onEdit = usePresenceAnnounce(present);
   const commands = useCommandRegistry();
   const isAdmin = useObserved(useCallback(() => app.isAdmin() === true, [app]));
   const deleteKeys = shortcutsFor('issue:delete')[0];
@@ -871,6 +908,7 @@ function IssueBody({
           />
         </span>
       )}
+      <PresenceHeader subject={present} />
       {view.lifecycle === 'live' && view.number !== null && (
         <FavoriteButton target={{ issue: view.id }} />
       )}
@@ -988,7 +1026,7 @@ function IssueBody({
           {mode === 'stacked' && panel}
           {editable ? (
             <StoreProvided>
-              <LiveDescription issueId={view.id} subject={label} />
+              <LiveDescription issueId={view.id} subject={label} onEdit={onEdit} />
             </StoreProvided>
           ) : (
             <ReadOnlyDescription
@@ -996,6 +1034,7 @@ function IssueBody({
               state={server?.state ?? 'loading'}
             />
           )}
+          <PresenceNotice subject={present} />
           {readOnly
             ? server !== undefined && <ServerSlots view={view} server={server} />
             : view.teamId !== null && (

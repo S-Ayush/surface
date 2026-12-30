@@ -18,8 +18,10 @@
 // show except a deadlock the model invents. If S4a or S4b adds such a pair where a wait matters
 // (a claim against a preview insert's key share, say), give the model the four modes first.
 import { memoryBlobStore, type BlobStore, type TempBlob } from '../src/files/blob-store.js';
+import { OWNER_FIELDS } from '../src/files/bytes.js';
 import type {
   CleanupCandidate,
+  FileOwner,
   FileDb,
   FileKeyRow,
   FileTx,
@@ -33,6 +35,8 @@ export interface ModelRow {
   readonly purpose: NewFile['purpose'];
   readonly uploaderId: string;
   readonly issueId: string | null;
+  readonly documentId?: string | null;
+  readonly projectId?: string | null;
   readonly previewOf: string | null;
   readonly createdAt: number;
   readonly detachedAt: number | null;
@@ -41,7 +45,11 @@ export interface ModelRow {
 type Op =
   | { kind: 'insert'; row: ModelRow }
   | { kind: 'delete'; id: string }
-  | { kind: 'update'; id: string; patch: Partial<Pick<ModelRow, 'issueId' | 'detachedAt'>> }
+  | {
+      kind: 'update';
+      id: string;
+      patch: Partial<Pick<ModelRow, 'issueId' | 'documentId' | 'projectId' | 'detachedAt'>>;
+    }
   | { kind: 'release'; key: string }
   | { kind: 'forget'; key: string }
   | { kind: 'name'; id: string }
@@ -269,6 +277,8 @@ export class ModelTx implements FileTx {
         purpose: file.purpose,
         uploaderId: file.uploaderId,
         issueId: file.issueId ?? null,
+        documentId: file.documentId ?? null,
+        projectId: file.projectId ?? null,
         previewOf,
         createdAt: this.db.clock,
         detachedAt: null,
@@ -359,22 +369,22 @@ export class ModelTx implements FileTx {
     if (!this.view().rows.has(id)) return false;
     await this.db.locks.acquire(this.row(id), this.id, 'exclusive');
     const row = this.view().rows.get(id);
-    if (row === undefined || row.issueId !== null || row.purpose === 'preview') return false;
+    if (row === undefined || owned(row) || row.purpose === 'preview') return false;
     if (row.purpose !== 'attachment' && row.purpose !== 'inline') return false;
     this.ops.push({ kind: 'update', id, patch: { issueId } });
     return true;
   }
 
-  async claimInline(id: string, issueId: string, uploaderId: string): Promise<boolean> {
+  async claimInline(id: string, owner: FileOwner, uploaderId: string): Promise<boolean> {
     await this.db.step('claimInline');
     if (!this.view().rows.has(id)) return false;
     // An `UPDATE`'s row lock (exclusive here, see the note on modes), then the condition again.
     await this.db.locks.acquire(this.row(id), this.id, 'exclusive');
     const row = this.view().rows.get(id);
-    if (row?.purpose !== 'inline' || row.issueId !== null || row.uploaderId !== uploaderId) {
+    if (row?.purpose !== 'inline' || owned(row) || row.uploaderId !== uploaderId) {
       return false;
     }
-    this.ops.push({ kind: 'update', id, patch: { issueId } });
+    this.ops.push({ kind: 'update', id, patch: { [OWNER_FIELDS[owner.kind]]: owner.id } });
     return true;
   }
 
@@ -403,12 +413,15 @@ export class ModelTx implements FileTx {
   }
 }
 
+const owned = (row: ModelRow): boolean =>
+  row.issueId !== null || (row.documentId ?? null) !== null || (row.projectId ?? null) !== null;
+
 function cleanupReasonOf(
   row: ModelRow,
   before: number,
   named: ReadonlySet<string>,
 ): CleanupCandidate['reason'] | undefined {
-  if ((row.purpose === 'attachment' || row.purpose === 'inline') && row.issueId === null) {
+  if ((row.purpose === 'attachment' || row.purpose === 'inline') && !owned(row)) {
     return row.createdAt < before ? 'unclaimed' : undefined;
   }
   if (row.purpose === 'attachment' && row.detachedAt !== null && row.detachedAt < before) {

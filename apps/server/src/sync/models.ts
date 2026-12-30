@@ -4,6 +4,7 @@
  * it.
  */
 import {
+  documentSyncGroups,
   projectSyncGroups,
   relationSyncGroups,
   teamGroup,
@@ -15,6 +16,9 @@ import {
   Comment,
   CustomView,
   Cycle,
+  Document,
+  DocumentContent,
+  ResourceLink,
   IssueRelation,
   Project,
   ProjectContent,
@@ -53,6 +57,9 @@ import {
   customViews,
   cycles,
   debugItems,
+  documentContent,
+  documents,
+  resourceLinks,
   issueContent,
   issueHistory,
   issueRelations,
@@ -190,6 +197,40 @@ async function groupsOfProjectChild(row: AnyRow, tx: NodePgDatabase): Promise<re
     .where(eq(projects.id, projectId))
     .for('share');
   return project ? groupsOfProject(project, tx) : [];
+}
+
+/**
+ * A Document's or ResourceLink's groups (SPEC-043 §5.1): its project's, else its team's, else
+ * (documents only) the workspace's. `parentless` is what a row with neither gets.
+ */
+async function groupsOfScopedRow(
+  row: AnyRow,
+  tx: NodePgDatabase,
+  parentless: readonly string[],
+): Promise<readonly string[]> {
+  if (stringField(row, 'projectId') !== undefined) return groupsOfProjectChild(row, tx);
+  const teamId = stringField(row, 'teamId');
+  if (teamId === undefined) return parentless;
+  const team = await readTeamForShare(teamId, tx);
+  return team ? documentSyncGroups({ kind: 'team', team }) : [];
+}
+
+/**
+ * A DocumentContent's groups: its Document's, worked out from the document's parent rather than
+ * copied, so writing the content again after `project.addTeam` recomputes them. A missing
+ * document gives no groups.
+ */
+async function groupsOfDocumentContent(
+  row: AnyRow,
+  tx: NodePgDatabase,
+): Promise<readonly string[]> {
+  const documentId = stringField(row, 'documentId');
+  if (documentId === undefined) return [];
+  const [document] = await tx
+    .select({ teamId: documents.teamId, projectId: documents.projectId })
+    .from(documents)
+    .where(eq(documents.id, documentId));
+  return document ? groupsOfScopedRow(document, tx, [WORKSPACE_GROUP]) : [];
 }
 
 /**
@@ -615,6 +656,36 @@ export const SYNCED_MODELS = {
     groupsOf: groupsOfProjectChild,
     groupFields: ['projectId'],
     teamColumn: null,
+  },
+  // SPEC-043 §4.1, §5.1. `teamColumn` is the team of a team row: project and workspace rows have
+  // none, so a key limited to some teams reads them only through the document handlers' own
+  // conditions (`handlers/documents/access.ts`).
+  Document: {
+    table: documents,
+    def: Document,
+    fixture: false,
+    groupsOf: (row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> =>
+      groupsOfScopedRow(row, tx, [WORKSPACE_GROUP]),
+    groupFields: ['teamId', 'projectId'],
+    teamColumn: documents.teamId,
+  },
+  DocumentContent: {
+    table: documentContent,
+    def: DocumentContent,
+    fixture: false,
+    groupsOf: groupsOfDocumentContent,
+    groupFields: ['documentId'],
+    teamColumn: null,
+  },
+  ResourceLink: {
+    table: resourceLinks,
+    def: ResourceLink,
+    fixture: false,
+    // A link always has a parent: a row with neither is seen by nobody.
+    groupsOf: (row: AnyRow, tx: NodePgDatabase): Promise<readonly string[]> =>
+      groupsOfScopedRow(row, tx, []),
+    groupFields: ['teamId', 'projectId'],
+    teamColumn: resourceLinks.teamId,
   },
   // PLAN-044 S1 (SPEC-044 §5): the team's groups, as its statuses.
   Template: {

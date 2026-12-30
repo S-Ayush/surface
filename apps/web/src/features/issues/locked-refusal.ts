@@ -1,33 +1,32 @@
-// SPEC-015 E1, E2 (PLAN-015 S4): an edit refused because its issue was deleted or archived
-// meanwhile ("ENG-42 was deleted. Restore it to edit it.") rolls back, so the typing would be lost.
-// For a description, the refusal's toast offers **Copy text**; comments already do (SPEC-013 §3.1,
-// `comments/actions.ts`).
-import {
-  isDocJson,
-  isLockedRefusal,
-  OUTDATED_TEXT_MESSAGE,
-  type DocNodeJSON,
-} from '@surface/domain';
+// Typed text that a refusal would lose (SPEC-015 E1, E2; SPEC-045 §4.3): a description save
+// refused because the issue was deleted or archived, access was lost, or someone else saved first
+// rolls back, so its toast offers **Copy text** and stays until it is used or dismissed. Comments
+// already do (SPEC-013 §3.1, `comments/actions.ts`).
+import { isDocJson, OUTDATED_TEXT_MESSAGE, type DocNodeJSON } from '@surface/domain';
 import type { ToastOptions } from '@surface/ui';
+import { guardOffered } from './description-savers.js';
 
 export interface CopyTextDeps {
   /** The document as Markdown. */
   readonly markdownOf: (doc: DocNodeJSON) => string;
   readonly copy: (text: string) => Promise<boolean>;
+  /** Raises the offer again when the copy failed: the action has closed it. */
+  readonly show: (options: ToastOptions) => unknown;
 }
 
-/**
- * The danger toast for a refused save, with **Copy text** when the typing would otherwise be lost:
- * the issue is locked, or this app is too old to write over the text (SPEC-041 §4.5).
- */
+/** The danger toast for a description that wasn't saved, with **Copy text**. */
 export function refusedTextToast(
   message: string,
   doc: DocNodeJSON | undefined,
   deps: CopyTextDeps,
 ): ToastOptions {
-  const lost = isLockedRefusal(message) || message === OUTDATED_TEXT_MESSAGE;
-  if (doc === undefined || !lost) return { tone: 'danger', message };
-  return {
+  if (doc === undefined) return { tone: 'danger', message };
+  const text = deps.markdownOf(doc);
+  // One toast per message and text: two different texts never replace each other.
+  const id = `kept-text:${message}:${text}`;
+  guardOffered(id);
+  const options: ToastOptions = {
+    id,
     tone: 'danger',
     message,
     // Until the user acts: the text is only here.
@@ -35,10 +34,15 @@ export function refusedTextToast(
     action: {
       label: 'Copy text',
       onAction: () => {
-        void deps.copy(deps.markdownOf(doc));
+        void deps.copy(text).then((ok) => {
+          if (ok) return;
+          deps.show(options);
+          deps.show({ tone: 'danger', message: "Couldn't copy the text." });
+        });
       },
     },
   };
+  return options;
 }
 
 /** The description of a queued `issue.updateDescription` the shell reports after a reload. */

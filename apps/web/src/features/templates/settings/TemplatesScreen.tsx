@@ -56,11 +56,17 @@ function Templates({ details }: { readonly details: TeamDetails }) {
       templates.map((t) => t.name),
     );
     const usable = usableData(world, own, template.data);
-    const input = createTemplateInput(team.id, name, template.note, usable.data);
+    // What `usableData` doesn't read: mentions in the description (SPEC-044 §4).
+    const fitted = templateCreate.refit?.(
+      createTemplateInput(team.id, name, template.note, usable.data),
+      store.readView(),
+    );
+    const input = templateCreate.input.parse(fitted?.input);
+    const dropped = [...usable.dropped, ...(fitted?.dropped ?? [])];
     const result = await submitMutation(store, templateCreate, input);
     toastIfFailed(result);
-    if (usable.dropped.length > 0 && result.kind !== 'failed' && result.kind !== 'rejected') {
-      toast({ message: `Duplicated without ${usable.dropped.join(', ')}.` });
+    if (dropped.length > 0 && result.kind !== 'failed' && result.kind !== 'rejected') {
+      toast({ message: `Duplicated without ${dropped.join(', ')}.` });
     }
   };
 

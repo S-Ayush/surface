@@ -86,17 +86,25 @@ export interface Key {
   readonly key: string;
   readonly code?: string;
   readonly ctrl?: boolean;
+  readonly meta?: boolean;
   readonly shift?: boolean;
   readonly alt?: boolean;
 }
+
+/**
+ * The `keyCode` a browser sends with a named key. ProseMirror reads it: left at 0, its own
+ * handling of `Enter` and `Escape` never ran in these tests, and `Mod+Enter` looked unconsumed.
+ */
+const KEY_CODES: Readonly<Record<string, number>> = { Enter: 13, Escape: 27 };
 
 /** Sends a `keydown` to the editor as a browser would; returns the event (check `defaultPrevented`). */
 export function press(editor: Editor, key: Key): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
     key: key.key,
-    keyCode: key.key.length === 1 ? key.key.toUpperCase().charCodeAt(0) : 0,
+    keyCode: key.key.length === 1 ? key.key.toUpperCase().charCodeAt(0) : (KEY_CODES[key.key] ?? 0),
     code: key.code ?? '',
     ctrlKey: key.ctrl ?? false,
+    metaKey: key.meta ?? false,
     shiftKey: key.shift ?? false,
     altKey: key.alt ?? false,
     bubbles: true,

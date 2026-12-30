@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { PagePresenceAvatars } from '../content/usePagePresence.js';
 import type { ListRow } from './list-model.js';
 import { useMentionText } from '../mentions/useMentions.js';
 import { renderMentionChip } from '../mentions/MentionChip.js';
@@ -235,6 +236,7 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
         </span>
         {lifecycle === 'archived' && <Badge>Archived</Badge>}
         {lifecycle === 'deleted' && <Badge>Deleted</Badge>}
+        <PagePresenceAvatars subject={`issue:${subject.issueId}`} />
         <IconButton
           size="sm"
           icon={<X />}

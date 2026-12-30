@@ -19,6 +19,12 @@ const TYPED = /(?<![\p{L}\p{N}_@./\\`-])([A-Za-z][A-Za-z0-9]{0,9}-\d{1,10})$/u;
 const TYPED_REACH = 22;
 const ENDS = /^[\s.,;:!?)\]]$/;
 
+/**
+ * The chip's contents are the host's to draw, but a caret the browser puts inside is ProseMirror's
+ * to read: unread, it stays in the non-editable chip and typing goes nowhere.
+ */
+const ignoreChipMutation = (mutation: { readonly type: string }) => mutation.type !== 'selection';
+
 /** The mention node, labelled with what the provider says of it, on screen and on the clipboard. */
 export function webMention(source: MentionSource, chips?: ChipStore): AnyExtension {
   const label = (attrs: Readonly<Record<string, unknown>>): string => {
@@ -37,10 +43,10 @@ export function webMention(source: MentionSource, chips?: ChipStore): AnyExtensi
         // The host fills the box when it can, else it holds the label as it is now.
         if (chips === undefined || mention === null || source()?.render === undefined) {
           dom.textContent = label(node.attrs);
-          return { dom, ignoreMutation: () => true };
+          return { dom, ignoreMutation: ignoreChipMutation };
         }
         const destroy = chips.add(dom, mention);
-        return { dom, ignoreMutation: () => true, destroy };
+        return { dom, ignoreMutation: ignoreChipMutation, destroy };
       };
     },
     renderHTML: ({ node }) => [

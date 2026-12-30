@@ -152,6 +152,17 @@ import {
 import { relationCreate, relationDelete, relationList } from './relation.js';
 import { favoriteAdd, favoriteList, favoriteRemove, favoriteReorder } from './favorite.js';
 import { recentRecord, recentRemove } from './recent.js';
+import {
+  documentCreate,
+  documentDelete,
+  documentExpire,
+  documentGet,
+  documentList,
+  documentRestore,
+  documentUpdate,
+  documentUpdateBody,
+} from './document.js';
+import { resourceLinkCreate, resourceLinkDelete, resourceLinkUpdate } from './resource-link.js';
 
 export * from './debug.js';
 export * from './preferences.js';
@@ -175,6 +186,8 @@ export * from './draft.js';
 export * from './comment.js';
 export * from './reaction.js';
 export * from './attachment.js';
+export * from './document.js';
+export * from './resource-link.js';
 export * from './view.js';
 export * from './view-preference.js';
 export * from './cycle.js';
@@ -355,6 +368,18 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   favoriteList,
   recentRecord,
   recentRemove,
+  // Create first: the examples after it name the document and the link it makes.
+  documentCreate,
+  documentGet,
+  documentList,
+  documentUpdate,
+  documentUpdateBody,
+  documentDelete,
+  documentRestore,
+  documentExpire,
+  resourceLinkCreate,
+  resourceLinkUpdate,
+  resourceLinkDelete,
   // Read the seed's template, then create, change and delete (SPEC-044 §6).
   templateGet,
   templateList,
