@@ -298,3 +298,49 @@ describe('document.list', () => {
     expect(where.params).toContain(NOW.toISOString());
   });
 });
+
+describe('a Markdown body’s plain mentions (SPEC-041 §4.3)', () => {
+  const BOB = '0192f0c1-7e5a-7b3c-9d4e-0000000000b0';
+  const mention: unknown = expect.objectContaining({ attrs: { kind: 'user', id: BOB } });
+  const paragraph: unknown = expect.objectContaining({
+    content: expect.arrayContaining([mention]) as unknown,
+  });
+
+  /** The handler's context over one workspace document, keeping the bodies it writes. */
+  function writing() {
+    const bodies: unknown[] = [];
+    const write = (model: string, row: Record<string, unknown>) => {
+      if (model === 'DocumentContent') bodies.push(row['body']);
+      return Promise.resolve(documentRow());
+    };
+    const { ctx } = context(
+      (text) => {
+        if (text.includes('from "users"')) return [[BOB, 'bob']];
+        if (text.includes('from "document_content"')) return [[{ type: 'doc' }, 1]];
+        if (text.includes('from "documents"')) return [asRow(documents, documentRow())];
+        return [];
+      },
+      {
+        repo: {
+          insert: write,
+          update: (model: string, _id: string, patch: Record<string, unknown>) =>
+            write(model, patch),
+        },
+        emit: () => undefined,
+      },
+    );
+    return { ctx, bodies };
+  }
+
+  it('become mentions when a document is created', async () => {
+    const { ctx, bodies } = writing();
+    await handlerOf(ops.documentCreate).run({ ...ctx, refs: {} }, { body: 'Ask @bob' });
+    expect(bodies).toEqual([expect.objectContaining({ content: [paragraph] })]);
+  });
+
+  it('become mentions when its body is saved', async () => {
+    const { ctx, bodies } = writing();
+    await handlerOf(ops.documentUpdateBody).run(ctx, { baseVersion: 1, body: 'Ask @bob' });
+    expect(bodies).toEqual([expect.objectContaining({ content: [paragraph] })]);
+  });
+});

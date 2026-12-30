@@ -1,8 +1,6 @@
 // PLAN-043 S3, SPEC-043 §5.4 items 1, 2, 4 and 6: canary titles, bodies and addresses in a private
 // team and in a private project, asked for by a non-member and by a key limited to another team.
-// The migration is pending (PLAN-043 S1 As built), so `pnpm test:int` cannot pass until it lands.
-// Run 2026-12-30 against a probe database with the tables added by hand. Favorites (item 5) and
-// search (item 3) join with S6 and S7.
+// Favorites (item 5) and search (item 3) join with S6 and S7.
 import { randomUUID } from 'node:crypto';
 import { visibleGroups, type Actor, type ApiKeyScope } from '@surface/domain';
 import { contentParent } from '@surface/sync-protocol';
@@ -29,6 +27,8 @@ const projectFile = uuidv7();
 const overviewFile = uuidv7();
 /** Rows of the public team, for a key limited to another one. */
 const inPublic = { document: uuidv7(), link: uuidv7(), file: uuidv7() };
+/** Rows of a public project of that team: a key reaches them only through `project_teams`. */
+const inPublicProject = { document: uuidv7(), link: uuidv7(), file: uuidv7() };
 /** A second private project, which the last test makes public. */
 const goingPublic = { document: uuidv7(), link: uuidv7(), file: uuidv7() };
 const ownerId = randomUUID();
@@ -111,6 +111,7 @@ beforeAll(async () => {
   );
   // Uploads nobody owns yet: the documents below claim them.
   const files = [fileId, projectFile, overviewFile, inPublic.file, goingPublic.file];
+  files.push(inPublicProject.file);
   for (const [n, id] of files.entries()) {
     await h.pool.query(
       `INSERT INTO files (id, storage_key, purpose, name, mime_type, size, uploader_id)
@@ -146,9 +147,11 @@ beforeAll(async () => {
     );
   }
   await ok('project.create', { name: 'Opening later', team: 'SEC' }, owner);
+  await ok('project.create', { name: 'Open work', team: 'ENG' }, owner);
   for (const [at, scope] of [
     [inPublic, { team: 'ENG' }],
     [goingPublic, { project: 'Opening later' }],
+    [inPublicProject, { project: 'Open work' }],
   ] as const) {
     await ok(
       'document.create',
@@ -425,6 +428,30 @@ describe('a key limited to another team, against a public team’s rows (SPEC-04
     // The same rows are the workspace's for the person whose key it is.
     expect(JSON.stringify(await ok('document.list', {}, owner))).toContain(inPublic.document);
     expect(await served(owner, inPublic.file)).toBe(true);
+    // And the key is not simply blind: it reads its own team's file.
+    expect(await served(otherKey, fileId)).toBe(true);
+  });
+
+  it('reaches a public project’s document only when its team takes part in the project', async () => {
+    const { document, link, file } = inPublicProject;
+    for (const [operation, input] of [
+      ['document.get', { document }],
+      ['document.get', { document: `Notes ${document}` }],
+      ['document.update', { document, title: 'x' }],
+      ['document.delete', { document }],
+      ['resourceLink.update', { link, title: 'x' }],
+      ['resourceLink.delete', { link }],
+    ] as const) {
+      const result = await executor.execute(operation, input, otherKey);
+      expect(result, operation).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    }
+    expect(JSON.stringify(await ok('document.list', {}, otherKey))).not.toContain(document);
+    expect(await served(otherKey, file)).toBe(false);
+    // `key` is limited to ENG, the project's team.
+    await ok('document.get', { document }, key);
+    await ok('document.get', { document: `Notes ${document}` }, key);
+    expect(JSON.stringify(await ok('document.list', {}, key))).toContain(document);
+    expect(await served(key, file)).toBe(true);
   });
 });
 

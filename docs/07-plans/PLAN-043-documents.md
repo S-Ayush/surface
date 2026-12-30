@@ -24,9 +24,9 @@ Owns: `packages/domain/src/document.ts`, `packages/domain/src/model/document-mod
 ✅ Done 2026-12-30, **except the migration**.
 
 As built (2026-12-30):
-- **Migration pending.** It will be 0031, generated once templates (0030) is on `main`. The Drizzle schema is complete; nothing under `apps/server/migrations/` changed. The branch must not run against a real database until the migration is generated, because file and favorite queries already name the new columns.
+- Migration `0031_documents`, generated after templates (0030) reached `main`. Checked 2026-12-30 on an empty database and on one at 0030 with data: all apply, the existing rows are kept, and a document can then be created and claim an upload made before the upgrade.
 - Every "unclaimed file" check reads all three owners: `unownedFile()` in `files/bytes.ts` (clean-up selection, claim), `files/store.ts` (own upload, upload caps), `files/claim.ts` (`planClaims`), `handlers/attachment/access.ts` (`claimFile`), and the partial index in `db/schema/files.ts`. `jobs/files.ts` has no condition of its own. Tests: `test/files-owner.test.ts`.
-- Rolling back to an older image after this ships would let that image's clean-up delete document images. `docs/ops/upgrade.md` (§3) must say so before release.
+- Rolling back the image after this ships: an older server refuses to start on a migrated database (`docs/ops/upgrade.md`, "Migrations are forward-only"), so its clean-up can't treat document images as unclaimed. No change to the guide.
 
 ### S2: Files of documents and projects · M
 `ClaimTarget` by kind, copies per owner, and the visibility of a file through its document or project, with key narrowing. Existing issue callers pass `kind: 'issue'`. Needs: S1.
@@ -48,7 +48,7 @@ For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`
 As built (2026-12-30):
 - Rules in `handlers/documents/core.ts` over a small store, SQL in `access.ts`. `documentSummaries(ctx, ids)` is exported for S6.
 - `document.get` of a document in a deleted project, and changing or removing one of its links, are `CONFLICT`; `document.delete` is allowed (spec §4.3 updated). SPEC-022 §4.3 lists the five new undoable operations.
-- Not run: `pnpm test:int`. `test/document-leak.int.test.ts` cannot pass there until the migration lands.
+- Not run: `pnpm test:int` as a whole. With `0031_documents`, `document-leak.int.test.ts` and `audit-leak.int.test.ts` passed (2026-12-30), each on a throwaway database migrated by `surface migrate`.
 - `main` (64628592: inbox, backup, content presence, views and favorites) is merged. Documents have entries in the notification purge, the post-handler check, `notification.list` and its visibility filter. Document events create no notifications yet (S9).
 - Checked 2026-12-30 against a throwaway database at migration 0028 with these tables added by generated SQL that is not committed: create, claim, read, list, update, links, make public, the inbox, delete, restore, expiry, project purge, the leak test, and the file clean-up and sweep (files of a document, project and issue survive; an unused one goes). There is no move operation: a document's team and project never change.
 - S4 gets hydration, `/sync/content`, simultaneous-edit merging and presence for documents from the merge.
