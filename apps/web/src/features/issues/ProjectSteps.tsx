@@ -7,6 +7,7 @@ import { NONE } from './picker-options.js';
 export function ProjectSteps({
   projects,
   value,
+  mixed = false,
   milestonesOf,
   onProject,
   onMilestone,
@@ -17,6 +18,8 @@ export function ProjectSteps({
   /** The projects, without "No project". */
   projects: readonly PropertyPickerOption[];
   value: string | null;
+  /** A selection whose issues are in different projects: nothing is checked (SPEC-022 §3.2). */
+  mixed?: boolean;
   milestonesOf: (projectId: string) => readonly { readonly id: string; readonly label: string }[];
   onProject: (id: string | null) => void;
   onMilestone: (id: string | null) => void;
@@ -56,7 +59,8 @@ export function ProjectSteps({
       key="project"
       mode="single"
       label="Add to project"
-      value={value ?? NONE}
+      {...(mixed ? { placeholder: 'Mixed. Search…' } : {})}
+      value={mixed ? null : (value ?? NONE)}
       options={[{ id: NONE, label: 'No project', keywords: 'remove clear' }, ...projects]}
       onSelect={(id) => {
         const project = id === NONE ? null : id;

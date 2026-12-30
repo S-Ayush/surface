@@ -26,7 +26,12 @@ describe('a rejected mutation (AC-7)', () => {
     hub.last.paused = true;
     hub.remove(1);
 
-    const outcome = store.dispatch(debugRename, { id: id(1), title: 'Too late' });
+    let localKey: string | undefined;
+    const outcome = store.dispatch(
+      debugRename,
+      { id: id(1), title: 'Too late' },
+      { onQueued: (key) => (localKey = key.localKey) },
+    );
     void store.dispatch(debugTouch, { id: id(2) }); // an unrelated change stays
     expect(store.pool.get(DebugItem, id(1))?.title).toBe('Too late');
 
@@ -39,11 +44,14 @@ describe('a rejected mutation (AC-7)', () => {
     expect(store.pool.get(DebugItem, id(2))?.counter).toBe(3);
     expect(onRejected).toHaveBeenCalledOnce();
     // Keyed by the `clientId` it was queued under (PLAN-012 S4b).
+    expect(localKey).toBeTruthy();
     expect(onRejected).toHaveBeenCalledWith({
       op: 'debug.rename',
       seq: 1,
       input: { id: id(1), title: 'Too late' },
       clientId: store.clientId,
+      // The key `onQueued` gave, so a caller can tell which of its changes failed (SPEC-022 §4.3).
+      localKey,
       code: 'NOT_FOUND',
       message: 'Debug item not found. It may have been deleted.',
     });
@@ -103,7 +111,13 @@ describe("a rejection's issues", () => {
     await store.start();
     await until(() => store.connection === 'online');
 
-    const outcome = await store.dispatch(debugCreate, { id: id(1), title: 'Again' });
+    let localKey: string | undefined;
+    const outcome = await store.dispatch(
+      debugCreate,
+      { id: id(1), title: 'Again' },
+      { onQueued: (key) => (localKey = key.localKey) },
+    );
+    expect(localKey).toBeTruthy();
 
     const message = 'A debug item with this id exists.';
     const issues = [{ path: ['id'], message }];
@@ -113,6 +127,7 @@ describe("a rejection's issues", () => {
       seq: 1,
       input: { id: id(1), title: 'Again' },
       clientId: store.clientId,
+      localKey,
       code: 'CONFLICT',
       message,
       issues,

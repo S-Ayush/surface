@@ -3,23 +3,36 @@
 // event for a right-click, a long press, the Menu key and `Shift+F10`), finds the item through the
 // context target registry, and opens a menu of that item's commands. It owns no commands: the list
 // comes from `contextMenuCommands`, and a choice runs through the same `execute` as `Mod+K`.
-import { PointMenu, toast } from '@surface/ui';
+import { PointMenu, toast, type MenuEntry } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { TargetContext, type TargetHandle } from './context.js';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
 import {
   countCommands,
+  optionsOf,
   contextMenuCommands,
   sameMenu,
   toMenuEntries,
   type ContextMenuCommands,
 } from './context-menu-model.js';
+import { withTarget } from '../features/context-menu/command-target.js';
 import {
   MENU_CONTENT_ATTRIBUTE,
   contextTargets,
   describeTarget,
   eventElement,
   focusTargetOf,
+  hasSelectionAt,
   handleContextMenu,
   type ContextTargetRegistry,
   type OpenRequest,
@@ -56,10 +69,19 @@ type Live = {
   readonly header: string;
   readonly commands: ContextMenuCommands;
   readonly ctx: CommandContext;
+  /** The submenus' choices, drawn with the commands. */
+  readonly drawn: readonly MenuEntry[];
 };
 
+/** What a menu shows: everything but the handlers and icons. */
+const shown = (entries: readonly MenuEntry[]): string =>
+  JSON.stringify(entries, (key, value: unknown) => (key === 'icon' ? undefined : value));
+
 const sameLive = (a: Live | null, b: Live | null): boolean =>
-  a === b || (a !== null && b !== null && sameMenu(a, b));
+  a === b || (a !== null && b !== null && sameMenu(a, b) && shown(a.drawn) === shown(b.drawn));
+
+/** Item types whose component sets the command target itself. */
+const OWN_TARGET: ReadonlySet<string> = new Set(['issue', 'comment', 'attachment']);
 
 /** Events one host has taken, so a second mounted host (or a repeat) never opens a second menu. */
 const taken = new WeakSet<Event>();
@@ -157,6 +179,36 @@ export function returnFocus(
   return false;
 }
 
+const NOT_OFFERED = 'That action is no longer available for this item.';
+const OFF_SCREEN = 'This item is no longer in view. Scroll to it and try again.';
+/**
+ * Commands that act on the target's id (`withTarget`), so they may run while its item is off
+ * screen. Anything else, a move included, acts on the focused item and may not.
+ */
+const BY_ID =
+  /^(?!issue:move-)(op|prop|issue|comment|attachment|reaction|favorite|team|teamTab|view|label|member|draft|status|group):/;
+
+/** Whether `element` still shows the menu's item. */
+function shows(
+  targets: ContextTargetRegistry,
+  element: HTMLElement | null,
+  request: OpenMenu['request'],
+): boolean {
+  const located = element?.isConnected === true ? targets.locate(element) : null;
+  return (
+    located !== null && located.entry.type === request.type && targets.idOf(located) === request.id
+  );
+}
+
+function focusAgain(targets: ContextTargetRegistry, request: OpenMenu['request']): boolean {
+  const entry = targets.get(request.type);
+  const element = targets.find(request.type, request.id);
+  const focus = entry === undefined || element === null ? null : focusTargetOf(entry, element);
+  if (focus === null) return false;
+  focus.focus({ preventScroll: true });
+  return document.activeElement === focus;
+}
+
 export function ContextMenuHost({
   sources,
   context,
@@ -173,6 +225,44 @@ export function ContextMenuHost({
     latest.current = { sources, context };
   });
 
+  // A focused row (draft, status, member, …) is the command target, so `Mod+K` lists what its
+  // menu lists (AC-31). Issues, comments and attachments set their own.
+  const targetStore = use(TargetContext);
+  useEffect(() => {
+    if (targetStore === null) return undefined;
+    let handle: TargetHandle | null = null;
+    const onFocusIn = (event: FocusEvent) => {
+      const element = eventElement(event.target);
+      if (element === null) return;
+      // The command menu, a menu or a dialog opened for the row: it stays the target.
+      if (element.closest('[role="dialog"], [role="menu"]') !== null) return;
+      const located = targets.locate(element);
+      const id =
+        located === null || OWN_TARGET.has(located.entry.type) ? null : targets.idOf(located);
+      const target =
+        located === null || id === null ? null : describeTarget(located.entry, id, env);
+      if (target === null) {
+        handle?.remove();
+        handle = null;
+      } else if (handle === null) handle = targetStore.push(target, 'focus');
+      else handle.update(target);
+    };
+    // A followed link (a sidebar favorite, a team tab) keeps focus, but the user is now on the
+    // page it opened: `Mod+K` is for what that page shows, not for the link.
+    const onClick = (event: MouseEvent) => {
+      if (eventElement(event.target)?.closest('a[href]') == null) return;
+      handle?.remove();
+      handle = null;
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('click', onClick);
+      handle?.remove();
+    };
+  }, [targetStore, targets, env]);
+
   /** The menu's live state: the target as the replica holds it now, and its commands now. */
   const read = useCallback(
     (request: Omit<OpenRequest, 'target'>): Live | null => {
@@ -183,9 +273,16 @@ export function ContextMenuHost({
       // A source or `context()` that throws means no menu, never a broken page.
       try {
         const ctx = context(target);
-        const commands = contextMenuCommands(sources, ctx, entry.order);
+        const commands = contextMenuCommands(sources, ctx, entry.order, entry.only);
         if (countCommands(commands) === 0) return null;
-        return { target, header: target.label, commands, ctx };
+        const drawn = toMenuEntries(
+          target.label,
+          commands,
+          () => undefined,
+          (command) => entry.present?.(command, target, env),
+          ctx,
+        );
+        return { target, header: target.label, commands, ctx, drawn };
       } catch {
         return null;
       }
@@ -256,6 +353,7 @@ export function ContextMenuHost({
   }, [open, read, closeMenu]);
 
   useEffect(() => {
+    let pressed: { readonly origin: Element; readonly selected: boolean } | undefined;
     const onContextMenu = (event: MouseEvent) => {
       if (taken.has(event)) return;
       const origin = eventElement(event.target);
@@ -277,6 +375,7 @@ export function ContextMenuHost({
                   latest.current.sources,
                   latest.current.context(target),
                   entry.order,
+                  entry.only,
                 ),
               ) > 0
             );
@@ -284,6 +383,7 @@ export function ContextMenuHost({
             return false;
           }
         },
+        selectedBefore: (origin) => (pressed?.origin === origin ? pressed.selected : undefined),
         // App commands (`issue:rename`) act on the focused item, not on the menu's target: the
         // menu opens only when focus really moved to the item (right-click moves the roving
         // focus, §3.11 rule 1). If it did not, the browser's menu opens and focus stays put.
@@ -309,6 +409,7 @@ export function ContextMenuHost({
           return true;
         },
       });
+      pressed = undefined;
       if (request === null || claimedFocus === null) return;
       taken.add(event);
       const claimed: { origin: HTMLElement; fallback: HTMLElement | null } = claimedFocus;
@@ -326,8 +427,29 @@ export function ContextMenuHost({
         fallback: claimed.fallback,
       });
     };
+    // `Shift+F10` and the Menu key where the browser makes no `contextmenu` for them (macOS). Where
+    // it does, preventing the keydown stops the second event.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (!(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
+      const focused = document.activeElement;
+      if (focused === null || targets.locate(focused) === null) return;
+      const synthetic = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      focused.dispatchEvent(synthetic);
+      if (synthetic.defaultPrevented) event.preventDefault();
+    };
+    // The selection as it was before the press that opens a menu (see `selectedBefore`).
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 2 && !event.ctrlKey) return;
+      const origin = eventElement(event.target);
+      pressed = origin === null ? undefined : { origin, selected: hasSelectionAt(origin) };
+    };
+    document.addEventListener('mousedown', onMouseDown, true);
+    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('contextmenu', onContextMenu);
     return () => {
+      document.removeEventListener('mousedown', onMouseDown, true);
+      document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('contextmenu', onContextMenu);
     };
   }, [targets, env, menuId]);
@@ -338,14 +460,23 @@ export function ContextMenuHost({
       // Read again now: the target may have gone, or the command stopped being offered, since the
       // menu was drawn. The id of the target is what is used, never a row or an element.
       const fresh = read(open.request);
-      // Focus goes back first. A command may act on the focused item, so it runs only if the same
-      // item is still there and has focus again; otherwise nothing runs and nothing is said.
-      const onItem = closeMenu(open);
-      if (fresh === null || !onItem) return;
+      // Focus goes back first. A list that moved under the menu draws the item anew: that is
+      // the element to focus. Focus the user put elsewhere is left where it is.
+      const moved = !shows(targets, open.origin, open.request);
+      let onItem = closeMenu(open);
+      if (fresh === null) return;
+      if (!onItem && moved) onItem = focusAgain(targets, open.request);
       const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
         (candidate) => candidate.id === command.id,
       );
-      if (again === undefined || !isOffered(again, fresh.ctx)) return;
+      if (again === undefined || !isOffered(again, fresh.ctx)) {
+        toast({ message: NOT_OFFERED });
+        return;
+      }
+      if (!onItem && !BY_ID.test(again.id)) {
+        toast({ message: OFF_SCREEN });
+        return;
+      }
       const row: Row = {
         kind: 'command',
         id: again.id,
@@ -356,8 +487,50 @@ export function ContextMenuHost({
       else if (execution.kind === 'run') runSafely(execution.effect);
       else if (execution.kind === 'failed') toast({ tone: 'danger', message: COMMAND_ERROR });
     },
-    [open, read, closeMenu, onOpenPage],
+    [open, read, closeMenu, onOpenPage, targets],
   );
+
+  const presentIn = (current: OpenMenu, target: CommandTarget) => (command: Command) =>
+    target.kind === 'global'
+      ? undefined
+      : targets.get(current.request.type)?.present?.(command, target, env);
+
+  /**
+   * A choice in a submenu: the menu closes and focus returns first, then the choice runs, found
+   * again in the item as it is now (so a picker or dialog it opens keeps focus).
+   */
+  const bindOptions =
+    (current: OpenMenu) =>
+    (command: Command, options: readonly MenuEntry[]): MenuEntry[] =>
+      options.map((option): MenuEntry => {
+        if (option.type !== 'item') return option;
+        return {
+          ...option,
+          onSelect: () => {
+            const fresh = read(current.request);
+            closeMenu(current);
+            if (fresh === null) return;
+            const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
+              (candidate) => candidate.id === command.id,
+            );
+            // The permission or the lifecycle may have changed since the submenu was drawn.
+            if (again === undefined || !isOffered(again, fresh.ctx)) return;
+            withTarget(fresh.target, () => {
+              const found = optionsOf(
+                again,
+                presentIn(current, fresh.target)(again),
+                fresh.ctx,
+              )?.find(
+                (entry) =>
+                  entry.type === 'item' &&
+                  // By id: two people can have the same name.
+                  (option.id === undefined ? entry.label === option.label : entry.id === option.id),
+              );
+              if (found?.type === 'item') found.onSelect();
+            });
+          },
+        };
+      });
 
   if (open === null || live === null) return null;
   return (
@@ -367,7 +540,14 @@ export function ContextMenuHost({
       menuId={menuId}
       anchor={open.request.anchor}
       label={live.header}
-      items={toMenuEntries(live.header, live.commands, choose)}
+      items={toMenuEntries(
+        live.header,
+        live.commands,
+        choose,
+        presentIn(open, live.target),
+        live.ctx,
+        bindOptions(open),
+      )}
       focusFirst={open.request.keyboard}
       onOpenChange={(next) => {
         if (!next) closeMenu(open);

@@ -24,7 +24,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { observable, runInAction } from 'mobx';
-import { act, useEffect } from 'react';
+import { act, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -267,6 +267,7 @@ export class FakeServer {
         open: () => ({ release: () => undefined }),
       },
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => this.#rows(model),
         get: (model: unknown, id: string) => this.#rows(model).find((row) => row['id'] === id),
         findBy: (model: unknown, field: string, value: unknown) =>
@@ -317,8 +318,9 @@ class HarnessApp extends AppModel {
   override get session(): Session {
     return { userId: ME, workspaceId: 'w-1' };
   }
+  role: 'admin' | 'member' = 'member';
   override actor = (): Actor | null =>
-    userActor({ userId: ME, role: 'member', memberships: [{ teamId: TEAM, private: false }] });
+    userActor({ userId: ME, role: this.role, memberships: [{ teamId: TEAM, private: false }] });
 }
 
 const ALL_KEYS: readonly Shortcut[] = SHORTCUTS.map((binding) => ({
@@ -361,6 +363,9 @@ export async function mountComments(
     issue?: Row;
     hash?: string;
     state?: 'loading' | 'ready' | 'offline';
+    /** Hosts beside the page (the command menu), given the app and store the page has. */
+    hosts?: (app: AppModel, store: SyncStore) => ReactNode;
+    role?: 'admin' | 'member';
   } = {},
 ): Promise<World> {
   installDomShims();
@@ -376,6 +381,7 @@ export async function mountComments(
     server.contentState.set(options.state ?? 'ready');
   });
   const app = new HarnessApp(server.asStore());
+  app.role = options.role ?? 'member';
   const rootRoute = createRootRoute();
   const route = createRoute({
     getParentRoute: () => rootRoute,
@@ -409,6 +415,7 @@ export async function mountComments(
                     holder.registry = registry;
                   }}
                 />
+                {options.hosts?.(app, server.asStore())}
                 <RouterProvider router={router} />
               </ShortcutProvider>
             </TargetContext>

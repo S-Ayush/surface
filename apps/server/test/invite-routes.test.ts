@@ -3,13 +3,15 @@
 // store's SQL was checked by hand against Postgres.
 import { CSRF_COOKIE, CSRF_HEADER } from '@surface/sync-protocol';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
+import type { AuditRecorder } from '../src/audit/store.js';
 import { csrfToken } from '../src/auth/csrf.js';
 import { SESSION_COOKIE } from '../src/auth/session.js';
 import { SessionAuth } from '../src/auth/sessions.js';
 import type { SessionSelection } from '../src/auth/store.js';
 import type { WithTransaction } from '../src/executor/transaction.js';
+import { registerAccountRoutes } from '../src/handlers/account/routes.js';
 import { registerInviteRoutes } from '../src/handlers/invites/routes.js';
 import {
   TakenError,
@@ -20,6 +22,7 @@ import {
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
 import { hashLinkToken } from '../src/mail/link-tokens.js';
+import type { EmailOutbox } from '../src/jobs/email.js';
 import { FakeAttempts, FakeAuthStore } from './auth-fakes.js';
 import { captureLogs, fakeWebDir, testConfig } from './helpers.js';
 
@@ -64,6 +67,7 @@ class FakeInvites {
   created: NewMember[] = [];
   /** Throw this from createMember, as a unique index would in a race. */
   race: TakenError | undefined;
+  privateTeams = new Set<string>();
 
   constructor(readonly sessions: FakeAuthStore) {}
 
@@ -115,7 +119,9 @@ class FakeInvites {
       this.created.push(member);
       const userId = `user-${String(this.users.length + 1)}`;
       this.users.push({ id: userId, email: member.email, displayName: member.displayName });
-      return Promise.resolve({ userId, teamIds: [...member.invite.teamIds] });
+      const teamIds = [...member.invite.teamIds];
+      const privateTeamIds = teamIds.filter((id) => this.privateTeams.has(id));
+      return Promise.resolve({ userId, teamIds, privateTeamIds });
     },
     createSession: (_db, session) => this.sessions.createSession(session),
     endSessions: (_db, userId: string, which: SessionSelection) => {
@@ -137,7 +143,11 @@ afterEach(async () => {
   apps = [];
 });
 
-async function inviteApp() {
+/** `through: 'account'` mounts them as `app.ts` does, inside the account routes. */
+async function inviteApp({
+  through,
+  record,
+}: { through?: 'account'; record?: AuditRecorder } = {}) {
   const config = testConfig({ logLevel: 'info', webDir: fakeWebDir() });
   const origin = new URL(config.publicUrl).origin;
   const logs = captureLogs();
@@ -155,23 +165,32 @@ async function inviteApp() {
     logger: createLogger(config, logs.stream),
     auth: { auth, store: sessions, attempts: new FakeAttempts(), now },
   });
-  registerInviteRoutes(app, {
+  const deps = {
     auth,
     lifecycle,
     secureCookies: config.secureCookies,
     sessionSecret: config.sessionSecret,
     allowedOrigin: origin,
     withTransaction: fake.withTransaction,
-    store: fake.store,
     attempts,
-    closeSessions: (ids) => void closed.push(...ids),
+    closeSessions: (ids: readonly string[]) => void closed.push(...ids),
     now,
     // argon2 is tested elsewhere; a marker keeps these tests fast.
-    hashPassword: (password) => {
+    hashPassword: (password: string) => {
       hashed.push(password);
       return Promise.resolve(`hashed:${password.length}`);
     },
-  });
+    ...(record ? { record } : {}),
+  };
+  if (through === 'account') {
+    registerAccountRoutes(app, {
+      ...deps,
+      publicUrl: config.publicUrl,
+      // No route here sends an email.
+      email: {} as EmailOutbox,
+      inviteStore: fake.store,
+    });
+  } else registerInviteRoutes(app, { ...deps, store: fake.store });
   apps.push(app);
   lifecycle.markReady();
 
@@ -486,6 +505,7 @@ describe('POST /api/invite/:token/accept (SPEC-001 §3.4 step 4)', () => {
       expect.objectContaining({
         level: 'info',
         event: 'user.joined',
+        via: 'invite',
         userId: 'user-3',
         actorId: ADA,
         reason: 'invite',
@@ -496,5 +516,27 @@ describe('POST /api/invite/:token/accept (SPEC-001 §3.4 step 4)', () => {
     for (const secret of [TOKEN, 'zoe@example.com', PASSWORD]) {
       expect(logs.text()).not.toContain(secret);
     }
+  });
+
+  it('records joining a private team, and only those (SPEC-071 §4.2)', async () => {
+    const { accept, fake, logs } = await inviteApp();
+    fake.privateTeams.add('eng');
+    await accept(TOKEN, ZOE);
+    const added = logs.lines.filter((line) => line['event'] === 'team.member_added');
+    expect(added).toEqual([
+      expect.objectContaining({ teamId: 'eng', userId: 'user-3', byAdmin: false }),
+    ]);
+  });
+
+  it('stores the join through the recorder the account routes are given', async () => {
+    const record = vi.fn(() => Promise.resolve());
+    const { accept } = await inviteApp({ through: 'account', record });
+    expect((await accept(TOKEN, ZOE)).statusCode).toBe(200);
+    expect(record).toHaveBeenCalledWith(
+      expect.anything(),
+      'user.joined',
+      expect.objectContaining({ userId: 'user-3', via: 'invite' }),
+      expect.any(String),
+    );
   });
 });

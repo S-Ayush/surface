@@ -24,7 +24,7 @@ Owns: `packages/domain/src/document.ts`, `packages/domain/src/model/document-mod
 ✅ Done 2026-12-30, **except the migration**.
 
 As built (2026-12-30):
-- **Migration pending.** Other branches hold the migration turn. The Drizzle schema is complete; nothing under `apps/server/migrations/` changed. The branch must not run against a real database until the migration is generated, because file and favorite queries already name the new columns.
+- **Migration pending.** It will be 0031, generated once templates (0030) is on `main`. The Drizzle schema is complete; nothing under `apps/server/migrations/` changed. The branch must not run against a real database until the migration is generated, because file and favorite queries already name the new columns.
 - Every "unclaimed file" check reads all three owners: `unownedFile()` in `files/bytes.ts` (clean-up selection, claim), `files/store.ts` (own upload, upload caps), `files/claim.ts` (`planClaims`), `handlers/attachment/access.ts` (`claimFile`), and the partial index in `db/schema/files.ts`. `jobs/files.ts` has no condition of its own. Tests: `test/files-owner.test.ts`.
 - Rolling back to an older image after this ships would let that image's clean-up delete document images. `docs/ops/upgrade.md` (§3) must say so before release.
 
@@ -52,7 +52,8 @@ As built (2026-12-30):
 - `main` (64628592: inbox, backup, content presence, views and favorites) is merged. Documents have entries in the notification purge, the post-handler check, `notification.list` and its visibility filter. Document events create no notifications yet (S9).
 - Checked 2026-12-30 against a throwaway database at migration 0028 with these tables added by generated SQL that is not committed: create, claim, read, list, update, links, make public, the inbox, delete, restore, expiry, project purge, the leak test, and the file clean-up and sweep (files of a document, project and issue survive; an unused one goes). There is no move operation: a document's team and project never change.
 - S4 gets hydration, `/sync/content`, simultaneous-edit merging and presence for documents from the merge.
-- S4 needs from `ux2-inbox-mentions` whatever `main` does not have yet: the overwrite guard on `document.create` and `document.updateBody`, mentions in Markdown, `data.mentioned` on their events (S9), `document_content.body` in the stored documents a schema migration rewrites (ADR-0023), and mention names in the search text.
+- Bodies follow SPEC-041: Markdown links plain `@handle` and `ENG-42`, `document.get` labels mentions, the search text names people, and `document.updateBody` takes the overwrite guard. Left for S9: `data.mentioned` on `document.created` and `document.updated` (so a mention in a document subscribes and notifies nobody yet), and `document_content.body` among the documents a schema migration rewrites (ADR-0023). Mentions *of* documents are PLAN-041 S5.
+- The audit log (PLAN-071) records `document.purged` with the teams it touched, and hides a private team's documents and links, live and purged.
 
 ### S4: Document pages · L
 `/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.
@@ -97,21 +98,21 @@ One migration, all additive: four tables, two columns on `files`, one on `favori
 ## 4. Test plan
 
 | AC / E | Test |
-|---|---|
-| AC-1, E-1, E-9 | `document-ops.test.ts`, `document-page.test.tsx` |
-| AC-2, E-8 | `document-rules.test.ts`, `resource-link-ops.test.ts` |
-| AC-3 | `document-leak.int.test.ts` |
+| --- | --- |
+| AC-1, E-1, E-9 | `document-handlers.test.ts`, `document-access.test.ts`, `document-refs.test.ts`, `ops/document-optimistic.test.ts`; the page in `document-page.test.tsx` (S4, not written) |
+| AC-2, E-8 | `ops/document.test.ts`, `document-handlers.test.ts`; the database checks come with the migration |
+| AC-3 | `document-leak.int.test.ts`, `audit-leak.int.test.ts` |
 | AC-4 | `document-make-public.test.ts`, `document-leak.int.test.ts` |
-| AC-5 | `document-offline.test.ts` |
-| AC-6, E-2, E-3, E-7 | `document-lifecycle.test.ts`; the purge selection in `trash-purge.test.ts` |
-| AC-7 | `project-resources.test.tsx` |
-| AC-8, E-5 | `team-home.test.tsx` |
-| AC-9, E-4 | `favorite-document.test.ts`; `favorite-document-leak.int.test.ts` |
-| AC-10 | `document-search.test.ts`; `document-search-leak.int.test.ts` |
-| AC-11, AC-14 | `document-commands.test.ts` |
-| AC-12, E-6 | `document-files.test.ts`, `files-cleanup.test.ts`; `document-files-leak.int.test.ts` |
-| AC-13 | `document-key-scope.test.ts`, `document-leak.int.test.ts` |
-| AC-15 | `document-mentions.test.ts`; `document-notification-leak.int.test.ts` |
+| AC-5 | `document-offline.test.ts` (S4, not written) |
+| AC-6, E-2, E-3, E-7 | `document-handlers.test.ts`, `document-lifecycle.test.ts` |
+| AC-7 | `project-resources.test.tsx` (S5, not written) |
+| AC-8, E-5 | `team-home.test.tsx` (S5, not written) |
+| AC-9, E-4 | `favorite-document.test.ts`; `favorite-document-leak.int.test.ts` (S6, not written) |
+| AC-10 | `document-search.test.ts`; `document-search-leak.int.test.ts` (S7, not written) |
+| AC-11, AC-14 | `document-commands.test.ts` (S6, not written) |
+| AC-12, E-6 | `document-files.test.ts`, `files-owner.test.ts`, `document-leak.int.test.ts` |
+| AC-13 | `ops/document.test.ts`, `document-access.test.ts`, `document-refs.test.ts`, `document-leak.int.test.ts` |
+| AC-15 | `notification-cleanup.test.ts`, the inbox cases of `document-leak.int.test.ts`; mentions and notifications in `document-mentions.test.ts` (S9, not written) |
 | E-10 | Obligation recorded for the M7 plan |
 
 ## 5. Risks & mitigations

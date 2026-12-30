@@ -1,4 +1,5 @@
 /** The project and milestone handlers (SPEC-033 §6). */
+import { overwriteGuard } from '../overwrite-guard.js';
 import {
   addProjectTeam,
   EMPTY_DOC,
@@ -15,6 +16,7 @@ import {
   RETENTION_HOURS,
   type ProgressSpan,
   type ProjectStatus,
+  isDocJson,
   defineFilterFields,
   PROJECT_FILTER_FIELDS,
   type Filter,
@@ -36,9 +38,11 @@ import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { defineFilterModel } from '../../executor/filter-sql.js';
 import { defineListModel, visibleTo } from '../../executor/list.js';
+import { mentionFacts } from '../../mentions/text.js';
+import { userNames } from '../../mentions/lookups.js';
 import { documentEnv } from '../documents/access.js';
 import { purgeProjectDocuments, rewriteProjectDocuments } from '../documents/core.js';
-import { descriptionDoc } from '../issues/core.js';
+import { descriptionInput } from '../issues/access.js';
 import { creatorOf, optionalId } from '../issues/shared.js';
 import { resolved } from '../teams/shared.js';
 import {
@@ -189,18 +193,30 @@ const update = handler(ops.projectUpdate, async (ctx, input) => {
 });
 
 const updateOverview = handler(ops.projectUpdateOverview, async (ctx, input) => {
-  const overview = descriptionDoc(input.overview);
+  const overview = await descriptionInput(ctx, input.overview);
   const project = await lockProject(ctx, projectIdOf(ctx));
   const [content] = await ctx.tx
-    .select({ version: projectContent.version })
+    .select({ version: projectContent.version, overview: projectContent.overview })
     .from(projectContent)
     .where(eq(projectContent.projectId, project.id));
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  overwriteGuard(ctx)(content?.overview);
   if ((content?.version ?? 1) !== input.baseVersion) {
     throw conflict('baseVersion', 'Someone else changed this overview. Reload it and try again.');
   }
   await ctx.repo.update('ProjectContent', project.id, { overview, version: input.baseVersion + 1 });
   await ctx.repo.update('Project', project.id, {});
-  emit(ctx, 'project.updated', project.id);
+  const before = isDocJson(content?.overview) ? content.overview : undefined;
+  const mentions = await mentionFacts(
+    { userNames: (ids) => userNames(ctx, ids) },
+    overview,
+    before,
+  );
+  ctx.emit({
+    type: 'project.updated',
+    subject: { type: 'project', id: project.id },
+    data: mentions.data,
+  });
   return projectDetail(ctx, project.id);
 });
 
@@ -365,6 +381,13 @@ const expire = handler(ops.projectExpire, async (ctx) => {
           .orderBy(asc(table.id))
       ).map((row) => row.id);
     const teamRows = await idsOf(projectTeams);
+    // Read before the rows go: the audit entry's teams decide who may see it (SPEC-071 §5).
+    const projectTeamIds = (
+      await ctx.tx
+        .select({ teamId: projectTeams.teamId })
+        .from(projectTeams)
+        .where(eq(projectTeams.projectId, project.id))
+    ).map((row) => row.teamId);
     const milestones = await idsOf(projectMilestones);
     const held = await ctx.tx
       .select({ id: issues.id })
@@ -392,6 +415,11 @@ const expire = handler(ops.projectExpire, async (ctx) => {
     await ctx.repo.deleteWhere('Notification', 'projectId', [project.id]);
     await ctx.repo.deleteWhere('Project', 'id', [project.id]);
     emit(ctx, 'project.purged', project.id);
+    ctx.audit(
+      'project.purged',
+      { projectId: project.id, teamIds: [project.leadTeamId, ...projectTeamIds] },
+      'project purged',
+    );
     return { outcome: 'purged' as const };
   }
   const closedAt = project.completedAt ?? project.canceledAt;

@@ -3,8 +3,8 @@
 // Markdown" copies the description too once the page has it (`CopyTarget.description`; a list row
 // and, until PLAN-012 S4b, the page don't).
 import { gitBranchName, issueSlug, issueUrl, type DocNodeJSON } from '@surface/domain';
-import { docToMarkdown } from '@surface/editor/schema';
 import { toast } from '@surface/ui';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import { copyText, type ClipboardLike } from '../members/reset-link.js';
 import { announce } from './announcer.js';
 
@@ -61,7 +61,8 @@ export function planCopy(
       };
     case 'markdown': {
       // SPEC-012 §3.7: the heading, the description as Markdown, then the URL.
-      const description = target.description == null ? '' : docToMarkdown(target.description);
+      const description =
+        target.description == null ? '' : markdownWithMentions(target.description);
       const parts = [
         `# ${identifier} ${title}`,
         ...(description.trim() === '' ? [] : [description.trim()]),

@@ -129,3 +129,8 @@
   color: var(--text-secondary);
   font-size: var(--text-sm-size);
 }
+
+/* A wrapper that only marks a context-menu target; its child keeps the layout. */
+.menuTarget {
+  display: contents;
+}

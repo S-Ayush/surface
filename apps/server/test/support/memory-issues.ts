@@ -8,6 +8,8 @@
  * and the server-only search text (`searchText`); the access reads them back for the history
  * writer. Its clock is `m.now` (settable with `at`), so a test can step past the fold windows.
  */
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
+import { overwriteGuard } from '../../src/handlers/overwrite-guard.js';
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_TEAM_WORKFLOW,
@@ -42,6 +44,7 @@ import type { PurgeStep } from '../../src/issues/purge-steps.js';
 import type { AuditLine } from '../../src/auth/audit.js';
 import { ModelDb, ModelTx } from '../files-bytes-model.js';
 import { memoryClaims } from './memory-claims.js';
+import { memoryMentions, type MemoryMentions } from './memory-mentions.js';
 import { recordingDb } from './scripted-db.js';
 
 export const NOW = new Date('2026-11-13T10:00:00.000Z');
@@ -87,6 +90,8 @@ export interface IssueWrite {
 export type IssueContentRow = ModelRow<'IssueContent'>;
 
 export interface MemoryIssues {
+  /** Who and what mentions can name (SPEC-041), empty until a test adds them. */
+  readonly mentions: MemoryMentions;
   readonly eng: IssueTeam;
   /** IssueContent rows by issue id (PLAN-011 S6). */
   readonly content: Map<string, IssueContentRow>;
@@ -152,12 +157,15 @@ export interface MemoryIssues {
   /** Audit lines a purge recorded, in order. */
   readonly audits: AuditLine[];
   status(team: IssueTeam, name: string): MemoryStatus;
+  /** The calling app sends no document version from here on (SPEC-041 §4.5). */
+  useOldApp(): void;
   addLabel(fields: Partial<LabelRow> & { name: string }): LabelRow;
   /** Sets a team's estimate settings; `eng` and `des` read them afterwards. */
   setEstimates(team: IssueTeam, settings: Partial<IssueTeam>): IssueTeam;
 }
 
 export function memoryIssues(): MemoryIssues {
+  const mentions = memoryMentions();
   const teams = new Map<string, IssueTeam>();
   const statuses = new Map<string, MemoryStatus>();
   const labels = new Map<string, LabelRow>();
@@ -323,6 +331,7 @@ export function memoryIssues(): MemoryIssues {
       calls.push('readContent');
       return Promise.resolve(content.get(issueId));
     },
+    userNames: (ids) => mentions.userNames(ids),
     claimFiles(doc, issue) {
       calls.push('claimFiles');
       // The real claim over a store with no files (claims: `attachment-claim.test.ts`).
@@ -439,6 +448,7 @@ export function memoryIssues(): MemoryIssues {
     return next;
   }
 
+  let clientDocVersion: number | undefined = DOC_SCHEMA_VERSION;
   const repo: Repo = {
     insert(model, values) {
       if (model === 'IssueContent' || model === 'IssueHistory') {
@@ -572,6 +582,7 @@ export function memoryIssues(): MemoryIssues {
     issues,
     content,
     historyRows,
+    mentions,
     searchText,
     get now() {
       return clock;
@@ -659,6 +670,7 @@ export function memoryIssues(): MemoryIssues {
     get ctx() {
       return {
         access,
+        assertOverwrite: overwriteGuard({ actor, clientDocVersion }),
         repo,
         emit: (event: DomainEvent) => void events.push(event),
         now: clock,
@@ -677,6 +689,9 @@ export function memoryIssues(): MemoryIssues {
       const found = [...statuses.values()].find((s) => s.teamId === t.id && s.name === name);
       if (!found) throw new Error(`no status ${name} in ${t.key}`);
       return found;
+    },
+    useOldApp() {
+      clientDocVersion = undefined;
     },
     addLabel(fields) {
       const row: LabelRow = {

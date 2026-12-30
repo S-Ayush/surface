@@ -29,6 +29,10 @@ export type OperationCommand = {
   readonly title?: (ctx: CommandContext) => string;
   /** References for the permission pre-check, from the target: `{ team: row }`. */
   readonly refs?: (ctx: CommandContext) => ResolvedRefs;
+  /** What the operation's own `ui.available` can't see (who is signed in): false hides it. */
+  readonly offered?: (ctx: CommandContext) => boolean;
+  /** Removing a favorite deletes a row, but in a menu it is a toggle and keeps its place. */
+  readonly destructive?: false;
 } & (
   | { readonly run: (ctx: CommandContext, op: AnyOperation) => void | Promise<void> }
   | { readonly page: (ctx: CommandContext, op: AnyOperation) => CommandPage }
@@ -96,13 +100,14 @@ export function operationSource(
         section: impl.section ?? (op.name.endsWith('.create') ? 'create' : 'settings'),
         keywords: op.keywords,
         // Delete issue and the like never rank first for a keyword match (SPEC-012 §3.8, AC-16).
-        ...(op.destructive ? { destructive: true } : {}),
+        ...(op.destructive && impl.destructive !== false ? { destructive: true } : {}),
         ...(impl.suggest === false ? { suggest: false as const } : {}),
         ...(ui.shortcut && isBound(ui.shortcut) ? { shortcuts: [ui.shortcut] } : {}),
         when: (ctx) =>
           matchesContext(ui.contexts, ctx.target) &&
           isAvailableHere(ui.available, ctx) &&
           permits(op, ctx, impl.refs?.(ctx) ?? {}) &&
+          (impl.offered?.(ctx) ?? true) &&
           ('opens' in impl ? commands.isAvailable(impl.opens) : true),
         // Acts on the target itself: a global command applies only when there is no target.
         appliesTo: (ctx) => ui.contexts.includes(ctx.target.kind),

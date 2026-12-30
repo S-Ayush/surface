@@ -2,8 +2,18 @@
 // a role, the sources and the table order, and what the menu must list. The harness also checks
 // that `Mod+K` for the same target lists every one of them (outside Navigation and `global`), so
 // the two cannot differ. S29 to S33 add their rows to TABLE; the harness does not change.
-// Written, not run (tests are paused, 2026-11-30).
 import { userActor, type Actor } from '@surface/domain';
+import {
+  Attachment,
+  CustomView,
+  Favorite,
+  Label,
+  Team,
+  TeamMembership,
+  User,
+} from '@surface/domain/model';
+import { registry } from '@surface/operations';
+import type { SyncStore } from '@surface/sync-client';
 import { describe, expect, it, vi } from 'vitest';
 import { contextMenuCommands } from '../src/command-menu/context-menu-model.js';
 import type { CommandContext, CommandSource, CommandTarget } from '../src/command-menu/model.js';
@@ -12,6 +22,10 @@ import { appSource } from '../src/command-menu/sources/app.js';
 import { navigationSource } from '../src/command-menu/sources/navigation.js';
 import { operationSource, type OperationCommand } from '../src/command-menu/sources/operations.js';
 import { CommandRegistry } from '../src/commands/registry.js';
+import { teamFavoriteSource } from '../src/command-menu/sources/team-favorites.js';
+import { OPERATION_COMMANDS } from '../src/features/commands.js';
+import { targeted } from '../src/features/context-menu/command-target.js';
+import { ROW_COMMANDS, rowSource } from '../src/features/context-menu/row-commands.js';
 import { context, fixtureRegistry, noBoost, ENG, DES } from './command-fixtures.js';
 import { fakeCommand, sourceOf } from './context-menu-fixtures.js';
 
@@ -159,6 +173,117 @@ describe('every target of the table (AC-31, AC-33)', () => {
           expect(command.title).not.toBe('');
         }
       });
+    });
+  }
+});
+
+// The same table over the sources the app uses: the real registry and command entries, the row
+// commands and the team favorite, on a replica of one team, view, label, member and attachment.
+const rows = new Map<unknown, readonly Record<string, unknown>[]>([
+  [Team, [{ id: ENG.id, key: ENG.key, name: ENG.name, private: false, archivedAt: null }]],
+  [CustomView, [{ id: 'view-1', name: 'Quiet', model: 'issue', scope: 'workspace' }]],
+  [Label, [{ id: 'label-1', name: 'Bug', teamId: null }]],
+  [User, [{ id: 'user-2', name: 'Bob' }]],
+  [Attachment, [{ id: 'file-1', teamId: ENG.id, creatorId: 'u', title: 'a.png' }]],
+  [TeamMembership, [{ teamId: ENG.id, userId: 'u' }]],
+  [
+    Favorite,
+    [{ id: 'fav-1', userId: 'u', target: 'team', teamId: ENG.id, sortOrder: 'a' }].concat([
+      { id: 'fav-1', userId: 'a', target: 'team', teamId: ENG.id, sortOrder: 'a' },
+    ]),
+  ],
+]);
+const replica = {
+  pool: {
+    all: (model: unknown) => rows.get(model) ?? [],
+    get: (model: unknown, id: string) => rows.get(model)?.find((row) => row['id'] === id),
+  },
+} as unknown as SyncStore;
+
+function realSources(): CommandSource[] {
+  const commands = new CommandRegistry(() => undefined);
+  commands.register('attachment:rename', { run: vi.fn() });
+  commands.register('attachment:remove', { run: vi.fn() });
+  commands.register('issue:create', { run: vi.fn() });
+  return [
+    operationSource(registry, commands, OPERATION_COMMANDS),
+    teamFavoriteSource,
+    rowSource,
+  ].map(targeted);
+}
+
+const joinedAdmin: Actor = userActor({ userId: 'a', role: 'admin', memberships: [] });
+const target = (kind: CommandTarget['kind'], id: string) =>
+  ({ kind, ids: [id], label: id }) as CommandTarget;
+
+// The team-context operations §3.11's row doesn't name: `Mod+K` lists them, the menu doesn't.
+const TEAM_REST = [
+  'op:status.create',
+  'op:label.create',
+  'op:project.create',
+  'op:team.update',
+  'op:team.setDefaultStatus',
+  'op:team.setEstimates',
+];
+const teamMenu = (membershipCommand: string) => [
+  'op:issue.create',
+  'team:settings',
+  `favorite:team:${ENG.id}`,
+  membershipCommand,
+];
+
+// [name, context, id, the member's menu, the Admin's (who is in no team and made no file)].
+const REAL: readonly [string, keyof typeof ROW_COMMANDS, string, string[], string[]][] = [
+  ['a team', 'team', ENG.id, teamMenu('op:team.leave'), teamMenu('op:team.join')],
+  [
+    'a view',
+    'view',
+    'view-1',
+    ['view:copy-url', 'op:favorite.add'],
+    ['view:copy-url', 'op:favorite.add'],
+  ],
+  [
+    'a sidebar favorite',
+    'favorite',
+    'fav-1',
+    ['favorite:copy-url', 'op:favorite.remove'],
+    ['favorite:copy-url', 'op:favorite.remove'],
+  ],
+  ['a built-in tab', 'teamTab', `${ENG.id}:all`, ['teamTab:favorite'], ['teamTab:favorite']],
+  ['a label', 'label', 'label-1', ['op:favorite.add'], ['op:favorite.add']],
+  ['a member', 'member', 'user-2', ['op:favorite.add'], ['op:favorite.add']],
+  [
+    'an attachment its member made',
+    'attachment',
+    'file-1',
+    ['op:attachment.update', 'op:attachment.delete'],
+    ['op:attachment.update', 'op:attachment.delete'],
+  ],
+];
+
+describe('the real sources, for a member and for an Admin', () => {
+  for (const [name, kind, id, forMember, forAdmin] of REAL) {
+    it.each([
+      ['a member', memberOf(ENG.id), forMember],
+      ['an Admin', joinedAdmin, forAdmin],
+    ])(`${name}, for %s, is the menu and Mod+K alike`, (_, actor, expected) => {
+      const ctx = context({
+        target: target(kind, id),
+        actor,
+        store: replica,
+        navigate: vi.fn(),
+        teams: () => [ENG],
+      });
+      const listed = contextMenuCommands(realSources(), ctx, ROW_COMMANDS[kind], kind === 'team');
+      const menu = [...listed.regular, ...listed.destructive].map((c) => c.id);
+      expect(menu).toEqual(expected);
+      const acting = collect(realSources(), ctx)
+        .filter((c) => c.appliesTo?.(ctx) === true && c.section !== 'navigation')
+        .filter((c) => c.when?.(ctx) ?? true)
+        .map((c) => c.id);
+      // A team's `Mod+K` lists more than its menu does (AC-31).
+      const extras = kind === 'team' ? [...TEAM_REST, 'op:team.removeMember'] : [];
+      expect(acting.sort()).toEqual([...expected, ...extras].sort());
     });
   }
 });

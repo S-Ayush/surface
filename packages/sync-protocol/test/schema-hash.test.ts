@@ -37,15 +37,23 @@ describe('computeSchemaHash', () => {
     // client re-bootstraps on deploy: update the value and say so in the change summary.
     // Changed in PLAN-013 S1, when DOC_SCHEMA_VERSION joined the input (SPEC-013 D6), and in
     // PLAN-011 S2, when SYNC_PROTOCOL_VERSION became 2 (v0.7: A and V packets carry the row), and
-    // in PLAN-011 S4b, when it became 3 (v0.8: partial issue loading).
+    // in PLAN-011 S4b, when it became 3 (v0.8: partial issue loading), and in PLAN-041 S1, when
+    // DOC_SCHEMA_VERSION became 2 (the mention node).
     expect(computeSchemaHash([DEBUG_ITEM, TEAM])).toBe(
-      '0c34855d33d80d012e05cad3d836715088872811d17130255698dcd182d0f3df',
+      'c92e1733977dd9e4a6f10103059667b1e90f07cf1ecd561b51cd0df8ff957e29',
     );
   });
 
   it('includes the stored document schema version, so an editor schema change resyncs clients', () => {
     expect(computeSchemaHash([TEAM])).toBe(computeSchemaHash([TEAM], DOC_SCHEMA_VERSION));
     expect(computeSchemaHash([TEAM], DOC_SCHEMA_VERSION + 1)).not.toBe(computeSchemaHash([TEAM]));
+  });
+
+  it('tells a version 1 client, a version 2 server and a newer client apart (SPEC-041 §4.1)', () => {
+    // The server compares hashes for equality, so both an older and a newer client are outdated.
+    const [older, current, newer] = [1, 2, 3].map((version) => computeSchemaHash([TEAM], version));
+    expect(current).toBe(computeSchemaHash([TEAM]));
+    expect(new Set([older, current, newer]).size).toBe(3);
   });
 
   it('produces a value the wire codecs accept', () => {

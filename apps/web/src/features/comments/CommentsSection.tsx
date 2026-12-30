@@ -9,8 +9,8 @@ import type { DocNodeJSON } from '@surface/domain';
 import { Skeleton, toast } from '@surface/ui';
 import { useLocation } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import { copyText } from '../members/reset-link.js';
-import { docToMarkdown } from '@surface/editor/schema';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
 import { activityItems, historyRows, type HistoryRow } from '../issues/activity-model.js';
 import { ActivityStream } from '../issues/ActivityStream.js';
@@ -135,7 +135,7 @@ export function CommentsSection({ issueId }: SlotProps) {
     [identifier],
   );
   const copyMarkdown = useCallback((doc: DocNodeJSON) => {
-    void copyText(docToMarkdown(doc), navigator.clipboard).then((ok) => {
+    void copyText(markdownWithMentions(doc), navigator.clipboard).then((ok) => {
       toast(
         ok
           ? { message: 'Comment copied as Markdown' }

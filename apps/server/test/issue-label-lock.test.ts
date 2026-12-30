@@ -355,6 +355,7 @@ function world(step: () => Promise<void>) {
       return updateIssue(
         {
           access: issueAccess(tx),
+          assertOverwrite: () => undefined,
           repo,
           emit: () => undefined,
           now: NOW,
@@ -414,6 +415,16 @@ function world(step: () => Promise<void>) {
         visibleIssueCount: (ids) => Promise.resolve(ids.length),
       };
       const repo = {
+        // SPEC-021 §4.5: favorites and label-page displays of the label. No edit here locks
+        // those rows, so this is only another point where the race can switch transactions.
+        async deleteWhere(model: string, field: string, ids: readonly string[]) {
+          if ((model !== 'Favorite' && model !== 'ViewPreference') || field !== 'labelId') {
+            throw new Error(`unexpected deleteWhere(${model}, ${field})`);
+          }
+          expect(ids).toEqual([L.id]);
+          await step();
+          return [];
+        },
         purge(model: string, id: string) {
           if (model !== 'Label') throw new Error(`unexpected purge of ${model}`);
           pending.push(() => m.labels.delete(id));
@@ -624,6 +635,7 @@ function statusWorld(step: () => Promise<void>) {
       return updateIssue(
         {
           access,
+          assertOverwrite: () => undefined,
           repo,
           emit: () => undefined,
           now: NOW,
