@@ -18,6 +18,7 @@ import {
 import { useState, type KeyboardEvent } from 'react';
 import { LABEL_ROW_ATTRIBUTE } from './rowKeys.js';
 import { dayText, fullDayText, UNKNOWN_USAGE, type LabelItem, type UsageColumns } from './model.js';
+import { useContextMenu } from '../context-menu/use-context-menu.js';
 import styles from './labels.module.css';
 
 export type LabelRowProps = {
@@ -142,6 +143,7 @@ export function LabelRow({
         ]),
     { type: 'item' as const, label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
   ];
+  const contextMenu = useContextMenu('label', label.name, canEdit ? items : []);
   return (
     <div
       role="option"
@@ -151,6 +153,7 @@ export function LabelRow({
       {...{ [LABEL_ROW_ATTRIBUTE]: label.id }}
       data-depth={depth}
       className={styles.row}
+      {...contextMenu}
       onFocus={onFocus}
     >
       {label.isGroup ? (

@@ -65,6 +65,7 @@ import { listenForPaste } from './paste.js';
 import { RenameDialog } from './RenameDialog.js';
 import { OFFLINE_UPLOAD_MESSAGE, useUploader } from './transport.js';
 import { useUpload, type UploadRow } from './useUpload.js';
+import { useContextMenu } from '../context-menu/use-context-menu.js';
 import styles from './attachments.module.css';
 
 /** What the issue page passes a slot (`issues/slots.ts`; not imported, which would be circular). */
@@ -456,8 +457,9 @@ export function AttachmentRowView({
         ] satisfies MenuEntry[])
       : []),
   ];
+  const contextMenu = useContextMenu('attachment', item.title, menu);
   return (
-    <li className={styles.row} data-attachment-id={item.id}>
+    <li className={styles.row} data-attachment-id={item.id} {...contextMenu}>
       <span className={styles.thumb} aria-hidden="true">
         {item.previewUrl !== null ? (
           <img className={styles.thumbImage} src={item.previewUrl} alt="" loading="lazy" />

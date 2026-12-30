@@ -6,13 +6,14 @@
 // window regains focus, so a restored issue comes back. Each row's menu has **Delete draft**.
 import { issueIdentifier, issuePath } from '@surface/domain';
 import { docFirstLine, Issue, readComposerDraft, Team } from '@surface/domain/model';
-import { EmptyState, IconButton, Menu } from '@surface/ui';
+import { EmptyState, IconButton, Menu, type MenuEntry } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { FilePen, MoreHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
+import { ContextMenuItem } from '../context-menu/use-context-menu.js';
 import styles from './composer.module.css';
 import { openComposerWith } from './composer-request.js';
 import { draftAdapterFor, type DraftEntry } from './draft-adapter.js';
@@ -232,8 +233,31 @@ export function DraftsPage() {
           />
         ) : (
           <ul className={styles.list} aria-label="Drafts">
-            {lines.map((line) => (
-              <li key={line.key} className={styles.row}>
+            {lines.map((line) => {
+              const entries: MenuEntry[] = [
+                ...(line.open === null
+                  ? []
+                  : [
+                      {
+                        type: 'item' as const,
+                        label: 'Open draft',
+                        onSelect: () => {
+                          openLine(line);
+                        },
+                      },
+                    ]),
+                {
+                  type: 'item',
+                  label: 'Delete draft',
+                  onSelect: () => {
+                    draftAdapterFor(store).discard(line.entry);
+                  },
+                },
+              ];
+              return (
+              <ContextMenuItem key={line.key} type="draft" label={line.title} entries={entries}>
+                {(contextMenu) => (
+              <li className={styles.row} {...contextMenu}>
                 <button
                   type="button"
                   className={styles.rowMain}
@@ -254,18 +278,13 @@ export function DraftsPage() {
                       icon={<MoreHorizontal />}
                     />
                   }
-                  items={[
-                    {
-                      type: 'item',
-                      label: 'Delete draft',
-                      onSelect: () => {
-                        draftAdapterFor(store).discard(line.entry);
-                      },
-                    },
-                  ]}
+                  items={entries}
                 />
               </li>
-            ))}
+                )}
+              </ContextMenuItem>
+              );
+            })}
           </ul>
         )}
       </div>

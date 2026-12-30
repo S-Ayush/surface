@@ -4,6 +4,7 @@
 // `settings-row` scope: its keys are the registry's (rowKeys.ts), not handlers here.
 import { Badge, Menu, StatusIcon } from '@surface/ui';
 import { CircleCheck, GripVertical, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { useContextMenu } from '../context-menu/use-context-menu.js';
 import styles from './statuses.module.css';
 import { STATUS_ROW_ATTRIBUTE } from './rowKeys.js';
 import { canMakeDefault, descriptionText, isSystemStatus, type StatusItem } from './model.js';
@@ -40,6 +41,24 @@ export function StatusRow({
 }: StatusRowProps) {
   const system = isSystemStatus(status);
   const description = descriptionText(status);
+  const menu: MenuEntry[] =
+    canEdit && !system
+      ? [
+            { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
+            ...(canMakeDefault(status, isDefault)
+              ? [
+                  {
+                    type: 'item' as const,
+                    label: 'Make default',
+                    icon: <CircleCheck size={16} />,
+                    onSelect: onMakeDefault,
+                  },
+                ]
+              : []),
+            { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
+        ]
+      : [];
+  const contextMenu = useContextMenu('status', status.name, menu);
   return (
     <div
       role="option"
@@ -49,6 +68,7 @@ export function StatusRow({
       {...{ [STATUS_ROW_ATTRIBUTE]: status.id }}
       data-dragging={dragging || undefined}
       className={styles.row}
+      {...contextMenu}
       onFocus={onFocus}
     >
       {canEdit && !system ? (
@@ -92,20 +112,7 @@ export function StatusRow({
               <MoreHorizontal size={16} aria-hidden="true" />
             </button>
           }
-          items={[
-            { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
-            ...(canMakeDefault(status, isDefault)
-              ? [
-                  {
-                    type: 'item' as const,
-                    label: 'Make default',
-                    icon: <CircleCheck size={16} />,
-                    onSelect: onMakeDefault,
-                  },
-                ]
-              : []),
-            { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
-          ]}
+          items={menu}
         />
       ) : (
         <span className={styles.menuSpace} />

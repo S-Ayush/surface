@@ -32,6 +32,7 @@ import { PENDING_LOADING, PendingInvites, type PendingView } from '../invites/pe
 import { INVITE_REQUESTS } from '../invites/requests.js';
 import { toastIfFailed } from '../teams/submit.js';
 import { changeRole, demoteSelf, roleChoice } from './actions.js';
+import { ContextMenuItem } from '../context-menu/use-context-menu.js';
 import styles from './members.module.css';
 import {
   joinedText,
@@ -158,8 +159,19 @@ export function MembersScreen(_props: ScreenProps) {
         </p>
       )}
       <SettingsGroup title="Members" list listLabel="Members">
-        {members.map((member) => (
+        {members.map((member) => {
+          const entries = memberMenuItems(member, {
+            setRole: (role) => void setRole(member, role),
+            resetLink: () => {
+              setResetTarget({ id: member.id, name: member.name, self: member.self });
+              setResetOpen(true);
+            },
+          });
+          return (
+          <ContextMenuItem key={member.id} type="member" label={member.name} entries={entries}>
+            {(contextMenu) => (
           <SettingsRow
+            {...contextMenu}
             as="li"
             key={member.id}
             id={`setting-member-${member.id}`}
@@ -197,16 +209,13 @@ export function MembersScreen(_props: ScreenProps) {
                   size="sm"
                 />
               }
-              items={memberMenuItems(member, {
-                setRole: (role) => void setRole(member, role),
-                resetLink: () => {
-                  setResetTarget({ id: member.id, name: member.name, self: member.self });
-                  setResetOpen(true);
-                },
-              })}
+              items={entries}
             />
           </SettingsRow>
-        ))}
+            )}
+          </ContextMenuItem>
+          );
+        })}
       </SettingsGroup>
       {members.length === 0 && <p className={styles.note}>Nobody has this role.</p>}
       <PendingInvitesList view={pendingView} onRevoke={(id) => void pending.revoke(id)} />
