@@ -32,6 +32,10 @@ export const Issue = defineModel('Issue', {
     startedAt: timestamp().nullable(),
     completedAt: timestamp().nullable(),
     canceledAt: timestamp().nullable(),
+    /** SPEC-042: when the issue last left Triage; null while it is in Triage, or never was. */
+    triagedAt: timestamp().nullable(),
+    /** SPEC-042 §4.4: only ever set on a Triage issue (INV-27). */
+    snoozedUntil: timestamp().nullable(),
     /** Set only by the auto-archive job, cleared only by restore (SPEC-015). */
     archivedAt: timestamp().nullable(),
     deletedAt: timestamp().nullable(),
