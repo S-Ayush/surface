@@ -35,7 +35,7 @@ export default handler(issueBulkCreate, async (ctx, input) => {
       title,
       statusId: plan.statusId,
       statusRef: undefined,
-      priority: undefined,
+      priority: plan.parentPriority,
       assigneeId: null,
       labelIds: [],
       estimate: null,

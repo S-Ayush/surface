@@ -508,7 +508,10 @@ export const issueCreate = defineOperation({
       number: null,
       title: normalizeTitle(input.title),
       statusId: status.id,
-      priority: input.priority ?? 0,
+      // A sub-issue takes its parent's priority when none is given (SPEC-030 AC-1).
+      priority:
+        input.priority ??
+        (input.parent === undefined ? 0 : (store.get('Issue', input.parent)?.['priority'] ?? 0)),
       assigneeId,
       labelIds: merged.labelIds,
       estimate,

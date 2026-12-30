@@ -31,7 +31,7 @@ export default handler(issueCreate, async (ctx, input) => {
     title: input.title,
     statusId: plan.statusId ?? optionalId(ctx, 'status'),
     statusRef: input.status,
-    priority: input.priority,
+    priority: input.priority ?? plan.parentPriority,
     assigneeId: optionalId(ctx, 'assignee') ?? null,
     labelIds: resolvedIds(ctx.refs['labels']),
     estimate: input.estimate ?? null,
