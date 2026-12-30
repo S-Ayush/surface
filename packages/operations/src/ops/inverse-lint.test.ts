@@ -8,6 +8,9 @@ describe('inverse and UNDOABLE_OPERATIONS', () => {
   it('lists exactly the operations of SPEC-022 §4.3', () => {
     expect([...UNDOABLE_OPERATIONS].sort()).toEqual([
       'attachment.delete',
+      'document.delete',
+      'document.restore',
+      'document.update',
       'issue.bulkCreate',
       'issue.bulkDelete',
       'issue.bulkRestore',
@@ -17,8 +20,12 @@ describe('inverse and UNDOABLE_OPERATIONS', () => {
       'issue.update',
       'relation.create',
       'relation.delete',
+      'resourceLink.delete',
+      'resourceLink.update',
       // SPEC-040 §6 (PLAN-040 S2).
       'subscription.set',
+      'template.delete',
+      'template.update',
       // SPEC-042 §6 (PLAN-042 S3).
       'triage.accept',
       'triage.decline',

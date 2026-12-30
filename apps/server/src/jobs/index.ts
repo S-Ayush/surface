@@ -19,6 +19,7 @@ import { pgFileDb } from '../files/bytes.js';
 import { previewMaker, type LoadSharp } from '../files/image.js';
 import { createEmailQueue, startEmailWorker } from '../mail/job.js';
 import type { SmtpSettings } from '../mail/smtp.js';
+import { recordEmailIn } from '../mail/status.js';
 import { pruneSyncLog, SYNC_LOG_RETENTION_DAYS } from '../sync/repo.js';
 import { registerDailyJob } from './daily-batch.js';
 import { registerBackupJob, type BackupQueue } from './backup.js';
@@ -35,6 +36,7 @@ import { NOTIFICATION_WORK, notificationFanOutHandler } from './notification-fan
 import { notificationPruneJob, pgNotificationPruneDb } from './notification-prune.js';
 import { createNotificationQueue, NOTIFICATION_QUEUE } from './notification-queue.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
+import { expireDocuments } from './document-expiry.js';
 import { expireProjects } from './project-expiry.js';
 import { pgTrashDb, trashPurgeJob, trashPurgeMetrics } from './trash-purge.js';
 
@@ -201,6 +203,7 @@ export async function registerJobs(
       smtp: mail.smtp,
       sessionSecret: mail.sessionSecret,
       log,
+      record: recordEmailIn(pool),
       ...(emailPollingIntervalSeconds === undefined
         ? {}
         : { pollingIntervalSeconds: emailPollingIntervalSeconds }),
@@ -311,6 +314,14 @@ export async function registerJobs(
       run: async (signal) => {
         const counts = await issueTrash.run(signal);
         await expireProjects({ pool, executor, clock, log: jobLog, ...(signal ? { signal } : {}) });
+        // SPEC-043 §4.3: and the documents deleted 30 days ago.
+        await expireDocuments({
+          pool,
+          executor,
+          clock,
+          log: jobLog,
+          ...(signal ? { signal } : {}),
+        });
         return counts;
       },
     },

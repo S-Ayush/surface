@@ -79,6 +79,8 @@ export async function lookup(
       return lookupView(stringValue(value), ctx);
     case 'FavoriteRef':
       return lookupFavorite(stringValue(value), ctx);
+    case 'TemplateRef':
+      return lookupTemplate(value as string, ctx);
     case 'RecentRef':
       return lookupRecent(stringValue(value), ctx);
     case 'CycleRef':
@@ -87,8 +89,11 @@ export async function lookup(
       return lookupProject(stringValue(value), ctx);
     case 'MilestoneRef':
       return lookupMilestone(stringValue(value), ctx);
-    case 'InitiativeRef':
     case 'DocumentRef':
+      return lookupDocument(stringValue(value), ctx);
+    case 'ResourceLinkRef':
+      return lookupResourceLink(stringValue(value), ctx);
+    case 'InitiativeRef':
       // A definition bug: no operation may use these before their entities exist.
       throw new Error(`${type} is not available until ${REF_AVAILABLE_FROM[type]}`);
   }
@@ -208,6 +213,9 @@ export function refNotFound(
       case 'FavoriteRef':
         // One template for an unknown favorite and for someone else's.
         return `Favorite "${value}" not found. Use a favorite id from favorite.list.`;
+      case 'TemplateRef':
+        // One answer for an unknown template and a hidden one (SPEC-044 §5).
+        return `Template "${value}" not found. Use a template name of the team, or an id from template.list.`;
       case 'RecentRef':
         // One template for an unknown entry and for someone else's.
         return `Recent entry "${value}" not found. Use the id of one of your recent entries.`;
@@ -217,8 +225,11 @@ export function refNotFound(
         return `Project "${value}" not found. Use a project name or a project id from project.list.`;
       case 'MilestoneRef':
         return `Milestone "${value}" not found. Use a milestone id from project.get.`;
-      case 'InitiativeRef':
       case 'DocumentRef':
+        return `Document "${value}" not found. Use a document title or a document id from document.list.`;
+      case 'ResourceLinkRef':
+        return `Link "${value}" not found. Use a link id from project.get.`;
+      case 'InitiativeRef':
         return `${type.replace(/Ref$/, '')} "${value}" not found.`;
     }
   })();
@@ -666,6 +677,34 @@ async function lookupAttachment(value: string, ctx: LookupContext): Promise<Atta
 }
 
 // ---------------------------------------------------------------------------------------------
+// Issue templates (PLAN-044 S2): by id, or by name within the team. The row's groups and the
+// key's teams decide, so a private team's template reads like one that doesn't exist.
+
+async function lookupTemplate(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseNamedRef(value);
+  const groups = groupsFilter(ctx.actor);
+  const keyTeams = keyTeamLimit(ctx.actor);
+  const team = ctx.scopeTeam;
+  if (ref?.by === 'name' && !team) {
+    throw invalid(ctx, `Template "${value}" needs a team. Set the team as well, or use its id.`);
+  }
+  const { rows } =
+    ref?.by === 'id' || ref?.by === 'name'
+      ? await ctx.db.query<RefEntity>(
+          `SELECT id, team_id AS "teamId", name, sync_groups AS "syncGroups"
+             FROM templates
+            WHERE ${ref.by === 'id' ? 'id = $1::uuid' : 'lower(name) = lower($1) AND team_id = $4::uuid'}
+              AND ($2::text[] IS NULL OR sync_groups && $2::text[])
+              AND ($3::uuid[] IS NULL OR team_id = ANY($3::uuid[]))`,
+          ref.by === 'id' ? [ref.id, groups, keyTeams] : [ref.name, groups, keyTeams, team?.id],
+        )
+      : { rows: [] };
+  const [template] = rows;
+  if (!template) throw refNotFound('TemplateRef', value, ctx.path);
+  return template;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Favorites (PLAN-021 S6, SPEC-021 §5.2): the caller's own rows, whatever their target.
 
 async function lookupRecent(value: string, ctx: LookupContext): Promise<RefEntity> {
@@ -935,6 +974,80 @@ async function lookupProject(value: string, ctx: LookupContext): Promise<Project
     );
   }
   return picked;
+}
+
+interface DocumentRefRow extends RefEntity {
+  title: string;
+  teamId: string | null;
+  projectId: string | null;
+  syncGroups: string[];
+}
+
+/**
+ * A document by id or exact title (SPEC-043 §6, E-1). A limited key reads workspace documents,
+ * its teams' and those of a project one of its teams works on (§5.3). A title never names a
+ * deleted document or one of a deleted project; an id does (`document.get`, `.restore`).
+ */
+async function lookupDocument(value: string, ctx: LookupContext): Promise<DocumentRefRow> {
+  const ref = parseNamedRef(value);
+  const byId = ref?.by === 'id';
+  const { rows } =
+    ref?.by === 'id' || ref?.by === 'name'
+      ? await ctx.db.query<DocumentRefRow>(
+          `SELECT d.id, d.title, d.team_id AS "teamId", d.project_id AS "projectId",
+                  d.sync_groups AS "syncGroups"
+             FROM documents d
+             LEFT JOIN projects p ON p.id = d.project_id
+            WHERE ${byId ? 'd.id = $1::uuid' : 'd.title = $1 AND d.deleted_at IS NULL AND p.deleted_at IS NULL'}
+              AND ($2::text[] IS NULL OR d.sync_groups && $2::text[])
+              AND ($3::uuid[] IS NULL
+                   OR (d.team_id IS NULL AND d.project_id IS NULL)
+                   OR d.team_id = ANY($3::uuid[])
+                   OR EXISTS (
+                     SELECT 1 FROM project_teams pt
+                      WHERE pt.project_id = d.project_id AND pt.team_id = ANY($3::uuid[])))
+            ORDER BY d.title COLLATE "C", d.id`,
+          [ref.by === 'id' ? ref.id : ref.name, groupsFilter(ctx.actor), keyTeamLimit(ctx.actor)],
+        )
+      : { rows: [] };
+  const [only, second] = rows;
+  if (only === undefined) throw refNotFound('DocumentRef', value, ctx.path);
+  if (second !== undefined) {
+    throw ambiguousOrInactive(
+      ctx,
+      `${rows.length} documents are titled "${value}". Use the document id instead.`,
+      candidates(rows, (d) => d.title),
+    );
+  }
+  return only;
+}
+
+/** A project's or team's link, by id only (SPEC-043 §6). */
+async function lookupResourceLink(value: string, ctx: LookupContext): Promise<RefEntity> {
+  const ref = parseIdRef(value);
+  const { rows } =
+    ref?.by === 'id'
+      ? await ctx.db.query<{
+          id: string;
+          teamId: string | null;
+          projectId: string | null;
+          syncGroups: string[];
+        }>(
+          `SELECT l.id, l.team_id AS "teamId", l.project_id AS "projectId",
+                  l.sync_groups AS "syncGroups"
+             FROM resource_links l
+            WHERE l.id = $1::uuid AND ($2::text[] IS NULL OR l.sync_groups && $2::text[])
+              AND ($3::uuid[] IS NULL
+                   OR l.team_id = ANY($3::uuid[])
+                   OR EXISTS (
+                     SELECT 1 FROM project_teams pt
+                      WHERE pt.project_id = l.project_id AND pt.team_id = ANY($3::uuid[])))`,
+          [ref.id, groupsFilter(ctx.actor), keyTeamLimit(ctx.actor)],
+        )
+      : { rows: [] };
+  const row = rows[0];
+  if (row === undefined) throw refNotFound('ResourceLinkRef', value, ctx.path);
+  return row;
 }
 
 async function lookupMilestone(value: string, ctx: LookupContext): Promise<RefEntity> {

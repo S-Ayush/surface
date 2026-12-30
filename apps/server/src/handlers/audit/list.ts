@@ -72,12 +72,17 @@ export const AUDIT_TIMEOUT_MESSAGE =
 export const AUDIT_SETTINGS = sql`SELECT set_config('statement_timeout', ${sql.raw(`'${String(AUDIT_TIMEOUT_MS)}'`)}, true),
     set_config('jit', 'off', true)`;
 
-/** Postgres's `query_canceled` becomes that message; everything else stays generic. */
+/**
+ * Postgres's `query_canceled` becomes that message; everything else stays generic. It answers as
+ * `INVALID_INPUT`: the filters ask for too much, and a client shows a 4xx message as it is, while
+ * a 5xx reads as the server being unreachable (SPEC-003 §9).
+ */
 export async function withAuditTimeout<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (postgresCode(error) === '57014') throw new SurfaceError('INTERNAL', AUDIT_TIMEOUT_MESSAGE);
+    if (postgresCode(error) === '57014')
+      throw new SurfaceError('INVALID_INPUT', AUDIT_TIMEOUT_MESSAGE);
     throw error;
   }
 }
@@ -85,11 +90,11 @@ export async function withAuditTimeout<T>(run: () => Promise<T>): Promise<T> {
 /** The teams whose content the viewer may see: every public one and their own. Read once. */
 const OPEN = sql`(SELECT ids FROM open_teams)`;
 
-/** A purged (or, for documents, not yet existing) record. */
+/** A purged record. */
 const gone = (type: SQL, id: SQL): SQL => sql`CASE ${type}
     WHEN 'issue' THEN NOT EXISTS (SELECT 1 FROM issues WHERE id = ${id})
     WHEN 'project' THEN NOT EXISTS (SELECT 1 FROM projects WHERE id = ${id})
-    WHEN 'document' THEN true
+    WHEN 'document' THEN NOT EXISTS (SELECT 1 FROM documents WHERE id = ${id})
     ELSE false END`;
 
 /** An entry on the record names a team that isn't open: it moved there before it was purged. */
@@ -115,6 +120,11 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
     OR (a.target_type = 'project' AND EXISTS (SELECT 1 FROM projects p
              WHERE p.id = a.target_id AND p.lead_team_id IS NOT NULL
                AND NOT ARRAY[p.lead_team_id] <@ ${OPEN}))
+    -- A document's team, or the lead team of its project; a workspace document has neither.
+    OR (a.target_type = 'document' AND EXISTS (SELECT 1 FROM documents d
+             LEFT JOIN projects dp ON dp.id = d.project_id
+             WHERE d.id = a.target_id
+               AND NOT array_remove(ARRAY[d.team_id, dp.lead_team_id], NULL) <@ ${OPEN}))
     -- No team stored and the record gone: nothing says it was public.
     OR (cardinality(a.team_ids) = 0 AND ${gone(sql`a.target_type`, sql`a.target_id`)})
   ))`;
@@ -131,6 +141,7 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
   if (target !== undefined) {
     // A hidden entry never matches: the answer would say what it is about (§5). One record, so
     // what its other entries say is one question for the whole statement.
+    // Filtered before the page is cut, so the page is still full when many are hidden.
     const type = sql`${target.type}::text`;
     const id = sql`${target.id}::uuid`;
     where.push(
@@ -149,13 +160,15 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
       SELECT coalesce(array_agg(t.id), '{}'::uuid[]) AS ids FROM teams t
        WHERE NOT t.private OR t.id = ANY(${mine}::uuid[])
     ),
-    page AS MATERIALIZED (
-      SELECT a.*, ${own} AS own_hidden
-        FROM audit_log a
+    picked AS MATERIALIZED (
+      -- The page's rows first, by the date index: what each one may show is then asked of
+      -- these alone. NULLS LAST is how the indexes are declared; neither column has nulls.
+      SELECT a.* FROM audit_log a
         ${where.length > 0 ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``}
-       ORDER BY a.occurred_at DESC, a.id DESC
+       ORDER BY a.occurred_at DESC NULLS LAST, a.id DESC NULLS LAST
        LIMIT ${filters.limit + 1}
     ),
+    page AS MATERIALIZED (SELECT a.*, ${own} AS own_hidden FROM picked a),
     shut AS MATERIALIZED (
       SELECT r.target_type, r.target_id
         FROM (SELECT DISTINCT a.target_type, a.target_id FROM page a
@@ -175,6 +188,7 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
         WHEN 'issue' THEN (SELECT t.key || '-' || i.number FROM issues i
                              JOIN teams t ON t.id = i.team_id WHERE i.id = a.target_id)
         WHEN 'project' THEN (SELECT name FROM projects WHERE id = a.target_id)
+        WHEN 'document' THEN (SELECT nullif(title, '') FROM documents WHERE id = a.target_id)
         WHEN 'api_key' THEN (SELECT name FROM api_keys WHERE id = a.target_id)
         WHEN 'invite' THEN (SELECT email FROM invites WHERE id = a.target_id)
         WHEN 'workspace' THEN (SELECT name FROM workspace LIMIT 1)

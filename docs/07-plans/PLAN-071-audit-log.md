@@ -63,6 +63,8 @@ Needs: S3's operation definition; can start against its types.
 - `surface restore` writes `backup.restored`, and `audit-prune` waits for its schedule after a restore.
 - `audit-leak.int.test.ts` has been run.
 
+**Follow-ups after merging (2026-12-30).** The time limit answers `INVALID_INPUT`, since the page replaces a 5xx message. The page's rows are picked through `audit_log_occurred_idx` (which needs `NULLS LAST` in the statement's order): the default page on 1,000,000 rows went from 80 ms to 4 ms. A removed favorite or recent stays shown (SPEC-071 §5).
+
 ## Migration and rollback
 
 One new table. An older version ignores it.

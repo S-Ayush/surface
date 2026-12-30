@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { issues, notifications, projects, users } from '../../db/schema/index.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
+import { documentSummaries } from '../documents/access.js';
 import { issueOutputsWithoutReactions } from '../issues/access.js';
 import { awake, idIn, inboxOwner, recordVisible } from './shared.js';
 
@@ -74,6 +75,14 @@ const present = (ids: readonly (string | null)[]): string[] => [
   ...new Set(ids.filter((id): id is string => id !== null)),
 ];
 
+function documentRef(
+  byId: Awaited<ReturnType<typeof documentSummaries>>,
+  id: string | null,
+): { id: string; title: string } | null {
+  const found = id === null ? undefined : byId.get(id);
+  return found === undefined ? null : { id: found.id, title: found.title };
+}
+
 async function outputs(ctx: HandlerContext, rows: (typeof notifications.$inferSelect)[]) {
   if (rows.length === 0) return [];
   const issueIds = present(rows.map((row) => row.issueId));
@@ -101,6 +110,7 @@ async function outputs(ctx: HandlerContext, rows: (typeof notifications.$inferSe
           .select({ id: users.id, name: users.name })
           .from(users)
           .where(inArray(users.id, actorIds));
+  const byDocument = await documentSummaries(ctx, present(rows.map((row) => row.documentId)));
   const names = new Map(actorRows.map((user) => [user.id, user]));
   const byProject = new Map(projectRows.map((project) => [project.id, project]));
   const iso = (value: Date | null) => (value === null ? null : value.toISOString());
@@ -115,6 +125,6 @@ async function outputs(ctx: HandlerContext, rows: (typeof notifications.$inferSe
     snoozedUntil: iso(row.snoozedUntil),
     issue: row.issueId === null ? null : (summaries.get(row.issueId) ?? null),
     project: row.projectId === null ? null : (byProject.get(row.projectId) ?? null),
-    document: null,
+    document: documentRef(byDocument, row.documentId),
   }));
 }

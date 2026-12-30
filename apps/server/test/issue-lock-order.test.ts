@@ -58,6 +58,8 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   'label',
   'draft',
   'view',
+  // PLAN-043 S3: document and link mutations write no issue rows.
+  'document',
   // PLAN-021 S5: `viewPreference.*` write the actor's own preference rows only.
   'personal',
   // PLAN-032: cycle mutations write cycle rows, and the roll and the disable path lock the issue
@@ -67,6 +69,8 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   // issues it locks itself, after the project and milestone rows.
   'project',
   'milestone',
+  // PLAN-044: `template.*` write template rows only; an issue made from one is `issue.create`.
+  'template',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */

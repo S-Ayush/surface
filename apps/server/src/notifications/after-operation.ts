@@ -11,6 +11,7 @@ import { mentionedIn, subscriptionId, type SubscriptionReason } from '@surface/d
 import { and, eq, inArray, notInArray, or, type SQL } from 'drizzle-orm';
 import {
   comments,
+  documents,
   issues,
   notifications,
   projects,
@@ -211,6 +212,11 @@ async function removeLost(state: State): Promise<void> {
         .select({ id: projects.id })
         .from(projects)
         .where(eq(projects.leadTeamId, id));
+      // SPEC-043 §5.1: the team's documents and those of the projects it leads go with it.
+      const theirDocuments = tx
+        .select({ id: documents.id })
+        .from(documents)
+        .where(or(eq(documents.teamId, id), inArray(documents.projectId, theirProjects)));
       await dropNotifications(
         state,
         and(
@@ -218,6 +224,7 @@ async function removeLost(state: State): Promise<void> {
           or(
             inArray(notifications.issueId, theirIssues),
             inArray(notifications.projectId, theirProjects),
+            inArray(notifications.documentId, theirDocuments),
           ),
         ),
       );
@@ -253,13 +260,29 @@ async function removeLost(state: State): Promise<void> {
       await dropNotifications(
         state,
         and(
-          eq(notifications.projectId, id),
+          or(
+            eq(notifications.projectId, id),
+            inArray(
+              notifications.documentId,
+              tx.select({ id: documents.id }).from(documents).where(eq(documents.projectId, id)),
+            ),
+          ),
           notInArray(notifications.userId, membersOf(state, project.teamId)),
         ),
       );
     }
   }
   const gone = [
+    // SPEC-040 §5.1: a deleted project hides its documents with it.
+    deletedProjects.length > 0
+      ? inArray(
+          notifications.documentId,
+          tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(inArray(documents.projectId, deletedProjects)),
+        )
+      : undefined,
     deletedIssues.length > 0 ? inArray(notifications.issueId, deletedIssues) : undefined,
     deletedProjects.length > 0 ? inArray(notifications.projectId, deletedProjects) : undefined,
     deletedDocuments.length > 0 ? inArray(notifications.documentId, deletedDocuments) : undefined,

@@ -17,6 +17,7 @@ export const SCOPES = [
   'comment',
   'filter-bar',
   'settings-row',
+  'template-editor',
   'modal',
   'picker',
 ] as const;
@@ -146,6 +147,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'General',
     milestone: 'M0',
     quiet: true,
+  }),
+  // SPEC-044 §3.1. Not while typing: Alt+C types a character on macOS.
+  shortcut({
+    id: 'global.createFromTemplate',
+    keys: 'Alt+C',
+    scope: 'global',
+    command: 'issue:create-from-template',
+    group: 'Issues',
+    milestone: 'M4',
+    whileTyping: false,
   }),
   shortcut({
     id: 'global.notifications',
@@ -338,6 +349,81 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M2',
   }),
+  // shortcuts.md §3.5: the Inbox (SPEC-040 §7).
+  shortcut({
+    id: 'nav.inbox',
+    keys: ['G', 'I'],
+    scope: 'global',
+    command: 'nav:inbox',
+    group: 'Navigation',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.next',
+    keys: 'J',
+    scope: 'inbox',
+    command: 'inbox:next',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.previous',
+    keys: 'K',
+    scope: 'inbox',
+    command: 'inbox:previous',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.toggleRead',
+    keys: 'U',
+    scope: 'inbox',
+    command: 'inbox:toggle-read',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.readAll',
+    keys: 'Alt+U',
+    scope: 'inbox',
+    command: 'inbox:read-all',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.snooze',
+    keys: 'H',
+    scope: 'inbox',
+    command: 'inbox:snooze',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.delete',
+    keys: 'Backspace',
+    scope: 'inbox',
+    command: 'inbox:delete',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.deleteRead',
+    keys: 'Shift+Backspace',
+    scope: 'inbox',
+    command: 'inbox:delete-read',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.open',
+    keys: 'Enter',
+    scope: 'inbox',
+    command: 'inbox:open',
+    group: 'Inbox',
+    milestone: 'M4',
+    // On a link or a button in the detail, `Enter` keeps its own action.
+    quiet: true,
+  }),
   shortcut({
     id: 'nav.drafts',
     keys: ['G', 'D'],
@@ -453,6 +539,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:next',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.next'],
   }),
   shortcut({
     id: 'list.nextArrow',
@@ -469,6 +557,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:previous',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.previous'],
   }),
   shortcut({
     id: 'list.previousArrow',
@@ -588,6 +678,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:open',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.open'],
   }),
   shortcut({
     id: 'list.toggleGroup',
@@ -886,6 +978,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
   }),
   shortcut({
+    id: 'issue.subscribe',
+    keys: 'Shift+S',
+    scope: 'issue',
+    command: 'issue:subscribe',
+    group: 'Issue',
+    milestone: 'M4',
+  }),
+  shortcut({
     id: 'issue.rename',
     keys: 'Shift+R',
     scope: 'issue',
@@ -966,6 +1066,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'issue-page:next',
     group: 'Issue page',
     milestone: 'M1',
+    shadows: ['inbox.next'],
   }),
   shortcut({
     id: 'issuePage.previous',
@@ -974,6 +1075,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'issue-page:previous',
     group: 'Issue page',
     milestone: 'M1',
+    shadows: ['inbox.previous'],
+  }),
+  // SPEC-044 §3.1: the template editor in team settings.
+  shortcut({
+    id: 'templateEditor.save',
+    keys: 'Mod+Enter',
+    scope: 'template-editor',
+    command: 'template-editor:save',
+    group: 'Templates',
+    milestone: 'M4',
   }),
   shortcut({
     id: 'issuePage.saveDescription',
@@ -1194,7 +1305,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'editor:toggle-checklist-item',
     group: 'Editor',
     milestone: 'M1',
-    shadows: ['issuePage.saveDescription', 'comment.sendMod'],
+    shadows: ['issuePage.saveDescription', 'comment.sendMod', 'templateEditor.save'],
   }),
   shortcut({
     id: 'editor.codeBlock',

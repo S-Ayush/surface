@@ -456,9 +456,11 @@ describe('the unlogged content delete (ADR-0022)', () => {
       const expected =
         model === 'ProjectContent'
           ? { load: 'content', parent: { model: 'Project', field: 'projectId' } }
-          : content.has(model)
-            ? { load: 'content', parent }
-            : { load: 'eager' };
+          : model === 'DocumentContent'
+            ? { load: 'content', parent: { model: 'Document', field: 'documentId' } }
+            : content.has(model)
+              ? { load: 'content', parent }
+              : { load: 'eager' };
       expect(modelShape(model)).toEqual(expected);
     }
     expect(modelShape('Nope')).toBeUndefined();

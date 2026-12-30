@@ -12,6 +12,7 @@ import type { PoolClient } from 'pg';
 import type { Job, PgBoss, QueueOptions } from 'pg-boss';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { loggableError } from '../executor/log-error.js';
 import { emailSealKey, seal, unseal, type SealKey } from './seal.js';
 import {
   createMailer,
@@ -20,6 +21,7 @@ import {
   type MailerTimeouts,
   type SmtpSettings,
 } from './smtp.js';
+import { errorCodeOf, type RecordEmail } from './status.js';
 import { renderEmail } from './templates.js';
 
 export const EMAIL_QUEUE = 'email-send';
@@ -59,6 +61,7 @@ export const EmailJobSchema = z.discriminatedUnion('template', [
     inviterName: Name,
     link: Link,
   }),
+  z.object({ template: z.literal('test'), to: z.email(), workspaceName: Name, link: Link }),
 ]);
 export type EmailJob = z.infer<typeof EmailJobSchema>;
 
@@ -98,6 +101,8 @@ export interface EmailWorkerDeps {
   readonly mailer: Mailer;
   readonly key: SealKey;
   readonly log: Logger;
+  /** Keeps how the send went, for the System page. Default: nothing is kept. */
+  readonly record?: RecordEmail;
 }
 
 /** The job as pg-boss hands it over; `retryCount` is 0 on the first attempt. */
@@ -113,7 +118,7 @@ export interface EmailJobAttempt {
  */
 export async function processEmailJob(
   job: EmailJobAttempt,
-  { mailer, key, log }: EmailWorkerDeps,
+  { mailer, key, log, record }: EmailWorkerDeps,
 ): Promise<EmailJobResult> {
   const email = openPayload(job.data, key);
   if (email === undefined) {
@@ -125,6 +130,14 @@ export async function processEmailJob(
   }
   const outcome = await mailer.send({ to: email.to, ...renderEmail(email) });
   const context = { jobId: job.id, template: email.template, attempt: job.retryCount + 1 };
+  try {
+    await record?.(
+      outcome.ok ? { ok: true } : { ok: false, code: errorCodeOf(outcome.failure.code) },
+    );
+  } catch (error) {
+    // The email's fate is what matters: a status that can't be kept never sends it twice.
+    log.warn({ ...context, err: loggableError(error) }, 'could not record how the email went');
+  }
   if (outcome.ok) {
     log.info({ ...context, messageId: outcome.messageId }, 'email sent');
     return { status: 'sent', messageId: outcome.messageId };
@@ -183,6 +196,7 @@ export interface EmailWorkerOptions {
   /** Seconds between polls when the queue is idle (tests make it short). */
   readonly pollingIntervalSeconds?: number;
   readonly timeouts?: MailerTimeouts;
+  readonly record?: RecordEmail;
 }
 
 /** Creates the queue. Every process that enqueues needs it, so the `web` role too. */
@@ -198,13 +212,14 @@ export interface EmailWorker {
 /** Starts sending queued emails (the `all` and `worker` roles, with SMTP configured). */
 export async function startEmailWorker(
   boss: Pick<PgBoss, 'createQueue' | 'work' | 'offWork'>,
-  { smtp, sessionSecret, log, pollingIntervalSeconds = 2, timeouts }: EmailWorkerOptions,
+  { smtp, sessionSecret, log, pollingIntervalSeconds = 2, timeouts, record }: EmailWorkerOptions,
 ): Promise<EmailWorker> {
   const mailer = createMailer(smtp, timeouts);
   const deps: EmailWorkerDeps = {
     mailer,
     key: emailSealKey(sessionSecret),
     log: log.child({ component: 'mail' }),
+    ...(record ? { record } : {}),
   };
   await createEmailQueue(boss);
   await boss.work(

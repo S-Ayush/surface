@@ -95,6 +95,7 @@ export function teamIdOf(type: RefType, row: RefEntity): string | null {
     case 'IssueRef':
     case 'CommentRef':
     case 'AttachmentRef':
+    case 'TemplateRef':
       return typeof row.teamId === 'string' ? row.teamId : null;
     case 'UserRef':
     case 'InviteRef':
@@ -105,6 +106,7 @@ export function teamIdOf(type: RefType, row: RefEntity): string | null {
     case 'MilestoneRef':
     case 'InitiativeRef':
     case 'DocumentRef':
+    case 'ResourceLinkRef':
     case 'ViewRef':
     case 'FavoriteRef':
     case 'RecentRef':

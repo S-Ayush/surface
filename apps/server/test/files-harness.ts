@@ -82,6 +82,8 @@ export class FakeFiles implements FileStore {
       (file) =>
         file.uploaderId === userId &&
         (file.issueId ?? null) === null &&
+        (file.documentId ?? null) === null &&
+        (file.projectId ?? null) === null &&
         (file.purpose === 'attachment' || file.purpose === 'inline'),
     );
     return Promise.resolve({

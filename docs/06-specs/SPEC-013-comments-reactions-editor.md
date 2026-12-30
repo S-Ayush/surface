@@ -38,7 +38,7 @@ The issue page layout is SPEC-012's. This spec owns the comment parts of the act
 
 ### 3.1 Comment
 
-1. Below the activity timeline sits a "Leave a comment…" box. `Ctrl+M` on the issue page focuses it (macOS only; SPEC-012 §3.6 and D21). `Enter` sends the comment and `Shift+Enter` starts a new line (§3.5 lists the exceptions). `Mod+Enter` also sends, anywhere in the box. A send button does the same.
+1. Below the activity timeline sits a "Leave a comment…" box. `Ctrl+M` on the issue page focuses it (macOS only; SPEC-012 §3.6 and D21). `Enter` sends the comment and `Shift+Enter` starts a new line (§3.5 lists the exceptions). `Mod+Enter` also sends, anywhere in the box but a checklist item (§3.5). A send button does the same.
 2. The comment appears at once in the timeline with a pending marker until the server confirms. The box empties at once, and the issue's comment draft is discarded (`draft.discard`, SPEC-012). The sent text lives on in the queued `comment.create` until the server confirms. If the server rejects it, the pending comment is removed and a toast says why (NFR-08). The rejected text is saved back as the issue's comment draft (`draft.save`) if that draft is empty or gone (and shows in the box, if the issue is open). If the user has typed something new meanwhile, that draft is kept and the toast offers **Copy text** instead, so nothing typed is overwritten or lost, even if the user left the page (E21).
 3. An empty comment (no text, no image and no file after trimming) can't be sent: the send button is disabled.
 4. The comment box is shown only once the issue's content is hydrated (SPEC-011 §5.3). On the issue page that happens on open. Offline, on an issue whose content was never fetched, the activity area says "Comments are available when you're back online." and shows no box.
@@ -92,7 +92,7 @@ The same editor serves descriptions (SPEC-011 `issue.updateDescription`) and com
 
 **Enter.**
 
-- **Comment box, reply box, comment being edited:** `Enter` sends or saves. `Shift+Enter` is a new line. In a list, checklist, block quote or code block, `Enter` keeps its editing meaning (new item or line; pressing it twice on an empty one exits the block) and `Mod+Enter` sends. Linear's behaviour in these blocks was not observable; kept as proposed. `Enter` never sends while an IME composition is open, or while the slash menu or the emoji autocomplete is open (it picks the entry).
+- **Comment box, reply box, comment being edited:** `Enter` sends or saves. `Shift+Enter` is a new line. In a list, checklist, block quote or code block, `Enter` keeps its editing meaning (new item or line; pressing it twice on an empty one exits the block) and `Mod+Enter` sends, except in a checklist item, which it toggles (E24): move out of the checklist, or use the send button. Linear's behaviour in these blocks was not observable; kept as proposed. `Enter` never sends while an IME composition is open, or while the slash menu or the emoji autocomplete is open (it picks the entry).
 - **Description:** `Enter` is a new line. The description saves on blur and after 2 s idle (SPEC-011), and `Mod+Enter` outside a checklist item reaches the shortcut engine (SPEC-012).
 - **Checklists:** `Mod+Enter` toggles the item under the cursor. A checklist toggle in a comment still follows the author rule (§4.4 "Checklists").
 

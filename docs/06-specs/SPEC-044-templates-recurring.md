@@ -36,6 +36,7 @@ Out:
 - In a team with triage on, someone outside the team still creates into Triage: the template's status is not filled in for them (SPEC-042 §4).
 - The created issue holds plain values. It keeps no link to the template, so editing the template later changes nothing.
 - A saved draft holds the filled values, not the template.
+- **Undo and Duplicate** leave out what can no longer be used, as read when they run, and say so ("Dropped: a label, a mention." / "Duplicated without …"). A mention of an issue or project that is trashed, private to another audience or not held on this device becomes plain words ("Inaccessible issue"), never its title, so the description is kept.
 - In a pre-filled URL, every other parameter wins over the template. An unknown template is ignored and named in the note.
 
 ## 4. Domain changes
@@ -69,7 +70,7 @@ Out:
 - **Offline:** the list, the pickers and filling the composer read the replica only. Management mutations queue.
 - **Read and use:** anyone who can see the team. **Create, update, delete:** members of the team and Admins who can see it (permissions §3.2). A template named by id is checked against its own team.
 - **Key limited by `teamIds`:** only its teams' templates; others are `NOT_FOUND`.
-- **What a template may name.** Saving checks every id under the actor and the template's audience: status of this team; label of this team or the workspace; an active assignee, who is a member if the team is private; a project that is public or, for a private team, that team's own private project. An id the actor can't see is `NOT_FOUND`, as an unknown one. A private project in a public team's template is `INVALID_INPUT` "This project is private, so a public team's template can't use it.": the row would carry the project's id to everyone.
+- **What a template may name.** Saving checks every id under the actor and the template's audience: status of this team; label of this team or the workspace; an active assignee, who is a member if the team is private; a project that is public or, for a private team, that team's own private project. An id the actor can't see is `NOT_FOUND`, as an unknown one. A private project in a public team's template is `INVALID_INPUT` "This project is private, so a public team's template can't use it.": the row would carry the project's id to everyone. An archived status or a deleted project is `INVALID_INPUT`, named by id too. A mention in the description of an issue or project follows the same audience rule: it must be public or the same private team's, and a hidden, unknown or document mention gets one answer.
 - **Leak tests:** a private team's template never reaches a non-member by bootstrap, catch-up, deltas, `template.list`, `template.get`, `TemplateRef` by id or by name, or an error message. The note for an invisible template in a URL is the same as for an unknown one.
 
 ## 6. API
@@ -79,7 +80,7 @@ Domain `template`. `TemplateRef` is a new reference type: an id, or an exact nam
 | Operation | Input | Output | Permission | Errors |
 |---|---|---|---|---|
 | `template.list` | `team?` | templates by team, then name; `data` with descriptions as Markdown | any | — |
-| `template.get` | `template`, `team?` | one template, description as Markdown and JSON | any | A name without `team`: `INVALID_INPUT` |
+| `template.get` | `template`, `team?` | one template, description as Markdown and JSON. Stored ids come back as stored, a stale one included; only a project the reader can't see reads as null. Nothing marks a stale id: `issue.create` refuses one and names it | any | A name without `team`: `INVALID_INPUT` |
 | `template.create` | `id?`, `team`, `name`, `note?`, `title?`, `description?` (Markdown or JSON), `status?`, `priority?`, `assignee?`, `labels?`, `estimate?`, `project?` | template | team member or Admin | Name taken: `CONFLICT` "ENG already has a template called Bug report." 51st: `INVALID_INPUT` "A team can have 50 templates." A file in the description: `INVALID_INPUT` "Templates can't hold images or files yet. Use a link instead." |
 | `template.update` | `template`, `team?`, any field above | template | team member or Admin | As create. Null clears a property |
 | `template.delete` | `template`, `team?` | `{ id }` | team member or Admin | Destructive |
@@ -133,7 +134,7 @@ Opening the picker < 50 ms. 200 templates of 2 KB add < 0.5 MB to the replica.
 |---|---|---|
 | Q1 | Recurring issues: PRD FR-ISS-15 says v2; METHODOLOGY's M4 row says M4. Which holds? | **Keep them in v2**, as the PRD says, and correct METHODOLOGY. Moving them to v1 needs a PRD change, a new table and a scheduled job, and would be its own spec. Nothing here would have to change |
 
-## 12. Changes to other docs (not applied)
+## 12. Changes to other docs (applied 2026-12-30; ADR-0043 Accepted)
 
 | Doc | Change | ADR |
 |---|---|---|

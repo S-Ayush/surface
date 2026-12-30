@@ -51,15 +51,19 @@ describe('pgFileTx (SPEC-014 §4.5)', () => {
 
   it('claims an inline upload in one conditional statement: unclaimed, the actor’s own, inline', async () => {
     const claimed = fakeClient([{ id: 'f1' }]);
-    expect(await pgFileTx(claimed.client).claimInline('f1', 'i1', 'u1')).toBe(true);
+    expect(
+      await pgFileTx(claimed.client).claimInline('f1', { kind: 'issue', id: 'i1' }, 'u1'),
+    ).toBe(true);
     const text = claimed.calls[0]?.text.replace(/\s+/g, ' ');
     expect(text).toContain('UPDATE files SET issue_id = $1');
     expect(text).toContain(
-      "WHERE id = $2 AND issue_id IS NULL AND uploader_id = $3 AND purpose = 'inline'",
+      "WHERE id = $2 AND issue_id IS NULL AND document_id IS NULL AND project_id IS NULL AND uploader_id = $3 AND purpose = 'inline'",
     );
     expect(text).toContain('RETURNING id');
     expect(claimed.calls[0]?.values).toEqual(['i1', 'f1', 'u1']);
-    expect(await pgFileTx(fakeClient([]).client).claimInline('f1', 'i1', 'u1')).toBe(false);
+    expect(
+      await pgFileTx(fakeClient([]).client).claimInline('f1', { kind: 'issue', id: 'i1' }, 'u1'),
+    ).toBe(false);
   });
 
   it('locks rows in id order, FOR UPDATE to delete and FOR SHARE to copy from', async () => {
@@ -144,11 +148,21 @@ describe('the clean-up statement (SPEC-014 §4.6)', () => {
   });
 
   it('names the reason a row matched', () => {
-    expect(cleanupReason({ purpose: 'inline', issueId: null })).toBe('unclaimed');
-    expect(cleanupReason({ purpose: 'attachment', issueId: null })).toBe('unclaimed');
-    expect(cleanupReason({ purpose: 'attachment', issueId: 'i' })).toBe('detached');
-    expect(cleanupReason({ purpose: 'logo', issueId: null })).toBe('unused');
-    expect(cleanupReason({ purpose: 'avatar', issueId: null })).toBe('unused');
+    expect(
+      cleanupReason({ purpose: 'inline', issueId: null, documentId: null, projectId: null }),
+    ).toBe('unclaimed');
+    expect(
+      cleanupReason({ purpose: 'attachment', issueId: null, documentId: null, projectId: null }),
+    ).toBe('unclaimed');
+    expect(
+      cleanupReason({ purpose: 'attachment', issueId: 'i', documentId: null, projectId: null }),
+    ).toBe('detached');
+    expect(
+      cleanupReason({ purpose: 'logo', issueId: null, documentId: null, projectId: null }),
+    ).toBe('unused');
+    expect(
+      cleanupReason({ purpose: 'avatar', issueId: null, documentId: null, projectId: null }),
+    ).toBe('unused');
   });
 });
 
@@ -160,8 +174,8 @@ function recordingTx(sources: ReadonlyMap<string, string>, claimable: ReadonlySe
   const calls: string[] = [];
   const unexpected = () => Promise.reject(new Error('Not a statement insertCopies makes.'));
   const tx: FileTx = {
-    claimInline: (id, issueId, uploaderId) => {
-      calls.push(`claim ${id} ${issueId} ${uploaderId}`);
+    claimInline: (id, owner, uploaderId) => {
+      calls.push(`claim ${id} ${owner.id} ${uploaderId}`);
       return Promise.resolve(claimable.has(id));
     },
     lockFiles: (ids, mode) => {
@@ -223,7 +237,7 @@ describe('insertCopies (SPEC-014 §4.3, §4.5 steps 1 and 3)', () => {
       tx,
       blobs,
       {
-        claims: [{ id: 's2', issueId: ISSUE, uploaderId: UPLOADER }],
+        claims: [{ id: 's2', owner: { kind: 'issue', id: ISSUE }, uploaderId: UPLOADER }],
         copies: [copyOf('s3', 'n1'), copyOf('s1', 'n2')],
       },
       quiet,
@@ -248,7 +262,7 @@ describe('insertCopies (SPEC-014 §4.3, §4.5 steps 1 and 3)', () => {
       tx,
       blobs,
       {
-        claims: [{ id: 'c1', issueId: ISSUE, uploaderId: UPLOADER }],
+        claims: [{ id: 'c1', owner: { kind: 'issue', id: ISSUE }, uploaderId: UPLOADER }],
         copies: [copyOf('s1', 'n1'), copyOf('gone', 'n2')],
       },
       quiet,
@@ -284,7 +298,7 @@ describe('insertCopies (SPEC-014 §4.3, §4.5 steps 1 and 3)', () => {
         tx,
         memoryBlobStore(),
         {
-          claims: [{ id: 'f1', issueId: ISSUE, uploaderId: UPLOADER }],
+          claims: [{ id: 'f1', owner: { kind: 'issue', id: ISSUE }, uploaderId: UPLOADER }],
           copies: [copyOf('f1', 'n1')],
         },
         quiet,

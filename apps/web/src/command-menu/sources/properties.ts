@@ -37,6 +37,8 @@ export type PropertyCommand = {
   readonly refs: (ctx: CommandContext) => ResolvedRefs;
   /** As `ui.available` (SPEC-003 §3.1): false hides the command, e.g. on an archived issue. */
   readonly available?: (target: PropertyTarget, store: unknown) => boolean;
+  /** A further check that needs the whole context (who is signed in): false hides the command. */
+  readonly offered?: (ctx: CommandContext) => boolean;
   readonly destructive?: boolean;
   /** The shortcut command whose keys the row shows as hints (`issue:status` shows `S`). */
   readonly shortcut?: CommandId;
@@ -79,6 +81,7 @@ export function propertySource(
           if (target === null || !def.appliesTo.includes(target.kind)) return false;
           const op = registry.get(def.operation ?? DEFAULT_OPERATION);
           if (op === undefined || !permits(op, ctx, def.refs(ctx))) return false;
+          if (def.offered !== undefined && !def.offered(ctx)) return false;
           const { available } = def;
           return isAvailableHere(
             available === undefined ? undefined : (_target, store) => available(target, store),

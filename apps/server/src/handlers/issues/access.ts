@@ -130,7 +130,13 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
     },
     userNames: (ids) => userNames(ctx, ids),
     claimFiles: (doc, issue) =>
-      claimInlineFiles(claimStore(ctx), doc, issue, ctx.actor, 'description'),
+      claimInlineFiles(
+        claimStore(ctx),
+        doc,
+        { kind: 'issue', id: issue.id },
+        ctx.actor,
+        'description',
+      ),
     async setSearchText(issueId, text) {
       // Server-only (§4.3): plain SQL in the content's transaction.
       await tx

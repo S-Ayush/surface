@@ -38,6 +38,8 @@ export interface BackupHistory {
   readonly lastSuccess: Date | undefined;
   /** When the workspace was made; undefined before setup. */
   readonly workspaceCreatedAt: Date | undefined;
+  /** Tells this workspace's backup files from others; undefined before setup. */
+  readonly workspaceId?: string | undefined;
 }
 
 export function isOverdue(

@@ -108,13 +108,14 @@ describe('content models', () => {
     return model;
   };
 
-  it('are the issue’s content, history, comments and reactions, and the project’s overview, outside the bootstrap', () => {
+  it('are the issue’s content, history, comments and reactions, the project’s overview and document bodies, outside the bootstrap', () => {
     expect(registry.content.map((m) => [m.name, m.def.parent])).toEqual([
       ['IssueContent', { model: 'Issue', field: 'issueId' }],
       ['IssueHistory', { model: 'Issue', field: 'issueId' }],
       ['Comment', { model: 'Issue', field: 'issueId' }],
       ['Reaction', { model: 'Issue', field: 'issueId' }],
       ['ProjectContent', { model: 'Project', field: 'projectId' }],
+      ['DocumentContent', { model: 'Document', field: 'documentId' }],
     ]);
     expect(registry.eager.map((m) => m.name)).not.toContain('IssueContent');
     expect(registry.models.filter((m) => m.def.load === 'content')).toEqual(registry.content);

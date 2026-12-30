@@ -1,5 +1,5 @@
-// SPEC-072 AC-5, AC-7, AC-9 against a real Postgres. **Not run** (testing hold): it needs the
-// migration of `backup_runs`, and `pg_dump`/`pg_restore`/`psql` 17 on PATH.
+// SPEC-072 AC-5, AC-7, AC-9 against a real Postgres. Needs `pg_dump`, `pg_restore` and `psql`
+// 17 on PATH: without them it is skipped, except in CI.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -17,13 +17,16 @@ import { localBlobStore } from '../../src/files/blob-store.js';
 import { createTestDatabase, silentLog, type TestDatabase } from '../db.js';
 import { testConfig } from '../helpers.js';
 import { seedFixture } from '../seed.js';
+import { pgToolsPresent } from '../support/pg-tools-present.js';
 import { quietLog } from './fixtures.js';
 
 const migrations = loadMigrations();
 // The test config's own PATH may not have the tools.
 const toolPath = process.env.PATH ?? testConfig().toolPath;
 
-describe('backup and restore on Postgres', () => {
+const withTools = pgToolsPresent({ PATH: toolPath, CI: process.env.CI });
+
+describe.skipIf(!withTools)('backup and restore on Postgres', () => {
   const made: TestDatabase[] = [];
   const dataDir = mkdtempSync(path.join(tmpdir(), 'surface-restore-int-'));
   let file = '';
@@ -64,7 +67,7 @@ describe('backup and restore on Postgres', () => {
       'kept',
       ['workspace'],
     ]);
-    const config = testConfig({ databaseUrl: url, dataDir });
+    const config = testConfig({ databaseUrl: url, dataDir, toolPath });
     file = (await createBackup(backupDeps(config, pool, quietLog), 'manual')).path;
     await pool.end();
   });
@@ -167,7 +170,7 @@ describe('backup and restore on Postgres', () => {
       migrations: migrations.slice(0, -1),
       beforeMigrate: (client) => ensureExtensions(client, silentLog),
     });
-    const config = testConfig({ databaseUrl: older.url, dataDir });
+    const config = testConfig({ databaseUrl: older.url, dataDir, toolPath });
     const earlier = await createBackup(backupDeps(config, olderPool, quietLog), 'manual');
     await olderPool.end();
 

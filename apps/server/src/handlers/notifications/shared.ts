@@ -4,10 +4,11 @@
  */
 import { keyTeamLimit, visibleGroups } from '@surface/domain';
 import { and, arrayOverlaps, eq, exists, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { issues, notifications, projects, projectTeams } from '../../db/schema/index.js';
+import { documents, issues, notifications, projects, projectTeams } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
+import { inLiveProject, visibleDocuments } from '../documents/access.js';
 
 export function inboxOwner(ctx: HandlerContext): string {
   const userId = ctx.actor.userId;
@@ -18,8 +19,7 @@ export function inboxOwner(ctx: HandlerContext): string {
 }
 
 /**
- * The row's issue or project is live and the actor can see it, in SQL. A document row has no record
- * to see yet (SPEC-043), so it is not visible.
+ * The row's issue, project or document is live and the actor can see it, in SQL.
  */
 export function recordVisible(ctx: HandlerContext): SQL | undefined {
   const { actor, tx } = ctx;
@@ -64,7 +64,21 @@ export function recordVisible(ctx: HandlerContext): SQL | undefined {
         ),
       ),
   );
-  return or(issue, project);
+  // SPEC-043 §6.1: a deleted document, or one of a deleted project, hides its rows.
+  const document = exists(
+    tx
+      .select({ one: sql`1` })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, notifications.documentId),
+          isNull(documents.deletedAt),
+          inLiveProject,
+          visibleDocuments(ctx),
+        ),
+      ),
+  );
+  return or(issue, project, document);
 }
 
 /** The actor's own rows an action may touch. */

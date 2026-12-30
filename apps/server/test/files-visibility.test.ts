@@ -47,8 +47,10 @@ describe('the file visibility statement (SPEC-014 §4.2)', () => {
     expect(text).not.toContain(FILE);
     expect(text).not.toContain(TEAM);
     expect(text).not.toContain(`user:${ADA}`);
-    // The file, the M0 uploader, then the issue branch's groups and key teams.
-    expect(params).toEqual([FILE, ADA, session.groups, [TEAM]]);
+    // The file, the M0 uploader, then the groups and key teams of each owner: issue, document
+    // (its team and its project's teams) and project.
+    const { groups } = session;
+    expect(params).toEqual([FILE, ADA, groups, [TEAM], groups, [TEAM], [TEAM], groups, [TEAM]]);
   });
 
   describe('one case per matrix row', () => {
@@ -106,7 +108,8 @@ describe('the file visibility statement (SPEC-014 §4.2)', () => {
       expect(issueBranch(session).text).not.toContain('i.team_id');
       const keyed = issueBranch(narrowedKey);
       expect(keyed.text).toContain('i.team_id = ANY($2::uuid[])');
-      expect(keyed.params).toEqual([narrowedKey.groups, [TEAM]]);
+      const { groups } = narrowedKey;
+      expect(keyed.params).toEqual([groups, [TEAM], groups, [TEAM], [TEAM], groups, [TEAM]]);
     });
 
     it('owned file: no uploader exception (E16)', () => {
@@ -167,7 +170,8 @@ describe('the detached-file lookup of an undo (SPEC-014 §3.5, D28)', () => {
     const none: FileReader = { ...session, keyTeamIds: [] };
     const { text, params } = compile(none);
     expect(text).toContain('i.team_id = ANY($4::uuid[])');
-    expect(params).toEqual([FILE, ADA, session.groups, []]);
+    const { groups } = session;
+    expect(params).toEqual([FILE, ADA, groups, [], groups, [], [], groups, []]);
     expect(text).not.toContain('s.issue_id IS NULL');
     const reattach = compileReattach(none);
     expect(reattach.text).toContain('i.team_id = ANY($3::uuid[])');

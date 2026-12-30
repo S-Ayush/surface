@@ -74,6 +74,7 @@ describe('the production model list', () => {
       'Comment',
       'Reaction',
       'ProjectContent',
+      'DocumentContent',
     ]);
   });
 });

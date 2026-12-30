@@ -48,7 +48,7 @@ shortcut({
 | `search-query`     | The Search page's query field has focus (component scope; _M2_, SPEC-023 §3.2)                                           |
 | `modal` / `picker` | An overlay is open (captures navigation keys)                                                                            |
 
-**Order, most specific first:** overlays (`modal`, `picker`), then `editor`, `comment`, `settings-row`, `filter-bar` and `search-query`, then `list` and `issue`, then page scopes (`issue-page`, `inbox`, `triage`), then `global`. The conflict test's overlap and specificity tables gain `issue-page` with `issue`, `editor` and `comment`, and `comment` with `issue` and `editor`. _Added (M2, SPEC-021, SPEC-023):_ `filter-bar` and `search-query` are component scopes like `comment`. A `search-query` binding runs before the global `Esc` chain (§3.11), and the conflict test's tables gain `filter-bar` in the specificity table only: the bar sits beside the list, never inside its element, so the two scopes are never active together and `F` (in `list`) and the bar's arrows, Home, End, Enter, Backspace and Delete cannot meet (_as built, PLAN-021 S13_). `search-query` gains `list` and `global` in the overlap table. There are no `trash` or `archive` scopes: the rows of the team archive and Recently deleted pages set `list` and `issue` like any issue row, and commands that don't apply to an archived or deleted issue are unavailable (SPEC-012 §3.8, SPEC-015).
+**Order, most specific first:** overlays (`modal`, `picker`), then `editor`, `comment`, `settings-row`, `filter-bar` and `search-query`, then `list` and `issue`, then page scopes (`issue-page`, `inbox`, `triage`), then `global`. The conflict test's overlap and specificity tables gain `issue-page` with `issue`, `editor` and `comment`, and `comment` with `issue` and `editor`. _Added (M4, SPEC-040):_ `issue-page` and `inbox` are active together when an issue is open beside the Inbox list. _Added (M2, SPEC-021, SPEC-023):_ `filter-bar` and `search-query` are component scopes like `comment`. A `search-query` binding runs before the global `Esc` chain (§3.11), and the conflict test's tables gain `filter-bar` in the specificity table only: the bar sits beside the list, never inside its element, so the two scopes are never active together and `F` (in `list`) and the bar's arrows, Home, End, Enter, Backspace and Delete cannot meet (_as built, PLAN-021 S13_). `search-query` gains `list` and `global` in the overlap table. There are no `trash` or `archive` scopes: the rows of the team archive and Recently deleted pages set `list` and `issue` like any issue row, and commands that don't apply to an archived or deleted issue are unavailable (SPEC-012 §3.8, SPEC-015).
 
 ## 3. Shortcut map
 
@@ -211,6 +211,9 @@ Linear lists no keys to move through comments, edit or delete one, so Surface ha
 | `H`               | Snooze…                      | M4  |
 | `Backspace`       | Delete notification          | M4  |
 | `Shift+Backspace` | Delete all read              | M4  |
+| `Enter`           | Open the issue page          | M4  |
+
+Beside the list, the open issue keeps the `issue` keys and the issue page's `Mod+Enter`, `Ctrl+M`, `Ctrl+Shift+I`, `Mod+Shift+U` and `Ctrl+L`. `J` and `K` move in the list: they are more specific than the page's own, which have nowhere to step there.
 
 ### 3.6 Triage (`triage` scope)
 
@@ -260,11 +263,10 @@ _M2:_ the Advanced filter builder has its own keys while it is open (rows, parts
 
 Linear's keys for commands Surface doesn't have yet. Nothing else is bound to them, so they are free when the command arrives (SPEC-012 §3.6). _M2 (2026-11-30):_ the keys of SPEC-020 to SPEC-023 left this list and are bound in §3.1 to §3.4e. Where a row above gives a different key for the same command, the reserved key below is the one to use when the command arrives, and that row changes with it.
 
-- **Navigation:** `G` `I` inbox (M4), `G` `T` triage (M4), `G` `C` cycles, `G` `V` current cycle, `G` `W` upcoming cycle, `G` `P` projects, `G` `N` initiatives, `G` `R` reviews, `O` `T` open team, `O` `P`, `O` `C`, `O` `D`, `O` `N`, `O` `W` switch workspace, `]` right sidebar, `Mod+Alt+O` open the link from the last toast, `Mod+Alt+X` dismiss all toasts, `Alt+Shift+Q` log out.
-- **Issues:** `V` new issue full screen, `Alt+C` new from template, `Ctrl+Alt+Shift+T` apply template, `Shift+H` remind, `Shift+S` subscribe, `Mod+Shift+S` manage subscribers, `M` `X` / `M` `M` relations, `Mod+Alt+P` copy as prompt, `Shift+M` milestone, `Mod+Shift+↑` open parent, `Mod+Shift+↓` open sub-issue, `Ctrl+Shift+L` toggle links.
+- **Navigation:** `G` `T` triage (M4), `G` `C` cycles, `G` `V` current cycle, `G` `W` upcoming cycle, `G` `P` projects, `G` `N` initiatives, `G` `R` reviews, `O` `T` open team, `O` `P`, `O` `C`, `O` `D`, `O` `N`, `O` `W` switch workspace, `]` right sidebar, `Mod+Alt+O` open the link from the last toast, `Mod+Alt+X` dismiss all toasts, `Alt+Shift+Q` log out.
+- **Issues:** `V` new issue full screen, `Ctrl+Alt+Shift+T` apply template, `Shift+H` remind, `Mod+Shift+S` manage subscribers, `M` `X` / `M` `M` relations, `Mod+Alt+P` copy as prompt, `Shift+M` milestone, `Mod+Shift+↑` open parent, `Mod+Shift+↓` open sub-issue, `Ctrl+Shift+L` toggle links.
 - **Lists:** `Mod+Shift+C` copy page URL, `Alt+Shift+F`, `Shift+F`.
 - **Editor:** `Mod+Shift+6` collapsible, `Mod+Shift+Enter` toggle nested checklist, `Alt+F10`, `Shift+F10`. `Shift+F10` is otherwise the browser's context-menu key, which fires a `contextmenu` event that Surface handles like a right-click (SPEC-022 §3.5): it is never bound.
-- **Inbox:** `E`, `U`, `H` and the others arrive with the inbox (M4).
 
 ### 3.10 Not bound in M1, on purpose
 

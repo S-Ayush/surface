@@ -164,6 +164,7 @@ const RECORD_TYPES = ['issue', 'project', 'document', 'team', 'user', 'workspace
 const MODEL_TYPES: Readonly<Record<string, (typeof RECORD_TYPES)[number]>> = {
   Issue: 'issue',
   Project: 'project',
+  Document: 'document',
   Team: 'team',
   User: 'user',
   Workspace: 'workspace',
@@ -199,8 +200,10 @@ function executedEntry(
     const own = MODEL_TYPES[change.model];
     const issueId = field(change, 'issueId');
     const projectId = field(change, 'projectId');
+    const documentId = field(change, 'documentId');
     if (own !== undefined) note(own, change.id);
     else if (issueId !== undefined) note('issue', issueId);
+    else if (documentId !== undefined) note('document', documentId);
     else if (projectId !== undefined) note('project', projectId);
   }
   const type = RECORD_TYPES.find((candidate) => records.has(candidate));
@@ -243,6 +246,7 @@ export function operationEntries(
 const CONTENT_REFS = [
   ['issueId', 'issue'],
   ['projectId', 'project'],
+  ['documentId', 'document'],
   ['cycleId', 'cycle'],
   ['viewId', 'view'],
   ['labelId', 'label'],
@@ -283,6 +287,8 @@ export async function withContentTeams(
   const { rows } = await db.execute(sql`
     SELECT team_id::text AS id FROM issues WHERE id = ANY(${ids('issue')})
     UNION SELECT lead_team_id::text FROM projects WHERE id = ANY(${ids('project')})
+    UNION SELECT coalesce(d.team_id, p.lead_team_id)::text FROM documents d
+      LEFT JOIN projects p ON p.id = d.project_id WHERE d.id = ANY(${ids('document')})
     UNION SELECT team_id::text FROM cycles WHERE id = ANY(${ids('cycle')})
     UNION SELECT team_id::text FROM custom_views WHERE id = ANY(${ids('view')})
     UNION SELECT team_id::text FROM labels WHERE id = ANY(${ids('label')})

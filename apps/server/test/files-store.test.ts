@@ -126,7 +126,7 @@ describe('the files store (ADR-0014)', () => {
     });
     // The shape of the partial index `files_unclaimed_uploader_idx`, so it serves the count.
     expect(texts[0]?.replace(/\s+/g, ' ')).toContain(
-      "WHERE uploader_id = $1 AND issue_id IS NULL AND purpose IN ('attachment', 'inline')",
+      "WHERE uploader_id = $1 AND issue_id IS NULL AND document_id IS NULL AND project_id IS NULL AND purpose IN ('attachment', 'inline')",
     );
   });
 

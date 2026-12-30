@@ -108,3 +108,22 @@ describe('the undo controller', () => {
     expect(controller.nextUndo()?.page).toBe('/issue/ENG-1');
   });
 });
+
+describe('an input that no longer fits (SPEC-044 AC-10)', () => {
+  it('is fitted when undo sends it, and the toast names what was left out', () => {
+    const { store, said, sent } = setup();
+    const create = {
+      ...operation('issue.update', () => [{ op: 'issue.update', input: { n: 1 } }]),
+      refit: () => ({ input: { n: 0 }, dropped: ['a mention'] }),
+    } as unknown as AnyOperation;
+    const fitting = new UndoController({
+      operation: () => create,
+      page: () => '',
+      say: (message) => said.push(message),
+    });
+    fitting.beginAction(create, { n: 2 }, read);
+    fitting.undo(store);
+    expect(sent.at(-1)?.input).toEqual({ n: 0 });
+    expect(said.at(-1)).toMatch(/^Undo .*\. Dropped: a mention\.$/);
+  });
+});

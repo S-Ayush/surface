@@ -133,7 +133,7 @@ export function useCommandRegistry(): CommandRegistry {
  * here: the focused element carries `data-shortcut-scope`, which the engine reads. The one
  * exception is the issue page, whose open issue makes `issue` active without focus.
  */
-export function usePageScope(scope: Scope): void {
+export function usePageScope(scope: Scope | null): void {
   const { scopes } = useShortcutContext();
-  useEffect(() => scopes.push(scope), [scopes, scope]);
+  useEffect(() => (scope === null ? undefined : scopes.push(scope)), [scopes, scope]);
 }

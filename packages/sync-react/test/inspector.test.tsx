@@ -27,7 +27,13 @@ const busy: InspectorSnapshot = {
   persistent: true,
   storageWarning: undefined,
   pending: [
-    { seq: 57, op: 'team.update', at: new Date(NOW - 3000).toISOString(), state: 'sent' },
+    {
+      seq: 57,
+      localKey: '0190f4c4-0000-7000-8000-000000000057',
+      op: 'team.update',
+      at: new Date(NOW - 3000).toISOString(),
+      state: 'sent',
+    },
     { seq: 58, op: 'user.updateProfile', at: new Date(NOW - 500).toISOString(), state: 'queued' },
   ],
   roundTrip: { op: 'team.update', seq: 56, ms: 84 },
@@ -75,8 +81,8 @@ describe('the panel shows everything SPEC-002 §5.4 lists', () => {
       'Client 0190f4c4-0000-7000-8000-00000000c11e',
       'Server lag 84 ms (team.update #56)',
       'Storage IndexedDB · 1.5 MB used by this site',
-      // Pending: seq, op, state, age.
-      'Pending 2 Seq Operation State Age 57 team.update sent 3 s 58 user.updateProfile queued 500 ms',
+      // Pending: seq, localKey (a dash when an entry has none), op, state, age.
+      'Pending 2 Seq Key Operation State Age 57 0190f4c4-0000-7000-8000-000000000057 team.update sent 3 s 58 — user.updateProfile queued 500 ms',
       // Packets: newest first, with what happened, not the row.
       `Recent packets 2 Id Action Model Row Age 4217 archive Team ${ROW} 2 s 4216 update Team ${ROW} 2 min`,
       'Rejections 1 Seq Operation Code Message 55 team.update NOT_FOUND Team not found.',
