@@ -90,6 +90,8 @@ import apiKeyListWorkspace from './api-keys/list-workspace.js';
 import apiKeyRevoke from './api-keys/revoke.js';
 import apiSettingsGet from './api-settings/get.js';
 import apiSettingsUpdate from './api-settings/update.js';
+import systemGet from './system/get.js';
+import systemSendTestEmail from './system/send-test-email.js';
 import viewCreate from './views/create.js';
 import viewGet from './views/get.js';
 import viewList from './views/list.js';
@@ -160,6 +162,8 @@ export const HANDLERS: readonly Handler[] = [
   apiKeyListWorkspace,
   apiSettingsGet,
   apiSettingsUpdate,
+  systemGet,
+  systemSendTestEmail,
   sessionList,
   sessionRevoke,
   sessionRevokeOthers,

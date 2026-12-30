@@ -20,6 +20,7 @@ import { transactionRunner } from './executor/transaction.js';
 import { localBlobStore } from './files/blob-store.js';
 import { fileStorageStats } from './files/store.js';
 import { HANDLERS } from './handlers/index.js';
+import { createSystemService } from './handlers/system/service.js';
 import { notificationsAfterOperation } from './notifications/after-operation.js';
 import { pgAttemptStore } from './auth/attempts.js';
 import { CredentialAuth, pgApiKeyStore } from './auth/key-auth.js';
@@ -88,6 +89,7 @@ export async function startServer(
 ): Promise<RunningServer> {
   const logger = options.logger ?? createLogger(config);
   const info = options.info ?? buildInfo();
+  const startedAt = new Date();
   const migrations = options.migrations ?? loadMigrations();
   const lifecycle = new Lifecycle();
   const pool = createPool(config.databaseUrl, logger);
@@ -226,6 +228,13 @@ export async function startServer(
           closeSessions,
           publicUrl: config.publicUrl,
           mcpAvailable: config.mcpEnabled,
+          system: createSystemService({
+            config,
+            pool,
+            build: info,
+            startedAt,
+            log: logger.child({ component: 'system' }),
+          }),
           attempts,
           syncedModels: sync.models.map((model) => model.name),
           ...(options.orderKeyMaxLength === undefined

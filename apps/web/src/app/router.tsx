@@ -587,6 +587,11 @@ const routeTree = rootRoute.addChildren([
       }),
       createRoute({
         getParentRoute: () => settingsRoute,
+        path: 'workspace/system',
+        component: settingsScreen(SETTINGS.system),
+      }),
+      createRoute({
+        getParentRoute: () => settingsRoute,
         path: 'labels',
         component: settingsScreen(SETTINGS.labels),
       }),

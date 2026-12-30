@@ -54,6 +54,7 @@ A wrong value stops the start with: "BACKUP_SCHEDULE must be off or UTC times li
 `system_status`: `key` text primary key, `value` jsonb, `updated_at`. Keys:
 
 - `email` = `{ lastSuccessAt, lastFailureAt, lastErrorCode }`, written by the email worker. Never an address or server response text.
+- `testEmail:<user id>` = `{ at: [] }`: when that Admin asked for test emails in the last hour, for the limit of §6.
 - `restore`: `updated_at` is when a backup was last restored here (§4.6).
 - `relations`: what the migrations have made in `public`, as `kind:name` (table, view, materialized view, foreign table, sequence, function, type). Each migration records its own in its own transaction, so that an older version can restore over an upgrade that failed half way (§4.6 step 6).
 
@@ -137,9 +138,9 @@ Secrets: `system.get` returns the SMTP **host, port and from address** only. No 
 | `system.get` | `{}` → below | Query, Admin, session, domain `platform` |
 | `system.sendTestEmail` | `{}` → `{ queued: true }` | Mutation, Admin, session. Goes only to the caller's own address. No SMTP: `CONFLICT` "Email isn't set up. Set SMTP_URL and restart." At most 5 an hour per person: `RATE_LIMITED` |
 
-`system.get` output: `version`, `commit`, `schema`, `startedAt`; `database: { ok, version, bytes }`; `email: { configured, host, port, from, lastSuccessAt, lastFailureAt, lastErrorCode }`; `backup: { schedule, retention, overdue, lastSuccess: { at, kind, fileName, bytes } | null, lastFailure: { at, errorCode } | null, running }`; `storage: { uploadsBytes, uploadsCount, backupsBytes, freeBytes }`.
+`system.get` output: `version`, `commit`, `schema`, `startedAt`; `database: { ok, version, bytes }`; `email: { configured, host, port, from, lastSuccessAt, lastFailureAt, lastErrorCode }`; `backup: { schedule, retention, overdue, lastSuccess: { at, kind, fileName, bytes, skipped } | null, lastFailure: { at, errorCode } | null, running }`; `storage: { uploadsBytes, uploadsCount, backupsBytes, freeBytes }`.
 
-Each part is read by itself. A part that fails is `null` and the rest is returned. Sizes are cached for 60 seconds.
+Each part is read by itself. A part that fails is `null` and the rest is returned (`schema` too). Sizes (database, uploads, backups, free space) are cached for 60 seconds. `lastSuccess` is the newest successful run, or a newer backup file that no run records (after a restore); `skipped` above 0 means that backup is incomplete. `running` is whether a backup holds the lock, so a killed run doesn't show as running. An `SMTP_URL` that parses with credentials where the host belongs shows no host or port.
 
 `system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events.
 
@@ -151,6 +152,7 @@ Each part is read by itself. A part that fails is `null` and the rest is returne
 - Email: "Send test email" → "Test email queued for you@…". The section refreshes after 5 s and shows the last result.
 - Backups: last success with relative time and size, schedule in UTC with local time, retention, next to it "Overdue" or the last failure with how to fix it. "Backups are stored on this server. Copy them to another machine."
 - "Copy details" copies version, schema, Postgres version and states. No host names or addresses.
+- A backup that left files out reads "The last backup is incomplete" and counts as failing.
 - While backups are overdue or failing, Admins see a warning dot at System in the settings navigation. No banner elsewhere.
 - Errors: "Couldn't load system status. Try again."
 

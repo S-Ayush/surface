@@ -41,6 +41,8 @@ describe('session-only operations (SPEC-060 §5.2, AC-6)', () => {
     'session.list',
     'session.revoke',
     'session.revokeOthers',
+    'system.get',
+    'system.sendTestEmail',
     'team.addMember',
     'user.changePassword',
     'user.createResetLink',

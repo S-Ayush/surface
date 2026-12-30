@@ -18,6 +18,7 @@ import { pgFileDb } from '../files/bytes.js';
 import { previewMaker, type LoadSharp } from '../files/image.js';
 import { createEmailQueue, startEmailWorker } from '../mail/job.js';
 import type { SmtpSettings } from '../mail/smtp.js';
+import { recordEmailIn } from '../mail/status.js';
 import { pruneSyncLog, SYNC_LOG_RETENTION_DAYS } from '../sync/repo.js';
 import { registerDailyJob } from './daily-batch.js';
 import { registerBackupJob, type BackupQueue } from './backup.js';
@@ -198,6 +199,7 @@ export async function registerJobs(
       smtp: mail.smtp,
       sessionSecret: mail.sessionSecret,
       log,
+      record: recordEmailIn(pool),
       ...(emailPollingIntervalSeconds === undefined
         ? {}
         : { pollingIntervalSeconds: emailPollingIntervalSeconds }),

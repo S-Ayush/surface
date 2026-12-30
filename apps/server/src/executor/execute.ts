@@ -130,10 +130,19 @@ import { NO_PREVIEWS, type PreviewOutbox } from '../jobs/preview-queue.js';
 import { handlerLinks } from '../mail/link-tokens.js';
 import { pgFileTx } from '../files/bytes.js';
 import type { AttemptStore } from '../auth/attempts.js';
+import type { SystemService } from '../handlers/system/service.js';
 
 const NO_ATTEMPT_STORE: AttemptStore = {
   reserve: () => Promise.reject(new Error('ctx.attempts needs the executor’s attempts store')),
   succeeded: () => Promise.reject(new Error('ctx.attempts needs the executor’s attempts store')),
+};
+
+const noSystemService = () => Promise.reject(new Error('ctx.system needs the executor’s system'));
+const NO_SYSTEM_SERVICE: SystemService = {
+  read: noSystemService,
+  emailConfigured: false,
+  recipient: noSystemService,
+  countTestEmail: noSystemService,
 };
 
 /** Step 10: automations and invariant checks, run after the handler inside the transaction. */
@@ -191,6 +200,8 @@ export interface ExecutorDeps {
   readonly publicUrl?: string;
   /** `MCP_ENABLED`, for `ctx.mcpAvailable`. Default: false. */
   readonly mcpAvailable?: boolean;
+  /** For `ctx.system` (`system.*`). Without it, using it fails. */
+  readonly system?: SystemService;
   /** The sign-in lockout's store, for `ctx.attempts`. Without it, using it fails. */
   readonly attempts?: AttemptStore;
   /**
@@ -519,6 +530,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       links: handlerLinks(client, deps.publicUrl, now),
       publicUrl: deps.publicUrl,
       mcpAvailable: deps.mcpAvailable ?? false,
+      system: deps.system ?? NO_SYSTEM_SERVICE,
       attempts: deps.attempts ?? NO_ATTEMPT_STORE,
       skips,
       // New for every attempt (SPEC-020 §4.3 item 6): `respace` is the call's mode, not a cache.

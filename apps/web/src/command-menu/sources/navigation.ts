@@ -4,6 +4,7 @@
 import { CustomView } from '@surface/domain/model';
 import { teamArchivePath } from '../../features/archive/paths.js';
 import { typedIdentifier } from '../../features/issues/issue-url.js';
+import { OPEN_SYSTEM_STATUS } from '../../features/system/commands.js';
 import { favoriteItems } from '../../features/favorites/favorite-items.js';
 import { issueSummaries } from '../../features/favorites/favorite-source.js';
 import { currentCyclePath, projectChoices } from '../../features/planning/planning-nav.js';
@@ -212,6 +213,7 @@ export const navigationSource: CommandSource = (ctx) => [
   OPEN_VIEW,
   OPEN_PROJECT,
   GO_TO_CURRENT_CYCLE,
+  OPEN_SYSTEM_STATUS,
   ...NAV_ROUTES.map((route): Command => ({
     id: route.id,
     title: route.title,

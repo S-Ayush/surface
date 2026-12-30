@@ -24,6 +24,7 @@ import { TeamCyclesScreen } from './planning/TeamCyclesScreen.js';
 import { ProfileScreen } from './profile/ProfileScreen.js';
 import { SecurityScreen } from './security/SecurityScreen.js';
 import { ApiSettingsScreen } from './api-settings/ApiSettingsScreen.js';
+import { SystemScreen } from './system/SystemScreen.js';
 
 export const SCREENS: ScreenRegistry = {
   'settings/account/preferences': PreferencesScreen,
@@ -37,6 +38,7 @@ export const SCREENS: ScreenRegistry = {
   'settings/members': MembersScreen,
   'settings/workspace': WorkspaceScreen,
   'settings/workspace/api': ApiSettingsScreen,
+  'settings/workspace/system': SystemScreen,
   invite: InviteScreen,
   'settings/account/profile': ProfileScreen,
   'settings/account/security': SecurityScreen,
