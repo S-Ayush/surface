@@ -75,9 +75,16 @@ export function FilterMenuBody({ ctx, editing, onChip, onClose }: FilterMenuBody
   }
   if (page.kind === 'custom-date') {
     const today = localToday();
+    // The day the chip names now, if it names one: a date field stores a day or an instant.
+    const held =
+      previous?.kind === 'date' && previous.field === property && !isRelativeDate(previous.value)
+        ? previous.value
+        : null;
     return (
       <DatePicker
-        value={null}
+        label={PROPERTY_NAMES[property]}
+        clearable={false}
+        value={held === null || held.length === 10 ? held : localToday(new Date(held))}
         today={today}
         parse={(text) => parseDueDate(text, today)}
         onChange={(day) => {

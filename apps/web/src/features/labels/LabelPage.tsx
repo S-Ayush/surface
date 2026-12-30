@@ -26,7 +26,7 @@ import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import styles from '../issues/IssueList.module.css';
 import { ListSkeleton } from '../issues/ListParts.js';
-import { countIssues, type ListScope } from '../issues/list-model.js';
+import { issueCount, type ListScope } from '../issues/list-model.js';
 import { useTeamLoadState } from '../issues/team-load.js';
 import { useIssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
@@ -148,7 +148,7 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
   const viewState = useViewState(target, resolved.state);
   const rows = useIssueRows(scope, 'active', bar.passes, viewState);
   const narrow = useNarrow();
-  const count = rows.ready ? countIssues(rows.groups) : 0;
+  const count = rows.ready ? issueCount(rows.groups) : 0;
   const controls = useFilterControls({ bar, lookups, teamIds, count, narrow });
   const [saving, setSaving] = useState(false);
   useCommand(

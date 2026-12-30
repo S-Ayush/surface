@@ -24,7 +24,7 @@ import {
 import { useFilterLookups } from '../filters/use-filter-lookups.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { ListSkeleton } from '../issues/ListParts.js';
-import { countIssues, type ListScope } from '../issues/list-model.js';
+import { issueCount, type ListScope } from '../issues/list-model.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { useTeamLoadState } from '../issues/team-load.js';
 import { useIssueRows } from '../issues/useIssueRows.js';
@@ -88,7 +88,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
   const tooLong = useFilterUrl(bar.chips, saved?.filters);
   useRelativeClock(bar.chips.length > 0, bar.refresh);
   const rows = useIssueRows(scope, 'active', bar.passes, viewState);
-  const count = rows.ready ? countIssues(rows.groups) : 0;
+  const count = rows.ready ? issueCount(rows.groups) : 0;
   const filter = useFilterControls({ bar, lookups, teamIds, count, narrow });
 
   // `/views/new` opens with the filter menu open (§3.4 item 2).

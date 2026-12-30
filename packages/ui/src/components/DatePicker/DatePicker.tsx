@@ -17,6 +17,10 @@ export type DatePickerProps = {
   parse: (text: string) => string | null;
   /** Called after a change, so the host can close. */
   onClose?: () => void;
+  /** False for a date that can't be empty: the "No due date" button is left out. */
+  clearable?: boolean;
+  /** What the typed field is called, when the date is not the due date. */
+  label?: string;
   /** A BCP 47 tag for month and weekday names. Defaults to the browser's language. */
   locale?: string;
   className?: string;
@@ -39,6 +43,8 @@ export function DatePicker({
   onChange,
   parse,
   onClose,
+  clearable = true,
+  label = 'Due date',
   locale,
   className,
 }: DatePickerProps) {
@@ -88,7 +94,7 @@ export function DatePicker({
       <input
         id={inputId}
         autoFocus
-        aria-label="Due date"
+        aria-label={label}
         aria-describedby={`${inputId}-status`}
         aria-invalid={problem || undefined}
         autoComplete="off"
@@ -182,11 +188,13 @@ export function DatePicker({
           </div>
         ))}
       </div>
-      <div className={styles.footer}>
-        <Button variant="ghost" size="sm" disabled={value === null} onClick={() => pick(null)}>
-          No due date
-        </Button>
-      </div>
+      {clearable && (
+        <div className={styles.footer}>
+          <Button variant="ghost" size="sm" disabled={value === null} onClick={() => pick(null)}>
+            No due date
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -42,7 +42,7 @@ import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
 import { CreateIssueButton, ListSkeleton } from './ListParts.js';
 import { teamListKey } from './focus-model.js';
-import { countIssues, type ListScope } from './list-model.js';
+import { issueCount, type ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
 import { useIssueRows } from './useIssueRows.js';
 
@@ -164,7 +164,7 @@ function TeamIssueList({
   const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
   const narrow = useNarrow();
-  const count = rows.ready ? countIssues(rows.groups) : 0;
+  const count = rows.ready ? issueCount(rows.groups) : 0;
   const filter = useFilterControls({
     bar: filterBar,
     lookups,
