@@ -146,6 +146,25 @@ export function useIssueRows(
   return useObserved(read);
 }
 
+/** "1/5" per parent, over the live sub-issues this replica holds (SPEC-030 §5.3). */
+function subIssueProgress(pool: ReadonlyPool): ReadonlyMap<string, { done: number; total: number }> {
+  const completed = new Set(
+    pool
+      .all(WorkflowStatus)
+      .filter((status) => status.category === 'completed')
+      .map((status) => status.id),
+  );
+  const progress = new Map<string, { done: number; total: number }>();
+  for (const issue of pool.all(Issue)) {
+    if (issue.parentId === null || issue.parentId === undefined || issue.deletedAt !== null) continue;
+    const entry = progress.get(issue.parentId) ?? { done: 0, total: 0 };
+    entry.total += 1;
+    if (completed.has(issue.statusId)) entry.done += 1;
+    progress.set(issue.parentId, entry);
+  }
+  return progress;
+}
+
 /** The icon's text for every blocked issue: the open blockers this replica holds, and a count of the rest. */
 function blockedTexts(pool: ReadonlyPool): ReadonlyMap<string, string> {
   const texts = new Map<string, string>();
@@ -196,6 +215,7 @@ export function readListLookups(pool: ReadonlyPool): ListLookups {
     ),
     today: localToday(),
     blocked: blockedTexts(pool),
+    subIssues: subIssueProgress(pool),
     planning: {
       // A deleted project reads as none (SPEC-033 §4).
       projects: new Map(

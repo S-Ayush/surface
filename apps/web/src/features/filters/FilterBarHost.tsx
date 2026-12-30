@@ -16,6 +16,9 @@ import {
   PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
+  Tooltip,
+  VisuallyHidden,
+  type ButtonProps,
 } from '@surface/ui';
 import { ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -76,6 +79,23 @@ export interface FilterControls {
   readonly bar: ReactNode;
   /** Opens the menu at the Filter button, as a click does (D28). */
   readonly open: () => void;
+}
+
+/** A popover and a tooltip trigger at once: both merge onto the one button. */
+function FilterButton(props: ButtonProps) {
+  return (
+    <Tooltip content="Filter" shortcut="F">
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={<ListFilter />}
+        className={styles.filterButton}
+        {...props}
+      >
+        <VisuallyHidden>Filter</VisuallyHidden>
+      </Button>
+    </Tooltip>
+  );
 }
 
 export function useFilterControls(options: FilterControlsOptions): FilterControls {
@@ -185,17 +205,11 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
       }}
     >
       <PopoverTrigger>
-        <Button
+        <FilterButton
           ref={buttonRef}
-          variant="ghost"
-          size="sm"
-          icon={<ListFilter />}
           aria-keyshortcuts={isBound('F') ? 'F' : undefined}
-          className={styles.filterButton}
           data-active={bar.chips.length > 0}
-        >
-          Filter
-        </Button>
+        />
       </PopoverTrigger>
       {menu.kind === 'builder' ? (
         <PopoverContent aria-label="Advanced filter" align="start">

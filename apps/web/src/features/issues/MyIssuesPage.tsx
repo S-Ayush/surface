@@ -24,7 +24,7 @@ import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
 import { myIssuesKey } from './focus-model.js';
-import { CreateIssueButton, ListSkeleton } from './ListParts.js';
+import { CreateIssueButton, ListSkeleton, NewIssueButton } from './ListParts.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { myIssuesPath, rememberMyIssuesTab, type MyIssuesTab } from './my-issues-tab.js';
 import { useIssueRows } from './useIssueRows.js';
@@ -90,23 +90,11 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
       <PageHeader
         crumbs={['My issues']}
         title="My issues"
-        actions={
-          <>
-            {filter.button}
-            <TeamDisplayToolbar
-              teamId={null}
-              // Assigned holds open issues only, so Completed issues is not offered there.
-              tab={tab === 'assigned' ? 'active' : 'all'}
-              target={target}
-              state={viewState}
-              personal={resolved.personal}
-              narrow={narrow}
-            />
-          </>
-        }
+        actions={<NewIssueButton />}
       />
       {/* Subscribed (M4) and Activity (later) stay hidden until they are built. */}
-      <nav aria-label="My issues views" className={styles.tabs}>
+      <div className={styles.toolbar}>
+        <nav aria-label="My issues views" className={styles.tabs}>
         {(['assigned', 'created'] as const).map((value) => (
           <Link
             key={value}
@@ -118,7 +106,20 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
             {value === 'assigned' ? 'Assigned' : 'Created'}
           </Link>
         ))}
-      </nav>
+        </nav>
+        <div className={styles.toolbarActions}>
+            {filter.button}
+            <TeamDisplayToolbar
+              teamId={null}
+              // Assigned holds open issues only, so Completed issues is not offered there.
+              tab={tab === 'assigned' ? 'active' : 'all'}
+              target={target}
+              state={viewState}
+              personal={resolved.personal}
+              narrow={narrow}
+            />
+        </div>
+      </div>
       {filter.bar}
       {tooLongToShare ? (
         <p role="status" className={styles.filterNotice}>

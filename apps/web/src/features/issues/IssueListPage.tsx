@@ -40,7 +40,7 @@ import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
-import { CreateIssueButton, ListSkeleton } from './ListParts.js';
+import { CreateIssueButton, ListSkeleton, NewIssueButton } from './ListParts.js';
 import { teamListKey } from './focus-model.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
@@ -178,12 +178,27 @@ function TeamIssueList({
       <PageHeader
         crumbs={[team.name, 'Issues']}
         title={`${team.name} issues`}
+        star={
+          <FavoriteButton
+            target={viewId === null ? { teamView: { team: team.id, tab } } : { view: viewId }}
+          />
+        }
         actions={
           <>
-            <FavoriteButton
-              target={viewId === null ? { teamView: { team: team.id, tab } } : { view: viewId }}
-            />
-            {filter.button}
+            <span className={styles.count}>
+              {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
+            </span>
+            <NewIssueButton />
+          </>
+        }
+      />
+      <TeamTabs
+        teamId={team.id}
+        teamKey={team.key}
+        tab={tab}
+        viewId={viewId}
+        actions={
+          <>
             {savedView !== null ? (
               <ViewActions
                 view={savedView}
@@ -211,7 +226,18 @@ function TeamIssueList({
                 Save view
               </Button>
             ) : null}
-
+            {filter.button}
+            <TeamDisplayToolbar
+              target={target}
+              teamId={team.id}
+              tab={tab}
+              state={viewState}
+              personal={resolved.personal}
+              narrow={narrow}
+            />
+          </>
+        }
+      />
             <CreateViewDialog
               key={saving ?? 'closed'}
               open={saving !== null}
@@ -237,22 +263,6 @@ function TeamIssueList({
 
               display={viewState}
             />
-
-            <TeamDisplayToolbar
-              target={target}
-              teamId={team.id}
-              tab={tab}
-              state={viewState}
-              personal={resolved.personal}
-              narrow={narrow}
-            />
-            <span className={styles.count}>
-              {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
-            </span>
-          </>
-        }
-      />
-      <TeamTabs teamId={team.id} teamKey={team.key} tab={tab} viewId={viewId} />
     </>
   );
 

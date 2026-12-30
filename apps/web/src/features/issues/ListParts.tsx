@@ -1,5 +1,6 @@
 // Pieces both list pages show: the delayed skeleton and the Create issue button.
 import { Button, Skeleton, VisuallyHidden } from '@surface/ui';
+import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useObserved } from '../../app/context.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
@@ -51,6 +52,27 @@ export function CreateIssueButton() {
       }}
     >
       Create issue
+    </Button>
+  );
+}
+
+/** The header's "+ New issue", as Linear's; hidden while the command has no handler. */
+export function NewIssueButton() {
+  const commands = useCommandRegistry();
+  const available = useObserved(
+    useCallback(() => commands.isAvailable('issue:create'), [commands]),
+  );
+  if (!available) return undefined;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={<Plus />}
+      onClick={() => {
+        commands.run('issue:create');
+      }}
+    >
+      New issue
     </Button>
   );
 }

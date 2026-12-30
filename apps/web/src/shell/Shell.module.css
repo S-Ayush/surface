@@ -325,7 +325,7 @@
 }
 
 .crumbs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -398,6 +398,7 @@
 
 .actions {
   display: flex;
+  margin-left: auto;
   flex: none;
   align-items: center;
   gap: var(--space-8);

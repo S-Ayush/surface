@@ -819,6 +819,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
             cycle={row.cycle ?? null}
             milestone={row.milestone ?? null}
             {...(row.blocked === undefined ? {} : { blocked: row.blocked })}
+            {...(row.subIssues === undefined ? {} : { subIssues: row.subIssues })}
             assignee={row.assignee}
             createdLabel={row.createdLabel}
             compact={compact}

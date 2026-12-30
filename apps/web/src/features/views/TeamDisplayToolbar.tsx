@@ -84,6 +84,8 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
       layout={layout}
       onLayoutChange={onLayoutChange}
       narrow={narrow}
+      // As Linear: List and Board are chosen inside Display options (and with Mod+B).
+      layoutToggle={false}
       displayOpen={open}
       onDisplayOpenChange={setOpen}
       displayOptions={
