@@ -61,7 +61,7 @@ The base is the document the user's text started from, which the saver already h
 ### 4.3 When a save conflicts
 
 1. The saver waits until the replica holds the newer version, then merges.
-2. **Clean:** the merged text goes into the editor as the smallest replacing steps, keeping the selection and **outside the undo history** (`addToHistory: false`), and is saved against the newer version. After **3** automatic merges in a row without a confirmed save, the banner shows instead.
+2. **Clean:** the merged text goes into the editor as the smallest replacing steps, keeping the selection and **outside the undo history** (`addToHistory: false`; so is every other change that arrives from outside), and is saved against the newer version. After **3** automatic merges in a row without a confirmed save, the banner shows instead.
 3. **Conflict:** the banner shows. If a newer version arrives while the banner or dialog is open, the parts are computed again; choices for unchanged parts are kept.
 4. **Overwrite** sends the user's text with the newest version. If that conflicts again, the banner comes back.
 5. **Remote save while the user has unsaved text:** the text stays, as today. The saver doesn't merge until its own save conflicts.
@@ -122,8 +122,9 @@ No new operations and no events. `issue.updateDescription`, `project.updateOverv
 
 - **`PresenceAvatars`** (`packages/ui`): up to 4 avatars of 20 px, then "+n", in the page header before the star. An editing person has an accent ring. The tooltip says "Leo, editing".
 - **`EditingNotice`** under the text: "Leo is editing", "Leo and Ana are editing", "Leo and 2 others are editing". Muted, with a fixed height so nothing jumps, in an `aria-live="polite"` region that announces a person once.
+- While text is unsent, closing or reloading the tab asks the browser to confirm (added 2026-12-30).
 - **`ConflictBanner`**, `role="alert"`, replaces the two-button banner on descriptions. Buttons in the order of §3.
-- **`MergeDialog`**: modal. The parts in document order with a little unchanged text around each. Each part is a radio group (Theirs, Mine, Both), used with the arrow keys. `Mod+Enter` saves, `Esc` returns to the banner with nothing changed.
+- **`MergeDialog`**: modal. The parts in document order with a little unchanged text around each. Each part is a radio group (Theirs, Mine, Both), used with the arrow keys. `Mod+Enter` saves, `Esc` returns to the banner with nothing changed. Under "Both", each block is listed with its side and can be left out, so a block that shows twice is fixed before saving (added 2026-12-30).
 - No new shortcuts. "Review and merge" is in `Mod+K` while a banner is up.
 - Offline: presence disappears and editing goes on.
 
