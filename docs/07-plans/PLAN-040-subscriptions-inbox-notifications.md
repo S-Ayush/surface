@@ -33,6 +33,8 @@ Note: follow `automation-queue.ts`. Keep the producer apart from the worker, so 
 `notification.list`, `markRead`, `markAllRead`, `snooze`, `delete`, `deleteRead`, `updateSettings`, and `issue.lookup`. All but the queries are optimistic. Needs: S1.
 Owns: `packages/operations/src/ops/notification.ts`, `issue-lookup.ts` (new), `apps/server/src/handlers/notifications/{list,mark-read,mark-all-read,snooze,delete,delete-read,update-settings}.ts`, `handlers/issues/lookup.ts` (new).
 
+**As built (2026-12-30), `issue.lookup` only so far** (built first, the mentions branch needed it): `packages/operations/src/ops/issue-lookup.ts` and `handlers/issues/lookup.ts`. Input `{issues: uuid[1..100]}`, output `{issues: IssueSummary[]}` in the order asked, repeats once; archived included; invisible, deleted and unknown ids are absent. Its raw ids are [ADR-0039](../04-architecture/adr/0039-ids-filtered-by-the-handler.md) (`FILTERED_ID_OPERATIONS`). Unit test `apps/server/test/issue-lookup.test.ts` run; the Postgres half of AC-16 comes with the leak test and is not run.
+
 ### S5: SplitView and the embedded issue page · M
 `SplitView` (list, resizable divider, detail, one column under 768 px, width kept per device), and `embedded` on `IssuePage`: no header, no page title, no `J`/`K`, optional scroll to a comment. With stories. Needs: nothing. **PLAN-042 S5 uses it too.**
 Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/features/issues/IssuePage.tsx`.

@@ -40,5 +40,6 @@
 | [0036](0036-server-only-identifier-aliases.md) | Identifier aliases are server-only |
 | [0037](0037-m3-job-queues.md) | M3 job queues (adds to the queue list of 0024) |
 | [0038](0038-project-visibility.md) | Project visibility |
+| [0039](0039-ids-filtered-by-the-handler.md) | Ids the handler filters by visibility (exception to registry rule 4) |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.
