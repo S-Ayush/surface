@@ -227,7 +227,8 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
       {menu.kind === 'builder' ? (
         <PopoverContent
           aria-label="Advanced filter"
-          align="start"
+          align="end"
+          stayUnderDialog
           className={builderStyles.popover}
         >
           <FilterBuilder

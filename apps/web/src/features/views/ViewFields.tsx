@@ -138,6 +138,7 @@ export function ViewFields(props: ViewFieldsProps) {
             value={value.name}
             maxLength={NAME_MAX}
             autoFocus
+            className={styles.box}
             onChange={(event) => {
               onChange({ name: event.target.value });
             }}
@@ -147,6 +148,7 @@ export function ViewFields(props: ViewFieldsProps) {
       </div>
       <Textarea
         aria-label="Description"
+        className={styles.description}
         placeholder="Description (optional)"
         rows={2}
         value={value.description}

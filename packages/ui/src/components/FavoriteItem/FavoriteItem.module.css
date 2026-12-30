@@ -25,3 +25,8 @@
     opacity: 1;
   }
 }
+
+/* The row's context menu covers the ×: half of it showing over the menu's edge reads as a chevron. */
+.root:has([data-state='open']) > .remove {
+  opacity: 0;
+}

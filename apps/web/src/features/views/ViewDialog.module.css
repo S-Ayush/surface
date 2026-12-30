@@ -6,7 +6,7 @@
 
 .nameRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-8);
 }
 
@@ -16,6 +16,29 @@
 
 .iconButton {
   flex: none;
+}
+
+/* The name and description are a document's title and text, not boxed fields. The caret marks
+   focus; an error keeps its own edge. */
+.name .box.box:not([data-invalid='true']),
+.description.description {
+  padding-inline: 0;
+  border-color: transparent;
+  outline: none;
+  background: transparent;
+}
+
+.description textarea {
+  resize: none;
+}
+
+.name .box {
+  font-size: var(--text-lg-size);
+}
+
+.pills svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 
 .pills {

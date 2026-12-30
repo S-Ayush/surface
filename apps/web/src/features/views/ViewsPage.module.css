@@ -53,6 +53,11 @@
 }
 
 .link:focus-visible {
+  outline: none;
+}
+
+/* One ring round the whole row, its star and menu included. */
+.row:has(.link:focus-visible) {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-ring-width));
 }

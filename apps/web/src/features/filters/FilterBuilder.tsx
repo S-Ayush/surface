@@ -9,7 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@surface/ui';
-import { X } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { registerBuilder, type BuilderActions } from './active-builder.js';
 import { rowsInOrder, stepIndex, TREE_PART } from './builder-keys.js';
@@ -273,6 +273,7 @@ function Group(props: PartProps & { readonly group: DraftGroup }) {
           }}
         >
           {name}
+          <ChevronDown aria-hidden="true" className={styles.chevron} />
         </Button>
         {path.length > 0 && <RemoveButton {...props} label="Remove group" />}
       </div>

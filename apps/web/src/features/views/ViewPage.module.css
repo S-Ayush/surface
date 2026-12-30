@@ -1,5 +1,7 @@
 .title {
   display: inline-flex;
   align-items: center;
+  /* An inline flex box sits on its icon's edge, not the text's: centre it on the crumbs. */
+  vertical-align: middle;
   gap: var(--space-8);
 }
