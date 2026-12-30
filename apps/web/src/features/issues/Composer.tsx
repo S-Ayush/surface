@@ -16,12 +16,8 @@ import {
   DatePicker,
   Dialog,
   Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   PriorityIcon,
   PropertyPicker,
-  PropertyPill,
   StatusIcon,
   Switch,
   toast,
@@ -29,8 +25,8 @@ import {
   VisuallyHidden,
   type PropertyPickerOption,
 } from '@surface/ui';
-import { CalendarDays, Gauge, Tag, UserRound } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Box, CalendarDays, Diamond, Gauge, RefreshCw, Tag, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CommentEditor as LazyEditor } from '../comments/editor-host.js';
 import {
   changeTeam,
@@ -48,6 +44,11 @@ import {
   priorityOptions,
   statusOptions,
 } from './picker-options.js';
+import { PickerPill } from './PickerPill.js';
+import { ProjectSteps } from './ProjectSteps.js';
+import { readPlanningChoices } from './planning-choices.js';
+import { milestoneOptions } from '../planning/planning-data.js';
+import { useApp, useObserved } from '../../app/context.js';
 import { formatEstimate } from '@surface/domain';
 import { localToday } from './useIssueRows.js';
 
@@ -268,6 +269,18 @@ function Pills({
   state: ComposerState;
   set: (patch: Partial<ComposerState>) => void;
 }) {
+  const app = useApp();
+  const planning = useObserved(
+    useCallback(
+      () =>
+        app.readyStore === null
+          ? { projects: [], cycles: [] }
+          : readPlanningChoices(app.readyStore.pool),
+      [app],
+    ),
+  );
+  const milestonesOf = (id: string) =>
+    app.readyStore === null ? [] : milestoneOptions(app.readyStore.pool, id);
   const team = world.teams.find((t) => t.id === state.teamId);
   if (team === undefined) return null;
   const statusId = state.statusId ?? team.defaultStatusId;
@@ -279,6 +292,11 @@ function Pills({
     .filter((l) => l !== undefined);
   const estimates = estimateOptions(team.estimate);
   const today = localToday();
+  const cycles = planning.cycles.filter((c) => c.teamId === team.id);
+  const project = planning.projects.find((p) => p.id === state.projectId);
+  const cycle = cycles.find((c) => c.option.id === state.cycleId)?.option;
+  const milestones = project === undefined ? [] : milestonesOf(project.id);
+  const milestone = milestones.find((m) => m.id === state.milestoneId);
   return (
     <>
       <PickerPill
@@ -389,6 +407,66 @@ function Pills({
         />
       )}
       <PickerPill
+        property="Project"
+        value={project?.label ?? null}
+        icon={<Box size={16} aria-hidden="true" />}
+        label="Add to project"
+        picker={(close) => (
+          <ProjectSteps
+            projects={planning.projects}
+            value={state.projectId ?? null}
+            milestonesOf={milestonesOf}
+            onProject={(id) => {
+              set({ projectId: id, milestoneId: null });
+            }}
+            onMilestone={(id) => {
+              set({ milestoneId: id });
+            }}
+            onClose={close}
+          />
+        )}
+      />
+      {milestones.length > 0 && (
+        <PickerPill
+          property="Milestone"
+          value={milestone?.label ?? null}
+          icon={<Diamond size={16} aria-hidden="true" />}
+          label="Set milestone"
+          picker={(close) => (
+            <PropertyPicker
+              mode="single"
+              label="Set milestone"
+              value={state.milestoneId ?? NONE}
+              options={[{ id: NONE, label: 'No milestone' }, ...milestones]}
+              onSelect={(id) => {
+                set({ milestoneId: id === NONE ? null : id });
+              }}
+              onClose={close}
+            />
+          )}
+        />
+      )}
+      {(cycles.length > 0 || cycle !== undefined) && (
+        <PickerPill
+          property="Cycle"
+          value={cycle?.label ?? null}
+          icon={<RefreshCw size={16} aria-hidden="true" />}
+          label="Add to cycle"
+          picker={(close) => (
+            <PropertyPicker
+              mode="single"
+              label="Add to cycle"
+              value={state.cycleId ?? NONE}
+              options={[{ id: NONE, label: 'No cycle' }, ...cycles.map((c) => c.option)]}
+              onSelect={(id) => {
+                set({ cycleId: id === NONE ? null : id });
+              }}
+              onClose={close}
+            />
+          )}
+        />
+      )}
+      <PickerPill
         property="Due date"
         value={state.dueDate}
         icon={<CalendarDays size={16} aria-hidden="true" />}
@@ -414,39 +492,4 @@ function withIcons(
   icon: (id: string) => ReactNode,
 ): PropertyPickerOption[] {
   return options.map((option) => ({ ...option, icon: icon(option.id) }));
-}
-
-/** A pill that opens its picker in a popover, anchored to it. */
-function PickerPill({
-  property,
-  value,
-  icon,
-  label,
-  picker,
-}: {
-  property: string;
-  value: string | null;
-  icon?: ReactNode;
-  label: string;
-  picker: (close: () => void) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger>
-        <PropertyPill
-          property={property}
-          value={value}
-          placeholder={property}
-          showPlaceholder
-          {...(icon ? { icon } : {})}
-        />
-      </PopoverTrigger>
-      <PopoverContent aria-label={label}>
-        {picker(() => {
-          setOpen(false);
-        })}
-      </PopoverContent>
-    </Popover>
-  );
 }

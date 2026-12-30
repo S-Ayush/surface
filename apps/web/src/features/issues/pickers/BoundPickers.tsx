@@ -27,6 +27,9 @@ import {
 } from '../issue-pickers.js';
 import { localToday } from '../useIssueRows.js';
 import { sendIssueUpdate } from './send.js';
+import { NONE } from '../picker-options.js';
+import { ProjectSteps } from '../ProjectSteps.js';
+import { milestoneOptions } from '../../planning/planning-data.js';
 
 export interface BoundPickerProps {
   readonly issueId: string;
@@ -138,7 +141,32 @@ export const AssigneePicker = (props: BoundPickerProps) => (
 export const EstimatePicker = (props: BoundPickerProps) => (
   <SingleBound kind="estimate" {...props} />
 );
-export const ProjectPicker = (props: BoundPickerProps) => <SingleBound kind="project" {...props} />;
+export function ProjectPicker({ issueId, onClose, onBack, onQueryChange }: BoundPickerProps) {
+  const { current, send } = useBoundSpec('project', issueId);
+  const app = useApp();
+  useCloseWhenGone(current === undefined, onClose);
+  if (current === undefined || current.spec.mode !== 'single') return null;
+  const { spec } = current;
+  return (
+    <ProjectSteps
+      projects={spec.options.filter((option) => option.id !== NONE)}
+      value={spec.value === NONE ? null : spec.value}
+      milestonesOf={(id) => {
+        const pool = app.readyStore?.pool;
+        return pool === undefined ? [] : milestoneOptions(pool, id);
+      }}
+      onProject={(id) => {
+        send((facts) => singleInput('project', facts, id ?? NONE));
+      }}
+      onMilestone={(milestone) => {
+        if (milestone !== null) send((facts) => ({ issue: facts.id, milestone }));
+      }}
+      onClose={onClose}
+      {...(onBack === undefined ? {} : { onBack })}
+      {...(onQueryChange === undefined ? {} : { onQueryChange })}
+    />
+  );
+}
 export const CyclePicker = (props: BoundPickerProps) => <SingleBound kind="cycle" {...props} />;
 
 export function LabelsPicker({ issueId, onClose, onBack, onQueryChange }: BoundPickerProps) {
