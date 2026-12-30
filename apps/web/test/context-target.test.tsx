@@ -279,14 +279,14 @@ describe('what is under the pointer', () => {
     expect(decide(fire(button), registry)).toMatchObject({ id: 'w1' });
   });
 
-  it('opens for a link inside the row unless the type keeps the browser link menu', () => {
+  it('keeps the browser menu for a link inside the row unless the type turns that off', () => {
     const link = document.createElement('a');
     link.href = '/x';
-    const plain = setup();
+    const plain = setup({ keepLinkMenu: false });
     plain.row.append(link);
     expect(decide(fire(link), plain.registry)).toMatchObject({ id: 'w1' });
     document.body.replaceChildren();
-    const kept = setup({ keepLinkMenu: true });
+    const kept = setup();
     const keptLink = document.createElement('a');
     keptLink.href = '/x';
     kept.row.append(keptLink);
@@ -302,6 +302,22 @@ describe('what is under the pointer', () => {
     });
     document.body.append(anchor);
     expect(decide(fire(anchor), itself.registry)).toMatchObject({ id: 'w2' });
+  });
+
+  it('keeps the browser menu with Shift held, and on an image inside the item', () => {
+    const { registry, row } = setup();
+    const shifted = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true,
+      clientX: 5,
+      clientY: 5,
+    });
+    row.dispatchEvent(shifted);
+    expect(decide(shifted, registry)).toBeNull();
+    const image = document.createElement('img');
+    row.append(image);
+    expect(decide(fire(image), registry)).toBeNull();
   });
 
   it('takes the nearest registered item when items sit inside items', () => {

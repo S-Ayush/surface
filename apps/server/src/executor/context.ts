@@ -79,6 +79,8 @@ export interface QueryHelpers {
 
 export interface HandlerContext {
   readonly actor: Actor;
+  /** The `DOC_SCHEMA_VERSION` the calling app says it writes (SPEC-041 §4.5). */
+  readonly clientDocVersion?: number | undefined;
   /** References resolved and visibility-checked by the executor (step 7). */
   readonly refs: ResolvedRefs;
   /**

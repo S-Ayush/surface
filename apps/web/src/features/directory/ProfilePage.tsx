@@ -2,7 +2,7 @@
 // 3 and 6; PLAN-023 S22). Both tabs read the replica with My issues' scopes, so one's own profile
 // lists what My issues lists. Another member's tabs add the server's rows (item 4).
 import { Team, TeamMembership, User } from '@surface/domain/model';
-import { Avatar, Badge, Button, EmptyState } from '@surface/ui';
+import { Button, EmptyState } from '@surface/ui';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Inbox, UserX } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
@@ -15,10 +15,9 @@ import { ListSkeleton } from '../issues/ListParts.js';
 import type { ListGroup } from '../issues/list-model.js';
 import { useMemberRows } from './use-member-rows.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
-import { teamTabPath } from '../views/team-tab-paths.js';
-import styles from './directory.module.css';
 import { directoryMembers, type DirectoryMember } from './model.js';
 import { profilePath, type ProfileTab } from './profile-path.js';
+import { ProfileHeader } from './ProfileHeader.js';
 
 export function ProfilePage({ username, tab }: { username: string; tab: ProfileTab }) {
   const app = useApp();
@@ -81,24 +80,7 @@ function Profile({ member, tab }: { member: DirectoryMember; tab: ProfileTab }) 
         title={member.name}
         actions={<FavoriteButton target={target} />}
       />
-      <div className={styles.profile}>
-        <Avatar
-          name={member.name}
-          size={32}
-          {...(member.avatarUrl === undefined ? {} : { src: member.avatarUrl })}
-        />
-        <span className={styles.who}>
-          <span>@{member.displayName}</span>
-          <span>{member.email}</span>
-        </span>
-        {member.admin ? <Badge>Admin</Badge> : null}
-        {member.active ? null : <Badge>Deactivated</Badge>}
-        {member.teams.map((team) => (
-          <Link key={team.id} to={teamTabPath(team.key, 'all')} className={styles.teamLink}>
-            {team.key}
-          </Link>
-        ))}
-      </div>
+      <ProfileHeader member={member} />
       <nav aria-label={`Issues of ${member.name}`} className={listStyles.tabs}>
         {(['assigned', 'created'] as const).map((value) => {
           const read = value === 'assigned' ? assigned : created;

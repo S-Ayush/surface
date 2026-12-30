@@ -247,6 +247,8 @@ export interface SyncOrigin {
   readonly seq: number;
   /** The client's address, for the audit log. */
   readonly ip?: string;
+  /** As the mutation says it (SPEC-041 §4.5). */
+  readonly docVersion?: number | undefined;
 }
 
 export type SyncedOutcome =
@@ -269,6 +271,8 @@ export interface ExecuteOptions {
   readonly clientMutationId?: string;
   /** The client's address, for the audit log (SPEC-071 §4.4). Jobs have none. */
   readonly ip?: string;
+  /** The `DOC_SCHEMA_VERSION` a signed-in app sent with the request (SPEC-041 §4.5). */
+  readonly clientDocVersion?: number | undefined;
 }
 
 export type ExecuteResult =
@@ -360,6 +364,7 @@ interface CallOrigin {
   readonly clientId?: string;
   readonly seq?: number;
   readonly ip?: string | undefined;
+  readonly docVersion?: number | undefined;
   readonly refusals: AuditLine[];
 }
 
@@ -540,6 +545,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // 9. Handler
     const ctx: HandlerContext = {
       actor: viewer,
+      clientDocVersion: origin.docVersion,
       refs,
       elementRefs: (group) => elementGroup(elementRefs, group),
       tx,
@@ -694,7 +700,11 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Of the validated input, so a retry that spells a default out is the same change.
     const inputHash = clientMutationId === undefined ? undefined : inputHashOf(def, prepared.input);
 
-    const origin: CallOrigin = { ip: options.ip, refusals: [] };
+    const origin: CallOrigin = {
+      ip: options.ip,
+      docVersion: options.clientDocVersion,
+      refusals: [],
+    };
 
     // 6–12
     const outcome = await inTransaction(

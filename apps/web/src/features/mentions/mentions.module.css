@@ -1,0 +1,51 @@
+/* What is inside a chip (SPEC-041 §7); the box around it is the editor's. */
+/* Inline, not flex: a flex box's children are copied to the clipboard as separate lines. */
+.chip {
+  display: inline;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The icon before the words. */
+.chip > :first-child:not(:last-child) {
+  margin-right: var(--space-4);
+  vertical-align: middle;
+}
+
+/* Above the editor's own link style: a chip keeps the colour of its box. */
+a.chip.chip {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.chip.chip:hover {
+  text-decoration: underline;
+}
+
+.identifier {
+  color: var(--text-secondary);
+}
+
+.closed {
+  text-decoration: line-through;
+}
+
+/* A skeleton with the word left in it for screen readers. */
+.loading {
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+  }
+}

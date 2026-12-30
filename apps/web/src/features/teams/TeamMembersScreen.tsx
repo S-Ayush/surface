@@ -10,6 +10,7 @@ import type { ScreenProps } from '../../app/screens.js';
 import { LAST_PRIVATE_MEMBER, memberCountText, type MemberItem } from './model.js';
 import { submitMutation, toastIfFailed } from './submit.js';
 import { TeamSettingsLayout } from './TeamSettingsLayout.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './teams.module.css';
 import { useLeaveTeam } from './useLeaveTeam.js';
 import type { TeamDetails } from './useTeams.js';
@@ -85,40 +86,56 @@ function Members({ details }: { readonly details: TeamDetails }) {
         {members.map((user) => {
           const self = user.id === me;
           const allowed = self || access.manageMembers;
+          const end = () => {
+            if (self) {
+              leaving.leave();
+            } else {
+              setRemoving(user);
+              setAsking(true);
+            }
+          };
+          const actions =
+            allowed && canEnd
+              ? [
+                  {
+                    id: 'member:remove',
+                    title: self ? 'Leave team' : 'Remove member…',
+                    destructive: true,
+                    run: end,
+                  },
+                ]
+              : [];
           return (
-            <SettingsRow
-              as="li"
-              key={user.id}
-              id={`setting-member-${user.id}`}
-              leading={<Avatar name={user.name} />}
-              label={
-                <>
-                  {user.name}
-                  {self ? ' (you)' : ''}
-                </>
-              }
-              hint={`@${user.displayName} · ${user.email}`}
-            >
-              {allowed && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEnd}
-                  loading={self && leaving.busy}
-                  aria-describedby={canEnd ? undefined : reasonId}
-                  onClick={() => {
-                    if (self) {
-                      leaving.leave();
-                    } else {
-                      setRemoving(user);
-                      setAsking(true);
-                    }
-                  }}
+            <RowTarget key={user.id} kind="member" id={user.id} label={user.name} actions={actions}>
+              {(contextMenu) => (
+                <SettingsRow
+                  {...contextMenu}
+                  as="li"
+                  id={`setting-member-${user.id}`}
+                  leading={<Avatar name={user.name} />}
+                  label={
+                    <>
+                      {user.name}
+                      {self ? ' (you)' : ''}
+                    </>
+                  }
+                  hint={`@${user.displayName} · ${user.email}`}
                 >
-                  {self ? 'Leave' : 'Remove'}
-                </Button>
+                  {allowed && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!canEnd}
+                      loading={self && leaving.busy}
+                      aria-describedby={canEnd ? undefined : reasonId}
+                      onClick={end}
+                    >
+                      {self ? 'Leave' : 'Remove'}
+                    </Button>
+                  )}
+                </SettingsRow>
               )}
-            </SettingsRow>
+            </RowTarget>
           );
         })}
       </SettingsGroup>

@@ -3,7 +3,7 @@
 // themes. Plain CSF: this package doesn't depend on Storybook.
 import type { DocNodeJSON } from '@surface/domain';
 import { useState } from 'react';
-import { DocView, RichTextEditor } from '../src/index.js';
+import { DocView, RichTextEditor, type MentionProvider } from '../src/index.js';
 
 const text = (value: string, marks?: { type: string; attrs?: Record<string, unknown> }[]) => ({
   type: 'text',
@@ -92,6 +92,29 @@ export const DocViewMissingImage = {
         ],
       }}
       missingFileIds={new Set(['0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b'])}
+    />
+  ),
+};
+
+const ANA = '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b';
+const ISSUE = '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7c';
+const CANDIDATES = [
+  { kind: 'user', id: ANA, label: 'ana', detail: 'Ana Ruiz' },
+  { kind: 'issue', id: ISSUE, label: 'Fix the sign-in redirect', detail: 'ENG-42' },
+] as const;
+const PROVIDER: MentionProvider = {
+  search: (query) => CANDIDATES.filter((c) => c.label.toLowerCase().includes(query.toLowerCase())),
+  resolve: ({ id }) => (id === ANA ? { label: '@ana' } : id === ISSUE ? { label: 'ENG-42' } : null),
+  findIssue: (identifier) => (identifier === 'ENG-42' ? ISSUE : null),
+};
+
+export const Mentions = {
+  render: () => (
+    <RichTextEditor
+      mode="comment"
+      value={EMPTY}
+      mentions={PROVIDER}
+      placeholder="Type @, or ENG-42 and a space"
     />
   ),
 };

@@ -4,6 +4,7 @@
  * each for a whole page. Every one of them is visible to whoever sees the issue: its team's status
  * and labels or workspace labels (INV-06), and users, who are workspace-wide.
  */
+import { overwriteGuard } from '../overwrite-guard.js';
 import {
   issueIdentifier,
   issueUrl,
@@ -12,6 +13,9 @@ import {
   type DocNodeJSON,
 } from '@surface/domain';
 import { docToMarkdown } from '@surface/editor/schema';
+import { descriptionDoc } from './core.js';
+import { linkMentions } from '../../mentions/link.js';
+import { linkLookup, mentionLabels, userNames } from '../../mentions/lookups.js';
 import type { IssueOutputSchema } from '@surface/operations';
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -113,6 +117,7 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .where(eq(issueContent.issueId, issueId));
       return row;
     },
+    userNames: (ids) => userNames(ctx, ids),
     claimFiles: (doc, issue) =>
       claimInlineFiles(claimStore(ctx), doc, issue, ctx.actor, 'description'),
     async setSearchText(issueId, text) {
@@ -210,10 +215,26 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
   };
 }
 
+/**
+ * `descriptionDoc`, and for a Markdown input the plain `@handle` and `ENG-42` made mentions
+ * (SPEC-041 §4.3), with the size checked again on what will be stored. A project's overview is
+ * read the same way.
+ */
+export async function descriptionInput(
+  ctx: Pick<HandlerContext, 'tx' | 'actor'>,
+  input: string | object,
+): Promise<DocNodeJSON> {
+  const doc = descriptionDoc(input);
+  if (typeof input !== 'string') return doc;
+  const linked = await linkMentions(doc, linkLookup(ctx));
+  return linked === doc ? doc : descriptionDoc(linked);
+}
+
 /** The write context `createIssue` and `updateIssue` run with. */
 export function issueWriteContext(ctx: HandlerContext): IssueWriteContext {
   return {
     access: issueAccess(ctx),
+    assertOverwrite: overwriteGuard(ctx),
     repo: ctx.repo,
     emit: (event) => ctx.emit(event),
     now: ctx.now(),
@@ -381,6 +402,10 @@ export async function issueOutputs(
     rows.map((r) => r.id),
   );
   const viewerId = ctx.actor.userId ?? null;
+  const label = await mentionLabels(
+    ctx,
+    contentRows.flatMap((c) => (isDoc(c.description) ? [c.description] : [])),
+  );
   return outputs.map((output) => {
     const content = contents.get(output.id);
     if (content === undefined || !isDoc(content.description)) {
@@ -392,7 +417,7 @@ export async function issueOutputs(
     return {
       ...output,
       description: {
-        markdown: docToMarkdown(content.description),
+        markdown: docToMarkdown(content.description, label),
         json: { ...content.description },
       },
       version: content.version,

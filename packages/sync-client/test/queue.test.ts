@@ -3,6 +3,7 @@
  * sync-protocol.md §4.4, §5.1): confirmation, offline queueing, batching,
  * retries, exactly-once resends, `CLIENT_OUTDATED` and `SEQ_GAP`.
  */
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_MUTATION_BATCH_BYTES, MUTATE_PATH } from '@surface/sync-protocol';
 import type { SocketFactory } from '../src/socket.js';
@@ -132,6 +133,16 @@ describe('offline (SPEC-002 §3.6)', () => {
     await until(() => store.pending.length === 0);
     expect(seqs(hub)).toEqual([[1, 2]]);
     expect(clientItems(store)).toEqual(serverItems(hub));
+    await store.close();
+  });
+
+  it('says which document version the app that made a change writes (SPEC-041 §4.5)', async () => {
+    const hub = seededHub();
+    const { store } = liveStore(hub);
+    await store.start();
+    void store.dispatch(debugTouch, { id: id(1) });
+    await until(() => store.pending.length === 0);
+    expect(hub.mutateRequests[0]?.mutations.map((m) => m.docVersion)).toEqual([DOC_SCHEMA_VERSION]);
     await store.close();
   });
 
