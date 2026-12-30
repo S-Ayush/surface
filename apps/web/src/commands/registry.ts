@@ -6,8 +6,12 @@ import { observable, runInAction } from 'mobx';
 import { useEffect, useRef } from 'react';
 import type { CommandId } from './catalog.js';
 
-/** Who implements a command: the app shell, a page, or an open overlay (most specific last). */
-export const COMMAND_LEVELS = ['app', 'page', 'overlay'] as const;
+/**
+ * Who implements a command: the app shell, a page, or an open overlay (most specific last).
+ * `fallback` ranks under all of them: the page's own `Esc` step, which runs only when nothing else
+ * (peek, then the selection) has something to close (SPEC-022 §3.9).
+ */
+export const COMMAND_LEVELS = ['fallback', 'app', 'page', 'overlay'] as const;
 export type CommandLevel = (typeof COMMAND_LEVELS)[number];
 
 export type CommandHandler = {

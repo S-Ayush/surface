@@ -1,8 +1,7 @@
 // PLAN-022 S27 (SPEC-022 §3.5, AC-42): `Esc` does one step per press, in order: an overlay, then
 // peek, then the selection, then the page's own step. Fake steps over the real command registry.
-// Written, not run.
 import { describe, expect, it } from 'vitest';
-import { CommandRegistry } from '../src/commands/registry.js';
+import { CommandRegistry, type CommandLevel } from '../src/commands/registry.js';
 
 function chain() {
   const registry = new CommandRegistry((error) => {
@@ -10,7 +9,7 @@ function chain() {
   });
   const steps: string[] = [];
   const open = { overlay: false, peek: false, selection: false };
-  const add = (name: keyof typeof open, level: 'app' | 'page' | 'overlay') =>
+  const add = (name: keyof typeof open, level: CommandLevel) =>
     registry.register(
       'ui:escape',
       {
@@ -29,7 +28,8 @@ function chain() {
   const page = () => {
     steps.push('page');
   };
-  registry.register('ui:escape', { run: page }, 'app');
+  // Registered last, as a page's effect runs after its children's: it still comes last, by level.
+  registry.register('ui:escape', { run: page }, 'fallback');
   return { registry, steps, open };
 }
 
