@@ -1,27 +1,35 @@
-// The Views pages, `/views` and `/team/:key/views` (SPEC-021 §3.4; PLAN-021 S18), from the
+// The Views pages, `/views` and `/team/:key/views` (SPEC-021 §3.5; PLAN-021 S18), from the
 // replica: it holds exactly the views this user can see.
-import { CustomView, Team } from '@surface/domain/model';
-import { EmptyState, ViewIcon } from '@surface/ui';
-import { Link } from '@tanstack/react-router';
-import { Layers } from 'lucide-react';
-import { useCallback, useMemo } from 'react';
+import { CustomView, Team, User } from '@surface/domain/model';
+import { Button, EmptyState } from '@surface/ui';
+import { useNavigate } from '@tanstack/react-router';
+import { Layers, Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { PageHeader } from '../../shell/PageHeader.js';
-import { FavoriteButton } from '../favorites/FavoriteButton.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { fileUrl } from '../files/url.js';
 import styles from '../issues/IssueList.module.css';
 import { viewPath } from './team-tab-paths.js';
-import { viewListRows, type ViewListRow } from './views-list.js';
+import { ViewListItem, type ViewItemRow } from './ViewListItem.js';
+import { viewListRows, viewSections } from './views-list.js';
 import own from './ViewsPage.module.css';
 
-type Row = ViewListRow & { readonly where: string; readonly href: string };
 type Read =
   | { readonly state: 'loading' }
   | { readonly state: 'missing' }
-  | { readonly state: 'ready'; readonly title: string; readonly rows: readonly Row[] };
+  | {
+      readonly state: 'ready';
+      readonly title: string;
+      readonly rows: readonly ViewItemRow[];
+      readonly teams: readonly (readonly [string, { name: string; mine: boolean }])[];
+      readonly teamId: string | null;
+    };
 
 export function ViewsPage({ teamKey }: { teamKey?: string }) {
   const app = useApp();
+  const navigate = useNavigate();
   const stored = useObserved(
     useCallback((): string => {
       const store = app.readyStore;
@@ -34,8 +42,10 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
         teamId = team.id;
         title = `${team.name} views`;
       }
-      const views = store.pool.all(CustomView).map((view): Row => {
+      const rows = store.pool.all(CustomView).map((view): ViewItemRow => {
         const team = view.teamId === null ? undefined : store.pool.get(Team, view.teamId);
+        const owner = store.pool.get(User, view.ownerId);
+        const project = view.model === 'project';
         return {
           id: view.id,
           name: view.name,
@@ -43,50 +53,104 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
           color: view.color,
           scope: view.scope,
           teamId: view.teamId,
+          teamKey: team?.key ?? null,
+          project,
           // A project view opens the projects page (SPEC-034 §7).
-          href: view.model === 'project' ? `/projects/view/${view.id}` : viewPath(view.id),
+          href: project ? `/projects/view/${view.id}` : viewPath(view.id),
           where: view.scope === 'personal' ? 'Personal' : (team?.name ?? 'Workspace'),
+          ownerId: view.ownerId,
+          ownerName: owner?.name ?? 'Unknown user',
+          ownerAvatar: fileUrl(owner?.avatarFileId ?? null) ?? null,
         };
       });
-      return JSON.stringify({
-        state: 'ready',
-        title,
-        rows: viewListRows(views, teamId),
-      } satisfies Read);
+      const mine = app.sidebarTeams();
+      const own = new Set(mine.map((team) => team.id));
+      const others = store.pool
+        .all(Team)
+        .filter((team) => !own.has(team.id))
+        .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+      const teams = [...mine, ...others].map(
+        (team) => [team.id, { name: team.name, mine: own.has(team.id) }] as const,
+      );
+      return JSON.stringify({ state: 'ready', title, rows, teams, teamId } satisfies Read);
     }, [app, teamKey]),
   );
   const read = useMemo(() => JSON.parse(stored) as Read, [stored]);
+  const list = useRef<HTMLDivElement>(null);
+
+  const rowLinks = () => [
+    ...(list.current?.querySelectorAll<HTMLElement>('[data-view-row]') ?? []),
+  ];
+  const move = (delta: 1 | -1) => {
+    const links = rowLinks();
+    const at = links.indexOf(document.activeElement as HTMLElement);
+    links[at < 0 ? 0 : Math.min(links.length - 1, Math.max(0, at + delta))]?.focus();
+  };
+  useCommand('list:next', () => {
+    move(1);
+  });
+  useCommand('list:previous', () => {
+    move(-1);
+  });
+  // J and K work as soon as the page is there: the first row takes a focus nothing else holds.
+  const hasRows = read.state === 'ready' && read.rows.length > 0;
+  useEffect(() => {
+    if (!hasRows) return;
+    const holder = document.activeElement;
+    if (holder === null || holder === document.body) {
+      list.current?.querySelector<HTMLElement>('[data-view-row]')?.focus({ preventScroll: true });
+    }
+  }, [hasRows]);
 
   if (read.state === 'loading') return null;
   if (read.state === 'missing') return <NotFoundPage />;
+
+  const sections =
+    read.teamId === null
+      ? viewSections(read.rows, new Map(read.teams))
+      : [{ key: 'team', title: read.title, rows: viewListRows(read.rows, read.teamId) }].filter(
+          (section) => section.rows.length > 0,
+        );
+  const create = () => {
+    void navigate({ href: teamKey === undefined ? '/views/new' : `/views/new?team=${teamKey}` });
+  };
   return (
     <>
-      <PageHeader crumbs={[read.title]} title={read.title} />
-      {read.rows.length === 0 ? (
+      <PageHeader
+        crumbs={[read.title]}
+        title={read.title}
+        actions={
+          <Button variant="ghost" size="sm" icon={<Plus />} onClick={create}>
+            New view
+          </Button>
+        }
+      />
+      {sections.length === 0 ? (
         <div className={styles.empty}>
           <EmptyState
             icon={<Layers />}
             title="No views yet"
-            description="Filter a team's issues, then choose Save view."
+            description="Create one to save a filtered list."
+            action={
+              <Button variant="primary" onClick={create}>
+                New view
+              </Button>
+            }
           />
         </div>
       ) : (
-        <ul className={own.list} aria-label={read.title}>
-          {read.rows.map((view) => (
-            <li key={view.id} className={own.row}>
-              <Link to={view.href} className={own.link}>
-                {view.icon === null ? (
-                  <Layers aria-hidden="true" />
-                ) : (
-                  <ViewIcon icon={view.icon} color={view.color} />
-                )}
-                <span className={own.name}>{view.name}</span>
-                <span className={own.where}>{view.where}</span>
-              </Link>
-              <FavoriteButton target={{ view: view.id }} />
-            </li>
+        <div ref={list} className={own.page} data-shortcut-scope="list">
+          {sections.map((section) => (
+            <section key={section.key} aria-label={section.title}>
+              {read.teamId === null && <h2 className={own.heading}>{section.title}</h2>}
+              <ul className={own.list}>
+                {section.rows.map((view) => (
+                  <ViewListItem key={view.id} view={view} />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </>
   );

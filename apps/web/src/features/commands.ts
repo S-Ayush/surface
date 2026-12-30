@@ -8,6 +8,7 @@ import type { OperationCommand } from '../command-menu/sources/operations.js';
 import type { PropertyCommand } from '../command-menu/sources/properties.js';
 import { INVITE_COMMANDS } from './invites/commands.js';
 import { ESTIMATE_COMMANDS } from './estimates/commands.js';
+import { FAVORITE_COMMANDS } from './favorites/commands.js';
 import { ISSUE_COMMANDS, ISSUE_PROPERTY_COMMANDS } from './issues/commands.js';
 import { COMMENT_COMMANDS } from './comments/commands.js';
 import { ATTACHMENT_COMMANDS } from './attachments/commands.js';
@@ -29,6 +30,7 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...ATTACHMENT_COMMANDS,
   ...PLANNING_COMMANDS,
   ...SECURITY_COMMANDS,
+  ...FAVORITE_COMMANDS,
 };
 
 /**

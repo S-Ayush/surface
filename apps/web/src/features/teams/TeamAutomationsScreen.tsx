@@ -11,6 +11,7 @@ import { useId } from 'react';
 import { useApp } from '../../app/context.js';
 import type { ScreenProps } from '../../app/screens.js';
 import styles from './automations.module.css';
+import { SelectPill } from './SelectPill.js';
 import { submitMutation, toastIfFailed } from './submit.js';
 import { TeamSettingsLayout } from './TeamSettingsLayout.js';
 import { useAutomations } from './useAutomations.js';
@@ -35,8 +36,6 @@ function Automations({ details }: { readonly details: TeamDetails }) {
   const readOnly = !access.edit;
   const archiveId = useId();
   const closeOnId = useId();
-  const closeAfterId = useId();
-  const closeStatusId = useId();
 
   const save = async (change: Change) => {
     const store = app.store;
@@ -52,11 +51,10 @@ function Automations({ details }: { readonly details: TeamDetails }) {
   const closeOn = settings.autoCloseMonths !== null;
   const closeStatus = settings.autoCloseStatusId ?? settings.canceled[0]?.id ?? '';
 
-  const monthOptions = AUTOMATION_MONTHS.map((months) => (
-    <option key={months} value={months}>
-      {monthsLabel(months)}
-    </option>
-  ));
+  const monthOptions = AUTOMATION_MONTHS.map((months) => ({
+    id: String(months),
+    label: monthsLabel(months),
+  }));
 
   return (
     <>
@@ -73,19 +71,17 @@ function Automations({ details }: { readonly details: TeamDetails }) {
           hint="Automatically archive closed issues (completed, canceled, or duplicate) after the selected period. Changes apply within a day."
           controlId={archiveId}
         >
-          <select
-            id={archiveId}
-            aria-describedby={settingsHintId(archiveId)}
-            className={styles.select}
-            value={settings.autoArchiveMonths}
+          <SelectPill
+            describedBy={settingsHintId(archiveId)}
+            label="Auto-archive closed items after"
+            value={String(settings.autoArchiveMonths)}
+            options={monthOptions}
             disabled={readOnly}
-            onChange={(event) => {
-              const months = AUTOMATION_MONTHS.find((m) => String(m) === event.target.value);
+            onChange={(id) => {
+              const months = AUTOMATION_MONTHS.find((m) => String(m) === id);
               if (months !== undefined) void save({ autoArchiveMonths: months });
             }}
-          >
-            {monthOptions}
-          </select>
+          />
         </SettingsRow>
       </SettingsGroup>
 
@@ -109,42 +105,29 @@ function Automations({ details }: { readonly details: TeamDetails }) {
         </SettingsRow>
         {closeOn && settings.autoCloseMonths !== null && (
           <>
-            <SettingsRow
-              id="setting-auto-close-after"
-              label="Close after being stale for"
-              controlId={closeAfterId}
-            >
-              <select
-                id={closeAfterId}
-                className={styles.select}
-                value={settings.autoCloseMonths}
+            <SettingsRow id="setting-auto-close-after" label="Close after being stale for">
+              <SelectPill
+                label="Close after being stale for"
+                value={String(settings.autoCloseMonths)}
+                options={monthOptions}
                 disabled={readOnly}
-                onChange={(event) => {
-                  const months = AUTOMATION_MONTHS.find((m) => String(m) === event.target.value);
+                onChange={(id) => {
+                  const months = AUTOMATION_MONTHS.find((m) => String(m) === id);
                   if (months !== undefined) void save({ autoCloseMonths: months });
                 }}
-              >
-                {monthOptions}
-              </select>
+              />
             </SettingsRow>
             <SettingsRow
               id="setting-auto-close-status"
               label="When closing stale issues, set status to"
-              controlId={closeStatusId}
             >
-              <select
-                id={closeStatusId}
-                className={styles.select}
+              <SelectPill
+                label="When closing stale issues, set status to"
                 value={closeStatus}
+                options={settings.canceled.map((status) => ({ id: status.id, label: status.name }))}
                 disabled={readOnly}
-                onChange={(event) => void save({ autoCloseStatus: event.target.value })}
-              >
-                {settings.canceled.map((status) => (
-                  <option key={status.id} value={status.id}>
-                    {status.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(id) => void save({ autoCloseStatus: id })}
+              />
             </SettingsRow>
           </>
         )}

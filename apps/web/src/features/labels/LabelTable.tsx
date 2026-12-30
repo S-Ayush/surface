@@ -97,9 +97,7 @@ export function LabelTable(props: LabelTableProps) {
         {...(label.isGroup ? { onAddToGroup: () => props.onAddToGroup(label) } : {})}
         onMove={() => props.onMove(label)}
         onViewIssues={
-          props.onViewIssues === undefined || label.teamId === null
-            ? undefined
-            : () => props.onViewIssues?.(label)
+          props.onViewIssues === undefined ? undefined : () => props.onViewIssues?.(label)
         }
         onArchive={() => props.onArchive(label)}
         onUnarchive={() => props.onUnarchive(label)}

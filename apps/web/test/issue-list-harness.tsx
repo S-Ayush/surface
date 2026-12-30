@@ -4,6 +4,7 @@
 import { userActor, type Actor } from '@surface/domain';
 import {
   Cycle,
+  CustomView,
   Issue,
   Label,
   Team,
@@ -39,6 +40,9 @@ import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
 import { CyclePage, TeamCyclesPage } from '../src/features/planning/CyclePages.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
 import type { ListIssue } from '../src/features/issues/list-model.js';
+import { LabelPage } from '../src/features/labels/LabelPage.js';
+import { NewViewPage, ViewPage } from '../src/features/views/ViewPage.js';
+import { ViewsPage } from '../src/features/views/ViewsPage.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
@@ -73,6 +77,7 @@ const team = (id: string, key: string, name: string, scale: string) => ({
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
+  archivedAt: null,
 });
 
 export class IssueApp extends AppModel {
@@ -96,6 +101,16 @@ export class IssueApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** Saved views (PLAN-021 S18). */
+  readonly views = observable.box<readonly Record<string, unknown>[]>([], { deep: false });
+  /** Workspace labels, besides ENG's Perf. */
+  workspaceLabels: readonly Record<string, unknown>[] = [];
+  /** Teams shown as private. */
+  readonly privateTeams = observable.set<string>();
+  /** Teams that have left the replica (the viewer lost them). */
+  readonly lostTeams = observable.set<string>();
+  /** The server's refusal of the next dispatch, if a test sets one. */
+  refuseNext: { code: string; message: string } | undefined;
   /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
   readonly displayChoices: unknown[] = [];
   /** The teams' cycles; set before mounting. */
@@ -111,7 +126,14 @@ export class IssueApp extends AppModel {
     super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
     this.issues.set(initial);
     const byModel = new Map<unknown, () => readonly unknown[]>([
-      [Team, () => [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')]],
+      [
+        Team,
+        () =>
+          [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')]
+            .map((row) => ({ ...row, private: this.privateTeams.has(row.id) }))
+            .filter((row) => !this.lostTeams.has(row.id)),
+      ],
+      [CustomView, () => this.views.get()],
       [TeamMembership, () => this.memberOf.map((teamId) => ({ teamId, userId: ME }))],
       [
         User,
@@ -132,8 +154,8 @@ export class IssueApp extends AppModel {
       ],
       [
         Label,
-        () =>
-          ['Perf', 'Web'].map((name, index) => ({
+        () => [
+          ...['Perf', 'Web'].map((name, index) => ({
             id: uuid(index + 1),
             name,
             color: 'blue',
@@ -143,6 +165,8 @@ export class IssueApp extends AppModel {
             exclusive: false,
             archivedAt: null,
           })),
+          ...this.workspaceLabels,
+        ],
       ],
       [Issue, () => this.issues.get()],
       [ViewPreference, () => this.displayChoices],
@@ -175,7 +199,11 @@ export class IssueApp extends AppModel {
       },
       dispatch: (op: { name: string }, input: unknown) => {
         dispatched.push({ op: op.name, input });
-        return Promise.resolve({ status: 'confirmed' });
+        const error = this.refuseNext;
+        this.refuseNext = undefined;
+        return Promise.resolve(
+          error === undefined ? { status: 'confirmed' } : { status: 'rejected', error },
+        );
       },
       pool: {
         all: (model: unknown) => byModel.get(model)?.() ?? [],
@@ -220,6 +248,12 @@ export class IssueApp extends AppModel {
     });
   }
 
+  setViews(next: readonly Record<string, unknown>[]): void {
+    runInAction(() => {
+      this.views.set(next);
+    });
+  }
+
   setOnline(online: boolean): void {
     runInAction(() => {
       this.#connection.set(online ? 'online' : 'offline');
@@ -243,6 +277,8 @@ export type Mounted = {
   readonly host: HTMLElement;
   readonly commands: () => CommandRegistry;
   readonly navigate: (href: string) => Promise<void>;
+  /** Starts a navigation a blocker may hold. */
+  readonly leave: (href: string) => Promise<void>;
   unmount(): Promise<void>;
 };
 
@@ -326,6 +362,32 @@ export async function mountLists(
       );
     },
   });
+  const view = createRoute({
+    getParentRoute: () => root,
+    path: 'view/$id',
+    component: function View() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <ViewPage viewId={typeof params.id === 'string' ? params.id : ''} />;
+    },
+  });
+  const newView = createRoute({
+    getParentRoute: () => root,
+    path: 'views/new',
+    component: NewViewPage,
+  });
+  const views = createRoute({
+    getParentRoute: () => root,
+    path: 'views',
+    component: () => <ViewsPage />,
+  });
+  const label = createRoute({
+    getParentRoute: () => root,
+    path: 'label/$id',
+    component: function LabelRoute() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <LabelPage labelId={typeof params.id === 'string' ? params.id : ''} teamKey={null} />;
+    },
+  });
   const cycleList = createRoute({
     getParentRoute: () => root,
     path: 'team/$key/cycles',
@@ -348,6 +410,10 @@ export async function mountLists(
       issueRoute,
       archive,
       recentlyDeleted,
+      view,
+      newView,
+      views,
+      label,
       cycleList,
       cyclePage,
     ]),
@@ -390,6 +456,12 @@ export async function mountLists(
     navigate: async (href) => {
       await act(async () => {
         await router.navigate({ href });
+      });
+    },
+    leave: async (href) => {
+      await act(async () => {
+        void router.navigate({ href });
+        await Promise.resolve();
       });
     },
     unmount: () => {
