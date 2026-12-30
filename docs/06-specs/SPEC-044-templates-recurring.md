@@ -134,7 +134,7 @@ Opening the picker < 50 ms. 200 templates of 2 KB add < 0.5 MB to the replica.
 |---|---|---|
 | Q1 | Recurring issues: PRD FR-ISS-15 says v2; METHODOLOGY's M4 row says M4. Which holds? | **Keep them in v2**, as the PRD says, and correct METHODOLOGY. Moving them to v1 needs a PRD change, a new table and a scheduled job, and would be its own spec. Nothing here would have to change |
 
-## 12. Changes to other docs (applied 2026-12-30, except ADR-0043, still Proposed)
+## 12. Changes to other docs (applied 2026-12-30; ADR-0043 Accepted)
 
 | Doc | Change | ADR |
 |---|---|---|
