@@ -280,7 +280,7 @@ describe('an open issue that leaves the replica (E3)', () => {
     const path = page.router.state.location.pathname;
 
     // The delete packet removes it from the replica.
-    app.removeIssue(ISSUE_A);
+    app.removeIssue(ISSUE_A, 'U');
     await settle();
     expect(asked).toEqual(['ENG-42']);
     // Its last row, read-only: the title is no longer an edit button.
@@ -376,10 +376,63 @@ describe('an open issue that leaves the replica (E3)', () => {
     const api = { get: () => new Promise<OperationAnswer<IssueOutput>>(() => undefined) };
     page = await mountIssuePage({ app, ref: 'ENG-42', api });
     // Auto-archived by the server while open: it leaves the replica, with no delete queued.
-    app.removeIssue(ISSUE_A);
+    app.removeIssue(ISSUE_A, 'A');
     await settle();
     expect(text()).toContain('Login page flickers');
     expect(text()).not.toContain('Recently deleted issues');
     expect(text()).not.toContain('Deleted');
+  });
+});
+
+describe('a resync under the read-only page', () => {
+  it('drops what the server answered: the title, the description and the comments', async () => {
+    const store = content();
+    const app = new FakeApp({ issues: [], users: [IRIS], content: store.api });
+    let answers = 0;
+    const get = () => {
+      answers += 1;
+      return answers > 1
+        ? new Promise<never>(() => undefined)
+        : Promise.resolve({ ok: true as const, result: output({ archivedAt: AT }) });
+    };
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get } });
+    await settle();
+    for (const part of ['Login page flickers', 'Steps to reproduce', 'Seen on Safari too']) {
+      expect(text()).toContain(part);
+    }
+    await inAct(() => {
+      app.status.set('loading');
+    });
+    await settle();
+    await inAct(() => {
+      app.status.set('ready');
+    });
+    await settle();
+    for (const part of ['Login page flickers', 'Steps to reproduce', 'Seen on Safari too']) {
+      expect(text()).not.toContain(part);
+    }
+  });
+
+  it('drops the comments peeked before it, also once the server has answered again', async () => {
+    let peeks = 0;
+    const store = content(() => {
+      peeks += 1;
+      return peeks > 1 ? new Promise<never>(() => undefined) : Promise.resolve(PEEKED);
+    });
+    const app = new FakeApp({ issues: [], users: [IRIS], content: store.api });
+    const api = issueApi(() => ({ ok: true, result: output({ archivedAt: AT }) }));
+    page = await mountIssuePage({ app, ref: 'ENG-42', api });
+    await settle();
+    expect(text()).toContain('Seen on Safari too');
+    await inAct(() => {
+      app.status.set('loading');
+    });
+    await settle();
+    await inAct(() => {
+      app.status.set('ready');
+    });
+    await settle();
+    expect(text()).toContain('Login page flickers');
+    expect(text()).not.toContain('Seen on Safari too');
   });
 });

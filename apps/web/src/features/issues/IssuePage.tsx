@@ -106,13 +106,19 @@ import { useFollows } from '../subscriptions/use-follows.js';
 import { teamListPath, stepInfo, stepTarget, type Direction } from './source-list.js';
 import pageStyles from './issue-page.module.css';
 
-/** The issues an unconfirmed `issue.delete` in this tab's queue deletes, lowercased. */
+/** The issues an unconfirmed delete in this tab's queue deletes, lowercased. */
 function pendingDeletes(pending: readonly { op: string; input?: unknown }[]): string[] {
   const ids: string[] = [];
   for (const { op, input } of pending) {
-    if (op !== 'issue.delete' || typeof input !== 'object' || input === null) continue;
-    const issue: unknown = Reflect.get(input, 'issue');
-    if (typeof issue === 'string') ids.push(issue.toLowerCase());
+    if (typeof input !== 'object' || input === null) continue;
+    const targets: unknown =
+      op === 'issue.delete'
+        ? [Reflect.get(input, 'issue')]
+        : op === 'issue.bulkDelete'
+          ? Reflect.get(input, 'issues')
+          : [];
+    if (!Array.isArray(targets)) continue;
+    for (const issue of targets) if (typeof issue === 'string') ids.push(issue.toLowerCase());
   }
   return ids;
 }
@@ -173,7 +179,12 @@ function useIssueSource(issueRef: string) {
     useCallback(
       () =>
         app.store?.pending.some(
-          (p) => p.op === 'issue.delete' || p.op === 'issue.restore' || p.op === 'issue.purge',
+          (p) =>
+            p.op === 'issue.delete' ||
+            p.op === 'issue.bulkDelete' ||
+            p.op === 'issue.restore' ||
+            p.op === 'issue.bulkRestore' ||
+            p.op === 'issue.purge',
         ) === true,
       [app],
     ),
@@ -299,7 +310,7 @@ function useIssueSource(issueRef: string) {
   // the person seeing it (SPEC-012 E3, SPEC-045 E-6): the server said it was archived or deleted,
   // this tab deleted it, or nothing was said because its team isn't loaded. Otherwise it is out of
   // sight until the server says what it is.
-  const left = useHowIssueLeft(lastView?.id);
+  const left = useHowIssueLeft(lastView?.id, reloads);
   const lastTeam = lastView?.teamId;
   const unloaded = useObserved(
     useCallback(() => {
@@ -308,7 +319,9 @@ function useIssueSource(issueRef: string) {
       return store.teamLoadState(lastTeam) !== 'ready';
     }, [app, lastTeam]),
   );
-  const own = deletedHere !== undefined && deletedHere === shownId;
+  // Asked of the queue too: the delete removes the row in the render that queues it, before
+  // `deletedHere` has its new value.
+  const own = shownId !== undefined && (deletedHere === shownId || deleting.includes(shownId));
   const keep = left === 'lifecycle' || own || (left === undefined && unloaded);
   const [hidden, setHidden] = useState<string>();
   if (replica !== undefined) {
@@ -339,10 +352,18 @@ function useIssueSource(issueRef: string) {
  * What the server said took the issue out of the replica: `lifecycle` (archived or deleted, so the
  * person still sees it) or `unseen` (a `D`: moved out of their sight, or purged). Undefined when
  * nothing was said. The store applies a batch's rows and records its packets in one step.
+ * What was said before a reload says nothing after it: access may have changed since.
  */
-function useHowIssueLeft(issueId: string | undefined): 'lifecycle' | 'unseen' | undefined {
+function useHowIssueLeft(
+  issueId: string | undefined,
+  reloads: number,
+): 'lifecycle' | 'unseen' | undefined {
   const app = useApp();
-  const [left, setLeft] = useState<{ readonly id: string; readonly how: 'lifecycle' | 'unseen' }>();
+  const [left, setLeft] = useState<{
+    readonly id: string;
+    readonly reloads: number;
+    readonly how: 'lifecycle' | 'unseen';
+  }>();
   useEffect(() => {
     const store = app.store;
     if (store === null || issueId === undefined) return;
@@ -359,12 +380,13 @@ function useHowIssueLeft(issueId: string | undefined): 'lifecycle' | 'unseen' | 
         mark = newest;
         if (present) setLeft(undefined);
         else if (packet !== undefined) {
-          setLeft({ id: issueId, how: packet.action === 'D' ? 'unseen' : 'lifecycle' });
+          const how = packet.action === 'D' ? 'unseen' : 'lifecycle';
+          setLeft({ id: issueId, reloads, how });
         }
       },
     );
-  }, [app, issueId]);
-  return left?.id === issueId ? left?.how : undefined;
+  }, [app, issueId, reloads]);
+  return left?.id === issueId && left?.reloads === reloads ? left.how : undefined;
 }
 
 /** Counts the window's focus events: the read-only view asks the server again on each (§3.4). */

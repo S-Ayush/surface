@@ -1,11 +1,12 @@
 // Favorite issues the replica doesn't hold (SPEC-021 §3.7 item 6): their identifier and title come
 // from one `favorite.list` call, asked again on window focus. A favorite the answer leaves out
 // (deleted, or the viewer can't see it) stays hidden, and the two look the same.
-import { useReplicaReloads } from '../../app/replica-reload.js';
+import { onReplicaReload, useReplicaReloads } from '../../app/replica-reload.js';
 import { Favorite, Issue } from '@surface/domain/model';
 import { favoriteList } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
 import { useEffect, useState } from 'react';
+import { useApp } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { postOperation } from '../files/operation.js';
 
@@ -15,6 +16,10 @@ export type IssueSummaries = ReadonlyMap<string, { identifier: string; title: st
 let latest: IssueSummaries = null;
 let asked: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
+/** Raised when the answer is forgotten, so one still on its way is dropped. */
+let generation = 0;
+/** The stores whose reloads forget the answer: it outlives the pages that show it. */
+const watched = new WeakSet<SyncStore>();
 
 /** The last answer, for places that can't call a hook (the cap's toast, "Open favorite…"). */
 export const issueSummaries = (): IssueSummaries => latest;
@@ -47,7 +52,9 @@ export async function refreshSummaries(ids: readonly string[]): Promise<void> {
     (url, init) => fetch(url, init),
     () => document.cookie,
   );
+  const started = generation;
   const answer = await postOperation(send, favoriteList, { limit: 100 }).catch(() => undefined);
+  if (started !== generation) return;
   if (answer?.ok !== true) {
     latest = null;
     asked = new Set();
@@ -66,6 +73,7 @@ export async function refreshSummaries(ids: readonly string[]): Promise<void> {
 
 /** Drops the last answer and its titles. */
 function forgetSummaries(): void {
+  generation += 1;
   latest = null;
   asked = new Set();
   for (const listener of listeners) listener();
@@ -73,6 +81,12 @@ function forgetSummaries(): void {
 
 /** `missing` is the not-held favorites' ids joined with commas: a change asks again. */
 export function useIssueSummaries(missing: string): IssueSummaries {
+  const { store } = useApp();
+  useEffect(() => {
+    if (!store || watched.has(store)) return;
+    watched.add(store);
+    onReplicaReload(store, forgetSummaries);
+  }, [store]);
   const reloads = useReplicaReloads();
   const [summaries, setSummaries] = useState<IssueSummaries>(latest);
   useEffect(() => {
@@ -85,7 +99,6 @@ export function useIssueSummaries(missing: string): IssueSummaries {
     };
   }, []);
   useEffect(() => {
-    if (reloads > 0) forgetSummaries();
     if (missing === '') return;
     const load = () => {
       if (navigator.onLine) void refreshSummaries(missing.split(','));

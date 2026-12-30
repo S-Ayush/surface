@@ -1189,7 +1189,9 @@ export class SyncStore {
     const appliedAt = (this.#options.clock ?? Date.now)();
     const views = applied.map((packet): PacketView => ({ ...packet, appliedAt })).reverse();
     this.#packets.unshift(...views);
-    if (this.#packets.length > RECENT_PACKETS) this.#packets.length = RECENT_PACKETS;
+    // The newest delta is kept whole: a page reads from it why a row left (SPEC-045 E-6).
+    const kept = Math.max(RECENT_PACKETS, views.length);
+    if (this.#packets.length > kept) this.#packets.length = kept;
   }
 
   /**

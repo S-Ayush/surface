@@ -193,6 +193,8 @@ describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
     page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
     await inAct(() => {
       app.connection.set('offline');
+      // Unloaded: its team isn't loaded, and no packet says anything.
+      app.teamState.set('offline');
       app.removeIssue(ISSUE_A);
     });
     await settle();

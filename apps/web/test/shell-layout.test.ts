@@ -105,4 +105,13 @@ describe('shell store', () => {
     shell.showTitle('My issues · Surface');
     expect(shell.announcement).toBe('My issues · Surface');
   });
+
+  it('still announces a page whose title effect ran twice, as in development', () => {
+    const shell = new ShellStore(null);
+    shell.showTitle('My issues · Surface');
+    shell.showTitle('Engineering · Surface');
+    shell.hideTitle('Engineering · Surface');
+    shell.showTitle('Engineering · Surface');
+    expect(shell.announcement).toBe('Engineering · Surface');
+  });
 });

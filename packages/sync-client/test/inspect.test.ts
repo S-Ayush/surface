@@ -192,6 +192,25 @@ describe('the inspector snapshot', () => {
     await store.close();
   });
 
+  // A page decides from them why a row left (an archive or a delete keeps it on screen), so none
+  // of one delta may be dropped.
+  it('keeps every packet of one delta, however many it has, until the next one', async () => {
+    const hub = seededHub();
+    const { store } = liveStore(hub);
+    await store.start();
+    await until(() => store.connection === 'online');
+    hub.last.paused = true;
+    for (let n = 0; n < 60; n += 1) hub.upsert(1, { counter: n });
+    hub.last.paused = false;
+    hub.last.deliver();
+    await until(() => store.position?.lastSyncId === 163);
+    expect(inspect(store).packets).toHaveLength(60);
+    hub.upsert(1, { counter: 61 });
+    await until(() => store.position?.lastSyncId === 164);
+    expect(inspect(store).packets).toHaveLength(RECENT_PACKETS);
+    await store.close();
+  });
+
   it('lists applied packets newest first, without their rows, and keeps only the last 50', async () => {
     const time = manualClock();
     const hub = seededHub();

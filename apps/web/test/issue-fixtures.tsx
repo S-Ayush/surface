@@ -289,7 +289,7 @@ export class FakeApp extends AppModel {
    * delete, `A` an archive, `D` out of sight or purged); null: nothing is said, as when a team is
    * unloaded or a resync leaves it out.
    */
-  removeIssue(id: string, packet: 'U' | 'A' | 'D' | null = 'U'): void {
+  removeIssue(id: string, packet: 'U' | 'A' | 'D' | null = null): void {
     runInAction(() => {
       this.issues.replace(this.issues.filter((row) => row['id'] !== id));
       if (packet === null) return;

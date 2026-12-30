@@ -102,7 +102,45 @@ describe('an issue that leaves the viewer’s sight while its team stays', () =>
   });
 });
 
+describe('a delete from this page', () => {
+  // The real `issue.delete` removes the row optimistically, in the same step as it is queued, and
+  // says nothing else.
+  it.each([
+    ['issue.delete', { issue: ISSUE_A }],
+    ['issue.bulkDelete', { issues: [ISSUE_A] }],
+  ])('keeps the page, Deleted, after %s', async (op, input) => {
+    const app = await open();
+    await inAct(() => {
+      app.connection.set('offline');
+      app.pending.push({ seq: 1000, op, input });
+      app.removeIssue(ISSUE_A);
+    });
+    await settle();
+    expect(shown()).toContain(TITLE);
+    expect(shown()).toContain('Deleted');
+  });
+});
+
 describe('a resync', () => {
+  it('takes an issue archived while open off screen when the reload leaves it out', async () => {
+    const app = await open();
+    await inAct(() => {
+      app.removeIssue(ISSUE_A, 'A');
+    });
+    await settle();
+    expect(shown()).toContain(TITLE);
+    await inAct(() => {
+      app.connection.set('offline');
+      app.status.set('loading');
+    });
+    await settle();
+    await inAct(() => {
+      app.status.set('ready');
+    });
+    await settle();
+    expect(shown()).not.toContain(TITLE);
+  });
+
   it('takes the issue’s title out of the tab title and the announcement', async () => {
     const app = await open();
     await inAct(() => {
