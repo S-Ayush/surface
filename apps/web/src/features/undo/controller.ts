@@ -249,8 +249,12 @@ export class UndoController {
   /** Redo of a call that created a row deletes that row, not the original (E46). */
   #redoForward(entry: UndoEntry, calls: readonly OperationCall[]): ForwardAction {
     const inverse = entry.inverse ?? [];
-    const creating = inverse.find((call) => call.freshId !== undefined);
-    const created = calls.find((call) => call.freshId !== undefined);
+    const creating = inverse.find(
+      (call) => call.freshId !== undefined && call.op.startsWith('attachment.'),
+    );
+    const created = calls.find(
+      (call) => call.freshId !== undefined && call.op.startsWith('attachment.'),
+    );
     const op = this.#deps.operation('attachment.delete');
     if (creating === undefined || created === undefined || op === undefined) return entry.forward;
     const id = (created.input as Record<string, unknown>)[created.freshId ?? 'id'];
