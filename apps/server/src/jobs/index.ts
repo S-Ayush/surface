@@ -11,6 +11,7 @@ import type { Logger } from 'pino';
 import type { Registry } from 'prom-client';
 import { withoutApplicationName, type Pool } from '../db/pool.js';
 import { auditPruneJob } from '../audit/prune.js';
+import { digestComposer } from '../handlers/notifications/digest-content.js';
 import { pruneIdempotency } from '../executor/idempotency.js';
 import { loggableError } from '../executor/log-error.js';
 import type { Executor } from '../executor/execute.js';
@@ -32,7 +33,11 @@ import { fileJobs } from './files.js';
 import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
 import { issueAutomationsHandler } from './issue-automations.js';
-import { notificationDigestRun, pgNotificationDigestDb } from './notification-digest.js';
+import {
+  notificationDigestRun,
+  pgNotificationDigestDb,
+  skipDigestsRun,
+} from './notification-digest.js';
 import { NOTIFICATION_WORK, notificationFanOutHandler } from './notification-fanout.js';
 import { notificationPruneJob, pgNotificationPruneDb } from './notification-prune.js';
 import { createNotificationQueue, NOTIFICATION_QUEUE } from './notification-queue.js';
@@ -70,7 +75,7 @@ export const QUEUES = {
   auditPrune: { name: 'audit-prune', cron: '7 4 * * *' },
   /** Deletes old notifications (SPEC-040 §5.2): daily, with catch-up. */
   notificationPrune: { name: 'notification-prune', cron: '7 4 * * *', expireInSeconds: 60 * 60 },
-  /** Emails what is unread (SPEC-040 §6.1), only with SMTP. */
+  /** Emails what is unread (SPEC-040 §6.1); without SMTP, only moves the clocks. */
   notificationDigest: { name: 'notification-digest', cron: '*/5 * * * *', expireInSeconds: 5 * 60 },
 } as const;
 
@@ -207,6 +212,7 @@ export async function registerJobs(
       sessionSecret: mail.sessionSecret,
       log,
       record: recordEmailIn(pool),
+      composeDigest: digestComposer(pool, clock),
       ...(emailPollingIntervalSeconds === undefined
         ? {}
         : { pollingIntervalSeconds: emailPollingIntervalSeconds }),
@@ -289,19 +295,20 @@ export async function registerJobs(
     NOTIFICATION_WORK,
     notificationFanOutHandler({ executor, log: jobLog }),
   );
-  // SPEC-040 §6.1: one run at a time across replicas; two would still send once.
-  if (mail) {
-    const digest = QUEUES.notificationDigest;
-    await boss.createQueue(digest.name, {
-      policy: 'exclusive',
-      expireInSeconds: digest.expireInSeconds,
-    });
-    await boss.schedule(digest.name, digest.cron, null, { singletonKey: digest.name });
-    const run = notificationDigestRun({ db: pgNotificationDigestDb(pool), executor, log: jobLog });
-    await boss.work(digest.name, { pollingIntervalSeconds }, async () => {
-      await run();
-    });
-  }
+  // SPEC-040 §6.1: one run at a time across replicas; two would still send once. Without SMTP it
+  // only moves the clocks, so setting email up later sends no backlog.
+  const digest = QUEUES.notificationDigest;
+  await boss.createQueue(digest.name, {
+    policy: 'exclusive',
+    expireInSeconds: digest.expireInSeconds,
+  });
+  await boss.schedule(digest.name, digest.cron, null, { singletonKey: digest.name });
+  const runDigest = mail
+    ? notificationDigestRun({ db: pgNotificationDigestDb(pool), executor, log: jobLog })
+    : skipDigestsRun({ executor, log: jobLog });
+  await boss.work(digest.name, { pollingIntervalSeconds }, async () => {
+    await runDigest();
+  });
   await registerDailyJob(
     boss,
     notificationPruneJob(QUEUES.notificationPrune, {

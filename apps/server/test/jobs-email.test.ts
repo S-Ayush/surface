@@ -128,12 +128,20 @@ describe('registerJobs', () => {
     });
   });
 
-  it('runs no email digest without SMTP (SPEC-040 AC-13)', async () => {
+  it('sends no digest without SMTP, but keeps moving the clocks (SPEC-040 §6.1)', async () => {
+    const execute = vi.fn(() => Promise.resolve({ ok: true as const, result: {} }));
     const r = recordingQueue();
-    await registerJobs(r.queue, base);
-    expect(r.created).not.toContain(QUEUES.notificationDigest.name);
-    expect(r.scheduled).not.toContain(QUEUES.notificationDigest.name);
-    expect(r.workers).not.toContain(QUEUES.notificationDigest.name);
+    await registerJobs(r.queue, { ...base, executor: { execute } });
+    expect(r.created).not.toContain(EMAIL_QUEUE);
+    const call = vi
+      .mocked(r.queue.work)
+      .mock.calls.find(([name]) => name === QUEUES.notificationDigest.name);
+    const worker: unknown = call?.[2];
+    if (!isWorker(worker)) throw new Error('no digest worker');
+    await worker([]);
+    expect(execute.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([
+      ['notification.skipDigests', {}],
+    ]);
   });
 
   it('makes previews one per file at a time, on demand, with retries (SPEC-014 §4.4)', async () => {
@@ -191,7 +199,14 @@ describe('registerJobs', () => {
     await registerJobs(r.queue, base);
     expect(r.created).not.toContain(EMAIL_QUEUE);
     expect(r.workers.sort()).toEqual(
-      [PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, NOTIFICATION_QUEUE.name, ...PRUNES].sort(),
+      [
+        PREVIEW_QUEUE.name,
+        AUTOMATION_QUEUE.name,
+        NOTIFICATION_QUEUE.name,
+        // Only to move the digest clocks (SPEC-040 §6.1).
+        QUEUES.notificationDigest.name,
+        ...PRUNES,
+      ].sort(),
     );
   });
 });

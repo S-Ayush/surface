@@ -74,6 +74,7 @@ Owns: `packages/operations/src/ops/document-search.ts`, `apps/server/src/handler
 ### S9: Mentions and notifications · M
 SPEC-043 §6.1: the `document` mention kind with its chip, `@` group and Markdown form; `data.mentioned` on document events; the notification row, its Inbox link and its purge. Needs: S3, and the plans of SPEC-040 and SPEC-041 merged. If they aren't ready, S9 is the only slice that waits.
 Owns: the document lines in the mention files of SPEC-041's plan and the notification fan-out of SPEC-040's plan.
+Document notifications must also be handled in the email digest: `visibleSubjects` in `handlers/notifications/digest-content.ts` knows only issues and projects (SPEC-040 §6.1).
 
 ### S8: Leak sweep and close-out · M
 SPEC-043 §5.4 over all paths together, documents and links in the sync property generators, the make-public transition, the docs edits of §12 with the new ADR, a by-hand pass of §3, "As built" notes. Needs: all.

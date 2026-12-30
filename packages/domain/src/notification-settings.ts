@@ -70,3 +70,35 @@ export function mergeNotificationSettings(
     },
   };
 }
+
+/**
+ * When each email switch was last turned on (SPEC-040 §6.1): the digest sends nothing from before.
+ * Kept beside the switches, `email.since.<switch>`; only the server writes it.
+ */
+export function emailOnSince(values: unknown, category: NotificationCategory): number {
+  const since = record(record(record(record(values)['notifications'])['email'])['since']);
+  const at = (key: string) => {
+    const saved = since[key];
+    const time = typeof saved === 'string' ? Date.parse(saved) : NaN;
+    return Number.isNaN(time) ? 0 : time;
+  };
+  return Math.max(at('enabled'), at(category));
+}
+
+/** `after` (a merged `values`) with the time `at` noted for each email switch turned on since `before`. */
+export function noteEmailTurnedOn(
+  before: unknown,
+  after: Record<string, unknown>,
+  at: string,
+): Record<string, unknown> {
+  const was = readNotificationSettings(before).email;
+  const is = readNotificationSettings(after).email;
+  const turnedOn = (['enabled', ...NOTIFICATION_CATEGORIES] as const).filter(
+    (key) => !was[key] && is[key],
+  );
+  if (turnedOn.length === 0) return after;
+  const notifications = record(after['notifications']);
+  const email = record(notifications['email']);
+  const since = { ...record(email['since']), ...Object.fromEntries(turnedOn.map((k) => [k, at])) };
+  return { ...after, notifications: { ...notifications, email: { ...email, since } } };
+}

@@ -8,6 +8,7 @@
  * contract (webhooks, events.md), and an email job carries a credential (the link's token). The
  * payload is sealed (`seal.ts`), so the queue never holds a readable link.
  */
+import { NOTIFICATION_ROW_LIMIT } from '@surface/domain';
 import type { PoolClient } from 'pg';
 import type { Job, PgBoss, QueueOptions } from 'pg-boss';
 import type { Logger } from 'pino';
@@ -19,10 +20,11 @@ import {
   maskSecrets,
   type Mailer,
   type MailerTimeouts,
+  type SmtpFailure,
   type SmtpSettings,
 } from './smtp.js';
 import { errorCodeOf, type RecordEmail } from './status.js';
-import { renderEmail } from './templates.js';
+import { renderEmail, type DigestEmail } from './templates.js';
 
 export const EMAIL_QUEUE = 'email-send';
 
@@ -41,9 +43,6 @@ export const EMAIL_QUEUE_OPTIONS = {
   /** Settled jobs go after a day; their payload is sealed anyway. */
   deleteAfterSeconds: 24 * 60 * 60,
 } as const satisfies QueueOptions;
-
-/** SPEC-040 §6.1: the rows one digest lists; it counts the rest. */
-export const DIGEST_ITEM_LIMIT = 20;
 
 const Link = z.url({ protocol: /^https?$/ });
 const Name = z.string().trim().min(1).max(200);
@@ -65,27 +64,56 @@ export const EmailJobSchema = z.discriminatedUnion('template', [
     link: Link,
   }),
   z.object({ template: z.literal('test'), to: z.email(), workspaceName: Name, link: Link }),
+  /**
+   * A digest waits as ids only: what it says is read when it is sent (SPEC-040 §6.1), so nothing
+   * the person can no longer see, and no title or address, is in the queue.
+   */
   z.object({
     template: z.literal('digest'),
-    to: z.email(),
-    workspaceName: Name,
+    userId: z.uuid(),
+    queuedAt: z.iso.datetime(),
+    attempt: z.number().int().min(0).default(0),
     link: Link,
     settingsLink: Link,
-    total: z.number().int().positive(),
-    items: z
-      .array(
-        z.object({
-          identifier: z.string().optional(),
-          title: z.string(),
-          what: z.string(),
-          link: Link,
-        }),
-      )
+    rows: z
+      .array(z.object({ id: z.uuid(), at: z.iso.datetime() }))
       .min(1)
-      .max(DIGEST_ITEM_LIMIT),
+      .max(NOTIFICATION_ROW_LIMIT),
   }),
 ]);
 export type EmailJob = z.infer<typeof EmailJobSchema>;
+export type DigestJob = Extract<EmailJob, { template: 'digest' }>;
+
+/** A digest older than this is dropped: its moment has passed. */
+export const DIGEST_MAX_AGE_MS = 15 * 60_000;
+/** Seconds before each retry of a digest the server certainly did not take. */
+const DIGEST_RETRY_DELAYS = [30, 60, 120, 240, 480] as const;
+/** Below account mail (priority 0): a sign-in link never waits behind digests. */
+const DIGEST_SEND_OPTIONS = { retryLimit: 0, priority: -1 } as const;
+
+/** How the worker turns a queued digest into mail, and puts it back to try again. */
+export interface DigestDelivery {
+  /** The mail as the person may see it now; `undefined` when there is nothing to send. */
+  compose(job: DigestJob): Promise<{ to: string; email: DigestEmail } | undefined>;
+  requeue(job: DigestJob, delaySeconds: number): Promise<void>;
+}
+
+const PRE_DATA = new Set(['EHLO', 'LHLO', 'HELO', 'STARTTLS', 'AUTH', 'MAIL', 'RCPT']);
+
+/**
+ * Whether the server certainly did not take the message, so sending again can't repeat it: no
+ * connection, no greeting, or a refusal before `DATA`. A timeout or a dropped connection says
+ * `CONN` whenever it happens, so those count as maybe delivered.
+ */
+function certainlyNotAccepted({ code, command, responseCode, message }: SmtpFailure): boolean {
+  if (code === 'EDNS' || code === 'ETLS') return true;
+  if (
+    /^(connect |getaddrinfo |Connection timeout$|Greeting never|Invalid greeting)/.test(message)
+  ) {
+    return true;
+  }
+  return responseCode !== undefined && PRE_DATA.has(command ?? '');
+}
 
 /** What the queue stores: nothing but the sealed email. */
 const SealedPayload = z.object({ sealed: z.string() });
@@ -108,8 +136,8 @@ export async function enqueueEmail(
   const valid = EmailJobSchema.parse(email);
   const data: SealedPayload = { sealed: seal(key, JSON.stringify(valid)) };
   return sender.send(EMAIL_QUEUE, data, {
-    // A digest is never sent twice (SPEC-040 §6.1): a failed or interrupted send is not retried.
-    ...(valid.template === 'digest' ? { retryLimit: 0 } : {}),
+    // A digest is never sent twice (SPEC-040 §6.1): an interrupted send is not retried.
+    ...(valid.template === 'digest' ? DIGEST_SEND_OPTIONS : {}),
     db: { executeSql: (text, values) => client.query(text, values) },
   });
 }
@@ -118,6 +146,10 @@ export type EmailJobResult =
   | { readonly status: 'sent'; readonly messageId: string }
   /** The SMTP server refused it for good; retrying would not help. */
   | { readonly status: 'rejected' }
+  /** A digest with nothing left to show, or too old. */
+  | { readonly status: 'dropped' }
+  /** A digest the server certainly did not take, queued again. */
+  | { readonly status: 'retrying' }
   /** The payload could not be opened (another `SESSION_SECRET`, or not an email job). */
   | { readonly status: 'unreadable' };
 
@@ -127,6 +159,9 @@ export interface EmailWorkerDeps {
   readonly log: Logger;
   /** Keeps how the send went, for the System page. Default: nothing is kept. */
   readonly record?: RecordEmail;
+  /** Needed for `digest` jobs: without it one is dropped. */
+  readonly digest?: DigestDelivery;
+  readonly clock?: () => Date;
 }
 
 /** The job as pg-boss hands it over; `retryCount` is 0 on the first attempt. */
@@ -142,18 +177,23 @@ export interface EmailJobAttempt {
  */
 export async function processEmailJob(
   job: EmailJobAttempt,
-  { mailer, key, log, record }: EmailWorkerDeps,
+  deps: EmailWorkerDeps,
 ): Promise<EmailJobResult> {
-  const email = openPayload(job.data, key);
-  if (email === undefined) {
+  const { mailer, key, log, record } = deps;
+  const queued = openPayload(job.data, key);
+  if (queued === undefined) {
     log.error(
       { jobId: job.id },
       'email job could not be opened; was SESSION_SECRET changed? The email was not sent',
     );
     return { status: 'unreadable' };
   }
-  const outcome = await mailer.send({ to: email.to, ...renderEmail(email) });
-  const context = { jobId: job.id, template: email.template, attempt: job.retryCount + 1 };
+  const attempt = queued.template === 'digest' ? queued.attempt + 1 : job.retryCount + 1;
+  const context = { jobId: job.id, template: queued.template, attempt };
+  const email = queued.template === 'digest' ? await composeNow(queued, deps, context) : queued;
+  if (email === undefined) return { status: 'dropped' };
+  const content = email.template === 'digest' ? email.email : email;
+  const outcome = await mailer.send({ to: email.to, ...renderEmail(content) });
   try {
     await record?.(
       outcome.ok ? { ok: true } : { ok: false, code: errorCodeOf(outcome.failure.code) },
@@ -170,21 +210,46 @@ export async function processEmailJob(
   // recipient's address may still appear, as SMTP replies routinely quote it; a digest's is
   // masked, with the titles in it (SPEC-040 §6.1).
   const smtp = maskSecrets(outcome.failure, [
-    ...linkSecrets(email.link),
-    ...(email.template === 'digest' ? [email.to, ...email.items.map((item) => item.title)] : []),
+    ...linkSecrets(content.link),
+    ...(content.template === 'digest' ? [email.to, ...content.items.map((i) => i.title)] : []),
   ]);
   if (outcome.permanent) {
     log.error({ ...context, smtp }, 'the SMTP server refused the email');
     return { status: 'rejected' };
   }
-  if (email.template === 'digest') {
-    log.error({ ...context, smtp }, 'email not sent; a digest is not retried');
-  } else if (job.retryCount >= EMAIL_QUEUE_OPTIONS.retryLimit) {
+  const failed = new Error(`SMTP send failed (${outcome.failure.code ?? 'unknown error'})`);
+  if (queued.template === 'digest') {
+    const delay = DIGEST_RETRY_DELAYS[queued.attempt];
+    if (delay === undefined || !certainlyNotAccepted(outcome.failure)) {
+      log.error({ ...context, smtp }, 'email not sent; a digest is not retried after this');
+      throw failed;
+    }
+    // A new job, not a pg-boss retry: those also follow a crash, which may come after `DATA`.
+    await deps.digest?.requeue({ ...queued, attempt: queued.attempt + 1 }, delay);
+    log.warn({ ...context, smtp }, 'email not sent yet; will retry');
+    return { status: 'retrying' };
+  }
+  if (job.retryCount >= EMAIL_QUEUE_OPTIONS.retryLimit) {
     log.error({ ...context, smtp }, 'email not sent; gave up after the last retry');
   } else {
     log.warn({ ...context, smtp }, 'email not sent yet; will retry');
   }
-  throw new Error(`SMTP send failed (${outcome.failure.code ?? 'unknown error'})`);
+  throw failed;
+}
+
+/** The digest as it may be sent now: who may see what is read here, right before SMTP. */
+async function composeNow(
+  queued: DigestJob,
+  { digest, log, clock = () => new Date() }: EmailWorkerDeps,
+  context: object,
+): Promise<{ template: 'digest'; to: string; email: DigestEmail } | undefined> {
+  if (clock().getTime() - Date.parse(queued.queuedAt) > DIGEST_MAX_AGE_MS) {
+    log.warn(context, 'digest dropped: it waited too long to be sent');
+    return undefined;
+  }
+  const composed = await digest?.compose(queued);
+  if (composed === undefined) log.info(context, 'digest dropped: nothing left to send');
+  return composed && { template: 'digest', ...composed };
 }
 
 /** The link and the parts of it that carry its token (a query value or the last path segment). */
@@ -227,6 +292,8 @@ export interface EmailWorkerOptions {
   readonly pollingIntervalSeconds?: number;
   readonly timeouts?: MailerTimeouts;
   readonly record?: RecordEmail;
+  /** Builds a queued digest at send time (SPEC-040 §6.1). */
+  readonly composeDigest?: DigestDelivery['compose'];
 }
 
 /** Creates the queue. Every process that enqueues needs it, so the `web` role too. */
@@ -241,8 +308,16 @@ export interface EmailWorker {
 
 /** Starts sending queued emails (the `all` and `worker` roles, with SMTP configured). */
 export async function startEmailWorker(
-  boss: Pick<PgBoss, 'createQueue' | 'work' | 'offWork'>,
-  { smtp, sessionSecret, log, pollingIntervalSeconds = 2, timeouts, record }: EmailWorkerOptions,
+  boss: Pick<PgBoss, 'createQueue' | 'work' | 'offWork' | 'send'>,
+  {
+    smtp,
+    sessionSecret,
+    log,
+    pollingIntervalSeconds = 2,
+    timeouts,
+    record,
+    composeDigest,
+  }: EmailWorkerOptions,
 ): Promise<EmailWorker> {
   const mailer = createMailer(smtp, timeouts);
   const deps: EmailWorkerDeps = {
@@ -250,6 +325,17 @@ export async function startEmailWorker(
     key: emailSealKey(sessionSecret),
     log: log.child({ component: 'mail' }),
     ...(record ? { record } : {}),
+    ...(composeDigest
+      ? {
+          digest: {
+            compose: composeDigest,
+            requeue: async (job, startAfter) => {
+              const data: SealedPayload = { sealed: seal(deps.key, JSON.stringify(job)) };
+              await boss.send(EMAIL_QUEUE, data, { ...DIGEST_SEND_OPTIONS, startAfter });
+            },
+          } satisfies DigestDelivery,
+        }
+      : {}),
   };
   await createEmailQueue(boss);
   await boss.work(

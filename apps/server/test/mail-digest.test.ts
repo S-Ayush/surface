@@ -4,9 +4,9 @@
 import type { PoolClient } from 'pg';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enqueueEmail, processEmailJob, type EmailJob } from '../src/mail/job.js';
+import { enqueueEmail, processEmailJob, type DigestJob } from '../src/mail/job.js';
 import { emailSealKey, seal } from '../src/mail/seal.js';
-import { createMailer } from '../src/mail/smtp.js';
+import { createMailer, type Mailer, type SmtpFailure } from '../src/mail/smtp.js';
 import { renderEmail, type DigestEmail } from '../src/mail/templates.js';
 import { startFakeSmtp, type FakeSmtp } from './fake-smtp.js';
 import { captureLogs } from './helpers.js';
@@ -27,7 +27,45 @@ const digest: DigestEmail = {
   total: 1,
   items: [item(42)],
 };
-const job: EmailJob = { ...digest, to: 'ada@example.com', items: [item(42)] };
+const NOW = new Date('2026-12-30T12:00:00.000Z');
+const job: DigestJob = {
+  template: 'digest',
+  userId: '0192f0c1-7e5a-7b3c-9d4e-000000000001',
+  queuedAt: NOW.toISOString(),
+  attempt: 0,
+  link: `${URL_BASE}/inbox`,
+  settingsLink: `${URL_BASE}/settings/account/notifications`,
+  rows: [{ id: '0192f0c1-7e5a-7b3c-9d4e-000000000101', at: NOW.toISOString() }],
+};
+const composed = { to: 'ada@example.com', email: digest };
+const FAST = { connectionMs: 2000, greetingMs: 2000, socketMs: 2000 };
+
+/** One attempt at `attempted`, with the mail built as `compose` says. */
+async function attempt(
+  mailer: Mailer,
+  {
+    attempted = job,
+    now = NOW,
+    compose = () => Promise.resolve<typeof composed | undefined>(composed),
+    log = pino({ level: 'silent' }),
+  } = {},
+) {
+  const requeue = vi.fn((_next: DigestJob, _delaySeconds: number) => Promise.resolve());
+  const sealed = seal(key, JSON.stringify(attempted));
+  const result = await processEmailJob(
+    { id: 'job-1', data: { sealed }, retryCount: 0 },
+    { mailer, key, log, clock: () => now, digest: { compose, requeue } },
+  ).then(
+    (done) => done.status,
+    () => 'failed',
+  );
+  return { result, requeue };
+}
+
+const refusing = (failure: SmtpFailure): Mailer => ({
+  send: vi.fn(() => Promise.resolve({ ok: false as const, permanent: false, failure })),
+  close: () => undefined,
+});
 
 let smtp: FakeSmtp | undefined;
 afterEach(async () => {
@@ -80,48 +118,97 @@ describe('the digest email', () => {
     expect(text).not.toMatch(/^(Bcc|Subject):/m);
   });
 
-  it('reaches the SMTP server as text and HTML', async () => {
-    smtp = await startFakeSmtp();
-    const mailer = createMailer(
+  const smtpMailer = async (options: Parameters<typeof startFakeSmtp>[0] = {}) => {
+    smtp = await startFakeSmtp(options);
+    return createMailer(
       { url: `smtp://127.0.0.1:${smtp.port}`, from: 'Surface <surface@example.com>' },
-      { connectionMs: 2000, greetingMs: 2000, socketMs: 2000 },
+      FAST,
     );
-    const sealed = seal(key, JSON.stringify(job));
-    const result = await processEmailJob(
-      { id: 'job-1', data: { sealed }, retryCount: 0 },
-      { mailer, key, log: pino({ level: 'silent' }) },
-    );
+  };
+
+  it('reaches the SMTP server as text and HTML', async () => {
+    const mailer = await smtpMailer();
+    expect((await attempt(mailer)).result).toBe('sent');
     mailer.close();
-    expect(result.status).toBe('sent');
-    expect(smtp.messages[0]?.to).toEqual(['ada@example.com']);
-    expect(smtp.messages[0]?.raw).toMatch(/^Subject: ENG-42: leo commented$/m);
-    expect(smtp.messages[0]?.decoded).toContain('Login fails');
+    expect(smtp?.messages[0]?.to).toEqual(['ada@example.com']);
+    expect(smtp?.messages[0]?.raw).toMatch(/^Subject: ENG-42: leo commented$/m);
+    expect(smtp?.messages[0]?.decoded).toContain('Login fails');
   });
 
-  it('is queued with no retries, so it is never sent twice', async () => {
+  it('is queued behind account mail, with no queue retries', async () => {
     const send = vi.fn((..._args: unknown[]) => Promise.resolve('job-1'));
     await enqueueEmail({ send }, { query: vi.fn() } as unknown as PoolClient, key, job);
-    expect(send.mock.calls[0]?.[2]).toMatchObject({ retryLimit: 0 });
+    expect(send.mock.calls[0]?.[2]).toMatchObject({ retryLimit: 0, priority: -1 });
   });
 
-  it('logs a failed send without the address or a title, and calls it final', async () => {
+  it('is not sent when nothing may be shown any more, or when it is 15 minutes old', async () => {
+    const hand = vi.fn(() => Promise.resolve({ ok: true as const, messageId: 'unused' }));
+    const mailer: Mailer = { send: hand, close: () => undefined };
+    const gone = await attempt(mailer, { compose: () => Promise.resolve(undefined) });
+    const old = await attempt(mailer, { now: new Date(NOW.getTime() + 16 * 60_000) });
+    expect([gone.result, old.result]).toEqual(['dropped', 'dropped']);
+    expect(hand).not.toHaveBeenCalled();
+    expect(old.requeue).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, SmtpFailure]>([
+    [
+      'the connection was refused',
+      { code: 'ESOCKET', command: 'CONN', message: 'connect ECONNREFUSED 127.0.0.1:25' },
+    ],
+    [
+      'the greeting never came',
+      { code: 'ETIMEDOUT', command: 'CONN', message: 'Greeting never received' },
+    ],
+    [
+      'the recipient is busy',
+      { code: 'EENVELOPE', command: 'RCPT', responseCode: 450, message: 'x' },
+    ],
+  ])('is tried again when %s', async (_, failure) => {
+    const { result, requeue } = await attempt(refusing(failure));
+    expect(result).toBe('retrying');
+    expect(requeue).toHaveBeenCalledWith({ ...job, attempt: 1 }, 30);
+  });
+
+  it.each<[string, SmtpFailure]>([
+    ['the server timed out', { code: 'ETIMEDOUT', command: 'CONN', message: 'Timeout' }],
+    [
+      'the connection closed',
+      { code: 'ECONNECTION', command: 'CONN', message: 'Connection closed unexpectedly' },
+    ],
+    [
+      'the message was refused for now',
+      { code: 'EMESSAGE', command: 'DATA', responseCode: 451, message: 'x' },
+    ],
+  ])('is never tried again when the message may have arrived: %s', async (_, failure) => {
+    const { result, requeue } = await attempt(refusing(failure));
+    expect(result).toBe('failed');
+    expect(requeue).not.toHaveBeenCalled();
+  });
+
+  it('tries again after a refusal before DATA on a real conversation, not after it', async () => {
+    let mailer = await smtpMailer({ rcptReply: '450 4.2.1 Mailbox busy' });
+    expect((await attempt(mailer)).result).toBe('retrying');
+    mailer.close();
+    await smtp?.close();
+    mailer = await smtpMailer({ dataReply: '451 4.3.0 Try later' });
+    expect((await attempt(mailer)).result).toBe('failed');
+    mailer.close();
+  });
+
+  it('gives up after five tries', async () => {
+    const failure = { code: 'EDNS', command: 'CONN', message: 'getaddrinfo ENOTFOUND mail' };
+    const { result, requeue } = await attempt(refusing(failure), {
+      attempted: { ...job, attempt: 5 },
+    });
+    expect(result).toBe('failed');
+    expect(requeue).not.toHaveBeenCalled();
+  });
+
+  it('logs a failed send without the address or a title', async () => {
     const logs = captureLogs();
-    const mailer = {
-      send: () =>
-        Promise.resolve({
-          ok: false as const,
-          permanent: false,
-          failure: { code: 'EENVELOPE', message: '450 <ada@example.com> busy: Login fails' },
-        }),
-      close: () => undefined,
-    };
-    const sealed = seal(key, JSON.stringify(job));
-    await expect(
-      processEmailJob(
-        { id: 'job-1', data: { sealed }, retryCount: 0 },
-        { mailer, key, log: pino({}, logs.stream) },
-      ),
-    ).rejects.toThrow('SMTP send failed');
+    const failure = { code: 'EENVELOPE', message: '450 <ada@example.com> busy: Login fails' };
+    await attempt(refusing(failure), { log: pino({}, logs.stream) });
     expect(logs.text()).toContain('a digest is not retried');
     expect(logs.text()).not.toContain('ada@example.com');
     expect(logs.text()).not.toContain('Login fails');

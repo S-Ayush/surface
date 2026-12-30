@@ -88,6 +88,7 @@ import {
   notificationFanOut,
   notificationPrune,
   notificationSendDigest,
+  notificationSkipDigests,
 } from './notification-system.js';
 import { subscriptionSet } from './subscription.js';
 import { draftDiscard, draftSave } from './draft.js';
@@ -398,6 +399,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   notificationFanOut,
   notificationPrune,
   notificationSendDigest,
+  notificationSkipDigests,
   subscriptionSet,
   auditList,
 ];

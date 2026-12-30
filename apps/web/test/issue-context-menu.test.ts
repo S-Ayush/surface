@@ -101,6 +101,14 @@ describe('issue context menu presentation', () => {
       ids: [a.id, b.id],
       label: '2 issues · 1 not on this device, skipped',
     });
+    // Opened on the row the device lacks (the bulk bar opens it on the first selected one): it is
+    // counted as skipped, and the menu acts on the ones held.
+    const onMissing = contextTargets.get('issue')?.describe(elsewhere, { store });
+    expect(onMissing).toMatchObject({
+      ids: [a.id, b.id],
+      label: '2 issues · 1 not on this device, skipped',
+    });
+    expect(propertyOptions(store, ME, onMissing?.ids ?? [], 'status').length).toBeGreaterThan(0);
     act(() => {
       root.unmount();
     });

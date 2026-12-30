@@ -12,17 +12,20 @@
 //   limited key's included, and bootstrap and catch-up carry nobody else's;
 // - a private project notifies only its members, and deleting an issue removes its rows;
 // - the email digest reads access when it sends (§6.1): a row left over from a team the person is
-//   no longer in is not mailed.
+//   no longer in is not mailed, one already queued included.
 import { randomUUID } from 'node:crypto';
 import { systemActor, userGroup, type Actor } from '@surface/domain';
 import { decodeBootstrapFrame, NdjsonDecoder, type BootstrapFrame } from '@surface/sync-protocol';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { uuidv7 } from '../src/db/uuidv7.js';
+import { notifications } from '../src/db/schema/index.js';
 import type { Executor } from '../src/executor/execute.js';
+import { arrivedSince, digestComposer } from '../src/handlers/notifications/digest-content.js';
 import type { EmailJob } from '../src/mail/job.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
@@ -547,6 +550,39 @@ describe('reading notifications', () => {
     await expect(ok('notification.sendDigest', { user: pat }, systemActor())).resolves.toEqual({
       notifications: 0,
     });
-    expect(digests.map((email) => email.to)).toEqual(['pat@example.com']);
+    const [queued, ...more] = digests;
+    if (queued?.template !== 'digest') throw new Error('no digest was queued');
+    expect(more).toEqual([]);
+    expect(JSON.stringify(queued)).not.toContain(SECRET);
+
+    // What is sent is read when it is sent (SPEC-040 §6.1).
+    const compose = digestComposer(h.pool, () => new Date());
+    await expect(compose(queued)).resolves.toMatchObject({
+      to: 'pat@example.com',
+      email: { total: 1, items: [{ title: SECRET }] },
+    });
+    // The late-event lookup, on Postgres: the event that made the row was handled just now.
+    const db = drizzle({ client: h.pool, casing: 'snake_case' });
+    const found = await db.select().from(notifications).where(eq(notifications.userId, pat));
+    const candidates = found.flatMap((row) => {
+      const entry = row.entries.at(-1);
+      return entry === undefined ? [] : [{ row, entry, effective: row.lastEventAt.getTime() }];
+    });
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await expect(arrivedSince(db, candidates, ago(5), new Date())).resolves.toEqual(
+      new Set(candidates.map((one) => one.row.id)),
+    );
+    await expect(arrivedSince(db, candidates, new Date(), new Date())).resolves.toEqual(new Set());
+    // Pat leaves SEC after the digest was queued: nothing is left to send, even with the row there.
+    await h.pool.query('DELETE FROM team_memberships WHERE user_id = $1 AND team_id = $2', [
+      pat,
+      h.teams.sec,
+    ]);
+    await expect(compose(queued)).resolves.toBeUndefined();
+    await h.pool.query(
+      `INSERT INTO team_memberships (id, user_id, team_id, sync_groups)
+       VALUES ($1, $2, $3, '{}')`,
+      [randomUUID(), pat, h.teams.sec],
+    );
   });
 });

@@ -4,7 +4,10 @@
 import type { NotificationEntry, NotificationType } from '@surface/domain';
 import { describe, expect, it, vi } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
+import { composeDigest } from '../src/handlers/notifications/digest-content.js';
 import sendDigest from '../src/handlers/notifications/send-digest.js';
+import skipDigests from '../src/handlers/notifications/skip-digests.js';
+import updateSettings from '../src/handlers/notifications/update-settings.js';
 import { notificationDigestRun } from '../src/jobs/notification-digest.js';
 import type { EmailJob } from '../src/mail/job.js';
 import { recordingDb } from './support/scripted-db.js';
@@ -53,9 +56,10 @@ interface World {
   readonly outbox?: { occurredAt: string; notifiedAt: string | null }[];
   readonly projectGroups?: string[];
   readonly smtp?: boolean;
+  readonly statuses?: { id: string; name: string; teamId: string }[];
 }
 
-async function run(world: World) {
+function database(world: World) {
   const lastDigestAt = world.lastDigestAt === undefined ? ago(24 * 60) : world.lastDigestAt;
   const tables: Record<string, Record<string, unknown>[]> = {
     // The same table answers the recipient and the actors' names.
@@ -65,17 +69,17 @@ async function run(world: World) {
     user_preferences: world.values === undefined ? [] : [{ values: world.values }],
     notification_email_state: lastDigestAt === null ? [] : [{ lastDigestAt }],
     notifications: world.rows,
-    event_outbox: world.outbox ?? [],
+    event_outbox: (world.outbox ?? []).map((event) => ({ subject: { id: ISSUE }, ...event })),
     team_memberships: world.member === false ? [] : [{ teamId: TEAM }],
     teams: [{ id: TEAM, key: 'ENG', private: world.privateTeam ?? false }],
     issues: [
       { id: ISSUE, teamId: TEAM, number: 42, title: 'Login fails', priority: world.priority ?? 3 },
     ],
     projects: [{ id: PROJECT, name: 'Launch', syncGroups: world.projectGroups ?? ['workspace'] }],
-    workflow_statuses: [],
+    workflow_statuses: world.statuses ?? [],
     workspace: [{ name: 'Acme' }],
   };
-  const { db, statements } = recordingDb((text) => {
+  return recordingDb((text) => {
     if (text.startsWith('insert into "notification_email_state"')) {
       return lastDigestAt === null ? [[ME]] : [];
     }
@@ -87,6 +91,11 @@ async function run(world: World) {
     });
     return (tables[match[2]] ?? []).map((found) => columns.map((column) => found[column] ?? null));
   });
+}
+
+/** The operation: what it queues. `send` then builds the email the worker would hand to SMTP. */
+async function run(world: World) {
+  const { db, statements } = database(world);
   const sent: EmailJob[] = [];
   const result = await sendDigest.run(
     {
@@ -100,10 +109,18 @@ async function run(world: World) {
     } as unknown as HandlerContext,
     { user: ME },
   );
-  const [email] = sent;
-  if (email !== undefined && email.template !== 'digest') throw new Error('not a digest');
+  const [job] = sent;
+  if (job !== undefined && job.template !== 'digest') throw new Error('not a digest');
+  // What the database holds when the worker gets to it: the same, unless the test says otherwise.
+  const send = async (later: Partial<World> = {}) => {
+    if (job === undefined) return undefined;
+    const then = database({ ...world, ...later });
+    return composeDigest(then.db, job, new Date(NOW));
+  };
+  const composed = await send();
+  const email = composed && { ...composed.email, to: composed.to };
   const update = statements.find((s) => s.text.startsWith('update "notification_email_state"'));
-  return { result, email, sent, statements, marked: update?.params[0] };
+  return { result, job, email, send, sent, statements, marked: update?.params[0] };
 }
 
 describe('notification.sendDigest', () => {
@@ -247,6 +264,123 @@ describe('notification.sendDigest', () => {
     const { result, marked } = await run({ rows: [row(1, 90)], smtp: false });
     expect(result).toEqual({ notifications: 0 });
     expect(marked).toBeUndefined();
+  });
+});
+
+describe('what the queued digest holds (SPEC-040 §6.1)', () => {
+  it('holds ids only: no address, title or name waits in the queue', async () => {
+    const { job } = await run({ rows: [row(1, 61)] });
+    expect(job).toEqual({
+      template: 'digest',
+      userId: ME,
+      queuedAt: NOW.toISOString(),
+      attempt: 0,
+      link: 'https://surface.example.com/inbox',
+      settingsLink: 'https://surface.example.com/settings/account/notifications',
+      rows: [{ id: id(101), at: ago(61) }],
+    });
+    expect(JSON.stringify(job)).not.toMatch(/Login fails|ada@|leo/);
+  });
+
+  it.each<[string, Partial<World>]>([
+    ['left the private team', { member: false }],
+    ['was deactivated', { active: false }],
+    ['turned email off', { values: { notifications: { email: { enabled: false } } } }],
+    ['turned that kind off', { values: { notifications: { email: { comments: false } } } }],
+    ['has read it, so the row is gone from the unread ones', { rows: [] }],
+  ])('is dropped whole if, by the time it is sent, the person %s', async (_, later) => {
+    const { send } = await run({ rows: [row(1, 61)], privateTeam: true });
+    await expect(send()).resolves.toBeDefined();
+    await expect(send(later)).resolves.toBeUndefined();
+  });
+
+  it('asks for live issues and projects only, when choosing and when sending', async () => {
+    const rows = [row(1, 61), row(2, 61, { issueId: null, projectId: PROJECT })];
+    const { statements } = await run({ rows });
+    const texts = statements.map((s) => s.text).join('\n');
+    expect(texts).toContain('"issues"."deleted_at" is null');
+    expect(texts).toContain('"projects"."deleted_at" is null');
+  });
+
+  it('names a status only if it is one of the issue’s current team', async () => {
+    const status = id(40);
+    const closed = row(1, 61, {
+      entries: [{ ...entry(ago(61), 'status_changed'), statusId: status }],
+    });
+    const mine = await run({
+      rows: [closed],
+      statuses: [{ id: status, name: 'Shipped', teamId: TEAM }],
+    });
+    expect(mine.email?.items[0]?.what).toBe('leo marked it as Shipped');
+    const theirs = await run({
+      rows: [closed],
+      statuses: [{ id: status, name: 'Secret codename', teamId: id(11) }],
+    });
+    expect(theirs.email?.items[0]?.what).toBe('leo closed it');
+  });
+
+  it('records the latest time it covers when a server’s clock is behind', async () => {
+    const ahead = row(2, -3);
+    const { marked } = await run({ rows: [row(1, 61), ahead] });
+    expect(marked).toBe(ago(-3));
+  });
+
+  it('looks for a late event by id range and subject, not through the whole outbox', async () => {
+    const { statements } = await run({
+      rows: [row(1, 120)],
+      lastDigestAt: ago(30),
+    });
+    const lookup = statements.find((s) => s.text.includes('from "event_outbox"'));
+    expect(lookup?.text).toContain('"event_outbox"."id" between');
+    expect(lookup?.text).toContain("->>'id'");
+  });
+});
+
+describe('turning email back on (SPEC-040 §6.1)', () => {
+  const since = (key: string, at: string) => ({
+    notifications: { email: { since: { [key]: at } } },
+  });
+
+  it.each(['enabled', 'comments'])('sends nothing from before %s was turned on', async (key) => {
+    const rows = [row(1, 90)];
+    expect((await run({ rows, values: since(key, ago(70)) })).sent).toEqual([]);
+    expect((await run({ rows, values: since(key, ago(100)) })).sent).toHaveLength(1);
+  });
+
+  it.each<[string, object, object, string]>([
+    ['the digest', { enabled: false }, { enabled: true }, 'enabled'],
+    ['a kind', { comments: false }, { comments: true }, 'comments'],
+  ])('notes when %s was turned on', async (_, before, patch, key) => {
+    const update = vi.fn(() => Promise.resolve());
+    await updateSettings.run(
+      {
+        actor: { kind: 'user', userId: ME },
+        tx: database({ rows: [] }).db,
+        now: () => new Date(NOW),
+        query: { get: () => Promise.resolve({ values: { notifications: { email: before } } }) },
+        repo: { update },
+      } as unknown as HandlerContext,
+      { email: patch },
+    );
+    expect(update).toHaveBeenCalledWith('UserPreferences', ME, {
+      values: {
+        notifications: {
+          inbox: {},
+          email: { ...patch, since: { [key]: NOW.toISOString() } },
+        },
+      },
+    });
+  });
+
+  it('moves every clock forward while there is no SMTP', async () => {
+    const { db, statements } = database({ rows: [] });
+    await skipDigests.run({ tx: db, now: () => new Date(NOW) } as unknown as HandlerContext, {});
+    expect(statements.map((s) => [s.text, s.params])).toEqual([
+      [
+        expect.stringMatching(/^update "notification_email_state" set "last_digest_at" = \$1/),
+        [NOW.toISOString()],
+      ],
+    ]);
   });
 });
 

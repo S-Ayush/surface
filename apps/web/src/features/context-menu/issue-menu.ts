@@ -396,13 +396,14 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
       if (store === null) return null;
       // A selection keeps an issue that was purged until the list prunes it: leave those out.
       const selected = issueTargetIds(id);
-      const ids = selected.filter(
+      const held = selected.filter(
         (one) =>
-          one === id ||
           store.pool.get(Issue, one) !== undefined ||
           // Archived rows are not in the replica; the list says what they are.
           menuSource().lifecycle?.(one) !== undefined,
       );
+      // With nothing held, the clicked row is all there is to show.
+      const ids = held.length === 0 ? [id] : held;
       // Rows the list draws that this device doesn't hold (Subscribed): the menu says it leaves
       // them out, and why (SPEC-040 §7).
       const unheld = selected.filter(
@@ -412,7 +413,7 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
       if (ids.length > 1) {
         return { kind: 'issues', ids, label: `${String(ids.length)} issues${skipped}` };
       }
-      const found = describeIssue(store, id);
+      const found = describeIssue(store, ids[0] ?? id);
       if (found === undefined) return null;
       return { ids, label: `${found.identifier ?? found.title}${skipped}` };
     },

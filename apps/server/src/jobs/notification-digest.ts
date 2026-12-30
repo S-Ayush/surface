@@ -1,6 +1,7 @@
 /**
- * The `notification-digest` job (SPEC-040 §6.1): every 5 minutes, only with SMTP,
- * `notification.sendDigest` for each active user who wants email, one transaction per user.
+ * The `notification-digest` job (SPEC-040 §6.1): every 5 minutes, with SMTP,
+ * `notification.sendDigest` for each active user who wants email, one transaction per user; without
+ * it, `notification.skipDigests`.
  */
 import { systemActor } from '@surface/domain';
 import { sql } from 'drizzle-orm';
@@ -57,4 +58,14 @@ export function notificationDigestRun(deps: {
         return 'failed';
       },
     });
+}
+
+export function skipDigestsRun(deps: {
+  readonly executor: Pick<Executor, 'execute'>;
+  readonly log: { warn(object: object, message: string): void };
+}): () => Promise<void> {
+  return async () => {
+    const result = await deps.executor.execute('notification.skipDigests', {}, systemActor());
+    if (!result.ok) deps.log.warn({ code: result.error.code }, 'email digest clocks not moved');
+  };
 }

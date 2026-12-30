@@ -190,15 +190,19 @@ Errors: `until` in the past: `INVALID_INPUT` "Pick a time in the future." Over a
 
 ### 6.1 Email digest
 
-`notification-digest` runs every 5 minutes, only with SMTP configured. For each active user with `email.enabled`, `notification.sendDigest {user}` in one transaction:
+`notification-digest` runs every 5 minutes. With SMTP configured, for each active user with `email.enabled`, `notification.sendDigest {user}` runs in one transaction:
 1. Lock the user's `notification_email_state` row. A missing row is inserted with `last_digest_at = now`, and nothing is sent.
-2. **Eligible:** unread, not snoozed, newest entry's category on for email, the record visible to the user now, and not yet seen by a digest: `effectiveAt > last_digest_at`, or the newest entry reached the Inbox after it (below).
+2. **Eligible:** unread, not snoozed, newest entry's category on for email, that entry newer than the last time email or that category was turned on, the record visible to the user now, and not yet seen by a digest: `effectiveAt > last_digest_at`, or the newest entry reached the Inbox after it (below).
 3. **Due:** the oldest eligible row is at least 60 minutes old, or an eligible row at least 5 minutes old is about an Urgent issue. A row's age counts from its first entry newer than `last_digest_at`, else from `effectiveAt`, so one that keeps getting events is not put off for ever.
-4. When due, queue one email on the same transaction and set `last_digest_at` to now, or to the latest `effectiveAt` it covers if that is later.
+4. When due, queue one job on the same transaction and set `last_digest_at` to now, or to the latest `effectiveAt` it covers if that is later.
 
-**Late events.** An event can be handled after a digest that covered its time: the fan-out lagged, or a retried older event made a read row unread again while the row kept the newer time (§4.4). The newest entry is such an event when the fan-out handled it (`event_outbox.notified_at`) after `last_digest_at`; it is then eligible once. When in doubt (two events of the same moment, one handled before the digest) it is left: a missed email is better than a repeated one.
+**What is queued and what is sent.** The job holds the user, the time, and each row's id with its entry's time: no address, title or name. Right before SMTP the worker reads the database again and builds the email from what the person may see then. A row since read, snoozed, deleted, out of their sight or of a kind turned off is dropped. Nothing is sent if no row is left, if the person is deactivated or has turned email off, or if the job is more than 15 minutes old. A status is named only if it belongs to the issue's current team. Digest jobs have a lower priority than sign-in, reset and invite mail.
 
-**Never twice.** The state row's lock serialises two servers, and the email is queued on the transaction that records the time. A digest job is never retried: a crash or an SMTP failure while sending loses that digest, and the rows stay in the Inbox.
+**Late events.** An event can be handled after a digest that covered its time: the fan-out lagged, or a retried older event made a read row unread again while the row kept the newer time (§4.4). The newest entry is such an event when the fan-out handled it (`event_outbox.notified_at`) after `last_digest_at`; it is then eligible once. The event is looked up by its time and subject, through the primary key (event ids are UUIDv7); one more than 7 days old is not looked for. When in doubt (two events of the same moment, one handled before the digest) it is left: a missed email is better than a repeated one.
+
+**Never twice.** The state row's lock serialises two servers, and the job is queued on the transaction that records the time. It is sent again only when the server certainly did not take the message: no connection or greeting, or a refusal before `DATA`; up to 5 times, within the 15 minutes. A timeout, a dropped connection, any reply after `DATA` or a crash while sending loses that digest, and the rows stay in the Inbox.
+
+**No backlog.** Turning email or a category back on emails only what happens afterwards (`notification.updateSettings` notes the time in the preferences). Without SMTP the job runs `notification.skipDigests`, which moves every digest clock to now, so setting SMTP up later sends nothing from before.
 
 New template `digest`, sealed like the others. Subject: "3 unread notifications in <workspace>", or for one row "ENG-42: Leo commented". At most 20 rows, each with the identifier, title, what happened, who did it and a link; then "and 5 more in your Inbox"; a button to the Inbox; and a line saying where to turn the email off. **It never contains comment or description text.** No images and no remote content. Each row says what its newest entry was. The log of a failed send holds no address and no title.
 

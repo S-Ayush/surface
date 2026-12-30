@@ -52,3 +52,19 @@ export const notificationSendDigest = defineOperation({
   destructive: false,
   examples: [{ user: '01930000-0000-7000-8000-000000000001' }],
 });
+
+export const notificationSkipDigests = defineOperation({
+  name: 'notification.skipDigests',
+  kind: 'mutation',
+  domain: 'personal',
+  summary: 'Move every digest clock to now (the digest job without SMTP)',
+  description:
+    'While email isn’t set up, records that everything up to now is not to be emailed, so setting it up later sends no backlog. Only the digest job calls it. users counts the clocks moved.',
+  keywords: ['email digest', 'no smtp'],
+  input: z.object({}),
+  output: z.object({ users: z.number().int().nonnegative() }),
+  systemOnly: true,
+  permission: (p) => p.any(),
+  destructive: false,
+  examples: [{}],
+});
