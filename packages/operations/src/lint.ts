@@ -432,6 +432,11 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'relation.create',
   'relation.delete',
   'attachment.delete',
+  'document.update',
+  'document.delete',
+  'document.restore',
+  'resourceLink.update',
+  'resourceLink.delete',
 ];
 
 function inverseOnlyWhereListed(op: AnyOperation, add: (rule: LintRule, message: string) => void) {

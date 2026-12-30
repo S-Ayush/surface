@@ -28,6 +28,7 @@ import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
 import { issueAutomationsHandler } from './issue-automations.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
+import { expireDocuments } from './document-expiry.js';
 import { expireProjects } from './project-expiry.js';
 import { pgTrashDb, trashPurgeJob, trashPurgeMetrics } from './trash-purge.js';
 
@@ -259,6 +260,14 @@ export async function registerJobs(
       run: async (signal) => {
         const counts = await issueTrash.run(signal);
         await expireProjects({ pool, executor, clock, log: jobLog, ...(signal ? { signal } : {}) });
+        // SPEC-043 §4.3: and the documents deleted 30 days ago.
+        await expireDocuments({
+          pool,
+          executor,
+          clock,
+          log: jobLog,
+          ...(signal ? { signal } : {}),
+        });
         return counts;
       },
     },

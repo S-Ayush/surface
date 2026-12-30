@@ -22,6 +22,7 @@ import {
   users,
 } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
+import { projectResources } from '../documents/access.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
 import type { ModelRow } from '../../sync/models.js';
@@ -148,5 +149,6 @@ export async function projectDetail(
     milestones: milestones.map(milestoneOutput),
     overview: { markdown: docToMarkdown(overview), json: { ...overview } },
     version: content?.version ?? 1,
+    ...(await projectResources(ctx, id)),
   };
 }

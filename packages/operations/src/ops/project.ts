@@ -19,6 +19,8 @@ import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import type { OptimisticStore } from '../optimistic.js';
 import { text } from './content-store.js';
+import { DocumentSchema } from './document.js';
+import { ResourceLinkSchema } from './resource-link.js';
 import { Timestamp } from './shared.js';
 
 const NewId = z
@@ -64,6 +66,9 @@ export const ProjectDetailSchema = ProjectSchema.extend({
   overview: z.object({ markdown: z.string(), json: z.record(z.string(), z.unknown()) }),
   /** The overview's version: `project.updateOverview`'s `baseVersion`. */
   version: z.int().min(1),
+  /** The project's live documents and its links, oldest first (SPEC-043 §6). */
+  documents: z.array(DocumentSchema),
+  links: z.array(ResourceLinkSchema),
 });
 
 const Amount = z.object({ count: z.int(), points: z.int() });

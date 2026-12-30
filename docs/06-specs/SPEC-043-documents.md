@@ -60,7 +60,7 @@ Live → Deleted (restorable for 720 hours) → Purged, as for projects. A delet
 
 Purge order for a document: favorites of it, its search text, its files under the byte protocol (SPEC-014 §4.5), `DocumentContent`, then the Document. All synced deletes are logged: ADR-0022 covers issue content only. Purging a project purges its documents, deleted or not, and its links first, and releases the overview's files.
 
-**Lock order:** project or team row → Document row → content row. A document of a deleted project can't be created, edited or restored: `CONFLICT` "This project is deleted. Restore it first."
+**Lock order:** project or team row → Document row → content row. A document of a deleted project can't be created, edited or restored: `CONFLICT` "This project is deleted. Restore it first." *Settled 2026-12-30 (PLAN-043 S3):* `document.get`, and changing or removing a link, answer the same `CONFLICT`; `document.delete` is still allowed.
 
 ## 5. Sync & permissions
 

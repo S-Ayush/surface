@@ -651,6 +651,7 @@ function pick(
     case 'ProjectRef':
     case 'InitiativeRef':
     case 'DocumentRef':
+    case 'ResourceLinkRef':
     case 'ApiKeyRef':
     case 'MilestoneRef':
     case 'FavoriteRef':

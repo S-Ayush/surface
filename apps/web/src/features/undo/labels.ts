@@ -146,6 +146,19 @@ export function actionLabel(op: string, input: unknown, read: InverseRead): stri
       const title = text(read.get('Attachment', String(fields['attachment']))?.['title']);
       return title === undefined ? 'remove the attachment' : `remove the attachment ${title}`;
     }
+    case 'document.update':
+    case 'document.delete':
+    case 'document.restore': {
+      const title = text(read.get('Document', String(fields['document']))?.['title']);
+      const verb = op.slice('document.'.length);
+      return title ? `${verb} ${title}` : `${verb} the document`;
+    }
+    case 'resourceLink.update':
+    case 'resourceLink.delete': {
+      const title = text(read.get('ResourceLink', String(fields['link']))?.['title']);
+      const verb = op === 'resourceLink.update' ? 'edit' : 'remove';
+      return title ? `${verb} the link ${title}` : `${verb} the link`;
+    }
     default:
       return 'the last change';
   }

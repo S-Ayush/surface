@@ -21,14 +21,36 @@ S4 to S7 run in parallel once S3 is merged.
 All of this plan's storage: `documents`, `document_content`, `document_search_text`, `resource_links`, `files.document_id` and `files.project_id` with the owner check and the changed partial index, `favorites.document_id` with its checks and indexes. The domain rules, three models, groups builders and `SYNCED_MODELS` entries. Because the partial index changes here, S1 also changes every "unclaimed" condition to all three owners (SPEC-043 §4.2), so no commit leaves clean-up wrong. Needs: nothing.
 Owns: `packages/domain/src/document.ts`, `packages/domain/src/model/document-models.ts`, `packages/domain/src/model/favorite.ts` (the target), `apps/server/src/db/schema/documents.ts`, `files.ts`, `favorites.ts`, the migration, `apps/server/src/sync/models.ts`, and the "unclaimed" conditions in `apps/server/src/files/bytes.ts`, `store.ts` and `jobs/files.ts`.
 
+✅ Done 2026-12-30, **except the migration**.
+
+As built (2026-12-30):
+- **Migration pending.** Other branches hold the migration turn. The Drizzle schema is complete; nothing under `apps/server/migrations/` changed. The branch must not run against a real database until the migration is generated, because file and favorite queries already name the new columns.
+- Every "unclaimed file" check reads all three owners: `unownedFile()` in `files/bytes.ts` (clean-up selection, claim), `files/store.ts` (own upload, upload caps), `files/claim.ts` (`planClaims`), `handlers/attachment/access.ts` (`claimFile`), and the partial index in `db/schema/files.ts`. `jobs/files.ts` has no condition of its own. Tests: `test/files-owner.test.ts`.
+- Rolling back to an older image after this ships would let that image's clean-up delete document images. `docs/ops/upgrade.md` (§3) must say so before release.
+
 ### S2: Files of documents and projects · M
 `ClaimTarget` by kind, copies per owner, and the visibility of a file through its document or project, with key narrowing. Existing issue callers pass `kind: 'issue'`. Needs: S1.
 Owns: `apps/server/src/files/claim.ts`, `store.ts`, `bytes.ts` (the claim part), and the call sites in `handlers/issues` and `handlers/comments`.
+
+✅ Done 2026-12-30.
+
+As built (2026-12-30):
+- `FileOwner {kind, id}` replaces the issue id in claims and copies; `executor/document-scope.ts` is the one key-narrowing condition.
+- `project.updateOverview` still claims no files (PLAN-045 S5): until it does, a file uploaded into an overview is unclaimed and clean-up removes it after 24 hours.
 
 ### S3: Operations · L
 Every operation of SPEC-043 §6 except `document.search`; `DocumentRef` and `ResourceLinkRef`; key narrowing; events; purge steps for documents and for projects; the rewrite in `project.addTeam`; `project.get`'s new fields; inverses. Leak tests for operations and refs. Needs: S2.
 Owns: `packages/operations/src/ops/document.ts`, `resource-link.ts`, `apps/server/src/handlers/documents/*`, `apps/server/src/jobs/document-expiry.ts`, `packages/domain/src/refs.ts`, `packages/sync-client/src/refs.ts`, `apps/server/src/executor/refs/*`, `executor/key-scope.ts`, and the project edits named above in `handlers/projects/index.ts`.
 For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`.
+
+✅ Done 2026-12-30.
+
+As built (2026-12-30):
+- Rules in `handlers/documents/core.ts` over a small store, SQL in `access.ts`. `documentSummaries(ctx, ids)` is exported for S6.
+- `document.get` of a document in a deleted project, and changing or removing one of its links, are `CONFLICT`; `document.delete` is allowed (spec §4.3 updated). SPEC-022 §4.3 lists the five new undoable operations.
+- Not run: every `*.int.test.ts`, including the new `test/document-leak.int.test.ts` (it needs the migration and Postgres). The SQL in `access.ts`, the handlers in `handlers/documents/index.ts`, `project.get`'s new fields and the registry examples have run against no database.
+- S4 needs from `ux2-content-presence` (merged to `main` after this branch was cut): hydration and `/sync/content` for `Document` parents, `packages/domain/src/doc-merge.ts` for simultaneous edits of a body, and presence. Merge `main` before S4.
+- S4 and the merge need from `ux2-inbox-mentions`: `document.create` and `document.updateBody` must take the overwrite guard (`handlers/overwrite-guard.js`), link mentions in Markdown (`mentionFacts`, the `docToMarkdown` label), and put `data.mentioned` on their events (S9); `document_content.body` joins the list of stored documents a schema migration rewrites (ADR-0023); search text should name mentions.
 
 ### S4: Document pages · L
 `/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.

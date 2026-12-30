@@ -50,6 +50,8 @@ export const REF_MODELS = {
   CycleRef: 'Cycle',
   ProjectRef: 'Project',
   MilestoneRef: 'ProjectMilestone',
+  DocumentRef: 'Document',
+  ResourceLinkRef: 'ResourceLink',
 } as const satisfies Partial<Record<RefType, string>>;
 
 const NOT_FOUND: RefLookup = { status: 'notFound' };
@@ -138,8 +140,14 @@ export function createClientRefResolver(
         // server-only (SPEC-014 D15): the server resolves them.
         case 'FileRef':
         case 'InitiativeRef':
-        case 'DocumentRef':
           return NOT_FOUND;
+        // An id, or an exact title (the server's `lookupDocument`); links by id only.
+        case 'DocumentRef':
+          return document(value);
+        case 'ResourceLinkRef': {
+          const ref = parseIdRef(value);
+          return found(ref?.by === 'id' ? byId(REF_MODELS.ResourceLinkRef, ref.id) : undefined);
+        }
         // An id, or an exact name (the server's `lookupView`); the replica holds the views the
         // user may see, so a view they can't see is not found, as there (PLAN-021 S7a).
         case 'ViewRef':
@@ -161,6 +169,29 @@ export function createClientRefResolver(
     return matches.length === 1
       ? { status: 'found', entity: only }
       : { status: 'ambiguous', candidates: matches };
+  }
+
+  function document(value: unknown): RefLookup {
+    if (typeof value !== 'string') return NOT_FOUND;
+    const ref = parseNamedRef(value);
+    if (ref?.by === 'id') return found(byId(REF_MODELS.DocumentRef, ref.id));
+    if (ref?.by !== 'name') return NOT_FOUND;
+    const deletedProjects = new Set(
+      rows(REF_MODELS.ProjectRef)
+        .filter((row) => row.deletedAt !== null)
+        .map((row) => row.id),
+    );
+    const matches = rows(REF_MODELS.DocumentRef)
+      .filter(
+        (row) =>
+          row.title === ref.name &&
+          row.deletedAt === null &&
+          !(typeof row.projectId === 'string' && deletedProjects.has(row.projectId)),
+      )
+      .sort((a, b) => compare(a.id, b.id));
+    const [only] = matches;
+    if (matches.length > 1) return { status: 'ambiguous', candidates: matches };
+    return found(only);
   }
 
   function cycle(value: unknown, options: RefLookupOptions): RefEntity | undefined {

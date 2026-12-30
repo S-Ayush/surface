@@ -32,6 +32,8 @@ import { uuidv7 } from '../../db/uuidv7.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
+import { documentEnv } from '../documents/access.js';
+import { purgeProjectDocuments, rewriteProjectDocuments } from '../documents/core.js';
 import { descriptionDoc } from '../issues/core.js';
 import { creatorOf, optionalId } from '../issues/shared.js';
 import { resolved } from '../teams/shared.js';
@@ -200,6 +202,8 @@ const addTeam = handler(ops.projectAddTeam, async (ctx, input) => {
         .orderBy(asc(projectMilestones.id));
       for (const { id } of milestones) await ctx.repo.update('ProjectMilestone', id, {});
       await ctx.repo.update('ProjectContent', project.id, {});
+      // SPEC-043 §5.1: its documents, their bodies and its links follow the new groups.
+      await rewriteProjectDocuments(documentEnv(ctx), project.id);
     }
     await ctx.repo.insert('ProjectTeam', {
       id: projectTeamId(project.id, teamId),
@@ -341,6 +345,8 @@ const expire = handler(ops.projectExpire, async (ctx) => {
       );
     }
     // Logged deletes: the foreign keys would cascade, but clients would never hear of it (rule 2).
+    // Documents, links and the overview's files go first (SPEC-043 §4.3).
+    await purgeProjectDocuments(documentEnv(ctx), project.id);
     await ctx.repo.deleteWhere('ProjectMilestone', 'id', milestones);
     await ctx.repo.deleteWhere('ProjectMember', 'id', await idsOf(projectMembers));
     await ctx.repo.deleteWhere('ProjectContent', 'id', await idsOf(projectContent));
