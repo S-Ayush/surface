@@ -16,7 +16,8 @@
   justify-content: flex-end;
   padding: var(--space-8) var(--space-16) 0;
   color: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: var(--text-xs-size);
+  line-height: var(--text-xs-line);
 }
 
 .column {
