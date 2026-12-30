@@ -210,8 +210,7 @@ export function MergeDialog({
                           <Button
                             size="sm"
                             variant="ghost"
-                            aria-pressed={left}
-                            aria-label={`Leave out block ${j + 1} of change ${number}`}
+                            aria-label={`${left ? 'Put back' : 'Leave out'} block ${j + 1} of change ${number}`}
                             onClick={() => {
                               const out = new Set(current.out);
                               if (left) out.delete(j);

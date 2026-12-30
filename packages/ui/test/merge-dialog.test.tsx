@@ -121,6 +121,8 @@ describe('MergeDialog', () => {
     ]);
     click('Leave out block 3 of change 1');
     click('Leave out block 4 of change 1');
+    // The name says what pressing it does now.
+    expect(button('Put back block 4 of change 1').textContent).toBe('Put back');
     click('Save merged');
     expect(onSave).toHaveBeenCalledWith(
       doc('first theirs', 'second theirs', 'second mine', 'third mine', 'more'),

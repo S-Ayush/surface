@@ -13,7 +13,14 @@ import {
   type Mounted,
 } from './issue-fixtures.js';
 
-vi.mock('../src/features/favorites/FavoriteButton.js', () => ({ FavoriteButton: () => null }));
+// Rendered with the page's header, so it counts how often the page renders.
+const renders = vi.hoisted(() => ({ header: 0 }));
+vi.mock('../src/features/favorites/FavoriteButton.js', () => ({
+  FavoriteButton: () => {
+    renders.header += 1;
+    return null;
+  },
+}));
 vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
 
 const LEO = '0192f0c1-7e5a-7b3c-9d4e-0000000000aa';
@@ -46,6 +53,7 @@ describe('presence on the issue page', () => {
     expect(opened).toContain(`issue:${ISSUE_A}`);
     const notice = () => document.querySelector('p[aria-live="polite"]')?.textContent;
     expect(notice()).toBe('');
+    const before = renders.header;
 
     await inAct(() => {
       runInAction(() => {
@@ -62,5 +70,7 @@ describe('presence on the issue page', () => {
     });
     expect(document.querySelector('[aria-label="Leo, editing"]')).not.toBeNull();
     expect(notice()).toBe('Leo is editing');
+    // Others coming and going don't render the page again.
+    expect(renders.header).toBe(before);
   });
 });

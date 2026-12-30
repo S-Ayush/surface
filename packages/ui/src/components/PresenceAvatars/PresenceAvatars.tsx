@@ -38,7 +38,12 @@ export function PresenceAvatars({ people }: { people: readonly PresencePerson[] 
       {rest.length > 0 && (
         <li>
           <Tooltip content={rest.map(labelOf).join(' · ')}>
-            <span className={styles.more} tabIndex={0}>
+            <span
+              className={styles.more}
+              tabIndex={0}
+              role="img"
+              aria-label={`${rest.length} more: ${rest.map(labelOf).join(', ')}`}
+            >
               +{rest.length}
             </span>
           </Tooltip>

@@ -66,7 +66,7 @@ The base is the document the user's text started from, which the saver already h
 4. **Overwrite** sends the user's text with the newest version. If that conflicts again, the banner comes back.
 5. **Remote save while the user has unsaved text:** the text stays, as today. The saver doesn't merge until its own save conflicts.
 6. **The page was closed:** a clean merge is saved silently. A conflict keeps the text in the saver and shows the toast "Your changes to ENG-42 conflict with someone else's." with **Review**, which opens the page with the banner up.
-7. **The tab was reloaded** before a queued save was refused: the base text is gone, so nothing can be merged. The existing refusal toast offers **Copy text**.
+7. **The tab was reloaded** before a queued save was refused: the base text is gone, so nothing can be merged. The refusal toast offers **Copy text**, whatever the reason (changed 2026-12-30).
 
 ### 4.4 Project overview
 
@@ -135,8 +135,8 @@ No new operations and no events. `issue.updateDescription`, `project.updateOverv
 - **E-3** One deletes a paragraph the other edits: a conflict part with an empty side, shown as "Deleted".
 - **E-4** Both add a paragraph at the same place: a conflict part, "Both" by default. Both add an item at the same place in one list: no question, both kept, theirs first (unless the additions share an item other than at their start) (changed 2026-12-30).
 - **E-5** An hour offline, then many conflicts: one banner and one dialog with every part.
-- **E-6** The issue or document is deleted while the banner is up: the refusal toast with Copy text wins, and the banner goes.
-- **E-7** An undo (`Mod+Z`) right after an automatic merge undoes only the user's own typing. The other person's change stays.
+- **E-6** The issue or document is deleted or archived, or access to it is lost, while text is unsent, with or without the banner: a toast says it wasn't saved and offers **Copy text**, and the banner goes (changed 2026-12-30). Every toast that offers typed text stays until it is used or dismissed; a failed copy raises it again, and closing the tab asks first.
+- **E-7** An undo (`Mod+Z`) right after an automatic merge undoes only the user's own typing. The other person's change stays. So a block that an outside change touched is replaced whole, and what was typed in it can no longer be undone; `Mod+Z` goes on to the next thing that can (changed 2026-12-30).
 - **E-8** The other person changed a file reference and mine is the stored copy's id: SPEC-012's file renames run before the merge, so ids alone never conflict.
 - **E-9** The tab crashes: its presence ends after at most 75 s.
 - **E-10** The hub restarts: clients send their state again on reconnect.
