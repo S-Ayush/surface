@@ -26,7 +26,7 @@ const world: ComposerWorld = {
       name: 'Engineering',
       private: false,
       defaultStatusId: 'todo',
-      estimate: { scale: 'none', extended: false, allowZero: false },
+      estimate: { scale: 'off', extended: false, allowZero: false },
     },
   ],
   memberTeamIds: ['team'],
