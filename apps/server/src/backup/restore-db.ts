@@ -3,7 +3,7 @@ import type { Logger } from 'pino';
 import { ensureExtensions } from '../db/checks.js';
 import { LOCKS } from '../db/locks.js';
 import { migrate, type Migration } from '../db/migrate.js';
-import { surfaceRelations } from '../db/relations.js';
+import { OBJECTS_SQL, relationKey, surfaceRelations, type CatalogObject } from '../db/relations.js';
 import type { Pool } from '../db/pool.js';
 import { extensionsCheck } from '../cli/doctor/checks.js';
 import { extensionFacts } from '../cli/doctor/probes.js';
@@ -15,37 +15,6 @@ export const SERVER_APPLICATION_NAMES = ['surface', 'surface-jobs', 'surface-syn
 
 /** The columns of Surface's own migration history (`db/migrate.ts`). */
 const HISTORY_COLUMNS = ['applied_at', 'applied_by_version', 'hash', 'idx', 'tag'];
-
-/**
- * Everything a program has made outside the system schemas: relations (a column's own sequence
- * goes with its table), and routines and types in `public`. Extensions' objects aren't ours to
- * judge.
- */
-const OBJECTS_SQL = `
-  SELECT n.nspname AS schema, c.relname AS name,
-         CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'table' END AS kind
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-     AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
-     AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                      WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
-                        AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i'))))
-  UNION ALL
-  SELECT 'public', p.proname, 'function' FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                      WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
-  UNION ALL
-  SELECT 'public', t.typname, 'type' FROM pg_type t
-   WHERE t.typnamespace = 'public'::regnamespace AND t.typtype IN ('e', 'd')
-     AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                      WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')`;
-
-interface CatalogObject {
-  schema: string;
-  name: string;
-  kind: string;
-}
 
 /**
  * Surface's database is one whose migration history has Surface's columns and its first
@@ -79,16 +48,16 @@ async function targetOf(pool: Pool, migrations: Migration[]): Promise<Target> {
   }
 
   const has = (name: string) => objects.some((o) => label(o) === `public.${name}`);
-  const known = surfaceRelations(migrations);
+  const known = new Set(
+    [...surfaceRelations(migrations)].map((name) => relationKey({ kind: 'table', name })),
+  );
   if (has('system_status')) {
     const [row] = await query<{ value: unknown }>(
       "SELECT value FROM public.system_status WHERE key = 'relations'",
     );
-    if (Array.isArray(row?.value)) for (const name of row.value) known.add(String(name));
+    if (Array.isArray(row?.value)) for (const key of row.value) known.add(String(key));
   }
-  const unknown = objects.filter(
-    (o) => o.schema === 'public' && !(o.kind === 'table' && known.has(o.name)),
-  );
+  const unknown = objects.filter((o) => o.schema === 'public' && !known.has(relationKey(o)));
   if (unknown.length > 0) return { foreign: unknown.map(label).sort() };
   if (!has('workspace') || !has('users')) return 'empty';
   const [row] = await query<{ used: boolean }>(

@@ -10,14 +10,26 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { keyOfHash } from '../files/blob-store.js';
 import type { BackupKind } from '../db/schema/system.js';
-import { DUMP_NAME, MANIFEST_NAME, uploadEntryName, type Manifest } from './manifest.js';
+import {
+  DUMP_NAME,
+  MANIFEST_NAME,
+  MAX_SKIPPED_KEYS,
+  uploadEntryName,
+  type Manifest,
+} from './manifest.js';
 import { ToolError, type PgTools } from './pg-tools.js';
 import { pruneBackups } from './retention.js';
 import { backupName, removePartials, type BackupDb } from './store.js';
 import { tarWriter } from './tar.js';
 
 export type BackupErrorCode =
-  'BACKUP_RUNNING' | 'NO_SPACE' | 'POSTGRES_NEWER' | 'DUMP_FAILED' | 'WRITE_FAILED' | 'INTERNAL';
+  | 'BACKUP_RUNNING'
+  | 'NO_SPACE'
+  | 'POSTGRES_NEWER'
+  | 'DUMP_FAILED'
+  | 'WRITE_FAILED'
+  | 'ABORTED'
+  | 'INTERNAL';
 
 export class BackupError extends Error {
   override name = 'BackupError';
@@ -140,8 +152,8 @@ async function intactUploads(
   signal: AbortSignal | undefined,
 ) {
   const found: Upload[] = [];
+  const skipped: string[] = [];
   let missing = 0;
-  let damaged = 0;
   for (const key of keys) {
     signal?.throwIfAborted();
     const file = path.join(deps.uploads, ...key.split('/'));
@@ -151,17 +163,25 @@ async function intactUploads(
     });
     if (!stats?.isFile()) {
       missing++;
+      skipped.push(key);
       continue;
     }
     const { sha256, bytes } = await hashFile(file);
     // A damaged file would make the whole archive fail its checks at restore.
-    if (keyOfHash(sha256) !== key) damaged++;
+    if (keyOfHash(sha256) !== key) skipped.push(key);
     else found.push({ key, file, bytes });
   }
-  if (missing > 0 || damaged > 0) {
-    deps.log.warn({ missing, damaged }, 'backup leaves out uploads that are missing or damaged');
+  if (skipped.length > 0) {
+    deps.log.warn(
+      {
+        missing,
+        damaged: skipped.length - missing,
+        storageKeys: skipped.slice(0, MAX_SKIPPED_KEYS),
+      },
+      'backup leaves out uploads that are missing or damaged',
+    );
   }
-  return { found, skipped: missing + damaged };
+  return { found, skipped };
 }
 
 async function writeArchive(
@@ -190,7 +210,7 @@ async function writeArchive(
 
   // One snapshot for the dump and for what it refers to: a delete meanwhile can't part them.
   const snapshot = await db.snapshot();
-  let read: { keys: string[]; migrations: string[]; workspace: boolean; position: number };
+  let read: { keys: string[]; migrations: string[]; workspace: string | null; position: number };
   try {
     const dump = await open(files.dump, 'wx', 0o600);
     try {
@@ -202,7 +222,7 @@ async function writeArchive(
     read = {
       keys: await snapshot.fileKeys(),
       migrations: await snapshot.appliedMigrations(),
-      workspace: await snapshot.hasWorkspace(),
+      workspace: await snapshot.workspaceId(),
       position: await snapshot.syncPosition(),
     };
   } finally {
@@ -221,6 +241,9 @@ async function writeArchive(
     postgres: server,
     databaseBytes: sizes.databaseBytes,
     syncPosition: read.position,
+    workspaceId: read.workspace,
+    skipped: skipped.length,
+    skippedKeys: skipped.slice(0, MAX_SKIPPED_KEYS),
     dump: dumped,
     uploads: { count: found.length, bytes: found.reduce((sum, file) => sum + file.bytes, 0) },
   };
@@ -240,7 +263,7 @@ async function writeArchive(
   } finally {
     await archive.close();
   }
-  return { uploads: found.length, skipped, workspace: read.workspace };
+  return { uploads: found.length, skipped: skipped.length, workspace: read.workspace !== null };
 }
 
 function failureOf(error: unknown): BackupError {
@@ -298,7 +321,12 @@ export async function createBackup(
       result = { fileName, path: final, bytes: size, ...counts };
     } catch (error) {
       for (const file of made) await rm(file, { force: true }).catch(() => undefined);
-      const failure = failureOf(error);
+      // However a stopped run broke, it was stopped: a shutdown is not a failing dump.
+      const failure = signal?.aborted
+        ? new BackupError('ABORTED', 'The backup was stopped before it finished.', {
+            cause: error,
+          })
+        : failureOf(error);
       if (runId !== undefined) {
         await db
           .failRun(runId, failure.code)
@@ -311,13 +339,9 @@ export async function createBackup(
       if (runId !== undefined) {
         await db.succeedRun(runId, result.fileName, result.bytes, result.skipped);
       }
-      // A backup without all its files, or of a database that lost its workspace, must not
-      // push out the ones that may have them (§4.4 step 8).
-      if (kind === 'auto' && (result.skipped > 0 || !workspace)) {
-        log.warn(
-          { skipped: result.skipped, workspace },
-          'old backups are kept: this one is incomplete or has no workspace',
-        );
+      // A database without a workspace may have lost it: nothing is pushed out (§4.4 step 8).
+      if (kind === 'auto' && !workspace) {
+        log.warn({}, 'old backups are kept: this one has no workspace');
       } else if (kind === 'auto') {
         const deleted = await pruneBackups(dir, deps.retention, result.fileName);
         if (deleted.length > 0) log.info({ deleted: deleted.length }, 'deleted old backups');

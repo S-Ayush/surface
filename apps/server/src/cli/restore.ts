@@ -2,7 +2,7 @@
 import type { Logger } from 'pino';
 import { pgTools } from '../backup/pg-tools.js';
 import { pgRestoreDb } from '../backup/restore-db.js';
-import { RestoreError, restoreBackup } from '../backup/restore.js';
+import { databaseOnThisMachine, RestoreError, restoreBackup } from '../backup/restore.js';
 import { backupsDir } from '../backup/store.js';
 import { buildInfo } from '../build-info.js';
 import type { Config } from '../config.js';
@@ -28,7 +28,12 @@ export async function restoreCommand(
   io: CliIo,
   config: Config,
   file: string,
-  { json, replace, logger }: { json: boolean; replace: boolean; logger?: Logger },
+  {
+    json,
+    replace,
+    skipSpaceCheck,
+    logger,
+  }: { json: boolean; replace: boolean; skipSpaceCheck: boolean; logger?: Logger },
 ): Promise<number> {
   const log = logger ?? createLogger(config, { write: io.err });
   const info = buildInfo();
@@ -48,9 +53,10 @@ export async function restoreCommand(
         version: info.version,
         migrations: migrations.map((m) => m.tag),
         log,
+        databaseOnThisMachine: databaseOnThisMachine(config.databaseUrl),
       },
       file,
-      { replace },
+      { replace, skipSpaceCheck },
     );
     const purge = nextDailyRun(QUEUES.trashPurge.cron, new Date()).toISOString();
     if (json) {

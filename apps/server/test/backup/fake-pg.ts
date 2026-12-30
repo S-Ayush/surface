@@ -6,12 +6,15 @@ import { MIGRATIONS } from './fixtures.js';
 export interface State {
   /** Storage keys of the `files` rows. */
   files: string[];
-  workspace: boolean;
+  /** The workspace's id, or none. */
+  workspace: string | undefined;
   syncPosition: number;
 }
 
+export const WORKSPACE = '01930000-0000-7000-8000-000000000001';
+
 export function fakePg(initial: Partial<State> = {}) {
-  const live: State = { files: [], workspace: true, syncPosition: 7, ...initial };
+  const live: State = { files: [], workspace: WORKSPACE, syncPosition: 7, ...initial };
   const queries: string[] = [];
   const runs = new Map<string, unknown[]>();
 
@@ -25,7 +28,9 @@ export function fakePg(initial: Partial<State> = {}) {
     if (text.includes('FROM sync_state')) return [{ v: String(state.syncPosition) }];
     if (text.includes('FROM files')) return state.files.map((key) => ({ storage_key: key }));
     if (text.includes('FROM workspace')) {
-      return state.workspace ? [{ created_at: new Date('2026-01-01T00:00:00Z') }] : [];
+      return state.workspace
+        ? [{ id: state.workspace, created_at: new Date('2026-01-01T00:00:00Z') }]
+        : [];
     }
     if (text.includes('backup_runs')) {
       if (text.startsWith('INSERT') || text.includes("status = 'succeeded'")) {

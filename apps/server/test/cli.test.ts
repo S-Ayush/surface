@@ -43,6 +43,7 @@ describe('surface CLI', () => {
     [['migrate', '--json'], 'surface migrate does not support --json.'],
     [['restore'], 'surface restore needs <file>'],
     [['backup', '--replace'], 'surface backup does not support --replace.'],
+    [['backup', '--skip-space-check'], 'surface backup does not support --skip-space-check.'],
     [['-V', 'doctor'], '--version can\'t be combined with a command ("doctor").'],
   ])('rejects %j with exit code 2 and a pointer to --help', async (argv, message) => {
     const { code, out, err } = await cli(argv);

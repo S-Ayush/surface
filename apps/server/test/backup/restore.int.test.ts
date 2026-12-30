@@ -122,6 +122,42 @@ describe('backup and restore on Postgres', () => {
     await pool.end();
   });
 
+  it('restores over an upgrade that failed half way, whatever it had made (§3 flow 4)', async () => {
+    const target = await database();
+    const { pool, deps } = restoreDeps(target.url);
+    await seedFixture(target);
+    const next = (tag: string, ...statements: string[]) => ({
+      idx: migrations.length + (tag === 'broken' ? 1 : 0),
+      tag,
+      hash: tag,
+      statements,
+    });
+    const upgrade = migrate(pool, {
+      log: silentLog,
+      appVersion: '9.0.0',
+      migrations: [
+        ...migrations,
+        next(
+          'next',
+          "CREATE TYPE next_state AS ENUM ('a')",
+          'CREATE TABLE next_table (state next_state)',
+          'CREATE VIEW next_view AS SELECT * FROM next_table',
+          'CREATE SEQUENCE next_numbers',
+          'CREATE FUNCTION next_one() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$',
+        ),
+        next('broken', 'SELECT 1 / 0'),
+      ],
+    });
+    await expect(upgrade).rejects.toThrow('broken');
+    await restoreBackup(deps, file, { replace: true });
+    const { rows } = await pool.query(
+      `SELECT to_regclass('next_view') AS view, to_regtype('next_state') AS type,
+              to_regprocedure('next_one()') AS function`,
+    );
+    expect(rows).toEqual([{ view: null, type: null, function: null }]);
+    await pool.end();
+  });
+
   it('migrates a backup made before the newest migration (AC-9)', async () => {
     const older = await database({ migrated: false });
     const olderPool = createPool(older.url, silentLog, { max: 3 });

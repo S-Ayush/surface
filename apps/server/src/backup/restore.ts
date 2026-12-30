@@ -5,6 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lstat, open, statfs, type FileHandle } from 'node:fs/promises';
+import { BlockList, isIP } from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { keyOfHash, type BlobStore } from '../files/blob-store.js';
@@ -20,7 +21,7 @@ import {
   uploadKey,
   type Manifest,
 } from './manifest.js';
-import { LoadError, ToolError, type PgTools } from './pg-tools.js';
+import { connectionEnv, LoadError, ToolError, type PgTools } from './pg-tools.js';
 import { readTarIndex, TarError, type TarEntry } from './tar.js';
 
 /** `exitCode` 1: nothing changed. 2: it failed after the database was, or may have been, replaced. */
@@ -41,22 +42,36 @@ SET LOCAL client_min_messages = warning;
 SET LOCAL lock_timeout = '60s';
 DROP SCHEMA IF EXISTS pgboss CASCADE;
 DO $surface$
-DECLARE r record;
+DECLARE drops text[]; statement text;
 BEGIN
-  FOR r IN
-    SELECT c.oid::regclass::text AS name,
+  -- Each list is made whole before anything is dropped: a name read after a cascade has taken
+  -- its object comes back as a number.
+  SELECT array_agg(format('DROP %s IF EXISTS %s CASCADE',
            CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
-             WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END AS kind
-      FROM pg_class c
-     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
-       -- An extension's objects stay; a column's own sequence goes with its table, and
-       -- can't be dropped by itself.
-       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
-                        AND d.objid = c.oid
-                        AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i'))))
-  LOOP
-    EXECUTE format('DROP %s IF EXISTS %s CASCADE', r.kind, r.name);
-  END LOOP;
+             WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+           c.oid::regclass)) INTO drops
+    FROM pg_class c
+   WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+     -- An extension's objects stay; a column's own sequence goes with its table, and
+     -- can't be dropped by itself.
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                      AND d.objid = c.oid
+                      AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i'))));
+  FOREACH statement IN ARRAY coalesce(drops, '{}') LOOP EXECUTE statement; END LOOP;
+  -- A newer version's, after a failed upgrade: every one was checked to be Surface's.
+  SELECT array_agg(format('DROP ROUTINE IF EXISTS %s CASCADE', p.oid::regprocedure)) INTO drops
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                      AND d.objid = p.oid AND d.deptype = 'e');
+  FOREACH statement IN ARRAY coalesce(drops, '{}') LOOP EXECUTE statement; END LOOP;
+  SELECT array_agg(format('DROP %s IF EXISTS %s CASCADE',
+           CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, t.oid::regtype)) INTO drops
+    FROM pg_type t
+   WHERE t.typnamespace = 'public'::regnamespace AND t.typtype IN ('e', 'd')
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass
+                      AND d.objid = t.oid AND d.deptype = 'e');
+  FOREACH statement IN ARRAY coalesce(drops, '{}') LOOP EXECUTE statement; END LOOP;
 END
 $surface$;
 `;
@@ -105,6 +120,8 @@ export interface RestoreDeps {
   readonly migrations: readonly string[];
   readonly log: BackupLog;
   readonly freeBytes?: (dir: string) => Promise<number>;
+  /** Whether the database may be on the disk the uploads are on. Default: yes. */
+  readonly databaseOnThisMachine?: boolean;
 }
 
 export interface RestoreResult {
@@ -113,6 +130,40 @@ export interface RestoreResult {
   readonly people: number;
   readonly issues: number;
   readonly files: number;
+}
+
+/** Loopback, private and link-local addresses: they may well be this machine or its disk. */
+const NEARBY = new BlockList();
+for (const [network, prefix] of [
+  ['127.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['169.254.0.0', 16],
+  ['100.64.0.0', 10],
+] as const) {
+  NEARBY.addSubnet(network, prefix, 'ipv4');
+}
+NEARBY.addAddress('::1', 'ipv6');
+NEARBY.addSubnet('fc00::', 7, 'ipv6');
+NEARBY.addSubnet('fe80::', 10, 'ipv6');
+
+/**
+ * False only for a database that is clearly elsewhere: a public address or a full domain name.
+ * A socket, a bare name (a compose service) and `*.internal` or `*.local` can't be told apart
+ * from this machine.
+ */
+export function databaseOnThisMachine(databaseUrl: string): boolean {
+  let host: string;
+  try {
+    host = (connectionEnv(databaseUrl).PGHOST ?? '').replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    return true;
+  }
+  const family = isIP(host);
+  if (family !== 0) return NEARBY.check(host, family === 4 ? 'ipv4' : 'ipv6');
+  if (host === '' || host.startsWith('/') || !host.includes('.')) return true;
+  return /\.(local|localhost|internal)\.?$/.test(host);
 }
 
 /** A name in the backups folder, or an absolute path (§4.6 step 1). */
@@ -248,6 +299,23 @@ async function existing(dir: string): Promise<string> {
   return found || path.dirname(dir) === dir ? dir : existing(path.dirname(dir));
 }
 
+/**
+ * The uploads still missing, and the database when it may share their disk, which can't be seen
+ * from here. With the bundled compose file it does.
+ */
+async function checkSpace(deps: RestoreDeps, { manifest, uploads }: Archive): Promise<void> {
+  let needed = SPACE_FLOOR_BYTES;
+  if (deps.databaseOnThisMachine !== false) needed += manifest.databaseBytes;
+  for (const entry of uploads) {
+    if ((await deps.blobs.stat(entry.key)) === undefined) needed += entry.size;
+  }
+  if ((await (deps.freeBytes ?? diskFree)(await existing(deps.uploads))) < needed) {
+    throw new RestoreError(
+      'Not enough free space for the database and the uploads. Nothing was changed. If the space is there (the database on another disk), add --skip-space-check.',
+    );
+  }
+}
+
 async function intact(blobs: BlobStore, key: string): Promise<boolean> {
   const found = await blobs.getStream(key);
   return found !== undefined && keyOfHash(await sha256(found.stream)) === key;
@@ -372,7 +440,7 @@ async function finish(deps: RestoreDeps, manifest: Manifest): Promise<RestoreRes
 export async function restoreBackup(
   deps: RestoreDeps,
   file: string,
-  { replace = false }: { replace?: boolean } = {},
+  { replace = false, skipSpaceCheck = false }: { replace?: boolean; skipSpaceCheck?: boolean } = {},
 ): Promise<RestoreResult> {
   const source = backupPath(deps.dir, file);
   const stats = await lstat(source).catch(() => undefined);
@@ -393,16 +461,7 @@ export async function restoreBackup(
       throw error;
     }
 
-    // The database's disk can't be seen from here. With the bundled one it is this volume.
-    let needed = SPACE_FLOOR_BYTES + archive.manifest.databaseBytes;
-    for (const entry of archive.uploads) {
-      if ((await deps.blobs.stat(entry.key)) === undefined) needed += entry.size;
-    }
-    if ((await (deps.freeBytes ?? diskFree)(await existing(deps.uploads))) < needed) {
-      throw new RestoreError(
-        'Not enough free space for the database and the uploads. Nothing was changed.',
-      );
-    }
+    if (!skipSpaceCheck) await checkSpace(deps, archive);
 
     const lock = await deps.db.lock();
     if (!lock)

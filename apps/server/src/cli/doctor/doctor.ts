@@ -3,14 +3,17 @@
  * wrong, report each item as ok / warning / problem / skipped, and exit 1 if
  * there is any problem. It runs next to a live server without disturbing it.
  */
+import path from 'node:path';
 import { pino } from 'pino';
 import { isOverdue, type BackupHistory } from '../../backup/schedule.js';
 import { SPACE_FLOOR_BYTES, spaceNeeded } from '../../backup/create.js';
+import { readManifest } from '../../backup/manifest-file.js';
 import {
   backupHistory,
   backupsDir,
   listBackups,
   pgBackupDb,
+  stampTime,
   withFiles,
 } from '../../backup/store.js';
 import { buildInfo, type BuildInfo } from '../../build-info.js';
@@ -236,14 +239,19 @@ function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<Check
     const dir = await dataDirFacts(backupsDir(config.dataDir));
     const readable = dir.state === 'writable';
     const { history, neededBytes } = await databaseFacts(config, dir.path, now);
-    const last = readable ? (await listBackups(dir.path)).at(-1) : undefined;
+    const files = readable ? await listBackups(dir.path) : [];
+    const last = files.at(-1);
+    // The newest file says what it left out, also where no run could be recorded.
+    const newest = files.filter((file) => stampTime(file.stamp) <= now).at(-1);
+    const manifest = newest && (await readManifest(path.join(dir.path, newest.name)));
     report(
       backupsCheck({
         times: config.backup.schedule,
         dir,
         freeBytes: readable ? (await disk(dir.path)).freeBytes : undefined,
         neededBytes: neededBytes ?? (last && last.bytes + SPACE_FLOOR_BYTES),
-        lastSkipped: history.lastSkipped,
+        lastSkipped: manifest?.skipped ?? history.lastSkipped,
+        skippedKeys: manifest?.skippedKeys ?? [],
         lastSuccess: history.lastSuccess,
         overdue: isOverdue(config.backup.schedule, history, now),
       }),

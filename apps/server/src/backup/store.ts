@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
 import type { BackupKind } from '../db/schema/system.js';
 import { LOCKS } from '../db/locks.js';
@@ -72,7 +73,8 @@ export interface Snapshot {
   /** The storage key of every file the dump lists. */
   fileKeys(): Promise<string[]>;
   appliedMigrations(): Promise<string[]>;
-  hasWorkspace(): Promise<boolean>;
+  /** `null` before setup. */
+  workspaceId(): Promise<string | null>;
   syncPosition(): Promise<number>;
   release(): Promise<void>;
 }
@@ -147,34 +149,37 @@ export async function syncPosition(db: Pick<Pool, 'query'>): Promise<number> {
 async function tryBackupLock(
   pool: Pool,
   files: boolean,
-  signal?: AbortSignal,
+  { signal, pollMs = 1000 }: { signal?: AbortSignal | undefined; pollMs?: number } = {},
 ): Promise<BackupLock | undefined> {
   const client = await lockingClient(pool);
   let released = false;
-  // Destroying the connection ends a wait for the lock, and frees what it holds.
   const release = () => {
     if (released) return;
     released = true;
-    signal?.removeEventListener('abort', release);
     client.release(true);
   };
-  try {
+  const tryLock = async (key: string) => {
     const { rows } = await client.query<{ locked: boolean }>(
       'SELECT pg_try_advisory_lock($1) AS locked',
-      [LOCKS.backup],
+      [key],
     );
-    if (!rows[0]?.locked) {
+    return rows[0]?.locked === true;
+  };
+  try {
+    if (!(await tryLock(LOCKS.backup))) {
       release();
       return undefined;
     }
     if (files) {
-      signal?.throwIfAborted();
-      signal?.addEventListener('abort', release, { once: true });
-      await client.query('SELECT pg_advisory_lock($1)', [LOCKS.backupFiles]);
-      signal?.throwIfAborted();
-      signal?.removeEventListener('abort', release);
+      // Asked again and again, never queued: a wait that is aborted leaves nothing on the server.
+      for (;;) {
+        signal?.throwIfAborted();
+        if (await tryLock(LOCKS.backupFiles)) break;
+        await delay(pollMs, undefined, { signal }).catch(() => signal?.throwIfAborted());
+      }
     }
   } catch (error) {
+    await client.query('SELECT pg_advisory_unlock_all()').catch(() => undefined);
     release();
     throw error;
   }
@@ -188,16 +193,20 @@ async function tryBackupLock(
   };
 }
 
-export function pgBackupDb(pool: Pool): BackupDb {
+export function pgBackupDb(pool: Pool, { pollMs }: { pollMs?: number } = {}): BackupDb {
   return {
-    lock: (signal) => tryBackupLock(pool, true, signal),
+    lock: (signal) => tryBackupLock(pool, true, { signal, ...(pollMs && { pollMs }) }),
     lockRuns: () => tryBackupLock(pool, false),
     async snapshot() {
       const client = await lockingClient(pool);
       try {
         await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-        // The transaction idles for as long as the dump takes.
-        await client.query('SET LOCAL idle_in_transaction_session_timeout = 0');
+        // The transaction stays open, idle, for as long as the dump takes. `SET LOCAL`, for
+        // those of the two the server has (`transaction_timeout` is from PostgreSQL 17).
+        await client.query(
+          `SELECT set_config(name, '0', true) FROM pg_settings
+            WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')`,
+        );
         const { rows } = await client.query<{ id: string }>('SELECT pg_export_snapshot() AS id');
         const id = rows[0]?.id;
         if (!id || !/^[0-9A-F-]+$/i.test(id)) throw new Error('No snapshot was exported.');
@@ -210,9 +219,9 @@ export function pgBackupDb(pool: Pool): BackupDb {
             );
             return applied.rows.map((row) => row.tag);
           },
-          async hasWorkspace() {
-            const found = await client.query('SELECT 1 FROM workspace LIMIT 1');
-            return found.rows.length > 0;
+          async workspaceId() {
+            const found = await client.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
+            return found.rows[0]?.id ?? null;
           },
           syncPosition: () => syncPosition(client),
           async release() {

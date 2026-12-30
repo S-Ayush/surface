@@ -101,7 +101,7 @@ describe('what a restore may replace', () => {
       workspace: true,
       tables: [...surface.tables, 'public.system_status', 'public.from_the_next_release'],
       tags: [...surface.tags, '0099_next'],
-      recorded: ['from_the_next_release'],
+      recorded: ['table:from_the_next_release'],
     };
     expect(await target(newer)).toBe('workspace');
   });

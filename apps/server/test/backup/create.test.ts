@@ -177,11 +177,30 @@ describe('createBackup', () => {
 
   it('prunes old automatic files after an automatic backup only', async () => {
     const at = workspace();
-    writeFileSync(path.join(at.dir, OLD), 'old');
+    const yesterday = () => new Date('2026-12-29T02:00:00Z');
+    await createBackup(deps(at, { now: yesterday }), 'auto');
     await createBackup(deps(at, { retention: 1 }), 'manual');
     expect(readdirSync(at.dir)).toContain(OLD);
     await createBackup(deps(at, { retention: 1 }), 'auto');
     expect(readdirSync(at.dir)).not.toContain(OLD);
     expect(readdirSync(at.dir)).toContain(NEW);
+  });
+});
+
+describe('a backup that is stopped', () => {
+  it('is recorded as aborted, not as a failure of the dump', async () => {
+    const at = workspace();
+    const stop = new AbortController();
+    const { db, runs } = fakeDb();
+    const tools = fakeTools({
+      dump: () => {
+        stop.abort();
+        return Promise.reject(new ToolError('pg_dump was terminated'));
+      },
+    });
+    const made = createBackup(deps(at, { db, tools }), 'auto', { signal: stop.signal });
+    await expect(made).rejects.toMatchObject({ code: 'ABORTED' });
+    expect(runs).toMatchObject([{ status: 'failed', errorCode: 'ABORTED' }]);
+    expect(readdirSync(at.dir)).toEqual([]);
   });
 });

@@ -282,6 +282,7 @@ describe('backups check (SPEC-072 AC-15)', () => {
     freeBytes: 5_000 * MiB,
     neededBytes: 100 * MiB,
     lastSkipped: 0,
+    skippedKeys: [],
     lastSuccess: new Date('2026-12-30T02:00:00Z'),
     overdue: false,
   };
@@ -309,6 +310,14 @@ describe('backups check (SPEC-072 AC-15)', () => {
       status: 'fail',
       message: expect.stringContaining('left out 3') as string,
     });
+  });
+
+  it('lists the files left out, ten at most', () => {
+    const keys = Array.from({ length: 12 }, (_, i) => `sha256/aa/bb/${i}-key`);
+    const { message } = backupsCheck({ ...healthy, lastSkipped: 12, skippedKeys: keys });
+    expect(message).toContain('sha256/aa/bb/9-key');
+    expect(message).not.toContain('sha256/aa/bb/10-key');
+    expect(message).toContain('and 2 more');
   });
 
   it('warns when off, or with less space than the next backup needs', () => {

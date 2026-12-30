@@ -37,13 +37,13 @@ export interface Run {
 export interface Seen {
   fileKeys?: () => Promise<string[]>;
   appliedMigrations?: () => Promise<string[]>;
-  hasWorkspace?: () => Promise<boolean>;
+  workspaceId?: () => Promise<string | null>;
 }
 
 export function fakeDb({
   fileKeys = () => Promise.resolve([]),
   appliedMigrations = () => Promise.resolve(MIGRATIONS),
-  hasWorkspace = () => Promise.resolve(true),
+  workspaceId = () => Promise.resolve('01930000-0000-7000-8000-000000000001'),
   ...overrides
 }: Partial<BackupDb> & Seen = {}) {
   const runs: Run[] = [];
@@ -60,7 +60,7 @@ export function fakeDb({
         id: '00000003-0000001B-1',
         fileKeys,
         appliedMigrations,
-        hasWorkspace,
+        workspaceId,
         syncPosition: () => Promise.resolve(41),
         release: () => Promise.resolve(),
       }),

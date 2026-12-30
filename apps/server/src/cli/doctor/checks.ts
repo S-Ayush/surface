@@ -224,6 +224,8 @@ export interface BackupFacts {
   readonly neededBytes: number | undefined;
   /** Uploads the last backup left out. */
   readonly lastSkipped: number;
+  /** Their storage keys, as far as the newest backup file names them. */
+  readonly skippedKeys: readonly string[];
   readonly lastSuccess: Date | undefined;
   readonly overdue: boolean;
 }
@@ -242,9 +244,15 @@ export function backupsCheck(facts: BackupFacts): CheckResult {
     );
   }
   if (facts.lastSkipped > 0) {
+    const listed = facts.skippedKeys.slice(0, 10);
+    const more = facts.lastSkipped - listed.length;
+    const names =
+      listed.length > 0
+        ? ` Left out: ${listed.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
+        : '';
     return fail(
       'backups',
-      `The last backup left out ${facts.lastSkipped} uploaded file(s) that are missing or damaged on disk (${last}). Check the uploads volume: old backups are kept until a backup is whole again.`,
+      `The last backup left out ${facts.lastSkipped} uploaded file(s) that are missing or damaged on disk (${last}). Check the uploads volume: the last complete backup is kept.${names}`,
     );
   }
   if (times === null) {

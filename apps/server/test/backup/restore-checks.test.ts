@@ -6,7 +6,12 @@ import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { createBackup } from '../../src/backup/create.js';
 import { LoadError } from '../../src/backup/pg-tools.js';
-import { restoreBackup, type RestoreDb, type RestoreDeps } from '../../src/backup/restore.js';
+import {
+  databaseOnThisMachine,
+  restoreBackup,
+  type RestoreDb,
+  type RestoreDeps,
+} from '../../src/backup/restore.js';
 import { readTarIndex, tarWriter } from '../../src/backup/tar.js';
 import { blobKey, localBlobStore } from '../../src/files/blob-store.js';
 import {
@@ -190,6 +195,34 @@ describe('surface restore', () => {
 
   it('refuses when the uploads do not fit', async () => {
     await refused(await archive(), /free space/, {}, { freeBytes: () => Promise.resolve(1) });
+  });
+
+  it('leaves the database out of the space needed when it is on another machine', async () => {
+    const made = await archive([]);
+    await rewrite(made.path, manifestWith({ databaseBytes: 20 * 1024 ** 3 }));
+    const { deps: at } = server(made, {}, { databaseOnThisMachine: false });
+    await expect(restoreBackup(at, made.path)).resolves.toBeDefined();
+  });
+
+  it('skips the space check only when told to', async () => {
+    const made = await archive([]);
+    const { deps: at } = server(made, {}, { freeBytes: () => Promise.resolve(1) });
+    await expect(restoreBackup(at, made.path)).rejects.toThrow('--skip-space-check');
+    await expect(restoreBackup(at, made.path, { skipSpaceCheck: true })).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['db', true],
+    ['localhost', true],
+    ['127.0.0.1', true],
+    ['[::1]', true],
+    ['host.docker.internal', true],
+    ['172.18.0.2', true],
+    ['10.0.0.5', true],
+    ['db.example.com', false],
+    ['203.0.113.7', false],
+  ])('takes a database at %s as possibly on this disk: %s', (host, expected) => {
+    expect(databaseOnThisMachine(`postgres://u:p@${host}:5432/surface`)).toBe(expected);
   });
 
   it('measures the space on a new server, before the data folder exists', async () => {

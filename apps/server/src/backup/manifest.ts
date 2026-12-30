@@ -12,6 +12,8 @@ export const MAX_DUMP_BYTES = 1024 ** 4;
 export const MAX_UPLOAD_BYTES = 10_240 * 1024 ** 2;
 
 const count = z.number().int().nonnegative();
+/** How many left-out files a manifest names. */
+export const MAX_SKIPPED_KEYS = 100;
 
 export const manifestSchema = z.strictObject({
   format: z.literal(1),
@@ -25,6 +27,12 @@ export const manifestSchema = z.strictObject({
   databaseBytes: count,
   /** The last sync id in the dump. */
   syncPosition: count,
+  /** Tells one installation's backups from another's; null before setup. */
+  workspaceId: z.uuid().nullable(),
+  /** Uploads the database lists that are missing or damaged, so not in the file. */
+  skipped: count,
+  /** Their storage keys (content hashes, no names), the first `MAX_SKIPPED_KEYS`. */
+  skippedKeys: z.array(z.string().refine(isBlobKey)).max(MAX_SKIPPED_KEYS),
   dump: z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), bytes: count }),
   uploads: z.strictObject({ count, bytes: count }),
 });

@@ -162,7 +162,10 @@ describe('the jobs that unlink uploads', () => {
     };
     const pool = { connect: () => Promise.resolve(client as unknown as PoolClient) } as Pool;
     await (await pgBackupDb(pool).lock())?.release();
-    expect(queries).toContainEqual(['SELECT pg_advisory_lock($1)', [LOCKS.backupFiles]]);
+    expect(queries).toContainEqual([
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [LOCKS.backupFiles],
+    ]);
   });
 });
 
@@ -247,5 +250,43 @@ describe('a database URL', () => {
     expect(connectionParameters.application_name).toBe('surface-server');
     expect(withoutApplicationName(url)).toBe('postgres://u:p@h/db?sslmode=disable');
     expect(withoutApplicationName('postgres://u:p@h/db')).toBe('postgres://u:p@h/db');
+  });
+});
+
+describe('waiting for the file jobs', () => {
+  /** The uploads lock is free after `busy` tries. */
+  function held(busy: number) {
+    const queries: string[] = [];
+    const release = vi.fn();
+    let tries = 0;
+    const client = {
+      on: () => client,
+      query: (text: string, values?: unknown[]) => {
+        queries.push(text);
+        const files = values?.[0] === LOCKS.backupFiles;
+        return Promise.resolve({ rows: [{ locked: !files || ++tries > busy }] });
+      },
+      release,
+    };
+    const pool = { connect: () => Promise.resolve(client as unknown as PoolClient) } as Pool;
+    return { queries, release, db: pgBackupDb(pool, { pollMs: 1 }) };
+  }
+
+  it('asks again until the lock is free, and never queues on the server', async () => {
+    const { queries, db } = held(3);
+    await expect(db.lock()).resolves.toBeDefined();
+    expect(queries.filter((q) => q.includes('pg_try_advisory_lock'))).toHaveLength(5);
+    expect(queries.some((q) => q.includes('SELECT pg_advisory_lock('))).toBe(false);
+  });
+
+  it('holds nothing on the server once the wait is aborted', async () => {
+    const { queries, release, db } = held(Infinity);
+    const stop = new AbortController();
+    const waiting = db.lock(stop.signal);
+    await vi.waitFor(() => expect(queries.length).toBeGreaterThan(2));
+    stop.abort(new Error('stopping'));
+    await expect(waiting).rejects.toThrow('stopping');
+    expect(queries.at(-1)).toContain('pg_advisory_unlock_all');
+    expect(release).toHaveBeenCalledWith(true);
   });
 });
