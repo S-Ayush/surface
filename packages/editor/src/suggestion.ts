@@ -152,6 +152,10 @@ export function suggestionExtension<T>(
                   const item = current.items[current.index];
                   if (item === undefined) return false;
                   const { match } = current;
+                  // The list is still the earlier query's while this one is searched: the key
+                  // is taken, so it neither picks from it nor sends the comment.
+                  const typed = config.match(view.state);
+                  if (typed?.from !== match.from || typed.query !== match.query) return true;
                   publish(null);
                   config.select(editor, match, item);
                   return true;

@@ -2,7 +2,7 @@
 // PLAN-041 S3: the `@` list (SPEC-041 §7; AC-1) and the keys around a chip.
 import { afterEach, describe, expect, it } from 'vitest';
 import { arrangeCandidates } from '../src/mention/list.js';
-import type { MentionCandidate } from '../src/mention/provider.js';
+import type { MentionCandidate, MentionProvider } from '../src/mention/provider.js';
 import { isSuggestionOpen } from '../src/suggestion.js';
 import { ANA, ISSUE, PROJECT, provider } from './support/mentions.js';
 import { destroyAll, makeEditor, press, type Harness } from './support/web-editor.js';
@@ -50,6 +50,44 @@ describe('the @ list', () => {
     expect(paragraph(harness)?.[0]?.attrs).toMatchObject({ id });
     expect(paragraph(harness)).toHaveLength(2);
   });
+
+  it.each(['Enter', 'Tab'])(
+    'does not pick an entry of the earlier query with %s while the new one is searched',
+    async (key) => {
+      const answers: (() => void)[] = [];
+      const slow: MentionProvider = {
+        ...provider,
+        search: (query) =>
+          new Promise((resolve) => {
+            answers.push(() => {
+              void Promise.resolve(provider.search(query)).then(resolve);
+            });
+          }),
+      };
+      // Twice: the editor's late focus transaction may ask again while the list is still empty.
+      const answer = async () => {
+        for (let turn = 0; turn < 2; turn += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          answers.splice(0).forEach((send) => send());
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      };
+      const harness = makeEditor({ mentions: slow, mode: 'comment' });
+      harness.editor.commands.focus('end');
+      harness.editor.commands.insertContent({ type: 'text', text: '@a' });
+      await answer();
+      expect(ids(harness)).toEqual([ANA, PROJECT]);
+
+      harness.editor.commands.insertContent({ type: 'text', text: 'n' });
+      expect(press(harness.editor, { key }).defaultPrevented).toBe(true);
+      expect(paragraph(harness)).toEqual([{ type: 'text', text: '@an' }]);
+      expect(harness.submit).not.toHaveBeenCalled();
+
+      await answer();
+      press(harness.editor, { key });
+      expect(paragraph(harness)?.[0]?.type).toBe('mention');
+    },
+  );
 
   it('picks by the arrow keys and Enter without sending the comment', () => {
     const harness = typed('@a');
