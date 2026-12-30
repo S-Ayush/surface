@@ -3,7 +3,7 @@
 // "Created by" and "Updated". The pills open the bound pickers (PLAN-012 S6) unless the issue is
 // read-only (archived, deleted, or not in the replica).
 import { formatDueDate, formatEstimate, priorityLabel } from '@surface/domain';
-import { Box, CalendarDays, Diamond, Gauge, Plus, RefreshCw } from 'lucide-react';
+import { Box, CalendarDays, Diamond, Gauge, Plus, RefreshCw, UserRound } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
   Avatar,
@@ -118,7 +118,11 @@ export function PropertiesPanel({
               property="Assignee"
               value={view.assignee?.name ?? null}
               icon={
-                view.assignee === null ? undefined : <Avatar name={view.assignee.name} size={16} />
+                view.assignee === null ? (
+                  <UserRound size={16} aria-hidden="true" />
+                ) : (
+                  <Avatar name={view.assignee.name} size={16} />
+                )
               }
             />
           </dd>

@@ -3,6 +3,7 @@
 import { useRouter } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { profilePath } from './profile-path.js';
+import styles from './ProfileLink.module.css';
 
 export function ProfileLink({
   displayName,
@@ -19,7 +20,7 @@ export function ProfileLink({
   return (
     <a
       href={href}
-      {...(className === undefined ? {} : { className })}
+      className={className === undefined ? styles.link : `${styles.link} ${className}`}
       onClick={(event) => {
         if (router === null) return;
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)

@@ -20,16 +20,20 @@ import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-route
 import {
   ArchiveRestore,
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   Copy,
+  CornerLeftUp,
   GitBranch,
   Hash,
   Link as LinkIcon,
+  ListTree,
   MoreHorizontal,
   PanelRight,
   Paperclip,
   Trash2,
   WifiOff,
+  Workflow,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -621,21 +625,27 @@ function IssueBody({
     const anchor = document.querySelector('[data-shortcut-scope="issue"]');
     openPicker({ kind, issueId: view.id, anchor, frame: 'menu' });
   };
-  const item = (label: string, onSelect: () => void) => ({
+  const item = (label: string, onSelect: () => void, icon?: ReactNode) => ({
     type: 'item' as const,
     label,
     onSelect,
+    ...(icon === undefined ? {} : { icon }),
   });
   const linkItems: MenuEntry[] = editable
     ? [
         { type: 'separator' },
-        item('Add sub-issue', () => {
-          planningRequests.open({ kind: 'subIssue', issueId: view.id });
-        }),
-        item('Set parent…', openLink('parent')),
+        item(
+          'Add sub-issue',
+          () => {
+            planningRequests.open({ kind: 'subIssue', issueId: view.id });
+          },
+          <ListTree />,
+        ),
+        item('Set parent…', openLink('parent'), <CornerLeftUp />),
         {
           type: 'submenu',
           label: 'Add relation',
+          icon: <Workflow />,
           items: [
             item('Blocked by…', openLink('blockedBy')),
             item('Blocking…', openLink('blocking')),
@@ -648,6 +658,7 @@ function IssueBody({
               {
                 type: 'submenu' as const,
                 label: 'Move to team',
+                icon: <ArrowRightLeft />,
                 items: teams
                   .filter((team) => team.id !== view.teamId)
                   .map((team) =>
@@ -875,6 +886,8 @@ function IssueBody({
                   onClick={() => {
                     const store = app.store;
                     if (store === null) return;
+                    // The line goes away with the parent: focus moves to where it is set again.
+                    document.querySelector<HTMLElement>('[aria-label="More actions"]')?.focus();
                     void submitMutation(store, issueUpdate, {
                       issue: view.id,
                       parent: null,
