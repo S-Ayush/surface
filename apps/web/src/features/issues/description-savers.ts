@@ -1,16 +1,16 @@
 // The savers still holding an issue's description, per store, and what other features may ask of
 // them. Kept apart from the editor so the comment box can reach a saver without importing it.
 import type { SyncStore } from '@surface/sync-client';
-import type { DescriptionSaver } from './description-save.js';
+import type { ContentSaver } from '../content/content-saver.js';
 
 /**
  * The savers still holding an issue's description, per store (SPEC-012 D31): a page that opens the
  * issue again takes its saver back (and shows the text it holds), so two never race. Keyed by the
  * store, so a new session never meets one; a saver leaves once it stops.
  */
-const SAVERS = new WeakMap<SyncStore, Map<string, DescriptionSaver>>();
+const SAVERS = new WeakMap<SyncStore, Map<string, ContentSaver>>();
 
-export function saversOf(store: SyncStore): Map<string, DescriptionSaver> {
+export function saversOf(store: SyncStore): Map<string, ContentSaver> {
   let savers = SAVERS.get(store);
   if (savers === undefined) {
     savers = new Map();

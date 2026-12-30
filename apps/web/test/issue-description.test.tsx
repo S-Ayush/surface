@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPEC-012 §3.4 item 3, §3.7, AC-12, AC-21, E5; PLAN-012 S4b: the description on the issue page,
 // wired to the store. The save rules themselves (idle, one in flight, the dropped queued save, no
-// same-text save) are `issue-description-save.test.ts`; here: blur and `Mod+Enter` send
+// same-text save) are `content-saver.test.ts`; here: blur and `Mod+Enter` send
 // `issue.updateDescription` with the loaded `baseVersion`, the CONFLICT banner and its two buttons,
 // a remote save while typing (E5), the loading and offline states, and "Copy issue as Markdown"
 // carrying the description.
@@ -15,7 +15,7 @@ import {
   DESCRIPTION_CONFLICT_MESSAGE,
   DESCRIPTION_OFFLINE_MESSAGE,
 } from '../src/features/issues/IssueDescription.js';
-import { descriptionAbandonedMessage } from '../src/features/issues/description-save.js';
+import { descriptionAbandonedMessage } from '../src/features/issues/description-adapter.js';
 import { countFilePicker } from './attachments-page.js';
 import { docOfText, editorUploads } from './comment-editor-fake.js';
 import {

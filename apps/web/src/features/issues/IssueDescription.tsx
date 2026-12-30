@@ -1,7 +1,7 @@
 // The issue page's description (SPEC-012 §3.4 item 3, §7.2, AC-12, AC-21, E5; PLAN-012 S4b).
 //
 // - Live: the replica's `IssueContent`, opened (and hydrated) while the page is mounted, in the
-//   lazy editor; `description-save.ts` decides when `issue.updateDescription` is sent. `Mod+Enter`
+//   lazy editor; `content-saver.ts` decides when `issue.updateDescription` is sent. `Mod+Enter`
 //   saves now and `Ctrl+Shift+I` focuses it (the `issue-page` scope). A `CONFLICT` shows the banner
 //   with **Copy my text** and **Discard and reload**.
 // - Read-only (archived, deleted, not in the replica): the document from `issue.get` or the
@@ -25,15 +25,18 @@ import { CommentDoc, CommentEditor } from '../comments/editor-host.js';
 import { hasContent } from '../comments/model.js';
 import { copyText } from '../members/reset-link.js';
 import {
+  ContentSaver,
+  type ContentSnapshot,
+  type ContentSource,
+  type ContentTimers,
+  type SavedContent,
+} from '../content/content-saver.js';
+import {
   changesDescription,
+  DESCRIPTION_ADAPTER,
   DESCRIPTION_CONFLICT_MESSAGE,
-  DescriptionSaver,
   descriptionSendResult,
-  type DescriptionSnapshot,
-  type DescriptionSource,
-  type DescriptionTimers,
-  type SavedDescription,
-} from './description-save.js';
+} from './description-adapter.js';
 import { saversOf } from './description-savers.js';
 import { docInput } from './draft-adapter.js';
 import { refusedTextToast } from './locked-refusal.js';
@@ -43,14 +46,14 @@ import pageStyles from './issue-page.module.css';
 export { DESCRIPTION_CONFLICT_MESSAGE };
 export const DESCRIPTION_OFFLINE_MESSAGE = 'Available when online';
 
-const BROWSER_TIMERS: DescriptionTimers = {
+const BROWSER_TIMERS: ContentTimers = {
   setTimeout: (run, ms) => window.setTimeout(run, ms),
   clearTimeout: (handle) => {
     if (typeof handle === 'number') window.clearTimeout(handle);
   },
 };
 
-const GONE: DescriptionSnapshot = {
+const GONE: ContentSnapshot = {
   saved: undefined,
   changes: [],
   refusals: [],
@@ -68,8 +71,8 @@ export function storeDescriptionSource(
   app: AppModel,
   owner: SyncStore,
   issueId: string,
-): DescriptionSource {
-  const read = (): DescriptionSnapshot => {
+): ContentSource {
+  const read = (): ContentSnapshot => {
     const store = app.store;
     if (store !== owner || store.queueLost) return GONE;
     return {
@@ -107,7 +110,7 @@ function EditableDescription({
 }: {
   issueId: string;
   subject: string;
-  saved: SavedDescription;
+  saved: SavedContent;
 }) {
   const app = useApp();
   // The saver reads the store itself (SPEC-012 D31): the row and the queue in one read, also
@@ -118,7 +121,8 @@ function EditableDescription({
     const owner = app.store;
     const held = owner === null ? undefined : saversOf(owner).get(issueId);
     if (held !== undefined) return { saver: held, owner };
-    const created: DescriptionSaver = new DescriptionSaver(saved, {
+    const created: ContentSaver = new ContentSaver(saved, {
+      adapter: DESCRIPTION_ADAPTER,
       source:
         owner === null
           ? { read: () => GONE, watch: () => () => undefined }

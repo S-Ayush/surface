@@ -7,18 +7,21 @@
 import { DESCRIPTION_MESSAGES, EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  CONTENT_IDLE_MS,
+  ContentSaver,
+  type ContentSendResult,
+  type ContentSnapshot,
+  type ContentSource,
+  type SavedContent,
+} from '../src/features/content/content-saver.js';
+import {
   changesDescription,
-  DESCRIPTION_IDLE_MS,
+  DESCRIPTION_ADAPTER,
   descriptionAbandonedMessage,
   descriptionConflictAfterCloseMessage,
   descriptionNotSavedMessage,
-  DescriptionSaver,
   descriptionSendResult,
-  type DescriptionSendResult,
-  type DescriptionSnapshot,
-  type DescriptionSource,
-  type SavedDescription,
-} from '../src/features/issues/description-save.js';
+} from '../src/features/issues/description-adapter.js';
 
 const doc = (text: string): DocNodeJSON => ({
   type: 'doc',
@@ -48,13 +51,13 @@ class Timers {
 }
 
 /** The store as the saver watches it: one snapshot, changed by the test. */
-class FakeSource implements DescriptionSource {
-  snapshot: DescriptionSnapshot;
+class FakeSource implements ContentSource {
+  snapshot: ContentSnapshot;
   readonly #listeners = new Set<() => void>();
-  constructor(saved: SavedDescription, changes: readonly string[]) {
+  constructor(saved: SavedContent, changes: readonly string[]) {
     this.snapshot = { saved, changes, refusals: [] };
   }
-  read = (): DescriptionSnapshot => this.snapshot;
+  read = (): ContentSnapshot => this.snapshot;
   watch = (changed: () => void): (() => void) => {
     this.#listeners.add(changed);
     return () => {
@@ -65,7 +68,7 @@ class FakeSource implements DescriptionSource {
     return this.#listeners.size;
   }
   /** One change to the replica and the queue (one delta, one rollback). */
-  set(next: Partial<DescriptionSnapshot>): void {
+  set(next: Partial<ContentSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...next };
     for (const listener of [...this.#listeners]) listener();
   }
@@ -76,7 +79,7 @@ class FakeSource implements DescriptionSource {
  * stays in `changes` until answered; a confirmation puts the saved row in the replica.
  */
 function world(
-  initial: SavedDescription = { doc: doc('First'), version: 3 },
+  initial: SavedContent = { doc: doc('First'), version: 3 },
   changes: readonly string[] = [],
 ) {
   const timers = new Timers();
@@ -85,11 +88,12 @@ function world(
   const answers: {
     key: string;
     input: { baseVersion: number; description: DocNodeJSON };
-    resolve: (result: DescriptionSendResult) => void;
+    resolve: (result: ContentSendResult) => void;
   }[] = [];
   const refused: string[] = [];
   let seq = 0;
-  const saver = new DescriptionSaver(initial, {
+  const saver = new ContentSaver(initial, {
+    adapter: DESCRIPTION_ADAPTER,
     source,
     timers,
     schedule: (run) => {
@@ -112,8 +116,8 @@ function world(
    * applied in the same delta), then the dispatch settles and the continuation runs.
    */
   const answer = async (
-    result: DescriptionSendResult,
-    alongside: Partial<DescriptionSnapshot> = {},
+    result: ContentSendResult,
+    alongside: Partial<ContentSnapshot> = {},
   ) => {
     const next = answers.shift();
     if (next === undefined) throw new Error('nothing in flight');
@@ -135,7 +139,7 @@ function world(
   };
   /** A change from elsewhere: someone's save, another tab's, an earlier page's queued save. */
   const remote = (
-    saved: SavedDescription,
+    saved: SavedContent,
     changes: readonly string[] = source.snapshot.changes,
   ) => {
     source.set({ saved, changes });
@@ -157,12 +161,12 @@ describe('saving the description (AC-12)', () => {
   it('saves after 2 s without typing, with the baseVersion it was loaded from', () => {
     const { timers, sent, saver } = world();
     saver.edit(doc('Second'));
-    timers.advance(DESCRIPTION_IDLE_MS - 1);
+    timers.advance(CONTENT_IDLE_MS - 1);
     expect(sent).toEqual([]);
     saver.edit(doc('Second draft'));
     // Typing restarts the wait.
-    expect([...timers.pending.values()].map((t) => t.ms)).toEqual([DESCRIPTION_IDLE_MS]);
-    timers.advance(DESCRIPTION_IDLE_MS);
+    expect([...timers.pending.values()].map((t) => t.ms)).toEqual([CONTENT_IDLE_MS]);
+    timers.advance(CONTENT_IDLE_MS);
     expect(sent).toEqual([{ baseVersion: 3, description: doc('Second draft') }]);
   });
 
@@ -171,7 +175,7 @@ describe('saving the description (AC-12)', () => {
     saver.edit(doc('Second'));
     saver.blur();
     expect(sent).toEqual([{ baseVersion: 3, description: doc('Second') }]);
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     expect(sent).toHaveLength(1);
   });
 
@@ -182,7 +186,7 @@ describe('saving the description (AC-12)', () => {
     // Typed, then typed back to what was loaded.
     saver.edit(doc('Other'));
     saver.edit(doc('First'));
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     expect(sent).toEqual([]);
     expect(saver.getState().dirty).toBe(false);
@@ -231,7 +235,7 @@ describe('saving the description (AC-12)', () => {
     // …but it is against the confirmed "Second".
     await answer({ kind: 'confirmed' });
     expect(saver.getState().dirty).toBe(true);
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     expect(sent).toEqual([
       { baseVersion: 3, description: doc('Second') },
       { baseVersion: 4, description: doc('First') },
@@ -252,7 +256,7 @@ describe('a conflict (AC-12, D17)', () => {
     expect(saver.getState()).toMatchObject({ conflict: true, doc: doc('Mine, longer') });
     // Nothing more is saved while the banner is up.
     saver.edit(doc('Mine, even longer'));
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     expect(sent).toHaveLength(1);
   });
@@ -300,7 +304,8 @@ describe('a conflict (AC-12, D17)', () => {
   it('treats a dispatch that throws (offline, never loaded) as a refusal', async () => {
     const refused: string[] = [];
     const initial = { doc: EMPTY_DOC, version: 1 };
-    const saver = new DescriptionSaver(initial, {
+    const saver = new ContentSaver(initial, {
+      adapter: DESCRIPTION_ADAPTER,
       source: new FakeSource(initial, []),
       timers: new Timers(),
       send: () => Promise.reject(new Error('Available when online')),
@@ -361,9 +366,10 @@ describe('a remote save (E5)', () => {
 describe('leaving the page', () => {
   it('saves on detach, and the sender then hears the page no longer shows refusals', async () => {
     const shownAtAnswer: boolean[] = [];
-    let answer: (result: DescriptionSendResult) => void = () => undefined;
+    let answer: (result: ContentSendResult) => void = () => undefined;
     const initial = { doc: doc('First'), version: 3 };
-    const saver = new DescriptionSaver(initial, {
+    const saver = new ContentSaver(initial, {
+      adapter: DESCRIPTION_ADAPTER,
       source: new FakeSource(initial, []),
       timers: new Timers(),
       send: (_input, shown) =>
@@ -393,7 +399,8 @@ describe('leaving the page', () => {
   it('still reports a save that never reached the store after the page closed', async () => {
     const refused: string[] = [];
     const initial = { doc: doc('First'), version: 3 };
-    const saver = new DescriptionSaver(initial, {
+    const saver = new ContentSaver(initial, {
+      adapter: DESCRIPTION_ADAPTER,
       source: new FakeSource(initial, []),
       timers: new Timers(),
       send: () => Promise.reject(new Error("Couldn't save the description. Try again.")),
@@ -412,7 +419,7 @@ describe('leaving the page', () => {
     saver.edit(doc('Leaving'));
     detach();
     expect(sent).toEqual([{ baseVersion: 3, description: doc('Leaving') }]);
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     expect(sent).toHaveLength(1);
     expect(timers.pending.size).toBe(0);
     // A save is in flight: still watching.
@@ -468,7 +475,7 @@ describe('an earlier save still unconfirmed (SPEC-012 D31: never on a predicted 
   it('sends nothing while it is unconfirmed, then saves on the confirmed version', () => {
     const { sent, saver, timers, remote } = world(predicted, earlier);
     saver.edit(doc('Mine, more'));
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     saver.saveNow();
     expect(sent).toEqual([]);
@@ -490,7 +497,7 @@ describe('an earlier save still unconfirmed (SPEC-012 D31: never on a predicted 
       conflictMessage: undefined,
       doc: doc('Mine, more'),
     });
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     expect(sent).toEqual([]);
     // Discard and reload takes the server's row, and saves continue from it.
@@ -679,7 +686,7 @@ describe('the store goes away (the session changed, or another tab took the queu
     expect(refused).toEqual([]);
     saver.edit(doc('Second'));
     saver.edit(doc('Second, more'));
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     expect(refused).toEqual([descriptionAbandonedMessage('ENG-42')]);
     expect(sent).toEqual([]);
@@ -708,7 +715,7 @@ describe('taking the ids of the copies the server made', () => {
 
     expect(saver.getState().doc).toEqual(withImage('Pasted, and more', COPY));
     expect(saver.getState().dirty).toBe(true);
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     expect(sent.at(-1)).toEqual({
       baseVersion: 4,
       description: withImage('Pasted, and more', COPY),
@@ -722,7 +729,7 @@ describe('taking the ids of the copies the server made', () => {
     saver.blur();
     await answer({ kind: 'confirmed' }, { saved: { doc: withImage('Pasted', COPY), version: 4 } });
     expect(saver.getState()).toMatchObject({ doc: withImage('Pasted', COPY), dirty: false });
-    timers.advance(DESCRIPTION_IDLE_MS);
+    timers.advance(CONTENT_IDLE_MS);
     saver.blur();
     expect(sent).toHaveLength(1);
   });
