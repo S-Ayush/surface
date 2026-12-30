@@ -5,7 +5,7 @@
  * every one, before anything is ranked, limited or counted. Ranking reads only the row's own
  * properties, so a hidden row can't move a visible one.
  */
-import type { SearchQuery } from '@surface/domain';
+import type { SearchQuery, SearchTerm } from '@surface/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import { TITLE_TSVECTOR_SQL } from '../../db/search-sql.js';
 
@@ -14,15 +14,28 @@ export const TIER = { identifier: 0, title: 1, description: 2, comment: 3 } as c
 
 const titleVector = sql.raw(TITLE_TSVECTOR_SQL);
 
+/** The tsquery of one term. A signed one (`ENG-1`) also matches the stored `-1`, `-12` as typed. */
+function termTsQuery(term: SearchTerm): SQL {
+  if (term.kind === 'phrase') {
+    return sql`phraseto_tsquery('english'::regconfig, ${term.text}::text)`;
+  }
+  if (term.kind === 'word') {
+    const word = sql`plainto_tsquery('english'::regconfig, ${term.text}::text)`;
+    return term.signed
+      ? sql`(${word} || plainto_tsquery('english'::regconfig, '-' || ${term.text}::text))`
+      : word;
+  }
+  const prefix = sql`to_tsquery('english'::regconfig, ${term.text}::text || ':*')`;
+  return term.signed
+    ? sql`(${prefix} || to_tsquery('english'::regconfig, '-' || ${term.text}::text || ':*'))`
+    : prefix;
+}
+
+const sqlKind = (term: SearchTerm): string => (term.signed ? `signed-${term.kind}` : term.kind);
+
 /** The tsquery of the whole search: every term ANDed; a stop word adds nothing. */
 export function searchTsQuery(query: SearchQuery): SQL {
-  const parts = query.terms.map((term) => {
-    if (term.kind === 'word') return sql`plainto_tsquery('english'::regconfig, ${term.text}::text)`;
-    if (term.kind === 'phrase') {
-      return sql`phraseto_tsquery('english'::regconfig, ${term.text}::text)`;
-    }
-    return sql`to_tsquery('english'::regconfig, ${term.text}::text || ':*')`;
-  });
+  const parts = query.terms.map(termTsQuery);
   return parts.length === 0 ? sql`''::tsquery` : sql`(${sql.join(parts, sql` && `)})`;
 }
 
@@ -50,7 +63,7 @@ function identifierBranch(query: SearchQuery, visible: SQL, q: SQL): SQL {
        AND NOT EXISTS (
          SELECT 1
            FROM unnest(${array(
-             query.terms.map((t) => t.kind),
+             query.terms.map(sqlKind),
              'text',
            )}, ${array(
              query.terms.map((t) => t.text),
@@ -62,6 +75,11 @@ function identifierBranch(query: SearchQuery, visible: SQL, q: SQL): SQL {
           CROSS JOIN LATERAL (SELECT CASE term.term_kind
                   WHEN 'word' THEN plainto_tsquery('english'::regconfig, term.term_text)
                   WHEN 'phrase' THEN phraseto_tsquery('english'::regconfig, term.term_text)
+                  WHEN 'signed-word' THEN plainto_tsquery('english'::regconfig, term.term_text)
+                    || plainto_tsquery('english'::regconfig, '-' || term.term_text)
+                  WHEN 'signed-prefix' THEN
+                    to_tsquery('english'::regconfig, term.term_text || ':*')
+                    || to_tsquery('english'::regconfig, '-' || term.term_text || ':*')
                   ELSE to_tsquery('english'::regconfig, term.term_text || ':*')
                 END AS tq) AS built
           WHERE NOT EXISTS (

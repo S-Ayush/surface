@@ -42,6 +42,18 @@ describe('the issue.search SQL', () => {
     );
   });
 
+  it('matches digits after a hyphen with and without their sign, in every place a term is built', () => {
+    const { sql: text, params } = build('utf-8');
+    expect(text).toContain("to_tsquery('english'::regconfig, $");
+    expect(text).toContain("to_tsquery('english'::regconfig, '-' || $");
+    expect(params).toContain('8');
+    expect(build('utf-8 guide').sql).toContain("plainto_tsquery('english'::regconfig, $");
+    const identifier = build('ENG-1');
+    expect(identifier.sql).toContain("WHEN 'signed-prefix' THEN");
+    expect(JSON.stringify(identifier.params)).toContain('signed-prefix');
+    expect(build('utf 8').sql).not.toContain("'-' || $");
+  });
+
   it('binds only the parsed prefix to to_tsquery', () => {
     const { params } = build('a&b|c!d:e');
     expect(params).toContain('e');

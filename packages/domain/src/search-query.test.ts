@@ -323,3 +323,33 @@ describe('identifiers (D29, AC-37, E9)', () => {
     expect(parse.words).toEqual(['eng-2147483648']);
   });
 });
+
+describe('digits after a hyphen in the last token', () => {
+  const signed = (query: string) =>
+    parseSearchQuery(query).terms.map((term) => [term.text, term.signed === true]);
+
+  it('marks them, in the last token only', () => {
+    expect(signed('ENG-1')).toEqual([
+      ['ENG', false],
+      ['1', true],
+    ]);
+    expect(signed('the utf-8')).toEqual([
+      ['the', false],
+      ['utf', false],
+      ['8', true],
+    ]);
+    expect(signed('utf-8-sig')).toEqual([
+      ['utf', false],
+      ['8', true],
+      ['sig', false],
+    ]);
+    expect(signed('two-factor')).toEqual([
+      ['two', false],
+      ['factor', false],
+    ]);
+    expect(signed('eng 1')).toEqual([
+      ['eng', false],
+      ['1', false],
+    ]);
+  });
+});

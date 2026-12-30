@@ -12,6 +12,11 @@ export interface SearchTerm {
   readonly text: string;
   /** Index of the query token (a whitespace-separated word or a quoted phrase) it came from. */
   readonly token: number;
+  /**
+   * Digits of the last token written after a hyphen (`ENG-1`, `utf-8`). Postgres stores those as a
+   * signed integer (`-1`), so the server matches the term with and without the sign.
+   */
+  readonly signed?: true;
 }
 
 export interface SearchIdentifier {
@@ -126,15 +131,19 @@ export function parseSearchQuery(text: string): SearchQuery {
       words.push(token.text);
       terms.push({ kind: 'word', text: token.text, token: index });
     } else {
-      const runs = token.text.match(WORD_RUN) ?? [];
+      const runs = [...token.text.matchAll(WORD_RUN)];
       const last = runs.pop();
+      const sign = (run: RegExpExecArray): { signed?: true } =>
+        token.text.charAt(run.index - 1) === '-' && /^[0-9]+$/.test(run[0])
+          ? { signed: true }
+          : {};
       for (const run of runs) {
-        words.push(run);
-        terms.push({ kind: 'word', text: run, token: index });
+        words.push(run[0]);
+        terms.push({ kind: 'word', text: run[0], token: index, ...sign(run) });
       }
       if (last !== undefined) {
-        prefix = last.toLowerCase();
-        terms.push({ kind: 'prefix', text: prefix, token: index });
+        prefix = last[0].toLowerCase();
+        terms.push({ kind: 'prefix', text: prefix, token: index, ...sign(last) });
       }
     }
   });
