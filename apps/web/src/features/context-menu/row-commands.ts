@@ -4,8 +4,16 @@
 // A row says what it can do with `useRowTarget`; the commands that need only the replica
 // (favorites, copy URL, team settings) are built from it, for any surface that marks an element.
 import { uuidv7, type BuiltInTab } from '@surface/domain';
-import { CustomView, Favorite, Team } from '@surface/domain/model';
+import {
+  CustomView,
+  Favorite,
+  Label,
+  Team,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import { favoriteAdd, favoriteRemove } from '@surface/operations';
+import { observable, runInAction } from 'mobx';
 import type { SyncStore } from '@surface/sync-client';
 import { toast } from '@surface/ui';
 import { useEffect, useId, useLayoutEffect, type ReactNode } from 'react';
@@ -71,6 +79,21 @@ type Row = { readonly label: string; readonly actions: readonly RowAction[] };
 
 const rows = new Map<string, Row>();
 const rowKey = (kind: string, id: string) => `${kind}\u0000${id}`;
+/**
+ * The rows on screen, observable: an open menu closes, with the name, as soon as its row goes
+ * (AC-34, E32). Only coming and going is observed, so a re-render changes nothing.
+ */
+const onScreen = observable.set<string>();
+
+function keep(key: string, row: Row): void {
+  rows.set(key, row);
+  if (!onScreen.has(key)) runInAction(() => onScreen.add(key));
+}
+
+function drop(key: string): void {
+  rows.delete(key);
+  runInAction(() => onScreen.delete(key));
+}
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]';
 
@@ -78,23 +101,40 @@ const TAB_NAMES = { all: 'All issues', active: 'Active', backlog: 'Backlog' } as
 const isTab = (value: string | undefined): value is BuiltInTab =>
   value !== undefined && value in TAB_NAMES;
 
-/** An item's name from the replica, for the ones no row has to describe. */
-function replicaLabel(kind: RowKind, id: string, store: SyncStore | null): string | undefined {
+/** The replica's model of the items whose id is an entity's. */
+const MODELS = {
+  team: Team,
+  view: CustomView,
+  favorite: Favorite,
+  label: Label,
+  status: WorkflowStatus,
+  member: User,
+} as const;
+
+/** An item's name from the replica: null once it holds the item no more, else the row's own. */
+function replicaLabel(
+  kind: RowKind,
+  id: string,
+  store: SyncStore | null,
+): string | null | undefined {
   if (store === null) return undefined;
-  if (kind === 'team') return store.pool.get(Team, id)?.key;
-  if (kind === 'view') return store.pool.get(CustomView, id)?.name;
-  if (kind === 'favorite') {
-    const row = store.pool.get(Favorite, id);
-    return row === undefined
-      ? undefined
-      : (favoriteItems(store.pool, row.userId).find((item) => item.id === id)?.name ?? undefined);
-  }
   if (kind === 'teamTab') {
     const [teamId = '', tab] = id.split(':');
     const key = store.pool.get(Team, teamId)?.key;
-    return key === undefined || !isTab(tab) ? undefined : `${key} ${TAB_NAMES[tab]}`;
+    return key === undefined || !isTab(tab) ? null : `${key} ${TAB_NAMES[tab]}`;
   }
-  return undefined;
+  if (!(kind in MODELS)) return undefined;
+  if (store.pool.get(MODELS[kind as keyof typeof MODELS], id) === undefined) return null;
+  if (kind === 'team') return store.pool.get(Team, id)?.key;
+  if (kind === 'view') return store.pool.get(CustomView, id)?.name;
+  if (kind === 'label') return store.pool.get(Label, id)?.name;
+  if (kind === 'status') return store.pool.get(WorkflowStatus, id)?.name;
+  if (kind === 'member') return store.pool.get(User, id)?.name;
+  // A favorite's own name, which its row doesn't have.
+  const row = store.pool.get(Favorite, id);
+  return row === undefined
+    ? null
+    : favoriteItems(store.pool, row.userId).find((item) => item.id === id)?.name;
 }
 
 /** Items that are one link or cell as a whole: their menu is Surface's, not the link's. */
@@ -108,8 +148,11 @@ export function ensureTargetType(kind: RowKind): void {
     keepLinkMenu: !WHOLE.includes(kind),
     order: ROW_COMMANDS[kind],
     describe: (id, { store }) => {
-      const label = rows.get(rowKey(kind, id))?.label ?? replicaLabel(kind, id, store);
-      return label === undefined ? null : { label };
+      const key = rowKey(kind, id);
+      const named = replicaLabel(kind, id, store);
+      // `has` is what the open menu watches: the row leaving the screen closes it.
+      const label = named ?? (onScreen.has(key) ? rows.get(key)?.label : undefined);
+      return named === null || label === undefined ? null : { label };
     },
     focusTarget: (element) =>
       element.matches(FOCUSABLE) ? element : element.querySelector<HTMLElement>(FOCUSABLE),
@@ -124,7 +167,7 @@ export function setRowTarget(
   actions: readonly RowAction[],
 ) {
   ensureTargetType(kind);
-  rows.set(rowKey(kind, id), { label, actions });
+  keep(rowKey(kind, id), { label, actions });
   return contextTargetProps(kind, id);
 }
 
@@ -143,7 +186,7 @@ export function useRowTarget(
   });
   useEffect(
     () => () => {
-      rows.delete(rowKey(kind, id));
+      drop(rowKey(kind, id));
     },
     [kind, id],
   );

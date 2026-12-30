@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // SPEC-022 AC-33: a comment on a read-only page keeps the commands that only read it. The menu is
 // opened on the real timeline.
+import { runInAction } from 'mobx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandMenuProvider } from '../src/command-menu/CommandMenuProvider.js';
 import { ME, THREAD, mountComments, type World } from './comment-harness.js';
 import { ISSUE_A, issueRow } from './issue-fixtures.js';
-import { menuItems, rightClick } from './menu-harness.js';
+import { menuItems, menus, rightClick, settle } from './menu-harness.js';
 
 vi.mock('../src/features/comments/editor-host.js', () => import('./comment-editor-fake.js'));
 
@@ -37,5 +38,29 @@ describe('a comment on an archived issue', () => {
     expect(menuItems('Edit comment')).toHaveLength(0);
     expect(menuItems('Delete comment')).toHaveLength(0);
     expect(menuItems('Resolve thread')).toHaveLength(0);
+  });
+});
+
+describe('a comment that leaves the replica with its menu open (AC-34, E32)', () => {
+  it('closes the menu, and its author’s name leaves the page', async () => {
+    world = await mountComments({
+      hosts: (app, store) => (
+        <CommandMenuProvider actor={app.actor} store={store}>
+          {null}
+        </CommandMenuProvider>
+      ),
+    });
+    const card = document.getElementById(`comment-${THREAD}`) as HTMLElement;
+    const name = card.getAttribute('aria-label') ?? '';
+    await rightClick(card);
+    expect(menus()[0]?.textContent).toContain('Comment by');
+    const { comments } = world.server;
+    await settle(() => {
+      runInAction(() => {
+        comments.replace(comments.filter(() => false));
+      });
+    });
+    expect(menus()).toHaveLength(0);
+    expect(document.body.innerHTML).not.toContain(name);
   });
 });
