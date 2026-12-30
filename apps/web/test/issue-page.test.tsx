@@ -87,6 +87,7 @@ class FakeApp extends AppModel {
       status: 'ready',
       connection: 'online',
       recentPackets: [],
+      teamLoadState: () => 'ready',
       followedTeams: new Set([TEAM]),
       rejections: rows.rejections ?? [],
       pending: [],

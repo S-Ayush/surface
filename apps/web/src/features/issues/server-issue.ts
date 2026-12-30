@@ -8,6 +8,7 @@ import { IssueContent, type ModelRow } from '@surface/domain/model';
 import type { AttachmentSummarySchema } from '@surface/operations';
 import type { ContentPeek } from '@surface/sync-client';
 import { useIssueContent } from '@surface/sync-react';
+import { useReplicaReloads } from '../../app/replica-reload.js';
 import { createContext, use, useEffect, useState } from 'react';
 import type { z } from 'zod';
 
@@ -46,30 +47,38 @@ export function useServerContent(
   peek: ((issueId: string) => Promise<ContentPeek>) | undefined,
   refresh: number,
 ): ServerContent | undefined {
-  const [held, setHeld] = useState<ServerContent | undefined>(undefined);
+  const reloads = useReplicaReloads();
+  const [held, setHeld] = useState<(ServerContent & { readonly reloads: number }) | undefined>(
+    undefined,
+  );
   useEffect(() => {
     if (!enabled || peek === undefined) return;
     let current = true;
     void peek(issueId).then(
       (answer) => {
         if (!current) return;
-        const next = serverContentOf(issueId, answer);
+        const next = { ...serverContentOf(issueId, answer), reloads };
         setHeld((before) =>
-          next.state !== 'ready' && before?.issueId === issueId && before.state === 'ready'
+          next.state !== 'ready' &&
+          before?.issueId === issueId &&
+          before.reloads === reloads &&
+          before.state === 'ready'
             ? before
             : next,
         );
       },
       () => {
-        if (current) setHeld({ issueId, state: 'failed', rows: NO_ROWS });
+        if (current) setHeld({ issueId, state: 'failed', rows: NO_ROWS, reloads });
       },
     );
     return () => {
       current = false;
     };
-  }, [issueId, enabled, peek, refresh]);
+  }, [issueId, enabled, peek, refresh, reloads]);
   if (!enabled) return undefined;
-  return held?.issueId === issueId ? held : { issueId, state: 'loading', rows: NO_ROWS };
+  return held?.issueId === issueId && held.reloads === reloads
+    ? held
+    : { issueId, state: 'loading', rows: NO_ROWS };
 }
 
 /** The issue page provides it in the read-only view; the comment and reaction slots read it. */

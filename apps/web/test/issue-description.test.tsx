@@ -193,6 +193,8 @@ describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
     page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
     await inAct(() => {
       app.connection.set('offline');
+      // Unloaded: its team isn't loaded, and no packet says anything.
+      app.teamState.set('offline');
       app.removeIssue(ISSUE_A);
     });
     await settle();
@@ -694,7 +696,7 @@ describe('the issue deleted or archived while open (E3, PLAN-011 S7)', () => {
     // One delta: the issue leaves the replica, and its content is then marked gone (`ready`, no
     // rows), in separate actions of the same turn.
     await inAct(() => {
-      app.removeIssue(ISSUE_A);
+      app.removeIssue(ISSUE_A, 'U');
       content.gone();
     });
     await settle();

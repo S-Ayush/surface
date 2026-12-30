@@ -110,3 +110,4 @@ No database change. Presence is a new message type that the server sends only to
 
 With mentions merged (2026-12-30): a version this app can't read is never merged or written over (SPEC-045 §4.3 item 8), and the editor handle's `show` leaves it out. Checked by hand with two people: undo next to their words, a dead-key accent across a remote change, the banner and dialog, offline then reload, delete and lost access while typing.
 
+**Access ends (2026-12-30, after S4).** Three places kept private text on screen: peek's server description, the tab title during a resync, and the issue page's kept row after a `D`. `app/replica-reload.ts` is the one signal that the replica was reloaded; anything that holds a server answer drops it there.

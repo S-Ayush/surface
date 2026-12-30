@@ -93,6 +93,7 @@ export const NO_PRESENCE = {
 export class FakeApp extends AppModel {
   readonly #teams: IObservableArray<Row>;
   readonly #store: SyncStore;
+  #packet = 0;
   /** The fake queue's last `seq`; tests pushing their own entries use 1000 and up. */
   #seq = 0;
   readonly dispatched: Dispatched[] = [];
@@ -283,10 +284,23 @@ export class FakeApp extends AppModel {
     });
   }
 
-  /** The issue leaves the replica (a delete or archive packet, or an optimistic delete). */
-  removeIssue(id: string): void {
+  /**
+   * The issue leaves the replica. `packet`: what the client is told, in the same step (`U` a
+   * delete, `A` an archive, `D` out of sight or purged); null: nothing is said, as when a team is
+   * unloaded or a resync leaves it out.
+   */
+  removeIssue(id: string, packet: 'U' | 'A' | 'D' | null = null): void {
     runInAction(() => {
       this.issues.replace(this.issues.filter((row) => row['id'] !== id));
+      if (packet === null) return;
+      this.#packet += 1;
+      this.packets.unshift({
+        id: this.#packet,
+        action: packet,
+        model: 'Issue',
+        rowId: id,
+        appliedAt: 0,
+      });
     });
   }
 

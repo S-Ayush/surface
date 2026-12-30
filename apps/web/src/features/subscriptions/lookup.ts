@@ -1,6 +1,8 @@
 // The followed issues the device doesn't hold, from `issue.lookup` (SPEC-040 §6, §7): kept in memory
 // only, one cache per store. A read, so it doesn't go through the mutation queue. An id the server
 // leaves out is one the person can't see.
+import type { SyncStore } from '@surface/sync-client';
+import { onReplicaReload } from '../../app/replica-reload.js';
 import { issueLookup, ISSUE_LOOKUP_LIMIT, type IssueSummary } from '@surface/operations';
 import { observable, runInAction } from 'mobx';
 import { createContext, useContext } from 'react';
@@ -68,6 +70,16 @@ export class LookedUp {
     });
   }
 
+  /** Drops every answer and asks again. */
+  forget(): void {
+    this.#asking.clear();
+    runInAction(() => {
+      this.#issues.clear();
+      this.#failed.set(false);
+      this.#round.set(this.#round.get() + 1);
+    });
+  }
+
   async load(ids: readonly string[], api: LookupApi): Promise<void> {
     const round = this.#round.get();
     const key = (id: string) => `${round} ${id}`;
@@ -93,10 +105,14 @@ export class LookedUp {
 
 const caches = new WeakMap<object, LookedUp>();
 
-export function lookedUpFor(store: object): LookedUp {
+export function lookedUpFor(store: Pick<SyncStore, 'status'>): LookedUp {
   let cache = caches.get(store);
   if (cache === undefined) {
-    cache = new LookedUp();
+    const made = new LookedUp();
+    onReplicaReload(store, () => {
+      made.forget();
+    });
+    cache = made;
     caches.set(store, cache);
   }
   return cache;

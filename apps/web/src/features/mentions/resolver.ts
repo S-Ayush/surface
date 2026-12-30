@@ -1,6 +1,7 @@
 // What a chip says now (SPEC-041 §7 "Resolving"): people and projects from the replica, issues from
 // the replica or one batched `issue.lookup`. An id the server leaves out reads the same whether it
 // is private, deleted or made up (§5), so nothing here may tell them apart.
+import { onReplicaReload } from '../../app/replica-reload.js';
 import {
   issueIdentifier,
   issuePath,
@@ -91,13 +92,13 @@ export class MentionResolver {
       if (model !== 'Team') return;
       // The row is read after the change is done (`onRowChange`).
       queueMicrotask(() => {
-        if (store.pool.get(Team, id) === undefined) this.#forget();
+        if (store.pool.get(Team, id) === undefined) this.forget();
       });
     });
   }
 
-  /** Access may be gone with the team: no looked-up title outlives it (§5). */
-  #forget(): void {
+  /** Access may be gone, with a team or a reloaded replica: no looked-up title outlives it (§5). */
+  forget(): void {
     this.#generation += 1;
     runInAction(() => {
       this.#answers.clear();
@@ -257,10 +258,17 @@ let current: MentionResolver | undefined;
 let listening = false;
 
 /** The store's one resolver, so its answers outlive a page. The last one asked for is current. */
-export function mentionResolverFor(store: ResolverStore, me: string | null): MentionResolver {
+export function mentionResolverFor(
+  store: ResolverStore & Pick<SyncStore, 'status'>,
+  me: string | null,
+): MentionResolver {
   let resolver = resolvers.get(store);
   if (resolver === undefined) {
-    resolver = new MentionResolver(store, me, httpLookup());
+    const made = new MentionResolver(store, me, httpLookup());
+    onReplicaReload(store, () => {
+      made.forget();
+    });
+    resolver = made;
     resolvers.set(store, resolver);
   }
   current = resolver;
