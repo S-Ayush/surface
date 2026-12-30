@@ -11,6 +11,7 @@ export const COMMANDS = {
   'ui:escape': { title: 'Close, or clear the selection' },
   'ui:focus-notifications': { title: 'Focus notifications' },
   'nav:open-favorite': { title: 'Open favorite…' },
+  'nav:open-view': { title: 'Open view…' },
   'nav:open-team': { title: 'Open team…' },
   // SPEC-034 §3.
   'nav:projects': { title: 'Go to projects' },

@@ -173,6 +173,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M2',
   }),
+  shortcut({
+    id: 'nav.openView',
+    keys: ['O', 'V'],
+    scope: 'global',
+    command: 'nav:open-view',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
   // SPEC-034 §3: projects and the current cycle.
   shortcut({
     id: 'nav.projects',

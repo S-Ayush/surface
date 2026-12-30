@@ -7,6 +7,7 @@ import type { Chip } from '@surface/domain';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
+import { activeBuilder } from '../src/features/filters/active-builder.js';
 import { FilterBuilder } from '../src/features/filters/FilterBuilder.js';
 import type { MenuContext } from '../src/features/filters/filter-menu-model.js';
 
@@ -66,8 +67,27 @@ it('is a tree whose rows the keyboard walks and edits', () => {
   press(' ');
   expect(items()[0]?.getAttribute('aria-label')).toBe('Any of, 1 condition');
 
+  // Mod+K's commands act on the group of the row that last had focus.
+  expect(activeBuilder()?.other).toBe('All of');
+  act(() => {
+    activeBuilder()?.addGroup?.();
+  });
+  expect(items().at(-1)?.getAttribute('aria-label')).toBe('All of, 0 conditions');
+  act(() => {
+    items().at(-1)?.focus();
+  });
+  act(() => {
+    activeBuilder()?.switchLogic();
+  });
+  expect(items().at(-1)?.getAttribute('aria-label')).toBe('Any of, 0 conditions');
+  act(() => {
+    activeBuilder()?.addCondition?.();
+  });
+  expect(items().at(-2)?.getAttribute('aria-label')).toBe('Any of, 1 condition');
+
   act(() => {
     root.unmount();
   });
   host.remove();
+  expect(activeBuilder()).toBeNull();
 });

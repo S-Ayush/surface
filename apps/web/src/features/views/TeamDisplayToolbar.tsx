@@ -21,6 +21,11 @@ export interface TeamDisplayToolbarProps {
   /** Whether the user has a display of their own for this tab: Reset is offered then. */
   readonly personal: boolean;
   readonly narrow: boolean;
+  /**
+   * A page with nothing stored yet (`/views/new`): changes stay in the page until it is saved, so
+   * there is no team default to set.
+   */
+  readonly draft?: { readonly change: (next: ViewState) => void; readonly reset: () => void };
 }
 
 export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
@@ -42,9 +47,12 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
     }, [app, teamId]),
   );
   const groups = useMemo(() => JSON.parse(stored) as LabelGroupChoice[], [stored]);
-  const controls = displayControls(state, tab, groups, (next) => {
-    sender.setViewState(target, next);
-  });
+  const { draft } = props;
+  const change = (next: ViewState) => {
+    if (draft === undefined) sender.setViewState(target, next);
+    else draft.change(next);
+  };
+  const controls = displayControls(state, tab, groups, change);
   const latest = useRef(controls);
   useEffect(() => {
     latest.current = controls;
@@ -53,7 +61,7 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
   // Below 768 px a saved board shows as a list and stays saved (SPEC-020 E16).
   const layout = narrow ? 'list' : state.layout;
   const onLayoutChange = (next: ViewState['layout']) => {
-    sender.setViewState(target, { ...state, layout: next });
+    change({ ...state, layout: next });
   };
   useCommand(
     'view:toggle-layout',
@@ -94,10 +102,11 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
           narrow={narrow}
           showReset={personal}
           onReset={() => {
-            void sender.resetViewState(target);
+            if (draft === undefined) void sender.resetViewState(target);
+            else draft.reset();
             setOpen(false);
           }}
-          showSetDefault={teamId !== null || 'view' in target}
+          showSetDefault={draft === undefined && (teamId !== null || 'view' in target)}
           onSetDefault={() => {
             void sender.setViewStateDefault(target, state);
             setOpen(false);

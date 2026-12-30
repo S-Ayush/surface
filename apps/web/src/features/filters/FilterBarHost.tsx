@@ -236,7 +236,7 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
             focusChip={menu.focusChip}
             problemOf={problemOf}
             onApply={(chips) => {
-              bar.setChips(chips);
+              bar.applyAdvanced(chips);
               closeMenu();
             }}
             onCancel={closeMenu}

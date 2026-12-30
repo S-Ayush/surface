@@ -1,11 +1,14 @@
 // Navigation commands (SPEC-005 §4.1): the route table plus one "Go to {team}" per live team, and
 // "Open team…" (O T), a nested page of teams. Hidden until the shell provides `navigate` (S4).
 // The identifier fast path (command-menu §3.1, SPEC-011 §7): `eng-87` puts "Open ENG-87" first.
+import { CustomView } from '@surface/domain/model';
 import { teamArchivePath } from '../../features/archive/paths.js';
 import { typedIdentifier } from '../../features/issues/issue-url.js';
 import { favoriteItems } from '../../features/favorites/favorite-items.js';
 import { issueSummaries } from '../../features/favorites/favorite-source.js';
 import { currentCyclePath, projectChoices } from '../../features/planning/planning-nav.js';
+import { viewPath } from '../../features/views/team-tab-paths.js';
+import { viewListRows } from '../../features/views/views-list.js';
 import { commandTitle } from '../../commands/catalog.js';
 import type { Command, CommandContext, CommandPage, CommandSource } from '../model.js';
 import { isOffered, type RankedSection } from '../ranking.js';
@@ -172,8 +175,34 @@ export const OPEN_FAVORITE: Command = {
   }),
 };
 
+/** SPEC-021 §3.5: "Open view…", `O` `V`: every view the replica holds, so only visible ones. */
+export const OPEN_VIEW: Command = {
+  id: 'nav:open-view',
+  title: commandTitle('nav:open-view'),
+  section: 'navigation',
+  keywords: ['views', 'saved filters'],
+  shortcuts: shortcutsFor('nav:open-view'),
+  when: (ctx) => canNavigate(ctx) && ctx.store !== null,
+  page: (ctx) => ({
+    title: 'Open view',
+    placeholder: 'Search views…',
+    empty: 'No views yet',
+    items: () =>
+      viewListRows(ctx.store?.pool.all(CustomView) ?? [], null).map((view) => ({
+        id: view.id,
+        title: view.name,
+        // A project view opens the projects page (SPEC-034 §7).
+        run: () =>
+          ctx.navigate?.(
+            view.model === 'project' ? `/projects/view/${view.id}` : viewPath(view.id),
+          ),
+      })),
+  }),
+};
+
 export const navigationSource: CommandSource = (ctx) => [
   OPEN_FAVORITE,
+  OPEN_VIEW,
   OPEN_PROJECT,
   GO_TO_CURRENT_CYCLE,
   ...NAV_ROUTES.map((route): Command => ({

@@ -131,17 +131,19 @@ export const announcements = {
   changed: (name: string, count: number) => `Filter changed: ${name}. ${issueCountText(count)}.`,
   removed: (name: string, count: number) => `Filter removed: ${name}. ${issueCountText(count)}.`,
   removedAll: (count: number) => `All filters removed. ${issueCountText(count)}.`,
+  advanced: (count: number) => `Advanced filter applied. ${issueCountText(count)}.`,
 };
 
 export type FilterChange =
   | { readonly kind: 'added' | 'changed' | 'removed'; readonly name: string }
-  | { readonly kind: 'removedAll' };
+  | { readonly kind: 'removedAll' }
+  | { readonly kind: 'advanced' };
 
 /** The announcement for a change, once the list has settled on `count`. */
 export function announcementFor(change: FilterChange, count: number): string {
-  return change.kind === 'removedAll'
-    ? announcements.removedAll(count)
-    : announcements[change.kind](change.name, count);
+  if (change.kind === 'removedAll') return announcements.removedAll(count);
+  if (change.kind === 'advanced') return announcements.advanced(count);
+  return announcements[change.kind](change.name, count);
 }
 
 // ---- The hook ------------------------------------------------------------------------------
@@ -188,6 +190,8 @@ export interface FilterBarState {
   readonly removeAll: () => void;
   /** Replaces the whole list (S14: a link, S15: the builder). Settles it. */
   readonly setChips: (next: readonly Chip[]) => void;
+  /** The Advanced filter builder's Apply: the whole list, announced (§7.4). */
+  readonly applyAdvanced: (next: readonly Chip[]) => void;
   /** New `now` for relative dates (S14 calls it every minute and on focus). */
   readonly refresh: () => void;
   readonly settled: () => void;
@@ -266,6 +270,13 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
   }, [chips.length, commit]);
 
   const setChips = useCallback((next: readonly Chip[]) => commit(next), [commit]);
+  const applyAdvanced = useCallback(
+    (next: readonly Chip[]) => {
+      commit(next);
+      setChange({ kind: 'advanced' });
+    },
+    [commit],
+  );
   const refresh = useCallback(() => setNow(Date.now()), []);
   const settled = useCallback(() => {
     setChange(undefined);
@@ -283,6 +294,7 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
     remove,
     removeAll,
     setChips,
+    applyAdvanced,
     refresh,
     settled,
   };

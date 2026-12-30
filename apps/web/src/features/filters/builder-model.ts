@@ -156,3 +156,25 @@ export function chipsFromDraft(root: DraftGroup): Chip[] {
   const clean = filter === undefined ? undefined : tidy(filter);
   return clean === undefined ? [] : chipsFromFilter(clean);
 }
+
+const rowPath = (id: string): number[] => (id === '' ? [] : id.split('.').map(Number));
+
+/** The group a `data-builder-row` id names, or holds: itself if a group, else its parent. */
+export function groupPathOf(root: DraftGroup, id: string): RowPath {
+  const path: number[] = [];
+  let group = root;
+  for (const index of rowPath(id)) {
+    const row = group.rows[index];
+    if (row?.kind !== 'group') break;
+    group = row;
+    path.push(index);
+  }
+  return path;
+}
+
+export function groupAt(root: DraftGroup, path: RowPath): DraftGroup {
+  return path.reduce<DraftGroup>((group, index) => {
+    const row = group.rows[index];
+    return row?.kind === 'group' ? row : group;
+  }, root);
+}

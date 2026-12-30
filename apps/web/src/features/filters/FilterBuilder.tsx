@@ -11,6 +11,7 @@ import {
 } from '@surface/ui';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { registerBuilder, type BuilderActions } from './active-builder.js';
 import { rowsInOrder, stepIndex, TREE_PART } from './builder-keys.js';
 import {
   addBlocked,
@@ -18,6 +19,8 @@ import {
   chipsFromDraft,
   draftFromChips,
   firstEmptyRow,
+  groupAt,
+  groupPathOf,
   removeRow,
   setCondition,
   switchLogic,
@@ -89,6 +92,37 @@ export function FilterBuilder(props: FilterBuilderProps) {
     root.current?.querySelector<HTMLElement>(`[data-builder-row="${pathId(empty)}"]`)?.focus();
   };
 
+  // Mod+K's commands act on the group of the row that last had focus (§3.11 item 7).
+  const at = useRef('');
+  const actions = (): BuilderActions => {
+    const path = groupPathOf(draft, at.current);
+    const group = groupAt(draft, path);
+    return {
+      other: group.logic === 'and' ? 'Any of' : 'All of',
+      addCondition:
+        addBlocked(draft, path, 'empty') === undefined
+          ? () => {
+              setDraft(addRow(draft, path, 'empty'));
+            }
+          : undefined,
+      addGroup:
+        addBlocked(draft, path, 'group') === undefined
+          ? () => {
+              setDraft(addRow(draft, path, 'group'));
+            }
+          : undefined,
+      switchLogic: () => {
+        setDraft(switchLogic(draft, path));
+      },
+      apply,
+    };
+  };
+  const latest = useRef(actions);
+  useEffect(() => {
+    latest.current = actions;
+  });
+  useEffect(() => registerBuilder(() => latest.current()), []);
+
   // The tree's own keys (§3.11 item 7). The pickers are portals, so their events are ignored.
   const onTreeKey = (event: KeyboardEvent<HTMLFormElement>) => {
     const form = root.current;
@@ -142,6 +176,10 @@ export function FilterBuilder(props: FilterBuilderProps) {
       ref={root}
       className={styles.builder}
       aria-label="Advanced filter"
+      onFocus={(event) => {
+        const row = event.target.closest<HTMLElement>('[data-builder-row]');
+        if (row !== null) at.current = row.dataset.builderRow ?? '';
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         apply();

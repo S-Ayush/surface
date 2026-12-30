@@ -28,9 +28,11 @@ import type {
 import { appSource } from './sources/app.js';
 import { projectsSource } from './sources/projects.js';
 import { displaySource } from './sources/display.js';
+import { filterBuilderSource } from './sources/filter-builder.js';
 import { teamFavoriteSource } from './sources/team-favorites.js';
 import {
   OPEN_FAVORITE,
+  OPEN_VIEW,
   OPEN_PROJECT,
   OPEN_TEAM,
   navigationSource,
@@ -83,7 +85,7 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
  * no longer waits for focus when the menu closes.
  */
 type OpenState =
-  | { readonly page?: 'teams' | 'favorites' | 'projects'; readonly request?: undefined }
+  | { readonly page?: 'teams' | 'favorites' | 'projects' | 'views'; readonly request?: undefined }
   | { readonly request: PickerRequest; readonly released: boolean }
   /** A command chosen in a context menu that opens a page: shown for that menu's target. */
   | {
@@ -144,6 +146,7 @@ function MenuHost({
       projectsSource,
       appSource(commands),
       displaySource,
+      filterBuilderSource,
       teamFavoriteSource,
     ],
     [registry, commands, implementations, properties],
@@ -210,6 +213,7 @@ function MenuHost({
     else finish();
   });
   useCommand('nav:open-favorite', () => show({ page: 'favorites' }));
+  useCommand('nav:open-view', () => show({ page: 'views' }));
   useCommand('nav:open-project', () => show({ page: 'projects' }), {
     when: () => navigate !== undefined && store !== null,
   });
@@ -269,7 +273,12 @@ function MenuHost({
                         const page = OPEN_FAVORITE.page?.(ctx);
                         return page === undefined ? undefined : { command: OPEN_FAVORITE, page };
                       }
-                    : undefined
+                    : open?.page === 'views'
+                      ? (ctx) => {
+                          const page = OPEN_VIEW.page?.(ctx);
+                          return page === undefined ? undefined : { command: OPEN_VIEW, page };
+                        }
+                      : undefined
         }
       />
     </>

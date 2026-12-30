@@ -1,7 +1,7 @@
 // A workspace or personal view, and the page of a new view (SPEC-021 §3.4; PLAN-021 S18). It shows
 // the issues of the viewer's own teams, which the replica always holds, and names the teams it
 // leaves out. The server part for those (SPEC-021 §5.4, PLAN-021 S12b) is not built yet.
-import { builtInFilter, filterFromChips, type Filter } from '@surface/domain';
+import { builtInFilter, filterFromChips, type Filter, type ViewState } from '@surface/domain';
 import { CustomView } from '@surface/domain/model';
 import { useSyncStore } from '@surface/sync-react';
 import { Button, Dialog, DialogClose, EmptyState, ViewIcon } from '@surface/ui';
@@ -64,10 +64,16 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
   );
   const { ids: teamIds, note } = useShownTeams(team);
   const scope = useMemo<ListScope>(() => ({ kind: 'teams', teamIds }), [teamIds]);
-  // A new view has no row to hold a display yet: it shows, and saves, the default one.
+  // A new view has no row to hold a display yet: the page holds it until the view is saved.
   const target = useMemo<ViewStateTarget>(() => ({ view: viewId ?? 'new' }), [viewId]);
   const stored = useStoredViewState(target);
-  const viewState = useViewState(target, stored.state);
+  const resolved = useViewState(target, stored.state);
+  const [draft, setDraft] = useState<ViewState | null>(null);
+  const viewState = draft ?? resolved;
+  const setViewState = (next: ViewState) => {
+    if (viewId === null) setDraft(next);
+    else sender.setViewState(target, next);
+  };
 
   const lookups = useFilterLookups();
   const linked = useLinkFilter();
@@ -147,16 +153,24 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
                 }}
               />
             )}
-            {viewId !== null && (
-              <TeamDisplayToolbar
-                target={target}
-                teamId={null}
-                tab="all"
-                state={viewState}
-                personal={stored.personal}
-                narrow={narrow}
-              />
-            )}
+            <TeamDisplayToolbar
+              target={target}
+              teamId={team?.id ?? null}
+              tab="all"
+              state={viewState}
+              personal={viewId === null ? draft !== null : stored.personal}
+              narrow={narrow}
+              {...(viewId === null
+                ? {
+                    draft: {
+                      change: setDraft,
+                      reset: () => {
+                        setDraft(null);
+                      },
+                    },
+                  }
+                : {})}
+            />
             <span className={listStyles.count}>
               {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
             </span>
@@ -183,9 +197,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
             viewKey={`board:${viewKey}`}
             href={address}
             viewState={viewState}
-            setViewState={(next) => {
-              sender.setViewState(target, next);
-            }}
+            setViewState={setViewState}
             passes={bar.passes}
           />
         ) : (
@@ -195,9 +207,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
             viewKey={viewKey}
             href={address}
             viewState={viewState}
-            setViewState={(next) => {
-              sender.setViewState(target, next);
-            }}
+            setViewState={setViewState}
             passes={bar.passes}
             fallback={(result) =>
               !result.ready ? (
