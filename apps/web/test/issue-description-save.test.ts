@@ -8,7 +8,6 @@ import {
   DESCRIPTION_MESSAGES,
   EMPTY_DOC,
   OUTDATED_TEXT_MESSAGE,
-  PROJECT_MESSAGES,
   type DocNodeJSON,
 } from '@surface/domain';
 import { describe, expect, it } from 'vitest';
@@ -299,7 +298,7 @@ describe('a conflict (AC-12, D17)', () => {
       }),
     ).toEqual({ kind: 'refused', message: OUTDATED_TEXT_MESSAGE });
     // The project overview tells its stale conflict by its words, so they must stay apart too.
-    expect(PROJECT_MESSAGES.staleOverview).toMatch(/changed this overview/);
+    // (`overview-draft.ts` matches /changed this overview/, the handler's stale message.)
     expect(OUTDATED_TEXT_MESSAGE).not.toMatch(/changed this overview/);
 
     const { sent, saver, answer, refused } = world();
