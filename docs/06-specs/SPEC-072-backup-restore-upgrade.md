@@ -142,7 +142,7 @@ Secrets: `system.get` returns the SMTP **host, port and from address** only. No 
 
 Each part is read by itself. A part that fails is `null` and the rest is returned (`schema` too). Sizes (database, uploads, backups, free space) are cached for 60 seconds. `lastSuccess` is the newest successful run, or a newer backup file that no run records (after a restore); `skipped` above 0 means that backup is incomplete. `running` is whether a backup holds the lock, so a killed run doesn't show as running. An `SMTP_URL` that parses with credentials where the host belongs shows no host or port.
 
-`system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events.
+`system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events. No audit entry either (SPEC-071 §4.2): it is session-only, so never `operation.executed`, it mails nobody but the caller and it changes no data or access.
 
 ## 7. UI
 

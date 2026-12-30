@@ -196,6 +196,8 @@ describe('after a restore', () => {
 
   it('leaves the daily jobs, the trash purge among them, to their schedule', async () => {
     expect(await sentAtStart(undefined)).toContain(QUEUES.trashPurge.name);
+    // The audit log's prune waits too: the restored entries may be what someone came to read.
+    expect(await sentAtStart(undefined)).toContain(QUEUES.auditPrune.name);
     expect(await sentAtStart(new Date('2026-12-30T11:00:00Z'))).toEqual([]);
     // Long after, a queue without a completed run is overdue again.
     expect(await sentAtStart(new Date('2026-12-01T00:00:00Z'))).toContain(QUEUES.trashPurge.name);

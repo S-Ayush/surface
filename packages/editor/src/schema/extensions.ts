@@ -12,6 +12,7 @@
  */
 import { Mark, mergeAttributes, Node } from '@tiptap/core';
 import { fileIdOfSrc, isAllowedHref, isCodeLanguage } from './links.js';
+import { mentionFallback, mentionRefOf } from './mentions.js';
 
 export const Document = Node.create({
   name: 'doc',
@@ -203,6 +204,54 @@ export const File = Node.create({
   renderText: ({ node }) => String(node.attrs['name']),
 });
 
+/**
+ * A mention of a person, issue, project or document (SPEC-041 §4.1): an inline atom holding a
+ * kind and an id and never a label. The headless HTML shows the fallback label; the editor shows
+ * the reader's own (`mention/`). Not selectable, so the arrow keys pass it in one step.
+ */
+export const Mention = Node.create({
+  name: 'mention',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  selectable: false,
+  addAttributes: () => ({
+    kind: { default: null, rendered: false },
+    id: { default: null, rendered: false },
+  }),
+  parseHTML: () => [
+    {
+      tag: 'span[data-type="mention"]',
+      getAttrs: (element: HTMLElement) =>
+        mentionRefOf({
+          kind: element.getAttribute('data-kind'),
+          id: element.getAttribute('data-id'),
+        }) ?? false,
+    },
+    // A chip's own link, which is all a browser copies from a selection inside one (SPEC-041 §5).
+    // Ahead of the link mark, which would keep its address.
+    {
+      tag: 'a[data-mention-id]',
+      priority: 60,
+      getAttrs: (element: HTMLElement) =>
+        mentionRefOf({
+          kind: element.getAttribute('data-mention-kind'),
+          id: element.getAttribute('data-mention-id'),
+        }) ?? false,
+    },
+  ],
+  renderHTML: ({ node }) => [
+    'span',
+    {
+      'data-type': 'mention',
+      'data-kind': String(node.attrs['kind']),
+      'data-id': String(node.attrs['id']),
+    },
+    mentionFallback(node.attrs),
+  ],
+  renderText: ({ node }) => mentionFallback(node.attrs),
+});
+
 /** Links follow the link rule; `rel` and `target` are rendered, never stored (SPEC-013 §4.4). */
 export const Link = Mark.create({
   name: 'link',
@@ -273,6 +322,7 @@ export const SCHEMA_EXTENSIONS = [
   HardBreak,
   Image,
   File,
+  Mention,
   Link,
   Bold,
   Italic,

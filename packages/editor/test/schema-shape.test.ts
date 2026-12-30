@@ -26,6 +26,7 @@ describe('editor schema shape (AC-9)', () => {
       hardBreak: [],
       image: ['alt', 'src'],
       file: ['name', 'src'],
+      mention: ['id', 'kind'],
     });
   });
 
@@ -63,8 +64,8 @@ describe('editor schema shape (AC-9)', () => {
     // (ADR-0009): bump DOC_SCHEMA_VERSION in packages/domain, ship a migration that rewrites
     // stored documents in the same release (SPEC-013 D6, ADR-0023), then update both values.
     expect({ version: DOC_SCHEMA_VERSION, hash: schemaHash(schema) }).toEqual({
-      version: 1,
-      hash: 'f90153c0832cd1eabe695ec0a9cae64a2474cd85f171cfb41452869164fe3d1a',
+      version: 2,
+      hash: 'd7996eaf2dd4c955dfc08899547b7182f4b1e52bbd8a84d45a2d43349bef23a3',
     });
   });
 });

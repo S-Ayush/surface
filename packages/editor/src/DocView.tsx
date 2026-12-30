@@ -4,9 +4,10 @@
  * `validateDoc`: a link renders only if it passes the link rule, an image or file only as
  * `/files/<uuid>`; anything else shows as its text. It never throws on a bad document.
  */
-import type { DocMarkJSON, DocNodeJSON } from '@surface/domain';
+import type { DocMarkJSON, DocNodeJSON, MentionRef } from '@surface/domain';
 import { Fragment, type ReactNode } from 'react';
 import { fileIdOfSrc, isAllowedHref, isCodeLanguage } from './schema/links.js';
+import { mentionFallback, mentionRefOf } from './schema/mentions.js';
 import './editor.css';
 
 export interface DocViewProps {
@@ -18,6 +19,8 @@ export interface DocViewProps {
   readonly onToggle?: (path: readonly number[], checked: boolean) => void;
   /** File ids the host knows are gone (E18): their images show a notice. */
   readonly missingFileIds?: ReadonlySet<string>;
+  /** What goes inside a chip (SPEC-041 §7). Without it a chip says only its fallback. */
+  readonly renderMention?: (mention: MentionRef) => ReactNode;
   readonly className?: string;
 }
 
@@ -29,6 +32,7 @@ const MAX_DEPTH = 64;
 interface Context {
   readonly onToggle: DocViewProps['onToggle'];
   readonly missing: ReadonlySet<string>;
+  readonly renderMention: DocViewProps['renderMention'];
 }
 
 function stringAttr(node: DocNodeJSON, name: string): string {
@@ -149,6 +153,23 @@ function render(
       return <hr />;
     case 'hardBreak':
       return <br />;
+    case 'mention': {
+      const mention = mentionRefOf(node.attrs);
+      return (
+        // The attributes the editor's parse rule reads, so a copied chip pastes as the chip and
+        // not as a link carrying the title its copier could see (SPEC-041 §5).
+        <span
+          className="surface-doc-mention"
+          data-type={mention === null ? undefined : 'mention'}
+          data-kind={mention?.kind}
+          data-id={mention?.id}
+        >
+          {mention !== null && context.renderMention !== undefined
+            ? context.renderMention(mention)
+            : mentionFallback(node.attrs)}
+        </span>
+      );
+    }
     case 'image': {
       const id = fileIdOfSrc(stringAttr(node, 'src'));
       if (id === null) return null;
@@ -166,12 +187,17 @@ function render(
       );
     }
     default:
-      return inner();
+      // A node from a newer version with nothing to fall back to is named, not left out (§4.5).
+      return node.content === undefined ? (
+        <span className="surface-doc-unknown">[Can&apos;t show this. Reload the page.]</span>
+      ) : (
+        inner()
+      );
   }
 }
 
-export function DocView({ doc, onToggle, missingFileIds, className }: DocViewProps) {
-  const context: Context = { onToggle, missing: missingFileIds ?? new Set() };
+export function DocView({ doc, onToggle, missingFileIds, renderMention, className }: DocViewProps) {
+  const context: Context = { onToggle, missing: missingFileIds ?? new Set(), renderMention };
   return (
     <div className={className === undefined ? 'surface-doc' : `surface-doc ${className}`}>
       {children(doc, [], 0, context)}

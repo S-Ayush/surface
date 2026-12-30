@@ -19,6 +19,8 @@
 .surface-editor-content {
   min-height: var(--control-lg);
   outline: none;
+  /* ProseMirror needs it: collapsed, the space after a chip at a line's end is lost on typing. */
+  white-space: pre-wrap;
 }
 
 .surface-editor-content:focus-visible {
@@ -118,6 +120,33 @@
   background: var(--bg-panel);
   color: var(--text-primary);
   text-decoration: none;
+}
+
+/*
+ * A mention (SPEC-041 §7): a quiet chip, people in the accent colour. An unresolved one reads
+ * "Inaccessible issue" and the like, the same for everything a reader can't see.
+ */
+:is(.surface-editor-content, .surface-doc) :is([data-type='mention'], .surface-doc-mention) {
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  white-space: nowrap;
+}
+
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention)[data-kind='user'] {
+  color: var(--accent);
+}
+
+/* You stand out a little more; someone deactivated steps back (E-5). */
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention):has([data-me]) {
+  background: var(--accent-subtle);
+}
+
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention):has([data-muted]) {
+  color: var(--text-secondary);
 }
 
 /* Checklists: no bullets, a box and the text side by side. */
@@ -308,4 +337,54 @@
 
 .surface-editor-suggest-item[aria-selected='true'] {
   background: var(--bg-selected);
+}
+
+/* The `@` list: sections of one-line rows. */
+.surface-editor-mentions {
+  max-width: var(--popover-max-width);
+}
+
+.surface-editor-suggest-heading {
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  line-height: var(--text-xs-line);
+}
+
+.surface-editor-mention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+
+.surface-editor-mention-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.surface-editor-mention-detail {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.surface-editor-mention-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-16);
+  height: var(--space-16);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-xs-size);
+}
+
+/* SPEC-041 §4.5: a document from a newer version, shown read-only. */
+.surface-editor-unreadable,
+.surface-doc-unknown {
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
 }

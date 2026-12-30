@@ -1,5 +1,6 @@
 /**
- * A small suggestion engine for the slash menu and the emoji autocomplete (SPEC-013 §3.5). It
+ * A small suggestion engine for the slash menu, the emoji autocomplete (SPEC-013 §3.5) and the
+ * `@` list (SPEC-041 §7). It
  * watches the text before the cursor, asks for items, and drives a list that the React layer
  * renders. It owns `ArrowUp`/`ArrowDown`/`Enter`/`Tab`/`Esc` while the list is open, so `Enter`
  * picks the entry instead of sending a comment (§3.5 "Enter"). Written here instead of using
@@ -22,7 +23,7 @@ export interface SuggestionState<T> {
   readonly index: number;
   readonly match: SuggestionMatch;
   /** Where the trigger sits on screen (viewport coordinates), for placing the list. */
-  readonly anchor: { readonly left: number; readonly bottom: number };
+  readonly anchor: { readonly left: number; readonly top: number; readonly bottom: number };
 }
 
 export interface SuggestionConfig<T> {
@@ -41,7 +42,7 @@ export interface SuggestionStorage {
 
 /** Whether any suggestion list of this editor is open. */
 export function isSuggestionOpen(editor: Editor): boolean {
-  for (const name of ['slashSuggestion', 'emojiSuggestion']) {
+  for (const name of ['slashSuggestion', 'emojiSuggestion', 'mentionSuggestion']) {
     const storage: unknown = Reflect.get(editor.storage, name);
     if (
       typeof storage === 'object' &&
@@ -56,12 +57,12 @@ export function isSuggestionOpen(editor: Editor): boolean {
 }
 
 /** Where the trigger is on screen. Layout can fail (a detached or hidden editor): then 0, 0. */
-function anchorOf(view: EditorView, pos: number): { left: number; bottom: number } {
+function anchorOf(view: EditorView, pos: number): { left: number; top: number; bottom: number } {
   try {
-    const { left, bottom } = view.coordsAtPos(pos);
-    return { left, bottom };
+    const { left, top, bottom } = view.coordsAtPos(pos);
+    return { left, top, bottom };
   } catch {
-    return { left: 0, bottom: 0 };
+    return { left: 0, top: 0, bottom: 0 };
   }
 }
 
@@ -151,6 +152,10 @@ export function suggestionExtension<T>(
                   const item = current.items[current.index];
                   if (item === undefined) return false;
                   const { match } = current;
+                  // The list is still the earlier query's while this one is searched: the key
+                  // is taken, so it neither picks from it nor sends the comment.
+                  const typed = config.match(view.state);
+                  if (typed?.from !== match.from || typed.query !== match.query) return true;
                   publish(null);
                   config.select(editor, match, item);
                   return true;

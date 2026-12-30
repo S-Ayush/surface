@@ -53,11 +53,12 @@ async function renderNode(node: () => ReactNode, admin: boolean | undefined): Pr
 const NOT_FOUND = 'This page doesn&#x27;t exist';
 
 describe('AC-15: admin-only settings', () => {
-  it('marks exactly Workspace, API, System and Members as admin-only', () => {
+  it('marks exactly Workspace, API, Audit log, System and Members as admin-only', () => {
     const admin = Object.values(SETTINGS).filter((section) => section.admin);
     expect(admin.map((section) => section.title)).toEqual([
       'Workspace',
       'API',
+      'Audit log',
       'System',
       'Members',
     ]);
@@ -92,6 +93,7 @@ describe('AC-15: admin-only settings', () => {
       'Security',
       'Workspace',
       'API',
+      'Audit log',
       'System',
       'Members',
       'Labels',

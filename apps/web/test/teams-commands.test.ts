@@ -10,6 +10,7 @@ import type { SyncStore } from '@surface/sync-client';
 import type * as Ui from '@surface/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandContext } from '../src/command-menu/model.js';
+import { removeRequests } from '../src/features/teams/remove-request.js';
 import { TEAM_COMMANDS } from '../src/features/teams/commands.js';
 
 const toast = vi.hoisted(() => vi.fn<(options: unknown) => void>());
@@ -179,12 +180,13 @@ describe('Leave team… and Remove member… (command menu)', () => {
     expect(notMine.empty).toBe('You’re not a member of this team.');
   });
 
-  it('lists the team’s members, and removes the one picked', async () => {
+  it('lists the team’s members, and asks before removing the one picked', async () => {
     const { ctx, dispatch } = pageContext(ENG, ['u-ada', 'u-iris']);
     const items = page('team.removeMember', ctx).items();
     expect(items.map((item) => item.title)).toEqual(['Ada', 'Iris']);
     await items[1]?.run();
-    expect(dispatch).toHaveBeenCalledWith(teamRemoveMember, { team: 't-eng', user: 'u-iris' });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(removeRequests.snapshot()).toEqual({ teamId: 't-eng', userId: 'u-iris' });
   });
 
   it('give the team as refs, for the menu’s permission pre-check', () => {

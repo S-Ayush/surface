@@ -10,6 +10,7 @@ import { PgBoss } from 'pg-boss';
 import type { Logger } from 'pino';
 import type { Registry } from 'prom-client';
 import { withoutApplicationName, type Pool } from '../db/pool.js';
+import { auditPruneJob } from '../audit/prune.js';
 import { pruneIdempotency } from '../executor/idempotency.js';
 import { loggableError } from '../executor/log-error.js';
 import type { Executor } from '../executor/execute.js';
@@ -63,6 +64,8 @@ export const QUEUES = {
   autoClose: { name: 'auto-close', cron: '17 3 * * *', expireInSeconds: 2 * 60 * 60 },
   /** Closes, rolls over, activates and generates cycles (SPEC-032 §4.3, ADR-0037). */
   cyclesTick: { name: 'cycles-tick', cron: '*/5 * * * *', expireInSeconds: 30 * 60 },
+  /** Deletes audit entries older than a year (SPEC-071 §4.5): daily, with catch-up. */
+  auditPrune: { name: 'audit-prune', cron: '7 4 * * *' },
   /** Deletes old notifications (SPEC-040 §5.2): daily, with catch-up. */
   notificationPrune: { name: 'notification-prune', cron: '7 4 * * *', expireInSeconds: 60 * 60 },
 } as const;
@@ -337,6 +340,12 @@ export async function registerJobs(
     }),
     { clock, log: jobLog, pollingIntervalSeconds, restoredAt },
   );
+  await registerDailyJob(boss, auditPruneJob(QUEUES.auditPrune, { db: pool, clock }), {
+    clock,
+    log: jobLog,
+    pollingIntervalSeconds,
+    restoredAt,
+  });
 }
 
 /** When a backup was last restored here. A database that can't say counts as just restored. */

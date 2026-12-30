@@ -32,5 +32,6 @@ export default handler(inviteRevoke, async (ctx) => {
     .where(eq(invites.id, row.id))
     .returning();
   if (!revoked) throw new Error('The invite was not revoked');
+  ctx.audit('invite.revoked', { inviteId: revoked.id, reason: 'revoked' }, 'invite revoked');
   return inviteOutput(revoked, now, await visibleTeamIds(ctx, revoked.teamIds));
 });

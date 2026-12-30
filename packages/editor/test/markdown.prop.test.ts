@@ -135,6 +135,12 @@ function units(content: readonly DocNodeJSON[], heading: boolean, clean: boolean
       out.push(heading && clean ? { ch: ' ', code: false, href: null } : 'break');
       continue;
     }
+    if (node.type === 'mention') {
+      // One thing that is never whitespace (SPEC-041 §4.1).
+      const ch = `<${String(node.attrs?.['kind'])}:${String(node.attrs?.['id'])}>`;
+      out.push({ ch, code: false, href: null });
+      continue;
+    }
     const marks = node.marks ?? [];
     const code = marks.some((mark) => mark.type === 'code');
     const link = marks.find((mark) => mark.type === 'link')?.attrs?.['href'];

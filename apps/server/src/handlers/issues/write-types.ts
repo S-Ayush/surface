@@ -1,5 +1,6 @@
 // The types the issue rules and the order planner (`order.ts`) share. They live here so the two do
 // not import each other (a cycle `pnpm lint:deps` refuses); `core.ts` re-exports them.
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import type {
   Actor,
   DocNodeJSON,
@@ -9,6 +10,7 @@ import type {
 } from '@surface/domain';
 import type { DomainEvent, OrderContext } from '../../executor/context.js';
 import type { HistoryAccess } from '../../issues/history.js';
+import type { UserNames } from '../../mentions/text.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
 import type { ModelRow } from '../../sync/models.js';
 import type { Repo } from '../../sync/repo.js';
@@ -39,7 +41,7 @@ export interface StoredContent {
 }
 
 /** Reads and locks, in the order of §4.8. Every method runs in the operation's transaction. */
-export interface IssueAccess extends HistoryAccess {
+export interface IssueAccess extends HistoryAccess, UserNames {
   /**
    * The order lock (SPEC-020 §4.3 item 3): first in the order, before every row lock. Shared for a
    * move or a create, **exclusive** for a re-space (item 6).
@@ -139,6 +141,8 @@ export interface OrderRow {
 
 /** What the rules need from the operation besides reads and writes. */
 export interface IssueWriteContext {
+  /** Refuses a write over what the calling app can't show (SPEC-041 §4.5). */
+  readonly assertOverwrite: OverwriteGuard;
   readonly access: IssueAccess;
   readonly repo: Repo;
   readonly emit: (event: DomainEvent) => void;

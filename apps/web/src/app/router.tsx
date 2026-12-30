@@ -587,6 +587,11 @@ const routeTree = rootRoute.addChildren([
       }),
       createRoute({
         getParentRoute: () => settingsRoute,
+        path: 'workspace/audit-log',
+        component: settingsScreen(SETTINGS.auditLog),
+      }),
+      createRoute({
+        getParentRoute: () => settingsRoute,
         path: 'workspace/system',
         component: settingsScreen(SETTINGS.system),
       }),

@@ -5,10 +5,11 @@
 // leaving does everywhere else for a private team; "Remove member…" is a page of the team's
 // members. Both predict their effect (`store.find`, PLAN-001 S8 follow-up).
 import { Team, TeamMembership, User } from '@surface/domain/model';
-import { teamJoin, teamLeave, teamRemoveMember } from '@surface/operations';
+import { teamJoin, teamLeave } from '@surface/operations';
 import { toast } from '@surface/ui';
 import type { CommandContext, CommandPage } from '../../command-menu/model.js';
 import type { OperationCommand } from '../../command-menu/sources/operations.js';
+import { removeRequests } from './remove-request.js';
 import { canEndMembershipOf, LAST_PRIVATE_MEMBER, teamMembers } from './model.js';
 import { submitMutation, toastIfFailed } from './submit.js';
 
@@ -20,6 +21,14 @@ const targetTeamId = ({ target }: CommandContext): string | undefined =>
 function targetTeamRefs(ctx: CommandContext) {
   const id = targetTeamId(ctx);
   return id === undefined ? {} : { team: { id } };
+}
+
+/** Whether the user is in the focused team; undefined when the replica can't say. */
+function membership(ctx: CommandContext): boolean | undefined {
+  const id = targetTeamId(ctx);
+  const me = ctx.actor?.userId;
+  if (id === undefined || me === undefined || ctx.store === null) return undefined;
+  return ctx.store.pool.all(TeamMembership).some((m) => m.teamId === id && m.userId === me);
 }
 
 /** Open the focused team's General settings. Its key comes from the replica, not the label. */
@@ -34,8 +43,7 @@ function rename(ctx: CommandContext): void {
 async function join(ctx: CommandContext): Promise<void> {
   const id = targetTeamId(ctx);
   if (id === undefined || ctx.store === null) return;
-  // The menu lists Join on every team page: an operation entry has no `when` of its own yet
-  // (handoff to session C). Until then, joining a team you're in says so instead of doing nothing.
+  // Join is hidden from a member; this covers joining elsewhere while the menu was open.
   const mine = ctx.teams().find((team) => team.id === id);
   if (mine !== undefined) {
     toast({ message: `You're already a member of ${mine.key}.` });
@@ -93,24 +101,23 @@ function leavePage(ctx: CommandContext): CommandPage {
   };
 }
 
-/** Remove one of the focused team's members. */
+/** Remove one of the focused team's members: the choice opens the "are you sure" dialog. */
 function removePage(ctx: CommandContext): CommandPage {
   const found = focusedTeam(ctx);
   return {
     title: 'Remove member',
     placeholder: 'Find a member…',
+    searchOnly: true,
     empty: found?.canEnd === false ? LAST_PRIVATE_MEMBER : 'This team has no members.',
     items: () => {
       if (found === undefined || !found.canEnd) return [];
-      const { team, store, members } = found;
+      const { team, members } = found;
       return members.map((member) => ({
         id: member.id,
         title: member.name,
         keywords: [member.displayName, member.email],
-        run: async () => {
-          toastIfFailed(
-            await submitMutation(store, teamRemoveMember, { team: team.id, user: member.id }),
-          );
+        run: () => {
+          removeRequests.ask({ teamId: team.id, userId: member.id });
         },
       }));
     },
@@ -120,8 +127,19 @@ function removePage(ctx: CommandContext): CommandPage {
 export const TEAM_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   'team.create': { opens: 'form:create-team' },
   // Team administration is reached by typing, not pre-suggested (SPEC-005 §4.2).
-  'team.join': { suggest: false, refs: targetTeamRefs, run: (ctx) => join(ctx) },
-  'team.leave': { suggest: false, refs: targetTeamRefs, page: (ctx) => leavePage(ctx) },
+  // Only the one that applies is offered (SPEC-022 §3.11 rule 4).
+  'team.join': {
+    suggest: false,
+    refs: targetTeamRefs,
+    offered: (ctx) => membership(ctx) !== true,
+    run: (ctx) => join(ctx),
+  },
+  'team.leave': {
+    suggest: false,
+    refs: targetTeamRefs,
+    offered: (ctx) => membership(ctx) !== false,
+    page: (ctx) => leavePage(ctx),
+  },
   'team.removeMember': { suggest: false, refs: targetTeamRefs, page: (ctx) => removePage(ctx) },
   'team.update': { suggest: false, refs: targetTeamRefs, run: (ctx) => rename(ctx) },
 };

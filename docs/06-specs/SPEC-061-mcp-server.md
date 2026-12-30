@@ -276,7 +276,7 @@ These were accepted on 2026-11-30 but aren't built yet. This spec links to them 
 ## 6. API
 
 - **Routes:** `/mcp` and `/mcp/readonly`. `/mcp` is already in `SERVER_PREFIXES`, which covers both, so neither the web app nor its offline worker handles them. That list also matches paths such as `/mcpx`. Those, `/mcp/` and any other path below `/mcp/` get `404` and never reach the handler. Before setup, every path starting with `/mcp` gets `503`, as today.
-- **Operations:** none are added. SPEC-060's `apiSettings.get` also returns `mcpEnabled` (`Workspace.mcpEnabled`) and `mcpAvailable` (`MCP_ENABLED`), and `apiSettings.update` accepts `mcpEnabled`. It is the only operation that changes the field: `workspace.update` doesn't, because a key can call it. A change writes `api_settings.updated`.
+- **Operations:** none are added. SPEC-060's `apiSettings.get` also returns `mcpEnabled` (`Workspace.mcpEnabled`) and `mcpAvailable` (`MCP_ENABLED`), and `apiSettings.update` accepts `mcpEnabled`. It is the only operation that changes the field: `workspace.update` doesn't, because a key can call it. A change writes `api_settings.updated`.  *Added 2026-12-30:* that event is also a stored audit entry, and so is every committed MCP mutation (`operation.executed`, [SPEC-071](SPEC-071-audit-log.md) §4.2).
 - **Error codes:** `RESULT_TOO_LARGE` is used only in MCP tool results. It has no HTTP status and isn't in OpenAPI.
 - **FR-MCP-05:** SPEC-003 §11's registry lint already enforces these rules. This spec adds search-quality tests (AC-8).
 

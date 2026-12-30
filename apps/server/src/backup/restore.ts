@@ -10,6 +10,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { keyOfHash, type BlobStore } from '../files/blob-store.js';
 import { positionAfterRestore, resetSyncSql } from '../sync/repo.js';
+import { loggableError } from '../executor/log-error.js';
 import { SPACE_FLOOR_BYTES, type BackupLog } from './create.js';
 import {
   DUMP_NAME,
@@ -106,6 +107,8 @@ export interface RestoreDb {
   migrate(): Promise<void>;
   fileKeys(): Promise<string[]>;
   counts(): Promise<{ people: number; issues: number }>;
+  /** The `backup.restored` entry (SPEC-071 §4.2), in the restored database. */
+  auditRestore(backupCreatedAt: string): Promise<void>;
 }
 
 export interface RestoreDeps {
@@ -413,7 +416,6 @@ async function finish(deps: RestoreDeps, manifest: Manifest): Promise<RestoreRes
       if (!listed.has(key)) await deps.blobs.delete(key);
     }
     const counts = await deps.db.counts();
-    // The audit log arrives with PLAN-071; until then the log line is the record.
     deps.log.info(
       {
         audit: true,
@@ -423,6 +425,10 @@ async function finish(deps: RestoreDeps, manifest: Manifest): Promise<RestoreRes
       },
       'backup restored',
     );
+    // The restore is done whether or not it can be recorded, so it never fails over this.
+    await deps.db.auditRestore(manifest.createdAt).catch((error: unknown) => {
+      deps.log.warn({ err: loggableError(error) }, 'could not store the audit entry');
+    });
     return {
       version: manifest.version,
       createdAt: manifest.createdAt,

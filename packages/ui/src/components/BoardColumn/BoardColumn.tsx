@@ -78,14 +78,16 @@ export type HiddenColumn = {
 export type HiddenColumnsProps = {
   columns: readonly HiddenColumn[];
   onShow: (key: string) => void;
+  /** Attributes for one entry's element, so a host can give it a context menu. */
+  itemProps?: (column: HiddenColumn) => Record<`data-${string}`, string>;
 };
 
-export function HiddenColumns({ columns, onShow }: HiddenColumnsProps) {
+export function HiddenColumns({ columns, onShow, itemProps }: HiddenColumnsProps) {
   if (columns.length === 0) return null;
   return (
     <div className={styles.hidden} role="group" aria-label="Hidden columns">
       {columns.map((column) => (
-        <div key={column.key} className={styles.hiddenRow}>
+        <div key={column.key} className={styles.hiddenRow} {...itemProps?.(column)}>
           <span className={styles.name}>{column.name}</span>
           <span className={styles.count}>{column.count}</span>
           <Button

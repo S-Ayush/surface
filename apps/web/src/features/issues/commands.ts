@@ -38,7 +38,16 @@ function targetIssueRefs({ target }: CommandContext) {
 }
 
 export const ISSUE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
-  'issue.create': { opens: 'issue:create', refs: targetTeamRefs },
+  'issue.create': {
+    opens: 'issue:create',
+    refs: targetTeamRefs,
+    // On a team item the menu says which team (SPEC-022 §3.11).
+    title: (ctx) => {
+      const id = ctx.target.kind === 'team' ? ctx.target.ids[0] : undefined;
+      const key = id === undefined ? undefined : ctx.store?.pool.get(Team, id)?.key;
+      return key === undefined ? 'Create issue…' : `Create issue in ${key}`;
+    },
+  },
   'issue.delete': {
     opens: 'issue:delete',
     refs: targetIssueRefs,
@@ -47,7 +56,14 @@ export const ISSUE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
         ? `Delete ${String(ctx.target.ids.length)} issues…`
         : 'Delete issue',
   },
-  'issue.restore': { opens: 'issue:restore', refs: targetIssueRefs },
+  'issue.restore': {
+    opens: 'issue:restore',
+    refs: targetIssueRefs,
+    title: (ctx) =>
+      ctx.target.kind === 'issues' && ctx.target.ids.length > 1
+        ? `Restore ${String(ctx.target.ids.length)} issues`
+        : 'Restore issue',
+  },
   // Admin only (the pre-check hides it from Members); the dialog is PLAN-015 S4's.
   'issue.purge': { opens: 'issue:purge', refs: targetIssueRefs },
 };
@@ -171,12 +187,6 @@ const common = {
   refs: issueRefs,
 } as const satisfies Pick<PropertyCommand, 'section' | 'appliesTo' | 'refs'>;
 
-/** Project and cycle stay one issue at a time until the bulk pickers grow them. */
-const single = { ...common, appliesTo: ['issue'] } as const satisfies Pick<
-  PropertyCommand,
-  'section' | 'appliesTo' | 'refs'
->;
-
 /** The issues of a selection target as the replica holds them (for the commands that need no picker). */
 function selectionFacts(
   ctx: CommandContext,
@@ -290,22 +300,22 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     },
   },
   {
-    ...single,
+    ...common,
     id: 'prop:issue.project',
     title: 'Add to project…',
     keywords: ['project', 'move to project', 'remove from project'],
     shortcut: 'issue:project',
     available: editable,
-    picker: pickerPage('project', 'Add to project', 'Add to project…'),
+    picker: pickerPage('project', 'Add to project', 'Add to project…', 'Set project of'),
   },
   {
-    ...single,
+    ...common,
     id: 'prop:issue.cycle',
     title: 'Add to cycle…',
     keywords: ['cycle', 'sprint', 'move to cycle', 'remove from cycle'],
     shortcut: 'issue:cycle',
     available: editable,
-    picker: pickerPage('cycle', 'Add to cycle', 'Add to cycle…'),
+    picker: pickerPage('cycle', 'Add to cycle', 'Add to cycle…', 'Set cycle of'),
   },
   {
     ...common,

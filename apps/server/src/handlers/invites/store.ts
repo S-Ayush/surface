@@ -62,12 +62,15 @@ export interface InviteStore {
   emailTaken(db: Db, email: string): Promise<boolean>;
   /** Display names that start with `prefix`, any case: the taken one and its variants (E5). */
   displayNamesLike(db: Db, prefix: string): Promise<string[]>;
-  /** The user, their preferences, password and memberships, plus the events. */
+  /**
+   * The user, their preferences, password and memberships, plus the events. `privateTeamIds` are
+   * the joined teams that are private, for the audit log (SPEC-071 §4.2).
+   */
   createMember(
     db: Db,
     member: NewMember,
     now: Date,
-  ): Promise<{ userId: string; teamIds: string[] }>;
+  ): Promise<{ userId: string; teamIds: string[]; privateTeamIds: string[] }>;
   createSession(db: Db, session: NewSession): Promise<CreatedSession>;
   endSessions(db: Db, userId: string, which: SessionSelection): Promise<string[]>;
 }
@@ -201,7 +204,8 @@ export const PG_INVITE_STORE: InviteStore = {
           lastSyncId: flushed.lastSyncId ?? null,
         })),
       ]);
-    return { userId, teamIds };
+    const privateTeamIds = teamIds.filter((id) => teams.some((t) => t.id === id && t.private));
+    return { userId, teamIds, privateTeamIds };
   },
 
   createSession,

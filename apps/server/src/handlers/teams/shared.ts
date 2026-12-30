@@ -177,8 +177,30 @@ export async function addMember(
   userId: string,
 ): Promise<MembershipStateOutput> {
   await lockTeam(ctx, team.id);
-  if (!(await membershipOf(ctx, team.id, userId))) await insertMembership(ctx, team.id, userId);
+  if (!(await membershipOf(ctx, team.id, userId))) {
+    await insertMembership(ctx, team.id, userId);
+    auditMembership(ctx, 'team.member_added', team, userId);
+  }
   return membershipState(team, userId, true);
+}
+
+/** SPEC-071 §4.2: membership changes of private teams only; public ones give no access (D5). */
+export function auditMembership(
+  ctx: HandlerContext,
+  event: 'team.member_added' | 'team.member_removed',
+  team: TeamRefRow,
+  userId: string,
+): void {
+  if (!team.private) return;
+  ctx.audit(
+    event,
+    {
+      teamId: team.id,
+      userId,
+      byAdmin: ctx.actor.role === 'admin' && ctx.actor.userId !== userId,
+    },
+    event === 'team.member_added' ? 'member added' : 'member removed',
+  );
 }
 
 /**
@@ -209,5 +231,6 @@ export async function removeMember(
     subject: { type: 'team', id: team.id },
     data: { userId },
   });
+  auditMembership(ctx, 'team.member_removed', team, userId);
   return membershipState(team, userId, false);
 }

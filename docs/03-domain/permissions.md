@@ -65,7 +65,7 @@ A user can never act on something they cannot see.
 | Create / revoke invites | ❌ | ✅ |
 | Change roles, deactivate / reactivate users | ❌ | ✅ |
 | Update own profile and preferences | ✅ | ✅ |
-| View audit log, manage webhooks, view System page | ❌ | ✅ |
+| View audit log, manage webhooks, view System page | ❌ | ✅ *(SPEC-071 §5: with an API key, the owner must be an Admin and the key must have the Admin permission over all teams)* |
 | Create / revoke **own** API keys | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: Members create keys only while Member API keys is on; revoking their own always works)* | ✅ |
 | Revoke **any** API key | ❌ | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: an Admin also sees every key and the API settings. The Admin does not see which private teams a key reaches)* |
 
@@ -161,7 +161,7 @@ A user can never act on something they cannot see.
 *Updated 2026-11-24 (M1 docs catch-up):* items covered by a named test are ticked, with the test files (all in `apps/server/test/`, integration tests that the testing hold exempts). Unticked items belong to features that are not built yet, or have no named test.
 
 - [x] Non-member bootstrap contains zero rows from private team X. *Covered: `sync-groups.int.test.ts`, `issue-leak.int.test.ts`, `content-leak.int.test.ts`, `attachment-leak.int.test.ts`, `draft-groups.int.test.ts`.*
-- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "inaccessible issue" chip for non-members.
+- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "Inaccessible issue" chip for non-members. *Written 2026-12-30, not yet run (PLAN-041 S2): `mention-leak.int.test.ts` covers Markdown outputs, stored documents, events and Markdown input.*
 - [ ] A relation between a public issue and a private issue is not synced to non-members.
 - [x] `issue.count` / `issue.groupBy` through the API exclude invisible issues. *Covered: `issue-leak.int.test.ts`, `lifecycle-leak.int.test.ts`.*
 - [ ] A notification is never generated for a user who cannot see the record.
@@ -200,6 +200,10 @@ A user can never act on something they cannot see.
 - [ ] **Presence and content after a team turns private** (SPEC-045 §5.3; added 2026-12-30; an **M7 obligation of `team.setPrivacy`**): the flip must rewrite the team's issues, projects, documents and their content rows through the repo in the same transaction, so their groups narrow: the hub checks presence again only when a delivery changes a subject's groups or deletes it. It must also resync the connections of those who lose the team.
 - [ ] **Old data on a device after a team turns private** (decided by the user on 2026-12-01: "Require it for M7 (Recommended)"; an **M7 obligation of `team.setPrivacy`**): "permissions.md would say this must be solved and tested before team.setPrivacy is released, including for people who left the team, plain HTTP, on-demand teams and other open tabs. M7's spec would also have to say what happens to unsent changes in a team someone can't see any more. You'd choose how it works when M7 is designed. This doesn't change the app now, and the current fix can merge after its last checks." The question was about old data staying in someone's browser after a team becomes private (PLAN-021 S11a, second correction).
 - [ ] **Presence and project content** (SPEC-045 §5.3; added 2026-12-30): a non-member gets no `presence` for a private team's issue, a private project or its documents, and sees no difference from an unknown id; a member who loses access gets nothing after the change and leaves the others' lists; an issue moved to a private team stops presence for those who can't see it before the next list; `/sync/content` with `project:` or `document:` parents answers a non-member as for unknown ids, and API keys stay refused; no log line holds a subject with a user's name. *Tests (written 2026-12-30, not yet run): `presence-leak.int.test.ts`, `project-content-leak.int.test.ts`.*
+
+*Added 2026-12-30 (SPEC-071 §5), test names in `audit-leak.int.test.ts` (written, not run):*
+
+- [ ] **Audit log** (SPEC-071 L1 to L4): a content entry that touches a private team gives an Admin outside it no target, data, team or name, on any page or filter; filtering by a private issue's id answers like an unknown id; when a team becomes private its older entries are hidden too; a Member gets `FORBIDDEN` whatever the input.
 
 **Accepted exception (SPEC-001 D2, 2026-11-07):** team keys are unique across the workspace (INV-03), so a non-member can learn that a private team's key is taken (`team.create` answers `CONFLICT`, `team.suggestKey` skips the key). Nothing else about the team: the answer never carries its name or id. Every other reference to a private team by a non-member is `NOT_FOUND`, worded exactly as for a team that doesn't exist (`server/test/team-ops-leak.int.test.ts`).
 

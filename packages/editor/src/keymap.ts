@@ -11,6 +11,7 @@
  */
 import { extensions, type Editor, type KeyboardShortcutCommand } from '@tiptap/core';
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { toCodeBlock } from './mention/insert.js';
 
 export type EditorMode = 'comment' | 'description';
 
@@ -123,7 +124,11 @@ export const BINDINGS: readonly Binding[] = [
     mod: true,
     shift: true,
     code: 'Backslash',
-    run: (e) => e.commands.toggleNode('codeBlock', 'paragraph'),
+    run: (e) => {
+      if (e.isActive('codeBlock')) return e.commands.toggleNode('codeBlock', 'paragraph');
+      toCodeBlock(e);
+      return true;
+    },
   },
   {
     alt: true,
