@@ -8,6 +8,8 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Related: [domain-model](domain-mod
 
 *Changed 2026-11-24 (M1 docs catch-up, as built in PLAN-013 S4, PLAN-014 S4a and PLAN-015 S2): the payloads of `reaction.added`/`removed`, `attachment.created`/`deleted` and `issue.purged` are written out below.*
 
+*Added 2026-12-30 (SPEC-041 §4.4, PLAN-041 S2):* `issue.created`, `issue.updated` (a description save), `comment.created`, `comment.updated` and `project.updated` (an overview save) carry `data.mentioned: uuid[]` when the save newly mentions people: at most 50 ids of existing users, in document order. Who is subscribed or notified, and whether they can see the record, is SPEC-040's to decide.
+
 *Changed 2026-11-30 (M2 acceptance gate, SPEC-020 and SPEC-022 §12): a position-only update and a re-space emit no `issue.updated`; a bulk edit emits one event per changed issue. M2 behaviour.*
 *Changed 2026-11-30 (M6 acceptance gate, SPEC-060 §6.2, SPEC-061 §12; **not built yet**; [ADR-0032](../04-architecture/adr/0032-api-keys.md)): `api_key.created` and `api_key.revoked` get payload rules, and `api_settings.updated` is a new audit-only event.*
 

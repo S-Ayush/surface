@@ -26,6 +26,8 @@ Note: this slice holds everything the document format needs, so no later slice c
 Owns: `apps/server/src/mentions/*` (new), and its calls in `handlers/issues/core.ts`, `issues/access.ts`, `comments/core.ts`, `comments/access.ts`, `projects/index.ts` (overview only) and `projects/core.ts`.
 Note: `linkMentions` runs only when the input was a string. It resolves with the actor's visible groups and the key's teams, and never reports what it left as text.
 
+**As built (2026-12-30).** `apps/server/src/mentions/` holds `link.ts` (pure), `text.ts` (search text and `data.mentioned`) and `lookups.ts` (labels and targets, with the actor's groups and key teams). Markdown input is linked in the handlers before any lock, and the size is checked again on the linked document. Deleted issues are neither linked nor labelled; an identifier from before a team move is linked as `IssueRef` resolves it. Document mentions always get the fallback label (no documents table yet, S5). Tests: `link-mentions`, `mention-events`, `comment-core`, `mention-labels` (one query per kind). `mention-leak.int.test.ts` is written and **not run**. Until S4, the web shows the fallback for a mention that Markdown input made.
+
 ### S3: Editor: the `@` list, typed identifiers, paste · L
 The mention suggestion on `suggestion.ts` (register its name in `isSuggestionOpen`), identifier input rule, pasted Surface addresses, clipboard HTML, keyboard steps. The editor takes a `mentions` provider (search and resolve) as a prop and imports nothing from the app. Stories. Needs: S1.
 Owns: `packages/editor/src/mention/*` (new), `suggestion.ts`, `paste.ts`, `extensions.web.ts`, `keymap.ts`, one prop in `RichTextEditor.tsx`.

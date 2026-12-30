@@ -371,6 +371,8 @@ Optimistic code runs in `packages/operations` and never parses or builds documen
 | Archived issue | `CONFLICT` | "ENG-42 is archived. Restore it to edit it." (SPEC-015) |
 | Deleted issue | `CONFLICT` | "ENG-42 was deleted. Restore it to edit it." (SPEC-015) |
 
+*Added 2026-12-30 (SPEC-041 §4.3, PLAN-041 S2):* when a description, comment body or project overview is given as Markdown (not editor JSON), a plain `@handle` naming an active user (ignoring case) and an identifier like `ENG-42` naming an issue the actor can see become mentions, at word boundaries and never in code, a link or a bare address. Anything else stays as typed, with no message.
+
 ## 7. UI
 
 | Element | Notes |

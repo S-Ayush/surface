@@ -42,6 +42,7 @@ import type { PurgeStep } from '../../src/issues/purge-steps.js';
 import type { AuditLine } from '../../src/auth/audit.js';
 import { ModelDb, ModelTx } from '../files-bytes-model.js';
 import { memoryClaims } from './memory-claims.js';
+import { memoryMentions, type MemoryMentions } from './memory-mentions.js';
 import { recordingDb } from './scripted-db.js';
 
 export const NOW = new Date('2026-11-13T10:00:00.000Z');
@@ -87,6 +88,8 @@ export interface IssueWrite {
 export type IssueContentRow = ModelRow<'IssueContent'>;
 
 export interface MemoryIssues {
+  /** Who and what mentions can name (SPEC-041), empty until a test adds them. */
+  readonly mentions: MemoryMentions;
   readonly eng: IssueTeam;
   /** IssueContent rows by issue id (PLAN-011 S6). */
   readonly content: Map<string, IssueContentRow>;
@@ -158,6 +161,7 @@ export interface MemoryIssues {
 }
 
 export function memoryIssues(): MemoryIssues {
+  const mentions = memoryMentions();
   const teams = new Map<string, IssueTeam>();
   const statuses = new Map<string, MemoryStatus>();
   const labels = new Map<string, LabelRow>();
@@ -323,6 +327,7 @@ export function memoryIssues(): MemoryIssues {
       calls.push('readContent');
       return Promise.resolve(content.get(issueId));
     },
+    userNames: (ids) => mentions.userNames(ids),
     claimFiles(doc, issue) {
       calls.push('claimFiles');
       // The real claim over a store with no files (claims: `attachment-claim.test.ts`).
@@ -571,6 +576,7 @@ export function memoryIssues(): MemoryIssues {
     issues,
     content,
     historyRows,
+    mentions,
     searchText,
     get now() {
       return clock;

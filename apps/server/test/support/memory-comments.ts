@@ -28,10 +28,12 @@ import type {
   CommentWriteContext,
   ReactionRow,
 } from '../../src/handlers/comments/core.js';
+import { linkMentions } from '../../src/mentions/link.js';
 import { claimInlineFiles } from '../../src/files/claim.js';
 import type { LockedIssue } from '../../src/issues/lifecycle.js';
 import type { Repo, RowChange } from '../../src/sync/repo.js';
 import { memoryClaims } from './memory-claims.js';
+import { memoryMentions, type MemoryMentions } from './memory-mentions.js';
 
 export const NOW = new Date('2026-11-13T10:00:00.000Z');
 export const ADA = '0192f0c1-7e5a-7b3c-9d4e-0000000000ad';
@@ -58,6 +60,8 @@ export interface LoggedWrite {
 }
 
 export interface MemoryComments {
+  /** Who and what mentions can name (SPEC-041), empty until a test adds them. */
+  readonly mentions: MemoryMentions;
   readonly issue: MemoryIssue;
   readonly issues: Map<string, MemoryIssue>;
   readonly comments: Map<string, CommentRow>;
@@ -98,6 +102,7 @@ const claimActor: Actor = {
 };
 
 export function memoryComments(): MemoryComments {
+  const mentions = memoryMentions();
   const issues = new Map<string, MemoryIssue>();
   const comments = new Map<string, CommentRow>();
   const reactions = new Map<string, MemoryReaction>();
@@ -159,6 +164,8 @@ export function memoryComments(): MemoryComments {
       return Promise.resolve();
     },
     // The real claim (`files/claim.ts`) over a store with no files.
+    userNames: (ids) => mentions.userNames(ids),
+    linkMentions: (doc) => linkMentions(doc, mentions.lookup),
     claimFiles(doc: DocNodeJSON, issue: LockedIssue) {
       calls.push('claimFiles');
       return claimInlineFiles(claims, doc, issue, claimActor);
@@ -262,6 +269,7 @@ export function memoryComments(): MemoryComments {
     issues,
     comments,
     reactions,
+    mentions,
     searchText,
     calls,
     lockModes,

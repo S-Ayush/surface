@@ -543,6 +543,8 @@ SPEC-003 shape, naming the field:
 - "Description is too long. Attach the long parts as a file." (`INVALID_INPUT` on `description`: over 200 KB of editor JSON, Q9)
 - "A file in this text can't be used here. Upload it again." (`INVALID_INPUT` on `description`: a file reference the actor can't use, SPEC-014 §4.3; the same answer for every such case, so it never confirms that a file exists)
 
+*Added 2026-12-30 (SPEC-041 §4.3, PLAN-041 S2):* when a description, comment body or project overview is given as Markdown (not editor JSON), a plain `@handle` naming an active user (ignoring case) and an identifier like `ENG-42` naming an issue the actor can see become mentions, at word boundaries and never in code, a link or a bare address. Anything else stays as typed, with no message.
+
 ## 7. UI
 
 None in this spec (SPEC-012). The command-menu identifier fast path (`eng-87` → **Open ENG-87**, command-menu §3.1) starts working here because issues exist; it opens `/issue/:identifier` (the client adds the slug, §4.1).

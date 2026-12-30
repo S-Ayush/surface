@@ -9,6 +9,7 @@ import type {
 } from '@surface/domain';
 import type { DomainEvent, OrderContext } from '../../executor/context.js';
 import type { HistoryAccess } from '../../issues/history.js';
+import type { UserNames } from '../../mentions/text.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
 import type { ModelRow } from '../../sync/models.js';
 import type { Repo } from '../../sync/repo.js';
@@ -39,7 +40,7 @@ export interface StoredContent {
 }
 
 /** Reads and locks, in the order of §4.8. Every method runs in the operation's transaction. */
-export interface IssueAccess extends HistoryAccess {
+export interface IssueAccess extends HistoryAccess, UserNames {
   /**
    * The order lock (SPEC-020 §4.3 item 3): first in the order, before every row lock. Shared for a
    * move or a create, **exclusive** for a re-space (item 6).

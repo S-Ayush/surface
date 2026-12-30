@@ -33,13 +33,15 @@ import {
   sameDocJson,
   statusSideEffects,
   type DocNodeJSON,
+  isDocJson,
   type IssueChangeSet,
   type IssueLabelFacts,
   type StatusCategory,
 } from '@surface/domain';
-import { docFileIds, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { docHasContent, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { SurfaceError } from '../../executor/errors.js';
 import { refNotFound } from '../../executor/refs/sources.js';
+import { mentionFacts } from '../../mentions/text.js';
 import {
   writeCreatedHistory,
   writeUpdatedHistory,
@@ -233,7 +235,7 @@ export function descriptionDoc(input: string | object): DocNodeJSON {
 
 /** True for a description with no text and no file: the creator fold's default (§4.4). */
 export function isEmptyDescription(doc: DocNodeJSON): boolean {
-  return docToText(doc).trim() === '' && docFileIds(doc).length === 0;
+  return !docHasContent(doc);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -313,7 +315,8 @@ export async function createIssue(
     description,
     version: 1,
   });
-  await access.setSearchText(row.id, docToText(description));
+  const mentions = await mentionFacts(access, description);
+  await access.setSearchText(row.id, mentions.searchText);
   await writeCreatedHistory(historyContext(ctx), row, {
     defaultStatusId: team.defaultStatusId,
     descriptionEmpty: isEmptyDescription(description),
@@ -321,7 +324,12 @@ export async function createIssue(
   ctx.emit({
     type: 'issue.created',
     subject: { type: 'issue', id: row.id },
-    data: { teamId: row.teamId, number: row.number, assigneeId: row.assigneeId },
+    data: {
+      teamId: row.teamId,
+      number: row.number,
+      assigneeId: row.assigneeId,
+      ...mentions.data,
+    },
   });
   return row;
 }
@@ -618,7 +626,12 @@ export async function updateDescription(
   let row: IssueRow = issue;
   if (changed) row = await repo.update('Issue', issue.id, {});
   await repo.update('IssueContent', issue.id, { description, version });
-  await access.setSearchText(issue.id, docToText(description));
+  const mentions = await mentionFacts(
+    access,
+    description,
+    isDocJson(content.description) ? content.description : undefined,
+  );
+  await access.setSearchText(issue.id, mentions.searchText);
   if (changed) {
     await writeUpdatedHistory(
       historyContext(ctx),
@@ -629,7 +642,7 @@ export async function updateDescription(
     ctx.emit({
       type: 'issue.updated',
       subject: { type: 'issue', id: issue.id },
-      data: { description: true, version },
+      data: { description: true, version, ...mentions.data },
     });
   }
   return { row, version };

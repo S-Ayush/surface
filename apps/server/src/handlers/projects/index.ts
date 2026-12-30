@@ -15,6 +15,7 @@ import {
   RETENTION_HOURS,
   type ProgressSpan,
   type ProjectStatus,
+  isDocJson,
 } from '@surface/domain';
 import * as ops from '@surface/operations';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -32,7 +33,9 @@ import { uuidv7 } from '../../db/uuidv7.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
-import { descriptionDoc } from '../issues/core.js';
+import { mentionFacts } from '../../mentions/text.js';
+import { userNames } from '../../mentions/lookups.js';
+import { descriptionInput } from '../issues/access.js';
 import { creatorOf, optionalId } from '../issues/shared.js';
 import { resolved } from '../teams/shared.js';
 import {
@@ -151,10 +154,10 @@ const update = handler(ops.projectUpdate, async (ctx, input) => {
 });
 
 const updateOverview = handler(ops.projectUpdateOverview, async (ctx, input) => {
-  const overview = descriptionDoc(input.overview);
+  const overview = await descriptionInput(ctx, input.overview);
   const project = await lockProject(ctx, projectIdOf(ctx));
   const [content] = await ctx.tx
-    .select({ version: projectContent.version })
+    .select({ version: projectContent.version, overview: projectContent.overview })
     .from(projectContent)
     .where(eq(projectContent.projectId, project.id));
   if ((content?.version ?? 1) !== input.baseVersion) {
@@ -162,7 +165,17 @@ const updateOverview = handler(ops.projectUpdateOverview, async (ctx, input) => 
   }
   await ctx.repo.update('ProjectContent', project.id, { overview, version: input.baseVersion + 1 });
   await ctx.repo.update('Project', project.id, {});
-  emit(ctx, 'project.updated', project.id);
+  const before = isDocJson(content?.overview) ? content.overview : undefined;
+  const mentions = await mentionFacts(
+    { userNames: (ids) => userNames(ctx, ids) },
+    overview,
+    before,
+  );
+  ctx.emit({
+    type: 'project.updated',
+    subject: { type: 'project', id: project.id },
+    data: mentions.data,
+  });
   return projectDetail(ctx, project.id);
 });
 

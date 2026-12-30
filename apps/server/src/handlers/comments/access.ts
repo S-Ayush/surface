@@ -25,6 +25,8 @@ import {
   users,
 } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
+import { linkMentions } from '../../mentions/link.js';
+import { linkLookup, mentionLabels, userNames } from '../../mentions/lookups.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { claimInlineFiles, claimStore } from '../../files/claim.js';
 import { lockIssueForWrite } from '../../issues/lifecycle.js';
@@ -42,6 +44,8 @@ type CommentOutput = z.input<typeof CommentOutputSchema>;
 export function commentAccess(ctx: HandlerContext): CommentAccess {
   const { tx } = ctx;
   return {
+    userNames: (ids) => userNames(ctx, ids),
+    linkMentions: (doc) => linkMentions(doc, linkLookup(ctx)),
     lockIssue: (issueId, mode) => lockIssueForWrite(tx, issueId, { actor: ctx.actor }, mode),
     async lockComment(commentId) {
       const [row] = await tx
@@ -176,6 +180,11 @@ export async function commentOutputs(
     return { id, name };
   };
 
+  // One query per kind for the whole page (SPEC-041 §6).
+  const label = await mentionLabels(
+    ctx,
+    rows.flatMap((row) => (row.deletedAt === null && isDoc(row.body) ? [row.body] : [])),
+  );
   return rows.map((row) => {
     const identifier = identifiers.get(row.issueId);
     if (identifier === undefined) throw new Error(`Comment ${row.id} names a missing issue`);
@@ -191,7 +200,7 @@ export async function commentOutputs(
       body:
         deleted || !isDoc(row.body)
           ? null
-          : { markdown: docToMarkdown(row.body), json: { ...row.body } },
+          : { markdown: docToMarkdown(row.body, label), json: { ...row.body } },
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       editedAt: iso(row.editedAt),
