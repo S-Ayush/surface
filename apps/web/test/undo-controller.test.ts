@@ -55,7 +55,13 @@ describe('the undo controller', () => {
     controller.beginAction(update, { n: 2 }, read);
     expect(controller.stack.size.undo).toBe(1);
     expect(controller.undo(store)).toBe('done');
-    expect(sent).toEqual([{ op: 'issue.update', input: { n: 1 }, options: { unrecorded: true } }]);
+    expect(sent).toEqual([
+      {
+        op: 'issue.update',
+        input: { n: 1 },
+        options: { unrecorded: true, reportRejection: expect.any(Function) },
+      },
+    ]);
     expect(controller.stack.size).toEqual({ undo: 0, redo: 1 });
   });
 

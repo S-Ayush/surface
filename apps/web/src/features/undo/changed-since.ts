@@ -1,8 +1,9 @@
 // "Changed since" (SPEC-022 §3.6 item 4, E6, E13; PLAN-022 S23): before an undo is sent, each field
 // the entry set is compared with what the store shows now; a field someone else changed is left
 // alone for that issue. Pure of React and of the store: it reads through `InverseRead`.
-// Not covered here: labels (added and removed one by one, they merge) and the manual order
-// (compared by places, never by key: S21 and the rest of S23).
+// Labels are compared one by one (they merge), and the manual order by places, never by key
+// (SPEC-020 §4.3 item 11): the neighbours are recorded once the forward is confirmed.
+import { isStillPlaced, placedNeighbours, type OrderRead, type OrderRow } from '@surface/domain';
 import type { InverseRead, OperationCall } from '@surface/operations';
 
 /** issue id → patch field → the value the forward set. */
@@ -57,10 +58,75 @@ export function expectedAfter(op: string, input: unknown, read: InverseRead): Ex
     const set: Record<string, unknown> = expected[id] ?? {};
     for (const [field, value] of Object.entries(patch)) {
       if (field in COLUMNS && comparable(field, value)) set[field] = value;
+      if (field === 'addLabels' || field === 'removeLabels') set[field] = ids(value);
     }
     if (Object.keys(set).length > 0) expected[id] = set;
   }
   return expected;
+}
+
+const ids = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string' && UUID.test(v))
+    : [];
+
+const orderRow = (read: InverseRead, id: string): OrderRow | null => {
+  const sortOrder = read.get('Issue', id)?.['sortOrder'];
+  return typeof sortOrder === 'string' ? { id, sortOrder } : null;
+};
+
+const orderRead = (read: InverseRead): OrderRead => ({
+  neighbour: (id, direction, skip) => {
+    const found = read.neighbour('Issue', id, direction, skip)?.['id'];
+    return typeof found === 'string' ? orderRow(read, found) : null;
+  },
+});
+
+/**
+ * Adds where the forward left each issue it moved (`position`), from the store once the server
+ * confirmed it. Without a held key there is no order to compare.
+ */
+export function withPlaces(
+  op: string,
+  input: unknown,
+  expected: Expected,
+  read: InverseRead,
+): Expected {
+  const moved = patches(op, input).flatMap((patch) => {
+    if (patch['position'] === undefined || typeof patch['issue'] !== 'string') return [];
+    const id = read.get('Issue', patch['issue'])?.['id'];
+    return typeof id === 'string' && orderRow(read, id) !== null ? [id] : [];
+  });
+  if (moved.length === 0) return expected;
+  const next: Record<string, Readonly<Record<string, unknown>>> = { ...expected };
+  for (const id of moved) {
+    next[id] = { ...next[id], position: placedNeighbours(id, moved, orderRead(read)) };
+  }
+  return next;
+}
+
+/** Drops what a label inverse would overwrite; true when someone changed the labels since. */
+function narrowLabels(
+  next: Record<string, unknown>,
+  want: Readonly<Record<string, unknown>>,
+  held: readonly string[],
+): boolean {
+  const added = ids(want['addLabels']);
+  const removed = ids(want['removeLabels']);
+  const gone = added.some((id) => !held.includes(id));
+  const back = removed.some((id) => held.includes(id));
+  // A label the change added is gone: its group's earlier label must not replace a newer one.
+  const put = gone ? [] : ids(next['addLabels']).filter((id) => !held.includes(id));
+  const take = ids(next['removeLabels']).filter((id) => held.includes(id));
+  if ('addLabels' in next) {
+    if (put.length === 0) delete next['addLabels'];
+    else next['addLabels'] = put;
+  }
+  if ('removeLabels' in next) {
+    if (take.length === 0) delete next['removeLabels'];
+    else next['removeLabels'] = take;
+  }
+  return gone || back;
 }
 
 export interface Narrowed {
@@ -96,6 +162,19 @@ export function narrowInverse(
       const column = COLUMNS[field];
       if (column !== undefined && field in next && !Object.is(row[column] ?? null, value)) {
         delete next[field];
+        dropped = true;
+      }
+    }
+    if ('addLabels' in want || 'removeLabels' in want) {
+      const held = Array.isArray(row['labelIds']) ? ids(row['labelIds']) : [];
+      if (narrowLabels(next, want, held)) dropped = true;
+    }
+    const placed = want['position'];
+    if (placed !== undefined && 'position' in next) {
+      // `withPlaces` is the only writer of this key.
+      const at = placed as Parameters<typeof isStillPlaced>[1];
+      if (!isStillPlaced(id, at, (other) => orderRow(read, other))) {
+        delete next['position'];
         dropped = true;
       }
     }

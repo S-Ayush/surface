@@ -225,6 +225,8 @@ export interface RecordedAction {
 /** The undo stack's side of `setActionRecorder`. `read` is the store before the dispatch. */
 export interface ActionRecorder {
   begin(op: AnyOperation, input: unknown, read: InverseRead): RecordedAction | undefined;
+  /** The replica is being replaced by a resync. */
+  reset?(): void;
 }
 
 export class SyncStore {
@@ -692,6 +694,8 @@ export class SyncStore {
    * server is reachable.
    */
   resync(): Promise<void> {
+    // The undo stack never outlives what the user could see (SPEC-022 §4.3).
+    this.#recorder?.reset?.();
     this.#socket.stop();
     return this.#serially(async (signal) => {
       // A start queued before this resync may have connected in between.

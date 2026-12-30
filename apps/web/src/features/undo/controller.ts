@@ -11,7 +11,7 @@ import type {
   MutationOutcome,
   RecordedAction,
 } from '@surface/sync-client';
-import { changedSinceMessage, expectedAfter, narrowInverse } from './changed-since.js';
+import { changedSinceMessage, expectedAfter, narrowInverse, withPlaces } from './changed-since.js';
 import { actionLabel } from './labels.js';
 import { withSummaryRows } from './summary-rows.js';
 import { UndoStack, type ForwardAction, type UndoEntry } from './stack.js';
@@ -68,6 +68,7 @@ export type UndoOutcome = 'empty' | 'barrier' | 'failed' | 'changed' | 'done';
 export class UndoController {
   readonly stack: UndoStack;
   readonly #deps: UndoDeps;
+  #current: (() => InverseRead) | undefined;
 
   constructor(deps: UndoDeps) {
     this.#deps = deps;
@@ -77,7 +78,16 @@ export class UndoController {
   /** For `SyncStore.setActionRecorder`: every single dispatch of an undoable operation. */
   readonly recorder: ActionRecorder = {
     begin: (op, input, read) => this.beginAction(op, input, read),
+    // After a resync the stack may name what the user can no longer see (SPEC-022 §4.3).
+    reset: () => {
+      this.stack.clear();
+    },
   };
+
+  /** How to read the store as it is now, for the order recorded on confirmation. */
+  setReader(read: (() => InverseRead) | undefined): void {
+    this.#current = read;
+  }
 
   /**
    * Records an action with the whole input before its first chunk is dispatched. An inverse of
@@ -117,8 +127,15 @@ export class UndoController {
     this.stack.push(entry);
     return {
       settle: (outcome) => {
-        if (outcome === undefined || outcome.status === 'rejected') this.stack.remove(entry.id);
-        else entry.state = 'confirmed';
+        if (outcome === undefined || outcome.status === 'rejected') {
+          this.stack.remove(entry.id);
+          return;
+        }
+        entry.state = 'confirmed';
+        const now = this.#current?.();
+        if (now !== undefined && entry.expect !== undefined) {
+          entry.expect = withPlaces(op.name, parsed.data, entry.expect, withSummaryRows(now));
+        }
       },
     };
   }
@@ -172,9 +189,9 @@ export class UndoController {
     this.stack.pushRedo({ ...entry, forward: this.#redoForward(entry, calls) });
     if (narrowed.changed > 0) {
       this.#deps.say(changedSinceMessage(entry.label, narrowed.total, narrowed.changed));
-      this.#watchSkipped(sent);
+      this.#watchRefused(sent, 'Undo', entry.label);
     } else {
-      this.#say(`Undo ${entry.label}.`, sent);
+      this.#say('Undo', entry.label, sent);
     }
     return 'done';
   }
@@ -210,7 +227,7 @@ export class UndoController {
         },
       );
     }
-    this.#say(`Redo ${entry.label}.`, sent);
+    this.#say('Redo', entry.label, sent);
     return 'done';
   }
 
@@ -250,7 +267,10 @@ export class UndoController {
       const op = this.#deps.operation(call.op);
       if (op === undefined) return undefined;
       try {
-        outcomes.push(store.dispatch(op, call.input, { unrecorded: true }));
+        // A refusal is said here, with what couldn't be undone, not by the shell's toast too.
+        outcomes.push(
+          store.dispatch(op, call.input, { unrecorded: true, reportRejection: () => false }),
+        );
       } catch (error) {
         this.#deps.say(
           error instanceof Error && error.message !== ''
@@ -264,28 +284,44 @@ export class UndoController {
     return { outcomes };
   }
 
-  /** The toast comes at once (the change shows at once); skipped parts follow with the answer. */
-  #say(message: string, sent: { readonly outcomes: Promise<MutationOutcome>[] }): void {
-    this.#deps.say(message);
-    this.#watchSkipped(sent);
+  /** The toast comes at once (the change shows at once); refused parts follow with the answer. */
+  #say(
+    verb: 'Undo' | 'Redo',
+    label: string,
+    sent: { readonly outcomes: Promise<MutationOutcome>[] },
+  ): void {
+    this.#deps.say(`${verb} ${label}.`);
+    this.#watchRefused(sent, verb, label);
   }
 
-  /** Parts the server skipped follow the toast with their count. */
-  #watchSkipped(sent: { readonly outcomes: Promise<MutationOutcome>[] }): void {
+  /** A refused call is named with the server's reason; skipped parts with their count (§3.6 item 5). */
+  #watchRefused(
+    sent: { readonly outcomes: Promise<MutationOutcome>[] },
+    verb: 'Undo' | 'Redo',
+    label: string,
+  ): void {
+    const done = verb === 'Undo' ? 'undone' : 'redone';
     void Promise.all(sent.outcomes).then(
       (results) => {
-        const skipped = results.reduce(
-          (sum, result) =>
-            sum + (result.status === 'confirmed' ? (result.skipped?.length ?? 0) : 0),
-          0,
-        );
-        if (skipped > 0) {
+        const refused = results.find((result) => result.status === 'rejected');
+        if (refused?.status === 'rejected') {
           this.#deps.say(
-            skipped === 1
-              ? "1 issue wasn't changed."
-              : `${String(skipped)} issues weren't changed.`,
+            `Couldn't ${verb.toLowerCase()} ${label}. ${refused.error.message}`,
+            'danger',
           );
+          return;
         }
+        const skipped = results.flatMap((result) =>
+          result.status === 'confirmed' ? (result.skipped ?? []) : [],
+        );
+        const [first] = skipped;
+        if (first === undefined) return;
+        this.#deps.say(
+          skipped.length === 1
+            ? `1 issue couldn't be ${done}: ${first.message}`
+            : `${String(skipped.length)} issues couldn't be ${done}.`,
+          'danger',
+        );
       },
       () => undefined,
     );

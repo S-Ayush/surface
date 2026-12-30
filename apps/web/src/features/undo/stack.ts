@@ -24,7 +24,7 @@ export interface UndoEntry {
   readonly inverse: readonly OperationCall[] | null;
   readonly barrier?: string;
   /** What the forward set, per issue, for the "changed since" check (S23). */
-  readonly expect?: Expected;
+  expect?: Expected;
   /** The server has not yet answered the forward (undo then queues after it, E10). */
   state: 'pending' | 'confirmed';
 }
