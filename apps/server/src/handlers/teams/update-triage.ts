@@ -51,7 +51,18 @@ export default handler(teamUpdateTriage, async (ctx, input) => {
   }
 
   const enabled = input.enabled ?? team.triageEnabled;
-  let moved = 0;
+  // The queued issues are locked before the Team row is written: that write raises the team lock
+  // to FOR UPDATE, which an edit holding one of these issues would wait for (its history row
+  // references the team), and the two would deadlock (SPEC-022 §5).
+  const queued = enabled
+    ? []
+    : await tx
+        .select({ id: issues.id })
+        .from(issues)
+        .innerJoin(workflowStatuses, eq(workflowStatuses.id, issues.statusId))
+        .where(and(eq(issues.teamId, teamId), eq(workflowStatuses.category, 'triage')))
+        .orderBy(asc(issues.id))
+        .for('update', { of: issues });
   if (enabled !== team.triageEnabled) {
     await ctx.repo.update('Team', teamId, { triageEnabled: enabled });
     ctx.emit({
@@ -60,30 +71,20 @@ export default handler(teamUpdateTriage, async (ctx, input) => {
       changes: { triageEnabled: { from: team.triageEnabled, to: enabled } },
     });
   }
-  if (!enabled) {
-    const queued = await tx
-      .select({ id: issues.id })
-      .from(issues)
-      .innerJoin(workflowStatuses, eq(workflowStatuses.id, issues.statusId))
-      .where(and(eq(issues.teamId, teamId), eq(workflowStatuses.category, 'triage')))
-      .orderBy(asc(issues.id))
-      .for('update', { of: issues });
-    moved = queued.length;
-    if (moved > 0) {
-      // The default status is Backlog or Unstarted (INV-05): no category timestamp is set.
-      await ctx.repo.updateWhere(
-        'Issue',
-        queued.map((row) => row.id),
-        {
-          statusId: team.defaultStatusId,
-          triagedAt: ctx.now(),
-          snoozedUntil: null,
-          completedAt: null,
-          canceledAt: null,
-        },
-        { touchUpdatedAt: false },
-      );
-    }
+  if (queued.length > 0) {
+    // The default status is Backlog or Unstarted (INV-05): no category timestamp is set.
+    await ctx.repo.updateWhere(
+      'Issue',
+      queued.map((row) => row.id),
+      {
+        statusId: team.defaultStatusId,
+        triagedAt: ctx.now(),
+        snoozedUntil: null,
+        completedAt: null,
+        canceledAt: null,
+      },
+      { touchUpdatedAt: false },
+    );
   }
-  return { triageEnabled: enabled, responsible, moved };
+  return { triageEnabled: enabled, responsible, moved: queued.length };
 });

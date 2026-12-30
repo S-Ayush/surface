@@ -178,6 +178,25 @@ describe('team.updateTriage', () => {
     expect(out).toMatchObject({ responsible: [DANA] });
   });
 
+  // Writing the Team row raises its lock to FOR UPDATE, which an edit of a queued issue waits
+  // for: the issues are locked first.
+  it('locks the queued issues before it writes the team row', async () => {
+    const { ctx, repo } = context([]);
+    const order: string[] = [];
+    repo.update.mockImplementation((model: string) => void order.push(`write:${model}`));
+    const select = ctx.tx.select.bind(ctx.tx);
+    Object.assign(ctx.tx, {
+      select: (fields: Parameters<typeof select>[0]) => {
+        const chain = select(fields) as unknown as { from: (table: Table) => unknown };
+        return {
+          from: (table: Table) => (order.push(`read:${getTableName(table)}`), chain.from(table)),
+        };
+      },
+    });
+    await (updateTriage.run as Run)(ctx, input({ enabled: false }));
+    expect(order.indexOf('read:issues')).toBeLessThan(order.indexOf('write:Team'));
+  });
+
   it('refuses someone who is not a member of the team', async () => {
     const outsider = randomUUID();
     const { ctx, repo } = context([outsider]);

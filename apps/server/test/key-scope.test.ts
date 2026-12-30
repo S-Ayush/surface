@@ -189,6 +189,7 @@ describe('what a key may run (AC-24, property)', () => {
     'favorite.list',
     'template.get',
     'template.list',
+    'triage.list',
     'cycle.get',
     'cycle.list',
     'cycle.progress',

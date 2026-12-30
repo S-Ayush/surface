@@ -270,6 +270,11 @@ export interface PlanRequest {
   /** The new issue's id, for its sub-issue sort key. */
   readonly newId?: string | undefined;
   readonly statusId?: string | undefined;
+  /**
+   * The category the issue is leaving, when the caller's own rule fixes it (accept and decline
+   * require Triage under the issue lock): the issue is then not read before that lock.
+   */
+  readonly previousCategory?: StatusCategory | undefined;
   readonly input: PlanningInput;
 }
 
@@ -361,7 +366,7 @@ export async function planIssueWrite(
   const facts = teamCycles.map(cycleFacts);
 
   const [current] =
-    issueId === undefined
+    issueId === undefined || request.previousCategory !== undefined
       ? []
       : await ctx.tx
           .select({ statusId: issues.statusId })
@@ -377,7 +382,8 @@ export async function planIssueWrite(
       ? undefined
       : await categoryOf(ctx, statusId);
   const previousCategory =
-    current === undefined ? undefined : await categoryOf(ctx, current.statusId);
+    request.previousCategory ??
+    (current === undefined ? undefined : await categoryOf(ctx, current.statusId));
 
   if (input.cycleId === undefined && parent !== undefined && creating && category !== undefined) {
     const parentCycle = facts.find((c) => c.id === parent.cycleId);

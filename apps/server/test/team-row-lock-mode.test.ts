@@ -206,6 +206,8 @@ describe('the operations that raise the team lock to FOR UPDATE are a known list
       'statuses/core.ts',
       'teams/automations.ts',
       'teams/estimates.ts',
+      // It locks its issue rows before this update, so no edit can hold one and wait.
+      'teams/update-triage.ts',
       'teams/update.ts',
     ]);
   });

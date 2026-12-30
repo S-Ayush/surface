@@ -145,7 +145,7 @@ This table is the one place that says how each operation treats an issue's lifec
 
 | Operation | Live | Archived | Deleted |
 |---|---|---|---|
-| `issue.update` (any field, `addLabels`/`removeLabels`), `issue.updateDescription` (SPEC-011) | applies | `CONFLICT` | `CONFLICT` |
+| `issue.update` (any field, `addLabels`/`removeLabels`), `issue.updateDescription` (SPEC-011), `triage.accept`, `triage.decline`, `triage.snooze` (SPEC-042) | applies | `CONFLICT` | `CONFLICT` |
 | `comment.create`, `comment.update`, `comment.delete`, `comment.resolve`, `comment.reopen` (SPEC-013) | applies | `CONFLICT` | `CONFLICT` |
 | `reaction.set` on a comment or on the issue (SPEC-013) | applies | `CONFLICT` | `CONFLICT` |
 | `attachment.createFile`, `attachment.createLink`, `attachment.update`, `attachment.delete` (SPEC-014) | applies | `CONFLICT` | `CONFLICT` |

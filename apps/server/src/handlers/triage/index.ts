@@ -29,7 +29,7 @@ function targetOf(ctx: HandlerContext): TriageTarget {
 
 /** The locks `issue.update` takes before the issue row (SPEC-011 §4.8), for a status change. */
 const planFor = (ctx: HandlerContext, { issueId, teamId }: TriageTarget, statusId: string) =>
-  planIssueWrite(ctx, { teamId, issueId, statusId, input: {} });
+  planIssueWrite(ctx, { teamId, issueId, statusId, previousCategory: 'triage', input: {} });
 
 /** The status change both actions make, with what follows it in `issue.update`. */
 async function leaveFor(
