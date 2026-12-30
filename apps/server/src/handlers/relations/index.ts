@@ -188,7 +188,7 @@ function relationListModel(actor: HandlerContext['actor'], issueId: string) {
         WHERE ${issues.id} = CASE WHEN ${issueRelations.sourceId} = ${issueId}::uuid
             THEN ${issueRelations.targetId} ELSE ${issueRelations.sourceId} END
           AND ${issues.deletedAt} IS NULL AND ${issues.number} IS NOT NULL
-          AND ${visibleTo(actor, issues.syncGroups, issues.teamId)})`,
+          AND ${visibleTo(actor, issues.syncGroups, issues.teamId) ?? sql`TRUE`})`,
   });
 }
 

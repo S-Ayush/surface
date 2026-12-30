@@ -28,14 +28,22 @@ export function useServerSearch(
   request: SearchRequest | undefined,
   online: boolean,
   store: SyncStore | null,
+  /** What makes it another search: the request with its relative dates unresolved. */
+  identity: string,
 ): ServerSearch {
   const fetch = useSearchApi();
   const asks = request !== undefined && [...request.query].length >= SERVER_MIN_LENGTH;
-  const key = asks ? JSON.stringify(request) : '';
+  const json = asks ? JSON.stringify(request) : '';
+  const key = asks ? identity : '';
   const session = useMemo(
-    () => (key === '' || !online ? null : new SearchSession(parse(key), fetch)),
+    () => (key === '' || !online ? null : new SearchSession(parse(json), fetch)),
+    // A later `json` under the same key goes to the same session, below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [key, online, fetch],
   );
+  useEffect(() => {
+    if (json !== '') session?.update(parse(json));
+  }, [session, json]);
 
   useEffect(() => {
     if (session === null) return;

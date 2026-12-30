@@ -1,8 +1,9 @@
 // PLAN-023 S17: the server step's session (E1, E2, E12, E13) and the rows it makes (E3, E5).
 import { Issue, Team, WorkflowStatus } from '@surface/domain/model';
-import type { SearchHit } from '@surface/operations';
+import { SEARCH_TIMEOUT_MESSAGE, type SearchHit } from '@surface/operations';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { httpSearch } from '../src/features/search/search-api.js';
 import { serverRow } from '../src/features/search/search-rows.js';
 import {
   SearchSession,
@@ -125,6 +126,112 @@ describe('one search session', () => {
     session.retry();
     await vi.advanceTimersByTimeAsync(0);
     expect(ids(session)).toEqual(['1']);
+  });
+});
+
+describe('refreshes while a load runs', () => {
+  /** A fake server whose answers the test gives one by one. */
+  function held() {
+    const calls: { cursor: string | undefined; signal: AbortSignal; give: () => void }[] = [];
+    const fetch: FetchSearch = (_request, { cursor }, signal) =>
+      new Promise((resolve) => {
+        calls.push({
+          cursor,
+          signal,
+          give: () =>
+            resolve({
+              ok: true,
+              result: cursor === undefined ? page(['1'], 'next', 2) : page(['2'], null),
+            }),
+        });
+      });
+    return { calls, fetch };
+  }
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  it('lets the load finish and runs one refresh after it', async () => {
+    const { calls, fetch } = held();
+    const session = new SearchSession(REQUEST, fetch);
+    session.start();
+    await vi.advanceTimersByTimeAsync(SERVER_DELAY_MS);
+    session.refresh();
+    session.refresh();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.signal.aborted).toBe(false);
+    for (let i = 0; calls[i] !== undefined && i < 9; i += 1) {
+      calls[i]?.give();
+      await settle();
+    }
+    // The first load is two pages (50 asked, 2 found), and so is the one refresh after it.
+    expect(calls).toHaveLength(4);
+    expect(ids(session)).toEqual(['1', '2']);
+  });
+
+  it('does not abort "load more" for a refresh', async () => {
+    const { calls, fetch } = held();
+    const session = new SearchSession(REQUEST, (request, at, signal) =>
+      at.cursor === undefined && calls.length === 0
+        ? ok(
+            page(
+              Array.from({ length: 50 }, (_, i) => `a${String(i)}`),
+              'next',
+              52,
+            ),
+          )
+        : fetch(request, at, signal),
+    );
+    session.start();
+    await vi.advanceTimersByTimeAsync(SERVER_DELAY_MS);
+    session.loadMore();
+    session.refresh();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.signal.aborted).toBe(false);
+    calls[0]?.give();
+    await settle();
+    expect(ids(session)).toHaveLength(51);
+    expect(calls).toHaveLength(2);
+    session.stop();
+    expect(calls[1]?.signal.aborted).toBe(true);
+  });
+
+  it('asks with the request it was last given, and keeps its rows meanwhile', async () => {
+    const seen: SearchRequest[] = [];
+    const session = new SearchSession(REQUEST, (request) => {
+      seen.push(request);
+      return ok(page(['1'], null));
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(SERVER_DELAY_MS);
+    session.update(REQUEST);
+    expect(seen).toHaveLength(1);
+    session.update({ ...REQUEST, filter: { field: 'priority', op: 'eq', value: 1 } });
+    expect(ids(session)).toEqual(['1']);
+    await settle();
+    expect(seen.at(-1)?.filter).toBeDefined();
+  });
+});
+
+describe('a server timeout (E13)', () => {
+  it('shows its message', async () => {
+    const send = httpSearch(
+      () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: false,
+              error: { code: 'INTERNAL', message: SEARCH_TIMEOUT_MESSAGE, correlationId: 'c' },
+            }),
+            { status: 500, headers: { 'content-type': 'application/json' } },
+          ),
+        ),
+      () => '',
+    );
+    const session = new SearchSession(REQUEST, send);
+    session.start();
+    await vi.advanceTimersByTimeAsync(SERVER_DELAY_MS);
+    await vi.waitFor(() => {
+      expect(session.getState()).toEqual({ status: 'error', message: SEARCH_TIMEOUT_MESSAGE });
+    });
   });
 });
 

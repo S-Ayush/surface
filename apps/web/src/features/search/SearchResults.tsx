@@ -5,8 +5,10 @@ import { useNavigate } from '@tanstack/react-router';
 import { Checkbox } from '@surface/ui';
 import { Search } from 'lucide-react';
 import {
+  useLayoutEffect,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -49,9 +51,14 @@ export interface SearchResultsProps {
   /** The list was scrolled near its end. */
   readonly onEnd: () => void;
   readonly moreNotLoaded: boolean;
+  /** The query, filters and tab: the selection doesn't outlive them. */
+  readonly resetKey: string;
   /** Footers and empty states, under the rows. */
   readonly children: ReactNode;
 }
+
+/** Focus in one of these still belongs to the row it was opened on. */
+const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /** How close to the end, in pixels, the next page is asked for. */
 const NEAR_END = 320;
@@ -74,12 +81,20 @@ function SelectionTarget({ ids }: { ids: readonly string[] }) {
 }
 
 export function SearchResults(props: SearchResultsProps) {
-  const { sections, searches, onSearch, onOpen, onLeave, onEnd, moreNotLoaded, children } = props;
+  const { sections, searches, onSearch, onOpen, onLeave, onEnd, moreNotLoaded, resetKey } = props;
+  const { children } = props;
   const app = useApp();
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
   const [focusedId, setFocusedId] = useState<string>();
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  /** The row focus is on, or in an overlay opened from. */
+  const holder = useRef<string>(undefined);
+  const [seenKey, setSeenKey] = useState(resetKey);
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey);
+    setSelection(NO_SELECTION);
+  }
 
   const hits = sections.flatMap((section) => section.hits);
   const issues = hits.filter((hit) => hit.kind === 'issue');
@@ -93,6 +108,8 @@ export function SearchResults(props: SearchResultsProps) {
     ids: selection.ids.filter((id) => present.has(id)),
   };
   const focused = issues.find((hit) => hit.id === focusedId);
+  // A row that left the list doesn't get focus back by returning to it.
+  if (focusedId !== undefined && focused === undefined) setFocusedId(undefined);
   const current = selectable.find((row) => row.issueId === focused?.id);
 
   const select = (next: Selection) => {
@@ -124,8 +141,12 @@ export function SearchResults(props: SearchResultsProps) {
       identifier: identifier === '' ? null : identifier,
       title: focused.title,
       teamKey: identifier.slice(0, identifier.lastIndexOf('-')),
-      lifecycle: facts?.lifecycle ?? (focused.visual.archived ? 'archived' : 'live'),
+      // Unheld rows: nothing to edit or delete, and the keys say why.
+      lifecycle: facts?.lifecycle ?? 'live',
       editable: facts?.lifecycle === 'live',
+      ...(focused.held
+        ? {}
+        : { blocked: `${identifier} isn’t on this device, so it can’t be edited here.` }),
     };
   };
   useIssueCommands(subject, {
@@ -168,6 +189,30 @@ export function SearchResults(props: SearchResultsProps) {
     },
     { when: () => selected.ids.length > 0 },
   );
+
+  // §3.2 item 3: when the server's list replaces the local one, focus stays on the same row,
+  // or goes to the query field.
+  useLayoutEffect(() => {
+    const id = holder.current;
+    if (id === undefined || document.activeElement !== document.body) return;
+    const row = rowElement(id);
+    if (row !== null) {
+      row.focus({ preventScroll: true });
+    } else {
+      holder.current = undefined;
+      onLeave();
+    }
+  });
+  const onBlur = (event: FocusEvent<HTMLElement>) => {
+    const from = event.target;
+    // Where focus went is known once the event is over. A removed row is the effect's case.
+    queueMicrotask(() => {
+      const now = document.activeElement;
+      if (!from.isConnected || listRef.current?.contains(now) || now?.closest(OVERLAY)) return;
+      holder.current = undefined;
+      setFocusedId(undefined);
+    });
+  };
 
   const onKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -222,6 +267,7 @@ export function SearchResults(props: SearchResultsProps) {
         ref={listRef}
         data-shortcut-scope="list"
         data-selecting={selected.ids.length > 0 || undefined}
+        onBlur={onBlur}
         onKeyDown={onKey}
         onScroll={onScroll}
         role="presentation"
@@ -262,7 +308,13 @@ export function SearchResults(props: SearchResultsProps) {
                 const issue = hit.visual.type === 'issue' ? hit.visual : undefined;
                 const checked = selected.ids.includes(hit.id);
                 return (
-                  <li key={hit.id} className={styles.item} data-checked={checked || undefined}>
+                  <li
+                    key={hit.id}
+                    className={styles.item}
+                    data-checked={checked || undefined}
+                    // The property keys are the `issue` scope's.
+                    data-shortcut-scope={issue === undefined ? undefined : 'issue'}
+                  >
                     {issue !== undefined && hit.held && (
                       <Checkbox
                         className={styles.check}
@@ -279,6 +331,7 @@ export function SearchResults(props: SearchResultsProps) {
                       data-result
                       data-id={hit.id}
                       onFocus={() => {
+                        holder.current = hit.id;
                         setFocusedId(hit.id);
                       }}
                       onClick={(event) => {
@@ -302,6 +355,7 @@ export function SearchResults(props: SearchResultsProps) {
                     issueId: focused.id,
                     identifier: focused.visual.identifier,
                     title: focused.title,
+                    server: !focused.held,
                   }
                 : undefined
             }

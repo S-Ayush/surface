@@ -2,7 +2,13 @@
 // pills with Filter and Display options, the results, and recents while the field is empty. The
 // query, the filters and Include archived are in the address (`replaceState`, so typing adds no
 // history). Local results show at once; the server's list replaces them (`search-server.ts`).
-import { resolveRelativeValues, urlFilterFor, type Filter } from '@surface/domain';
+import {
+  resolveRelativeValues,
+  SEARCH_TIERS,
+  searchBucket,
+  urlFilterFor,
+  type Filter,
+} from '@surface/domain';
 import { Issue } from '@surface/domain/model';
 import { Button, EmptyState, IconButton, Menu, VisuallyHidden } from '@surface/ui';
 import { useLocation, useRouter } from '@tanstack/react-router';
@@ -17,7 +23,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
-import { entityOf, recentsOf } from '../../command-menu/entity.js';
+import { entityOf, recentsOf, type Entity } from '../../command-menu/entity.js';
 import { useSearch } from '../../search/current.js';
 import { addRecentSearch, readRecentSearches } from '../../search/recent-searches.js';
 import type { SearchKind, SearchOptions } from '../../search/types.js';
@@ -27,7 +33,7 @@ import { useFilterControls } from '../filters/FilterBarHost.js';
 import { applyFilterPasses } from '../filters/filter-eval.js';
 import { useFilterBar } from '../filters/filter-state.js';
 import { useFilterLookups } from '../filters/use-filter-lookups.js';
-import { useFilterUrl, useLinkFilter } from '../filters/use-filter-url.js';
+import { useFilterUrl, useLinkFilter, useRelativeClock } from '../filters/use-filter-url.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { cycleWordFacts, issueFilterRow, planningFilterFacts } from '../planning/planning-data.js';
 import {
@@ -36,7 +42,7 @@ import {
   saveSearchDisplay,
   type SearchDisplay,
 } from './display-preferences.js';
-import { mergeServerResults, serverRow, type ResultRow } from './search-rows.js';
+import { mergeServerResults, serverRow, type ResultRank, type ResultRow } from './search-rows.js';
 import { SERVER_MAX } from './search-server.js';
 import { readSearchQuery, writeSearchQuery } from './search-url.js';
 import { SearchResults } from './SearchResults.js';
@@ -58,6 +64,21 @@ interface Section {
   readonly id: string;
   readonly label: string;
   readonly hits: readonly ResultRow[];
+}
+
+/** A local issue row's place among the server's (§3.4): its title is what the index matched. */
+function rankOf(entity: Entity, createdAt: string | undefined): { rank?: ResultRank } {
+  const { visual } = entity;
+  if (visual.type !== 'issue' || createdAt === undefined) return {};
+  return {
+    rank: {
+      identifier: visual.identifier,
+      bucket: searchBucket({ statusCategory: visual.status.category, archived: visual.archived }),
+      tier: SEARCH_TIERS.title,
+      updatedAt: visual.updatedAt,
+      createdAt,
+    },
+  };
 }
 
 export function SearchPage() {
@@ -126,6 +147,7 @@ export function SearchPage() {
   const linked = useLinkFilter();
   const filterBar = useFilterBar({ initial: linked, me: lookups.me, lookups, teamIds });
   useFilterUrl(filterBar.chips, undefined);
+  useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   const { chips, passes } = filterBar;
   const unreadable = passes?.kind === 'error';
   // The local step's snapshot of "now": the request never carries a relative value.
@@ -167,6 +189,7 @@ export function SearchPage() {
       : undefined,
     online,
     store,
+    JSON.stringify([asked, display.includeArchived, display.order, urlFilterFor(chips, undefined)]),
   );
 
   const view = useObserved(
@@ -180,7 +203,9 @@ export function SearchPage() {
       const rows = (kind: SearchKind): ResultRow[] =>
         found.result.matches[kind].flatMap((match) => {
           const entity = entityOf(context, kind, match.id, match.ranges);
-          return entity === undefined ? [] : [{ ...entity, held: true }];
+          if (entity === undefined) return [];
+          const issue = kind === 'issue' ? pool.get(Issue, match.id) : undefined;
+          return [{ ...entity, held: true, ...rankOf(entity, issue?.createdAt) }];
         });
       let issues = rows('issue');
       if (passes !== undefined) {
@@ -218,8 +243,11 @@ export function SearchPage() {
     if (!answered) return view.issues;
     // E42: a change the server hasn't confirmed yet is one it can't have searched.
     const pending = JSON.stringify(app.readyStore?.pending.map((p) => p.input) ?? []);
-    return mergeServerResults(view.issues, view.server, (id) => pending.includes(id));
-  }, [answered, view, app]);
+    return mergeServerResults(view.issues, view.server, (id) => pending.includes(id), {
+      query: asked,
+      order: display.order,
+    });
+  }, [answered, view, app, asked, display.order]);
 
   const sections: Section[] = !typed
     ? [{ id: 'recent', label: 'Recent issues', hits: view.recent }]
@@ -409,6 +437,7 @@ export function SearchPage() {
         </div>
       )}
       <SearchResults
+        resetKey={JSON.stringify([asked, tab, chips])}
         sections={shown}
         searches={searches}
         onSearch={(text) => {

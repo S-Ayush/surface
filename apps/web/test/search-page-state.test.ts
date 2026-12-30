@@ -62,7 +62,35 @@ describe('the server seam', () => {
       [hit('a'), hit('pending')],
       [hit('b'), hit('a')],
       (id) => id === 'pending',
+      { query: 'x', order: 'relevance' },
     );
     expect(merged.map((h) => h.id)).toEqual(['pending', 'b', 'a']);
+  });
+});
+
+describe('where a pending local row goes among the server rows (E42)', () => {
+  const ranked = (
+    id: string,
+    bucket: number,
+    updatedAt: string,
+    createdAt = updatedAt,
+  ): ResultRow =>
+    ({
+      id,
+      kind: 'issue',
+      title: id,
+      held: true,
+      rank: { identifier: `ENG-${id}`, bucket, tier: 0, updatedAt, createdAt },
+    }) as unknown as ResultRow;
+  const server = [ranked('1', 0, '2026-12-20'), ranked('2', 1, '2026-12-25')];
+  const order = (local: ResultRow, by: 'relevance' | 'updatedAt', query = 'login') =>
+    mergeServerResults([local], server, () => true, { query, order: by }).map((r) => r.id);
+
+  it('places it by the comparator of the chosen order', () => {
+    expect(order(ranked('3', 0, '2026-12-10'), 'relevance')).toEqual(['1', '3', '2']);
+    expect(order(ranked('3', 2, '2026-12-30'), 'relevance')).toEqual(['1', '2', '3']);
+    expect(order(ranked('3', 2, '2026-12-30'), 'relevance', 'eng-3')).toEqual(['3', '1', '2']);
+    expect(order(ranked('3', 0, '2026-12-10'), 'updatedAt')).toEqual(['1', '2', '3']);
+    expect(order(ranked('3', 0, '2026-12-30'), 'updatedAt')).toEqual(['3', '1', '2']);
   });
 });
