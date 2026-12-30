@@ -3,7 +3,7 @@
 // event for a right-click, a long press, the Menu key and `Shift+F10`), finds the item through the
 // context target registry, and opens a menu of that item's commands. It owns no commands: the list
 // comes from `contextMenuCommands`, and a choice runs through the same `execute` as `Mod+K`.
-import { PointMenu, toast } from '@surface/ui';
+import { PointMenu, toast, type MenuEntry } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
@@ -56,10 +56,26 @@ type Live = {
   readonly header: string;
   readonly commands: ContextMenuCommands;
   readonly ctx: CommandContext;
+  /** The item's own entries, when its type has `menu`. */
+  readonly entries?: readonly MenuEntry[];
 };
 
+const NO_COMMANDS: ContextMenuCommands = { regular: [], destructive: [] };
+
+/** What a menu shows of its own entries: everything but the handlers and icons. */
+const shown = (entries: readonly MenuEntry[] | undefined): string =>
+  JSON.stringify(entries ?? [], (key, value: unknown) => (key === 'icon' ? undefined : value));
+
 const sameLive = (a: Live | null, b: Live | null): boolean =>
-  a === b || (a !== null && b !== null && sameMenu(a, b));
+  a === b || (a !== null && b !== null && sameMenu(a, b) && shown(a.entries) === shown(b.entries));
+
+/** The entry at `path` (one index per level). */
+function entryAt(entries: readonly MenuEntry[], path: readonly number[]): MenuEntry | undefined {
+  const [index, ...rest] = path;
+  const entry = index === undefined ? undefined : entries[index];
+  if (rest.length === 0) return entry;
+  return entry?.type === 'submenu' ? entryAt(entry.items, rest) : undefined;
+}
 
 /** Events one host has taken, so a second mounted host (or a repeat) never opens a second menu. */
 const taken = new WeakSet<Event>();
@@ -180,6 +196,16 @@ export function ContextMenuHost({
       if (entry === undefined) return null;
       const target = describeTarget(entry, request.id, env);
       if (target === null) return null;
+      if (entry.menu !== undefined) {
+        try {
+          const entries = entry.menu(target, env);
+          if (entries.length === 0) return null;
+          const ctx = context(target);
+          return { target, header: target.label, commands: NO_COMMANDS, ctx, entries };
+        } catch {
+          return null;
+        }
+      }
       // A source or `context()` that throws means no menu, never a broken page.
       try {
         const ctx = context(target);
@@ -271,6 +297,7 @@ export function ContextMenuHost({
         env,
         hasCommands: (target, entry) => {
           try {
+            if (entry.menu !== undefined) return entry.menu(target, env).length > 0;
             return (
               countCommands(
                 contextMenuCommands(
@@ -326,8 +353,21 @@ export function ContextMenuHost({
         fallback: claimed.fallback,
       });
     };
+    // `Shift+F10` and the Menu key where the browser makes no `contextmenu` for them (macOS). Where
+    // it does, preventing the keydown stops the second event.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (!(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
+      const focused = document.activeElement;
+      if (focused === null || targets.locate(focused) === null) return;
+      const synthetic = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      focused.dispatchEvent(synthetic);
+      if (synthetic.defaultPrevented) event.preventDefault();
+    };
+    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('contextmenu', onContextMenu);
     return () => {
+      document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('contextmenu', onContextMenu);
     };
   }, [targets, env, menuId]);
@@ -359,6 +399,30 @@ export function ContextMenuHost({
     [open, read, closeMenu, onOpenPage],
   );
 
+  /**
+   * Own entries: the menu closes and focus returns first, then the action runs, read again from the
+   * item as it is now (so a picker or dialog it opens keeps focus).
+   */
+  const bind = (
+    current: OpenMenu,
+    entries: readonly MenuEntry[],
+    path: readonly number[],
+  ): MenuEntry[] =>
+    entries.map((entry, index): MenuEntry => {
+      const at = [...path, index];
+      if (entry.type === 'submenu') return { ...entry, items: bind(current, entry.items, at) };
+      if (entry.type !== 'item') return entry;
+      return {
+        ...entry,
+        onSelect: () => {
+          const fresh = read(current.request);
+          closeMenu(current);
+          const again = fresh?.entries === undefined ? undefined : entryAt(fresh.entries, at);
+          if (again?.type === 'item' && again.label === entry.label) again.onSelect();
+        },
+      };
+    });
+
   if (open === null || live === null) return null;
   return (
     <PointMenu
@@ -367,7 +431,11 @@ export function ContextMenuHost({
       menuId={menuId}
       anchor={open.request.anchor}
       label={live.header}
-      items={toMenuEntries(live.header, live.commands, choose)}
+      items={
+        live.entries === undefined
+          ? toMenuEntries(live.header, live.commands, choose)
+          : [{ type: 'label', label: live.header }, ...bind(open, live.entries, [])]
+      }
       focusFirst={open.request.keyboard}
       onOpenChange={(next) => {
         if (!next) closeMenu(open);

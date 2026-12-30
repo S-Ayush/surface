@@ -5,6 +5,7 @@
 // commands a menu lists come from the command sources (`context-menu-model.ts`), never from here.
 import { isUiContext, type UiContext } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
+import type { MenuEntry } from '@surface/ui';
 import type { CommandTarget } from './model.js';
 
 /** The contexts an item can map to: every one but `global`, which has no item (§3.11). */
@@ -48,8 +49,13 @@ export type ContextTargetType = {
   /** Command ids in the order SPEC-022 §3.11's table lists them; the rest follow, destructive last. */
   readonly order?: readonly string[];
   /**
-   * A link inside the item keeps the browser's own menu (open in a new tab, copy link). Off by
-   * default: a row that is a link still opens its row menu. The item element itself never counts.
+   * The item's own menu entries (with submenus), acting on `target` and never on the focused row.
+   * Without it the menu lists the commands of the target's context.
+   */
+  readonly menu?: (target: ItemTarget, env: ContextTargetEnv) => readonly MenuEntry[];
+  /**
+   * A link inside the item keeps the browser's own menu (open in a new tab, copy link). On unless
+   * `false`. The item element itself never counts.
    */
   readonly keepLinkMenu?: boolean;
   /** The element that takes the roving focus on right-click. Default: the item, if focusable. */
@@ -209,6 +215,25 @@ function linkInside(origin: Element, item: Element): boolean {
   return false;
 }
 
+/**
+ * Where the browser's own menu wins inside an item (SPEC-022 §3.11): `Shift` held, a link, an
+ * image, or selected text under the pointer.
+ */
+function browserMenuWins(event: MouseEvent, origin: Element, located: LocatedTarget): boolean {
+  if (event.shiftKey) return true;
+  const { entry, element } = located;
+  if (entry.keepLinkMenu !== false && linkInside(origin, element)) return true;
+  const image = origin.closest('img');
+  if (image !== null && image !== element && element.contains(image)) return true;
+  const selection = origin.ownerDocument.getSelection();
+  return (
+    selection !== null &&
+    !selection.isCollapsed &&
+    selection.toString() !== '' &&
+    selection.containsNode(origin, true)
+  );
+}
+
 export type Point = { readonly x: number; readonly y: number };
 
 /**
@@ -276,7 +301,9 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
   const { entry, element } = located;
   // Behind a modal, from the item up: an `aria-hidden` icon inside the row must not count.
   if (element.closest(HIDDEN_FROM_USER) !== null) return null;
-  if (entry.keepLinkMenu === true && linkInside(origin, element)) return null;
+  const keyboard = isKeyboardContextMenu(event, origin);
+  // A keyboard menu has no pointer to be over a link or an image.
+  if (!keyboard && browserMenuWins(event, origin, located)) return null;
   const id = deps.registry.idOf(located);
   if (id === null) return null;
   const target = describeTarget(entry, id, deps.env);
@@ -288,7 +315,6 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
     any = false;
   }
   if (!any) return null;
-  const keyboard = isKeyboardContextMenu(event, origin);
   const request: OpenRequest = {
     type: entry.type,
     id,

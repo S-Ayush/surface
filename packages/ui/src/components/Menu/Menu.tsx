@@ -11,6 +11,7 @@ import {
 import { ariaKeyShortcuts } from '../../keys.js';
 import { LayerMarker, useAnchoredLayer } from '../../overlays/layer.js';
 import { usePlatform } from '../../platform.js';
+import { VisuallyHidden } from '../../visually-hidden.js';
 import { Kbd } from '../Kbd/Kbd.js';
 import { OVERLAY_COLLISION_PADDING, OVERLAY_SIDE_OFFSET } from '../Popover/Popover.js';
 import styles from './Menu.module.css';
@@ -30,6 +31,8 @@ export type MenuEntry =
       /** Shown as <Kbd> and exposed as aria-keyshortcuts; the binding itself lives in the registry. */
       shortcut?: Shortcut;
       disabled?: boolean;
+      /** The current value of a submenu of options: a check after the label. */
+      checked?: boolean;
       onSelect: () => void;
     }
   | {
@@ -38,6 +41,8 @@ export type MenuEntry =
       shortcut?: Shortcut;
       disabled?: boolean;
       checked: boolean;
+      /** Toggling leaves the menu open (the Labels submenu). */
+      keepOpen?: boolean;
       onCheckedChange: (checked: boolean) => void;
     }
   | {
@@ -53,6 +58,8 @@ export type MenuEntry =
       type: 'submenu';
       label: string;
       icon?: ReactNode;
+      /** The key that changes the same property outside the menu. */
+      shortcut?: Shortcut;
       disabled?: boolean;
       items: readonly MenuEntry[];
     }
@@ -75,6 +82,7 @@ type Parts = {
     textValue?: string;
     checked?: boolean;
     onCheckedChange?: (checked: boolean) => void;
+    onSelect?: (event: Event) => void;
     'aria-keyshortcuts'?: string;
     children?: ReactNode;
   }>;
@@ -148,6 +156,12 @@ function Entries({
               {entry.icon}
             </span>
             <span className={styles.label}>{entry.label}</span>
+            {entry.checked === true && (
+              <>
+                <Check className={styles.current} aria-hidden="true" />
+                <VisuallyHidden>, current</VisuallyHidden>
+              </>
+            )}
             {kbd(entry.shortcut)}
           </parts.Item>
         );
@@ -159,6 +173,13 @@ function Entries({
             disabled={entry.disabled}
             checked={entry.checked}
             onCheckedChange={entry.onCheckedChange}
+            {...(entry.keepOpen === true
+              ? {
+                  onSelect: (event: Event) => {
+                    event.preventDefault();
+                  },
+                }
+              : {})}
             textValue={entry.label}
             aria-keyshortcuts={hint(entry.shortcut)}
           >
@@ -211,6 +232,7 @@ function Entries({
                 {entry.icon}
               </span>
               <span className={styles.label}>{entry.label}</span>
+              {kbd(entry.shortcut)}
               <ChevronRight className={styles.chevron} aria-hidden="true" />
             </parts.SubTrigger>
             <parts.Portal>

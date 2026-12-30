@@ -35,6 +35,7 @@ import {
 } from '../issues/focus-model.js';
 import { readIssueFacts } from '../issues/issue-pickers.js';
 import type { ListScope } from '../issues/list-model.js';
+import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import styles from '../issues/IssueList.module.css';
 import { useIssueCommands, type IssueSubject } from '../issues/useIssueCommands.js';
 import {
@@ -200,6 +201,23 @@ export function BoardView(props: BoardViewProps) {
     });
   };
 
+  const cardRow = (issueId: string) => [...rowByKey.values()].find((r) => r.issueId === issueId);
+  // The right-click menu of a card (SPEC-022 §3.5).
+  useIssueMenuSource({
+    row: (issueId) => {
+      const row = cardRow(issueId);
+      return row === undefined
+        ? undefined
+        : { identifier: row.pending ? null : row.identifier, title: row.title };
+    },
+    anchor: () => cardElement(focusedKey),
+    refocus: () => cardElement(focusedKey)?.focus({ preventScroll: true }),
+    rename: (issueId) => {
+      const row = cardRow(issueId);
+      if (row !== undefined) open(row, true);
+    },
+  });
+
   const subject = (): IssueSubject | undefined => {
     if (focusedRow === undefined) return undefined;
     const facts =
@@ -361,6 +379,7 @@ export function BoardView(props: BoardViewProps) {
         role="presentation"
         data-card-key={key}
         data-shortcut-scope="issue"
+        {...issueMenuProps(row.issueId)}
         onPointerDown={(event) => {
           drag.start(event, row, cellAt(card.lane, card.column));
         }}

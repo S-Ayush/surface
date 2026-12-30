@@ -4,9 +4,7 @@
 import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
 import { PeekHost } from './Peek.js';
 import { issuePath } from '@surface/domain';
-import { User } from '@surface/domain/model';
 import {
-  ContextMenu,
   GROUP_HEADER_HEIGHT,
   GroupHeader,
   IssueRow,
@@ -16,23 +14,11 @@ import {
   VirtualList,
   toast,
   type IssueRowColumn,
-  type MenuEntry,
   type VirtualItemProps,
   type VirtualListHandle,
 } from '@surface/ui';
 import { usePrefetchContent, usePrefetchOnHover } from '@surface/sync-react';
 import { useNavigate } from '@tanstack/react-router';
-import {
-  ArchiveRestore,
-  Calendar,
-  Copy,
-  Gauge,
-  SignalHigh,
-  Tag,
-  Trash2,
-  User as UserIcon,
-  CircleDot,
-} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -41,13 +27,10 @@ import {
   useState,
   useSyncExternalStore,
   type FocusEvent,
-  type ReactNode,
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { BulkBar } from './BulkBar.js';
-import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
-import type { CommandId } from '../../commands/catalog.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand, useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
 import { RESTORE_NEEDS_NETWORK, restoreIssue } from '../archive/restore-flow.js';
@@ -58,8 +41,6 @@ import {
 } from '../archive/useLifecycleCommands.js';
 import { announce } from './announcer.js';
 import { browserStorage, readCollapse, writeCollapse } from './collapse-state.js';
-import { COPY_ITEMS, planCopy, runCopy } from './copy-actions.js';
-import { askDelete } from './delete-flow.js';
 import {
   EDIT_TITLE_STATE_KEY,
   INITIAL_MODALITY,
@@ -90,6 +71,7 @@ import { readIssueFacts, type PickerKind } from './issue-pickers.js';
 import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
 import styles from './IssueList.module.css';
+import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import {
   allGroups,
   flattenGroups,
@@ -608,18 +590,35 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
   );
   const isHeader = useCallback((index: number) => items[index]?.kind === 'header', [items]);
 
-  const displayName = (): string => {
-    const store = app.readyStore;
-    const userId = app.session?.userId;
-    if (store === null || userId === undefined) return '';
-    return store.pool.get(User, userId)?.displayName ?? '';
+  const rowFor = (issueId: string): ListRow | undefined => {
+    for (const item of items) {
+      if (item.kind === 'row' && item.row.issueId === issueId) return item.row;
+    }
+    return undefined;
   };
-
-  /** The key hint of a command, only once the build binds it (a hint never names a dead key). */
-  const keyHint = (command: CommandId): { shortcut: string | readonly string[] } | undefined => {
-    const keys = shortcutsFor(command)[0];
-    return keys === undefined ? undefined : { shortcut: keys };
-  };
+  useIssueMenuSource({
+    selection: () => selected.ids,
+    row: (issueId) => {
+      const found = rowFor(issueId);
+      return found === undefined
+        ? undefined
+        : { identifier: found.pending ? null : found.identifier, title: found.title };
+    },
+    anchor: rowElement,
+    refocus: refocusRow,
+    rename: (issueId) => {
+      const found = rowFor(issueId);
+      if (found !== undefined) open(found, true);
+    },
+    restore: (issueId) => {
+      const server = archive?.subjectOf(issueId);
+      return server !== undefined && restorable(server)
+        ? () => {
+            void restoreFromRow(server);
+          }
+        : undefined;
+    },
+  });
 
   const restoreFromRow = (server: LifecycleSubject) => {
     const store = app.readyStore;
@@ -639,101 +638,6 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
         },
       },
     );
-  };
-
-  const rowMenu = (row: ListRow): MenuEntry[] => {
-    const subject = subjectOf(row);
-    const copy: MenuEntry = {
-      type: 'submenu',
-      label: 'Copy',
-      icon: <Copy aria-hidden="true" />,
-      items: COPY_ITEMS.map((item) => ({
-        type: 'item',
-        label: item.label,
-        onSelect: () => {
-          void runCopy(
-            planCopy(item.kind, subject, window.location.origin, displayName()),
-            typeof navigator === 'undefined' ? undefined : navigator.clipboard,
-          );
-        },
-      })),
-    };
-    // SPEC-015 §3.3 item 2: an archive row has Copy › and Restore (`#`), nothing else.
-    const server = archive?.subjectOf(row.issueId);
-    if (server !== undefined) {
-      const restoreKeys = keyHint('issue:restore');
-      return restorable(server)
-        ? [
-            copy,
-            { type: 'separator' },
-            {
-              type: 'item',
-              label: 'Restore',
-              icon: <ArchiveRestore aria-hidden="true" />,
-              ...restoreKeys,
-              onSelect: () => {
-                void restoreFromRow(server);
-              },
-            },
-          ]
-        : [copy];
-    }
-    // An issue the replica doesn't hold, or an archived or deleted one, only copies (§3.8).
-    if (!subject.editable) return [copy];
-    const picker = (
-      label: string,
-      kind: PickerKind,
-      command: CommandId,
-      icon: ReactNode,
-    ): MenuEntry => ({
-      type: 'item',
-      label,
-      icon,
-      ...keyHint(command),
-      // After the menu has closed, so its focus return doesn't take focus from the picker.
-      onSelect: () => {
-        window.setTimeout(() => {
-          openPicker({
-            kind,
-            issueId: row.issueId,
-            anchor: rowElement(row.issueId),
-            onClosed: refocusRow,
-          });
-        }, 0);
-      },
-    });
-    return [
-      picker('Status', 'status', 'issue:status', <CircleDot aria-hidden="true" />),
-      picker('Priority', 'priority', 'issue:priority', <SignalHigh aria-hidden="true" />),
-      picker('Assignee', 'assignee', 'issue:assignee', <UserIcon aria-hidden="true" />),
-      picker('Labels', 'labels', 'issue:labels', <Tag aria-hidden="true" />),
-      // Hidden while the team doesn't use estimates: the row has no estimate cell either.
-      ...(row.estimate === undefined
-        ? []
-        : [picker('Estimate', 'estimate', 'issue:estimate', <Gauge aria-hidden="true" />)]),
-      picker('Due date', 'dueDate', 'issue:due-date', <Calendar aria-hidden="true" />),
-      { type: 'separator' },
-      copy,
-      ...(subject.identifier === null
-        ? []
-        : ([
-            { type: 'separator' },
-            {
-              type: 'item',
-              label: 'Delete',
-              icon: <Trash2 aria-hidden="true" />,
-              ...keyHint('issue:delete'),
-              onSelect: () => {
-                askDelete({
-                  issueId: row.issueId,
-                  identifier: subject.identifier ?? '',
-                  title: row.title,
-                  onClosed: refocusRow,
-                });
-              },
-            },
-          ] satisfies MenuEntry[])),
-    ];
   };
 
   // The `+` shows once PLAN-012 S5's composer registers `issue:create` (no dead button before).
@@ -781,73 +685,73 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     }
     const { row } = item;
     return (
-      <ContextMenu key={item.id} items={rowMenu(row)}>
-        <div
-          role="none"
-          style={style}
-          data-shortcut-scope="issue"
-          onPointerEnter={() => {
-            hover.enter(row.issueId);
+      <div
+        key={item.id}
+        role="none"
+        {...issueMenuProps(row.issueId)}
+        style={style}
+        data-shortcut-scope="issue"
+        onPointerEnter={() => {
+          hover.enter(row.issueId);
+        }}
+        onPointerLeave={hover.leave}
+        onClickCapture={(event) => {
+          if (!selectable) return;
+          if (event.shiftKey) {
+            // Shift-click selects from the anchor to this row and doesn't open it.
+            event.preventDefault();
+            event.stopPropagation();
+            setFocus({ id: item.id, order: ids });
+            select(extendTo(selected, allRows, visibleRows, item.id, item.id));
+          } else if ((event.metaKey || event.ctrlKey) && !row.pending) {
+            // D6, E31: a new tab; selection and focus stay as they are.
+            event.preventDefault();
+            event.stopPropagation();
+            window.open(issuePath(row.identifier, row.title), '_blank', 'noopener');
+          }
+        }}
+      >
+        <IssueRow
+          rowIndex={index + 1}
+          identifier={row.identifier}
+          title={row.title}
+          priority={row.priority}
+          status={row.status}
+          labels={row.labels}
+          {...(row.estimate === undefined ? {} : { estimate: row.estimate })}
+          dueDate={row.dueDate}
+          project={row.project ?? null}
+          cycle={row.cycle ?? null}
+          milestone={row.milestone ?? null}
+          {...(row.blocked === undefined ? {} : { blocked: row.blocked })}
+          assignee={row.assignee}
+          createdLabel={row.createdLabel}
+          compact={compact}
+          {...(columns === undefined ? {} : { columns })}
+          pending={row.pending}
+          focused={focused}
+          {...(selectable ? { selected: selectedIds.has(row.issueId) } : {})}
+          showFocus={showFocus}
+          tabIndex={tabIndex}
+          style={{ height: '100%' }}
+          onOpen={() => {
+            open(row);
           }}
-          onPointerLeave={hover.leave}
-          onClickCapture={(event) => {
-            if (!selectable) return;
-            if (event.shiftKey) {
-              // Shift-click selects from the anchor to this row and doesn't open it.
-              event.preventDefault();
-              event.stopPropagation();
-              setFocus({ id: item.id, order: ids });
-              select(extendTo(selected, allRows, visibleRows, item.id, item.id));
-            } else if ((event.metaKey || event.ctrlKey) && !row.pending) {
-              // D6, E31: a new tab; selection and focus stay as they are.
-              event.preventDefault();
-              event.stopPropagation();
-              window.open(issuePath(row.identifier, row.title), '_blank', 'noopener');
-            }
-          }}
-        >
-          <IssueRow
-            rowIndex={index + 1}
-            identifier={row.identifier}
-            title={row.title}
-            priority={row.priority}
-            status={row.status}
-            labels={row.labels}
-            {...(row.estimate === undefined ? {} : { estimate: row.estimate })}
-            dueDate={row.dueDate}
-            project={row.project ?? null}
-            cycle={row.cycle ?? null}
-            milestone={row.milestone ?? null}
-            {...(row.blocked === undefined ? {} : { blocked: row.blocked })}
-            assignee={row.assignee}
-            createdLabel={row.createdLabel}
-            compact={compact}
-            {...(columns === undefined ? {} : { columns })}
-            pending={row.pending}
-            focused={focused}
-            {...(selectable ? { selected: selectedIds.has(row.issueId) } : {})}
-            showFocus={showFocus}
-            tabIndex={tabIndex}
-            style={{ height: '100%' }}
-            onOpen={() => {
-              open(row);
-            }}
-            // The pills open their pickers (§3.3 item 5), on an issue the user can edit.
-            {...(subjectOf(row).editable
-              ? {
-                  onPropertyClick: (property: PickerKind, anchor: HTMLElement) => {
-                    openPicker({
-                      kind: property,
-                      issueId: row.issueId,
-                      anchor,
-                      onClosed: refocusRow,
-                    });
-                  },
-                }
-              : {})}
-          />
-        </div>
-      </ContextMenu>
+          // The pills open their pickers (§3.3 item 5), on an issue the user can edit.
+          {...(subjectOf(row).editable
+            ? {
+                onPropertyClick: (property: PickerKind, anchor: HTMLElement) => {
+                  openPicker({
+                    kind: property,
+                    issueId: row.issueId,
+                    anchor,
+                    onClosed: refocusRow,
+                  });
+                },
+              }
+            : {})}
+        />
+      </div>
     );
   };
 
