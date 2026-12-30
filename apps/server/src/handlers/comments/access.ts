@@ -4,6 +4,7 @@
  * each for a whole page; every one is visible to whoever sees the comment: its issue (the comment
  * is visible only through it), the issue's team, and users, who are workspace-wide.
  */
+import { overwriteGuard } from '../overwrite-guard.js';
 import {
   COMMENT_MESSAGES,
   issueIdentifier,
@@ -107,6 +108,7 @@ export function commentAuthorOf(ctx: HandlerContext): CommentAuthor {
 export function commentWriteContext(ctx: HandlerContext): CommentWriteContext {
   return {
     access: commentAccess(ctx),
+    assertOverwrite: overwriteGuard(ctx),
     repo: ctx.repo,
     emit: (event) => ctx.emit(event),
     now: ctx.now(),

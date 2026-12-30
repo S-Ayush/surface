@@ -1,4 +1,5 @@
 /** The project and milestone handlers (SPEC-033 §6). */
+import { overwriteGuard } from '../overwrite-guard.js';
 import {
   addProjectTeam,
   EMPTY_DOC,
@@ -160,6 +161,8 @@ const updateOverview = handler(ops.projectUpdateOverview, async (ctx, input) => 
     .select({ version: projectContent.version, overview: projectContent.overview })
     .from(projectContent)
     .where(eq(projectContent.projectId, project.id));
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  overwriteGuard(ctx)(content?.overview);
   if ((content?.version ?? 1) !== input.baseVersion) {
     throw conflict('baseVersion', 'Someone else changed this overview. Reload it and try again.');
   }

@@ -5,10 +5,19 @@
  */
 import { EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import type { HandlerRef } from './blockKeys.js';
 import { BubbleMenu } from './bubbleMenu.js';
 import { showValue, toContent } from './content.js';
+import { DocView } from './DocView.js';
 import { applyEmoji } from './emoji/autocomplete.js';
 import type { Emoji } from './emoji/data.js';
 import { webEditorOptions, webExtensions } from './extensions.web.js';
@@ -17,7 +26,7 @@ import { applyMention } from './mention/insert.js';
 import { MentionList } from './mention/MentionList.js';
 import type { MentionCandidate, MentionProvider } from './mention/provider.js';
 import { nodeJSON } from './schema/schema.js';
-import { validateDoc } from './schema/validate.js';
+import { editableDoc, UNREADABLE_DOC_MESSAGE } from './readable.js';
 import { applySlash, type SlashItem } from './slash.js';
 import { optionId, SuggestionList } from './slashMenu.js';
 import type { SuggestionState } from './suggestion.js';
@@ -77,10 +86,9 @@ function live(editor: Editor | null): editor is Editor {
   return editor !== null && !editor.isDestroyed;
 }
 
-/** A usable document from `value`: an invalid one shows as empty rather than crashing. */
+/** What the editor holds for `value`, which `RichTextEditor` has already found it can. */
 function contentOf(value: DocNodeJSON): DocNodeJSON {
-  const result = validateDoc(value);
-  return result.ok ? result.doc : EMPTY_DOC;
+  return editableDoc(value) ?? EMPTY_DOC;
 }
 
 /**
@@ -125,7 +133,24 @@ class Bridge implements HandlerRef {
   onError = (): ((message: string) => void) => this.props.onError ?? (() => undefined);
 }
 
-export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
+/**
+ * The editor, or, for a document this app can't hold in full (one a newer version wrote), the
+ * text read-only with a note saying so: never an empty editor that would save over it.
+ */
+export function RichTextEditor(props: RichTextEditorProps) {
+  const readable = useMemo(() => editableDoc(props.value) !== null, [props.value]);
+  if (readable) return <LiveEditor {...props} />;
+  return (
+    <div className="surface-editor" data-mode={props.mode} data-readonly>
+      <p className="surface-editor-unreadable" role="alert">
+        {UNREADABLE_DOC_MESSAGE}
+      </p>
+      <DocView doc={props.value} />
+    </div>
+  );
+}
+
+function LiveEditor({ ref, ...props }: RichTextEditorProps) {
   const { mode, value, readOnly = false, autofocus = false } = props;
   const wrapper = useRef<HTMLDivElement | null>(null);
   const [linking, setLinking] = useState(false);

@@ -171,7 +171,12 @@ function render(
       );
     }
     default:
-      return inner();
+      // A node from a newer version with nothing to fall back to is named, not left out (§4.5).
+      return node.content === undefined ? (
+        <span className="surface-doc-unknown">[Can&apos;t show this. Reload the page.]</span>
+      ) : (
+        inner()
+      );
   }
 }
 

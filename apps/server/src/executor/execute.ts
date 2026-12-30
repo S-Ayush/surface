@@ -226,6 +226,8 @@ interface TransactionOutcome {
 export interface SyncOrigin {
   readonly clientId: string;
   readonly seq: number;
+  /** As the mutation says it (SPEC-041 §4.5). */
+  readonly docVersion?: number | undefined;
 }
 
 export type SyncedOutcome =
@@ -246,6 +248,8 @@ export interface ExecuteOptions {
    * again (SPEC-003 §9, AC-8). Ignored for queries and for actors without a user.
    */
   readonly clientMutationId?: string;
+  /** The `DOC_SCHEMA_VERSION` a signed-in app sent with the request (SPEC-041 §4.5). */
+  readonly clientDocVersion?: number | undefined;
 }
 
 export type ExecuteResult =
@@ -450,7 +454,11 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     def: AnyOperation,
     { input, handler, viewer }: Prepared,
     actor: Actor,
-    origin: { readonly clientId?: string; readonly seq?: number },
+    origin: {
+      readonly clientId?: string;
+      readonly seq?: number;
+      readonly docVersion?: number | undefined;
+    },
     log: Logger,
     respace: boolean,
   ): Promise<Applied> {
@@ -492,6 +500,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // 9. Handler
     const ctx: HandlerContext = {
       actor: viewer,
+      clientDocVersion: origin.docVersion,
       refs,
       elementRefs: (group) => elementGroup(elementRefs, group),
       tx,
@@ -660,7 +669,15 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           }
         }
         stage.reachedStep7();
-        const applied = await apply(client, def, prepared, actor, {}, log, respace);
+        const applied = await apply(
+          client,
+          def,
+          prepared,
+          actor,
+          { docVersion: options.clientDocVersion },
+          log,
+          respace,
+        );
         seen.output = applied.output;
         if (owner !== undefined && clientMutationId !== undefined) {
           await record(

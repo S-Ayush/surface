@@ -5,6 +5,8 @@
  * can read the lock order (SPEC-013 §4.3). One issue, ENG-42, on a public team; issues can be
  * added, archived or deleted per test.
  */
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
+import { overwriteGuard } from '../../src/handlers/overwrite-guard.js';
 import { randomUUID } from 'node:crypto';
 import {
   issueIdentifier,
@@ -75,7 +77,8 @@ export interface MemoryComments {
   readonly events: DomainEvent[];
   readonly repo: Repo;
   /** The write context, as `author` (default: Ada, a Member, through the web app). */
-  ctx(author?: Partial<CommentAuthor>): CommentWriteContext;
+  /** `clientDocVersion`: what the calling app says it writes (SPEC-041 §4.5). */
+  ctx(author?: Partial<CommentAuthor>, clientDocVersion?: number): CommentWriteContext;
   addIssue(number: number): MemoryIssue;
   /** Seeds a comment row as stored, without logging a write. */
   addComment(fields: Partial<CommentRow> & { readonly issueId?: string }): CommentRow;
@@ -276,14 +279,21 @@ export function memoryComments(): MemoryComments {
     writes,
     events,
     repo,
-    ctx(author = {}) {
+    ctx(author = {}, clientDocVersion = DOC_SCHEMA_VERSION) {
       const who: CommentAuthor = {
         userId: ADA,
         actorKind: 'user' satisfies CommentActorKind,
         admin: false,
         ...author,
       };
-      return { access, repo, emit: (event) => void events.push(event), now: NOW, author: who };
+      return {
+        access,
+        repo,
+        assertOverwrite: overwriteGuard({ actor: { kind: who.actorKind }, clientDocVersion }),
+        emit: (event) => void events.push(event),
+        now: NOW,
+        author: who,
+      };
     },
     addIssue,
     addComment(fields) {

@@ -369,3 +369,10 @@
   color: var(--on-accent);
   font-size: var(--text-xs-size);
 }
+
+/* SPEC-041 §4.5: a document from a newer version, shown read-only. */
+.surface-editor-unreadable,
+.surface-doc-unknown {
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+}

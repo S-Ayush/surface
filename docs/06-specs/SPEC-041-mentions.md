@@ -65,6 +65,28 @@ One new inline atom in the document schema:
 
 SPEC-040 does the rest: subscribing (§4.2) and notifying (§4.3).
 
+### 4.5 Apps older than the stored text
+
+*Added 2026-12-30.* A tab loaded before an upgrade runs the old editor. To it, a document holding a node it doesn't know is invalid, and it shows an empty editor: typing there and saving would replace the whole text.
+
+How such a tab can write rich text (descriptions, comments, drafts, project overviews):
+
+| Path | Stopped by the `schemaHash` check? |
+|---|---|
+| `POST /sync/mutate` from the open old tab | Yes, `CLIENT_OUTDATED`. The queue keeps the changes. |
+| Socket | It carries no writes. |
+| The queue kept by the old tab, sent after the reload by the new app | No: the batch has the new hash. New issues and comments write new records. A queued description or comment edit also has `baseVersion`. `draft.save` has none. |
+| `POST /api/ops/*` with a session cookie (project overview) | No. |
+
+The rule:
+
+- A signed-in app sends the document schema version it can show: the `x-surface-doc-version` header on operation requests, and `docVersion` on each queued mutation, set when the change is made. No version means 1.
+- The server refuses a signed-in user's write over a stored description, comment, draft or overview that holds something newer than that version (`CONFLICT`, checked before the version conflict). Text the old app could read is saved as before.
+- API keys and MCP send Markdown and are not checked.
+- The refusal says to copy what was typed and reload. The text stays on screen or in the draft, and when the app would otherwise lose it, the notice offers **Copy text**. Apps from before this rule show the message only.
+- An app that can't read a stored document shows it read-only and says so, with a placeholder for the part it doesn't know. It never shows an empty editor.
+- A change that adds a node type adds it to the version table (`docVersionNeeded`), and a new rich-text write calls the guard.
+
 ## 5. Sync & permissions
 
 - No new model. Mentions travel inside content rows, which the parent's groups already limit.
@@ -105,6 +127,7 @@ Label lookup for outputs is one query per kind and response, never one per menti
 - **E-8** An issue moves team after being mentioned: the chip follows the id and shows the new identifier.
 - **E-9** Over 50 people are newly mentioned in one save: the first 50 are notified; all chips are kept.
 - **E-10** A private team's issue moves to a public team with mentions inside: nobody is notified by the move.
+- **E-11** A tab from before the upgrade types over text holding a mention: the save is refused and the stored text stays (§4.5).
 
 ## 9. Acceptance criteria
 
@@ -134,7 +157,7 @@ Applied 2026-12-30, except the tick in permissions §5, which waits for `mention
 
 | Doc | Change |
 |---|---|
-| SPEC-013 §4.4 | The `mention` node, `DOC_SCHEMA_VERSION` 2, `docHasContent`, the Markdown form. |
+| SPEC-013 §4.4 | The `mention` node, the rule of §4.5, `DOC_SCHEMA_VERSION` 2, `docHasContent`, the Markdown form. |
 | SPEC-011 §6, SPEC-013 §6 | Plain `@handle` and `ENG-42` in Markdown input. |
 | events.md | `data.mentioned` on the events of §4.4. |
 | permissions §5 | Tick "A private-team issue, mentioned as `X-12`…" when `mention-leak.int.test.ts` passes. Reword: "renders as a plain 'Inaccessible issue' chip". |

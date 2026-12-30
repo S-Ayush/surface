@@ -8,6 +8,8 @@
  * and the server-only search text (`searchText`); the access reads them back for the history
  * writer. Its clock is `m.now` (settable with `at`), so a test can step past the fold windows.
  */
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
+import { overwriteGuard } from '../../src/handlers/overwrite-guard.js';
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_TEAM_WORKFLOW,
@@ -155,6 +157,8 @@ export interface MemoryIssues {
   /** Audit lines a purge recorded, in order. */
   readonly audits: AuditLine[];
   status(team: IssueTeam, name: string): MemoryStatus;
+  /** The calling app sends no document version from here on (SPEC-041 §4.5). */
+  useOldApp(): void;
   addLabel(fields: Partial<LabelRow> & { name: string }): LabelRow;
   /** Sets a team's estimate settings; `eng` and `des` read them afterwards. */
   setEstimates(team: IssueTeam, settings: Partial<IssueTeam>): IssueTeam;
@@ -443,6 +447,7 @@ export function memoryIssues(): MemoryIssues {
     return next;
   }
 
+  let clientDocVersion: number | undefined = DOC_SCHEMA_VERSION;
   const repo: Repo = {
     insert(model, values) {
       if (model === 'IssueContent' || model === 'IssueHistory') {
@@ -664,6 +669,7 @@ export function memoryIssues(): MemoryIssues {
     get ctx() {
       return {
         access,
+        assertOverwrite: overwriteGuard({ actor, clientDocVersion }),
         repo,
         emit: (event: DomainEvent) => void events.push(event),
         now: clock,
@@ -682,6 +688,9 @@ export function memoryIssues(): MemoryIssues {
       const found = [...statuses.values()].find((s) => s.teamId === t.id && s.name === name);
       if (!found) throw new Error(`no status ${name} in ${t.key}`);
       return found;
+    },
+    useOldApp() {
+      clientDocVersion = undefined;
     },
     addLabel(fields) {
       const row: LabelRow = {

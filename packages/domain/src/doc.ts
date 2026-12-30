@@ -63,6 +63,26 @@ export const MENTION_FALLBACK_LABEL: Readonly<Record<MentionKind, string>> = {
 /** At most this many newly mentioned people in one save's event (SPEC-041 §4.4, E-9). */
 export const MENTIONED_MAX = 50;
 
+/** The node types a later schema version added, with that version. Everything else is version 1. */
+const NODE_ADDED_IN: ReadonlyMap<unknown, number> = new Map([['mention', 2]]);
+
+/**
+ * The lowest `DOC_SCHEMA_VERSION` whose editor can show all of `stored`: a document, or any JSON
+ * holding documents (a draft's data). A client below it must not write over it (SPEC-041 §4.5).
+ */
+export function docVersionNeeded(stored: unknown): number {
+  let needed = 1;
+  // Its own stack: stored JSON is not trusted to be shallow.
+  const open: unknown[] = [stored];
+  while (open.length > 0) {
+    const value = open.pop();
+    if (typeof value !== 'object' || value === null) continue;
+    if ('type' in value) needed = Math.max(needed, NODE_ADDED_IN.get(value.type) ?? 1);
+    for (const child of Object.values(value)) open.push(child);
+  }
+  return needed;
+}
+
 /** Size limits of a stored document, in UTF-8 bytes of its JSON (SPEC-013 D14, SPEC-011 Q9). */
 export const DOC_MAX_BYTES = {
   comment: 50 * 1024,
@@ -122,3 +142,10 @@ const REACTION_NAMESPACE = '43457bcc-57ec-45b6-a3db-1393e0782480';
 export function reactionId(subjectId: string, userId: string, emoji: string): string {
   return uuidv5(`${subjectId.toLowerCase()}:${userId.toLowerCase()}:${emoji}`, REACTION_NAMESPACE);
 }
+
+/**
+ * The server's refusal of a write that would drop what the writer never saw (SPEC-041 §4.5). Old
+ * apps show it as it is, so it says what to do with the typed text before reloading.
+ */
+export const OUTDATED_TEXT_MESSAGE =
+  "This text has content your copy of Surface can't show, so it wasn't saved. Copy what you typed, then reload the page.";

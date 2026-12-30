@@ -1,5 +1,6 @@
 // The types the issue rules and the order planner (`order.ts`) share. They live here so the two do
 // not import each other (a cycle `pnpm lint:deps` refuses); `core.ts` re-exports them.
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import type {
   Actor,
   DocNodeJSON,
@@ -140,6 +141,8 @@ export interface OrderRow {
 
 /** What the rules need from the operation besides reads and writes. */
 export interface IssueWriteContext {
+  /** Refuses a write over what the calling app can't show (SPEC-041 §4.5). */
+  readonly assertOverwrite: OverwriteGuard;
   readonly access: IssueAccess;
   readonly repo: Repo;
   readonly emit: (event: DomainEvent) => void;

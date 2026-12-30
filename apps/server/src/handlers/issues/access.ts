@@ -4,6 +4,7 @@
  * each for a whole page. Every one of them is visible to whoever sees the issue: its team's status
  * and labels or workspace labels (INV-06), and users, who are workspace-wide.
  */
+import { overwriteGuard } from '../overwrite-guard.js';
 import {
   issueIdentifier,
   issueUrl,
@@ -233,6 +234,7 @@ export async function descriptionInput(
 export function issueWriteContext(ctx: HandlerContext): IssueWriteContext {
   return {
     access: issueAccess(ctx),
+    assertOverwrite: overwriteGuard(ctx),
     repo: ctx.repo,
     emit: (event) => ctx.emit(event),
     now: ctx.now(),

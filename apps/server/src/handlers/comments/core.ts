@@ -11,6 +11,7 @@
  * Foreign keys never cascade: replies and reactions are deleted through the repo, each with its
  * `D` delta. Comments write no history (D24); events carry ids, never the body.
  */
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import {
   COMMENT_MESSAGES,
   commentDeletePlan,
@@ -75,6 +76,8 @@ export interface CommentAuthor {
 
 /** What the rules need from the operation besides reads and writes. */
 export interface CommentWriteContext {
+  /** Refuses a write over what the calling app can't show (SPEC-041 §4.5). */
+  readonly assertOverwrite: OverwriteGuard;
   readonly access: CommentAccess;
   readonly repo: Repo;
   readonly emit: (event: DomainEvent) => void;
@@ -220,6 +223,8 @@ export async function updateComment(
   if (comment.userId !== ctx.author.userId) {
     throw new SurfaceError('FORBIDDEN', COMMENT_MESSAGES.notAuthor);
   }
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  ctx.assertOverwrite(comment.body);
   if (comment.version !== input.baseVersion) {
     throw new SurfaceError('CONFLICT', COMMENT_MESSAGES.staleVersion);
   }

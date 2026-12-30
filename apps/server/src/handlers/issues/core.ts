@@ -619,6 +619,8 @@ export async function updateDescription(
       `Issue ${issue.id} has no IssueContent row (created before PLAN-011 S6). Recreate the development database.`,
     );
   }
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  ctx.assertOverwrite(content.description);
   if (content.version !== input.baseVersion) {
     throw new SurfaceError('CONFLICT', DESCRIPTION_MESSAGES.stale);
   }

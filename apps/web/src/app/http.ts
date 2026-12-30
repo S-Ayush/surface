@@ -6,7 +6,14 @@
 // - `watchSession` is for the sync client's requests: it only reports a `401`. The sync client
 //   renews its CSRF token itself (session D), so wrapping it in `csrfFetch` would renew twice and
 //   send up to four mutate requests per attempt.
-import { CSRF_COOKIE, CSRF_HEADER, CSRF_INVALID, SESSION_PATH } from '@surface/sync-protocol';
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
+import {
+  CSRF_COOKIE,
+  CSRF_HEADER,
+  CSRF_INVALID,
+  DOC_VERSION_HEADER,
+  SESSION_PATH,
+} from '@surface/sync-protocol';
 import { z } from 'zod';
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -55,6 +62,8 @@ export function csrfFetch(fetchFn: FetchLike, cookies: () => string): FetchLike 
   const send = (url: string, init: RequestInit | undefined) => {
     if (READS.has((init?.method ?? 'GET').toUpperCase())) return fetchFn(url, init);
     const headers = new Headers(init?.headers);
+    // So the server can refuse to let an app write over what it can't show (SPEC-041 §4.5).
+    headers.set(DOC_VERSION_HEADER, String(DOC_SCHEMA_VERSION));
     const token = cookieValue(cookies(), CSRF_COOKIE);
     if (token !== undefined) headers.set(CSRF_HEADER, token);
     return fetchFn(url, { ...init, headers });

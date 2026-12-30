@@ -10,6 +10,7 @@ import {
   toOpenApi,
   type OperationRegistry,
 } from '@surface/operations';
+import { DOC_VERSION_HEADER } from '@surface/sync-protocol';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HTTP_STATUS, type OperationError } from '../executor/errors.js';
@@ -83,9 +84,15 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsRoutesDeps): vo
       correlationId: request.id,
       ...(fields === undefined ? {} : { fields }),
       ...(clientMutationId === undefined ? {} : { clientMutationId }),
+      clientDocVersion: docVersionOf(request.headers[DOC_VERSION_HEADER]),
     });
     return sendResult(reply, result);
   });
+}
+
+/** The header as a version, or undefined: anything else reads as an app that sends none. */
+function docVersionOf(header: string | string[] | undefined): number | undefined {
+  return typeof header === 'string' && /^[1-9]\d{0,3}$/.test(header) ? Number(header) : undefined;
 }
 
 /**
