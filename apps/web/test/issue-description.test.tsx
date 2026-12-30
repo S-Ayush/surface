@@ -696,7 +696,7 @@ describe('the issue deleted or archived while open (E3, PLAN-011 S7)', () => {
     // One delta: the issue leaves the replica, and its content is then marked gone (`ready`, no
     // rows), in separate actions of the same turn.
     await inAct(() => {
-      app.removeIssue(ISSUE_A);
+      app.removeIssue(ISSUE_A, 'U');
       content.gone();
     });
     await settle();
