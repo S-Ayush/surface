@@ -5,19 +5,33 @@ import type { UiContext } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
 import type { ReactNode } from 'react';
 
-/** Sections, in display order (command-menu.md §1). Search sections arrive in M2. */
+/** Sections, in display order (command-menu.md §1). */
 export const SECTIONS = [
   'suggested',
+  'recent',
   'navigation',
   'projects',
   'create',
+  'quick',
+  'people',
+  'teams',
+  'views',
+  'labels',
   'settings',
   'help',
+  'search',
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export const SECTION_LABELS: Readonly<Record<Section, string>> = {
   suggested: 'Suggested',
+  recent: 'Recent',
+  quick: 'Issues',
+  people: 'People',
+  teams: 'Teams',
+  views: 'Views',
+  labels: 'Labels',
+  search: 'Search',
   navigation: 'Navigation',
   projects: 'Projects',
   create: 'Create',
