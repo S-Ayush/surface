@@ -120,6 +120,7 @@ describe('the permission of every public operation that is not session-only (SPE
     'view.list': 'read',
     'workspace.get': 'read',
     // Operations nobody but an Admin may run: Admin (which doesn't include Write)
+    'audit.list': 'admin',
     'invite.list': 'admin',
     'invite.revoke': 'admin',
     'issue.purge': 'admin',
@@ -232,15 +233,27 @@ describe('the permission of every public operation that is not session-only (SPE
 
   it('asks for Admin only where nobody but an Admin may run the operation', () => {
     const owner = (role: 'admin' | 'member') => userActor({ userId: 'u1', role, memberships: [] });
-    // Without any refs: these four need none.
-    for (const name of ['invite.list', 'invite.revoke', 'issue.purge', 'workspace.update']) {
+    // Without any refs: these five need none.
+    for (const name of [
+      'audit.list',
+      'invite.list',
+      'invite.revoke',
+      'issue.purge',
+      'workspace.update',
+    ]) {
       const op = byName(name);
       expect(evaluatePermission(op, owner('member'), {}, {}).allowed, name).toBe(false);
       expect(evaluatePermission(op, owner('admin'), {}, {}).allowed, name).toBe(true);
     }
     // And no Admin-level operation can be run by a member, so Admin never needs a second rule.
     const admins = names(publicOps.filter((op) => op.keyPermission === 'admin'));
-    expect(admins).toEqual(['invite.list', 'invite.revoke', 'issue.purge', 'workspace.update']);
+    expect(admins).toEqual([
+      'audit.list',
+      'invite.list',
+      'invite.revoke',
+      'issue.purge',
+      'workspace.update',
+    ]);
   });
 });
 
