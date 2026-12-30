@@ -12,6 +12,7 @@ import {
   FilePen,
   FolderKanban,
   House,
+  Inbox,
   IterationCw,
   Layers,
   Plus,
@@ -23,6 +24,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../app/context.js';
 import { COMMANDS, type CommandId } from '../commands/catalog.js';
+import { useUnreadCount } from '../features/inbox/use-inbox.js';
 import { FavoritesSection } from '../features/favorites/FavoritesSection.js';
 import { TeamRow } from '../features/teams/TeamRow.js';
 import { useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
@@ -104,6 +106,9 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
         <NewIssueButton />
       </div>
       <ul className={styles.nav}>
+        <li>
+          <InboxItem />
+        </li>
         <li>
           <Link to="/my-issues" className={styles.item}>
             <CircleDot aria-hidden="true" />
@@ -450,6 +455,27 @@ function TeamIssuesLink({ teamKey, name }: { teamKey: string; name: string }) {
     >
       <CircleDot aria-hidden="true" />
       Issues
+    </Link>
+  );
+}
+
+/** SPEC-040 §7: the first item, with the unread rows (99+ at most). */
+function InboxItem() {
+  const unread = useUnreadCount();
+  const count = unread > 99 ? '99+' : String(unread);
+  return (
+    <Link
+      to="/inbox"
+      className={styles.item}
+      {...(unread === 0 ? {} : { 'aria-label': `Inbox, ${count} unread` })}
+    >
+      <Inbox aria-hidden="true" />
+      Inbox
+      {unread > 0 && (
+        <span className={styles.count} aria-hidden="true">
+          {count}
+        </span>
+      )}
     </Link>
   );
 }

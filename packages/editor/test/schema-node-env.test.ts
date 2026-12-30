@@ -30,7 +30,7 @@ const EXPECTED = {
   valid: true,
   text: 'Title\nSome bold text and a link.',
   markdown: MARKDOWN,
-  nodes: 15, // the 14 of SPEC-013 §4.4, and text
+  nodes: 16, // the 14 of SPEC-013 §4.4, text, and `mention` (SPEC-041 §4)
 };
 
 describe('@surface/editor/schema in Node', () => {

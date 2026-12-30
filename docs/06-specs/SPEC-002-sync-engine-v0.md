@@ -217,7 +217,7 @@ Shows connection state, `lastSyncId`, server lag, the pending queue (op, seq, st
 - **Server lag** is the time from the last send to confirmation of this tab's most recent confirmed mutation. Time spent queued offline does not count, and a mutation this tab did not send (confirmed after a reload or a queue adoption, E5) is not timed. Packets carry no server time, so a lag in time can only be measured on the client's own changes; a replica that stops advancing shows as a connection problem instead.
 - **Recent packets** are the last 50 applied, newest first: id, action, model and row id (not the row).
 - **IDB size** is the origin's storage usage (`navigator.storage.estimate()`), where the browser reports it.
-- *Changed 2026-11-30 (SPEC-022 §6.2 item 4, M2 gate; `acked` built in PLAN-022 S6, `localKey` not built yet):* the pending queue also shows each entry's `localKey` and lists an entry whose ack came before its result as `acked`. A withdrawn call (§3.5) is not listed: it never reached the server.
+- *Changed 2026-11-30 (SPEC-022 §6.2 item 4, M2 gate; `acked` built in PLAN-022 S6, `localKey` in PLAN-022 S7):* the pending queue also shows each entry's `localKey` and lists an entry whose ack came before its result as `acked`. A withdrawn call (§3.5) is not listed: it never reached the server.
 
 ## 6. Operations used by v0 demos
 `team.update` (rename) and `user.updateProfile`, with their `optimistic()` implementations. v0 includes a test-only operation `debug.touch` to drive the simulation.

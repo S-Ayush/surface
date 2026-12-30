@@ -17,6 +17,7 @@ import { AuthState } from '../src/app/auth.js';
 import { AppContext } from '../src/app/context.js';
 import type { TeamSummary } from '../src/command-menu/model.js';
 import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
+import { Notification } from '@surface/domain/model';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { Sidebar } from '../src/shell/Sidebar.js';
@@ -41,8 +42,11 @@ class TeamsApp extends AppModel {
       : undefined;
 }
 
-async function render(shell: ShellStore, cycles = false): Promise<HTMLElement> {
-  const app = new TeamsApp([{ id: ENG, key: 'ENG', name: 'Engineering' }], cycles);
+async function render(
+  shell: ShellStore,
+  cycles = false,
+  app: AppModel = new TeamsApp([{ id: ENG, key: 'ENG', name: 'Engineering' }], cycles),
+): Promise<HTMLElement> {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => <Sidebar width={240} autoFocus={false} /> }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
@@ -186,5 +190,47 @@ describe('the sidebar on a team page', () => {
     expect(
       host.querySelector('ul[aria-labelledby="sidebar-workspace"]')?.hasAttribute('hidden'),
     ).toBe(false);
+  });
+});
+
+// SPEC-040 §7: the number of unread rows, in words for a screen reader.
+describe('the sidebar Inbox count', () => {
+  const inbox = async (unread: number, read = 0) => {
+    const app = new TeamsApp([], false);
+    const rows = Array.from({ length: unread + read }, (_, i) => ({
+      id: `n${i}`,
+      userId: 'u-me',
+      issueId: `i${i}`,
+      projectId: null,
+      documentId: null,
+      actorId: null,
+      lastEventAt: '2026-01-01T00:00:00.000Z',
+      readAt: i < unread ? null : '2026-01-02T00:00:00.000Z',
+      snoozedUntil: null,
+    }));
+    const store = {
+      connection: 'online',
+      pool: {
+        all: (model: unknown) => (model === Notification ? rows : []),
+        get: (_: unknown, id: string) => ({ id, teamId: ENG, number: 1, deletedAt: null }),
+      },
+    };
+    Object.defineProperty(app, 'readyStore', { value: store });
+    Object.defineProperty(app, 'session', { value: { userId: 'u-me' } });
+    const host = await render(new ShellStore(null), false, app);
+    return host.querySelector('a[href="/inbox"]');
+  };
+
+  it('counts the unread rows only', async () => {
+    const link = await inbox(3, 2);
+    expect(link?.getAttribute('aria-label')).toBe('Inbox, 3 unread');
+    expect(link?.textContent).toBe('Inbox3');
+  });
+
+  it('shows 99+ past ninety-nine and no number with nothing unread', async () => {
+    expect((await inbox(100))?.textContent).toBe('Inbox99+');
+    const none = await inbox(0, 1);
+    expect(none?.textContent).toBe('Inbox');
+    expect(none?.hasAttribute('aria-label')).toBe(false);
   });
 });

@@ -30,6 +30,7 @@ import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
 import { AppContext } from '../src/app/context.js';
 import { TargetContext, TargetStore } from '../src/command-menu/context.js';
+import { LinkedCommentContext } from '../src/features/comments/linked-comment.js';
 import { CommentsSection } from '../src/features/comments/CommentsSection.js';
 import { IssueReactions } from '../src/features/comments/IssueReactions.js';
 import type { CommandRegistry } from '../src/commands/registry.js';
@@ -315,8 +316,10 @@ class HarnessApp extends AppModel {
   override get store(): SyncStore | null {
     return this.#store;
   }
-  override get session(): Session {
-    return { userId: ME, workspaceId: 'w-1' };
+  /** Null once signed out. */
+  userId: string | null = ME;
+  override get session(): Session | null {
+    return this.userId === null ? null : { userId: this.userId, workspaceId: 'w-1' };
   }
   role: 'admin' | 'member' = 'member';
   override actor = (): Actor | null =>
@@ -333,6 +336,8 @@ export interface World {
   readonly host: HTMLElement;
   readonly targets: TargetStore;
   readonly registry: CommandRegistry | undefined;
+  /** The session ends while the page is still up. */
+  endSession(): void;
   unmount(): Promise<void>;
 }
 
@@ -362,6 +367,10 @@ export async function mountComments(
     history?: readonly Row[];
     issue?: Row;
     hash?: string;
+    /** The signed-in user; `ME` by default. */
+    user?: string;
+    /** The comment the page was opened for, as the Inbox gives it. */
+    linked?: string;
     state?: 'loading' | 'ready' | 'offline';
     /** Hosts beside the page (the command menu), given the app and store the page has. */
     hosts?: (app: AppModel, store: SyncStore) => ReactNode;
@@ -382,11 +391,16 @@ export async function mountComments(
   });
   const app = new HarnessApp(server.asStore());
   app.role = options.role ?? 'member';
+  app.userId = options.user ?? ME;
   const rootRoute = createRootRoute();
   const route = createRoute({
     getParentRoute: () => rootRoute,
     path: 'issue/$ref',
-    component: Page,
+    component: () => (
+      <LinkedCommentContext value={options.linked}>
+        <Page />
+      </LinkedCommentContext>
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([route]),
@@ -426,6 +440,9 @@ export async function mountComments(
     await Promise.resolve();
   });
   const world: World = {
+    endSession: () => {
+      app.userId = null;
+    },
     server,
     host,
     targets,

@@ -79,6 +79,9 @@ export const SEARCH_QUERIES: readonly { readonly query: string; readonly expect:
   // draft
   { query: 'save an unfinished issue as a draft', expect: 'draft.save' },
   { query: 'throw away a draft', expect: 'draft.discard' },
+  // template
+  { query: 'what issue templates do we have', expect: 'template.list' },
+  { query: 'make a template for bug reports', expect: 'template.create' },
   // workspace
   { query: 'rename the workspace', expect: 'workspace.update' },
   { query: 'workspace name and logo', expect: 'workspace.get' },

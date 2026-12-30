@@ -22,10 +22,9 @@ export const RESERVED_SHORTCUTS = [
 /**
  * Keys SPEC-012 §3.6 keeps free for later commands. No binding may use exactly these keys until
  * its command arrives. Keys that a scope already binds for something else (`O T`, `Mod+B` in the
- * editor, `Alt+↑`) are not listed. `G` `C`, `G` `P` and `O` `P` left the list with SPEC-034 §3.
+ * editor, `Alt+↑`) are not listed. `G` `C`, `G` `P` and `O` `P` left the list with SPEC-034 §3, `G` `I` and `Shift+S` with SPEC-040.
  */
 export const LATER_RESERVED: readonly (readonly string[])[] = [
-  ['G', 'I'],
   ['G', 'T'],
   ['G', 'V'],
   ['G', 'W'],
@@ -42,7 +41,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['V'],
   ['Ctrl+Alt+Shift+T'],
   ['Shift+H'],
-  ['Shift+S'],
   ['Mod+Shift+S'],
   ['M', 'X'],
   ['M', 'M'],
@@ -82,6 +80,8 @@ const OVERLAPPING: ReadonlyArray<readonly [Scope, Scope]> = [
   ['issue-page', 'issue'],
   ['issue-page', 'editor'],
   ['issue-page', 'comment'],
+  // SPEC-040 §7: the Inbox holds the issue page beside its list.
+  ['issue-page', 'inbox'],
   ['comment', 'issue'],
   ['comment', 'editor'],
   ['template-editor', 'editor'],
@@ -148,7 +148,8 @@ export function findReserved(bindings: readonly Shortcut[]): { id: string; keys:
 /** How specific a scope is: global < page < focused component < overlay (SPEC-005 §5 order). */
 const SPECIFICITY: Readonly<Record<Scope, number>> = {
   global: 0,
-  inbox: 1,
+  // Below `issue-page`: the Inbox holds one, whose `J` and `K` give way to the list's.
+  inbox: 0.5,
   triage: 1,
   'issue-page': 1,
   'template-editor': 1,
