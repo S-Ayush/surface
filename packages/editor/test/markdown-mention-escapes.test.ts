@@ -18,12 +18,23 @@ const text = (value: string, ...marks: string[]): DocNodeJSON => ({
 describe('plain text that looks like a mention', () => {
   it.each([
     ['ask @ana', 'ask \\@ana'],
-    ['see ENG-42.', 'see \\ENG-42.'],
-    ['(@ana, eng-42)', '(\\@ana, \\eng-42)'],
+    ['(@ana, eng-42)', '(\\@ana, eng-42)'],
     ['a\\ENG-42 and \\@ana', 'a\\\\ENG-42 and \\\\@ana'],
   ])('is escaped out and read back: %j', (plain, markdown) => {
     expect(docToMarkdown(doc(text(plain)))).toBe(markdown);
     expect(markdownToDoc(markdown)).toEqual(doc(text(plain)));
+  });
+
+  it.each(['UTF-8', 'SHA-256', 'see ENG-42.'])(
+    'writes an identifier-shaped word as typed: %j',
+    (plain) => {
+      expect(docToMarkdown(doc(text(plain)))).toBe(plain);
+      expect(markdownToDoc(plain)).toEqual(doc(text(plain)));
+    },
+  );
+
+  it('reads an escaped identifier as the text alone, as Markdown input may send it', () => {
+    expect(markdownToDoc('see \\ENG-42')).toEqual(doc(text('see ENG-42')));
   });
 
   it.each(['ana@example.com', 'x@ana', 'path/ENG-42', 'ENG-42-fix', 'https://x.dev/@ana'])(
@@ -38,7 +49,7 @@ describe('plain text that looks like a mention', () => {
     expect(markdownToDoc('`\\@ana \\ENG-42`')).toEqual(doc(text('\\@ana \\ENG-42', 'code')));
   });
 
-  it('gets no backslash where formatting splits an identifier', () => {
+  it('keeps an identifier split by formatting', () => {
     const split = doc(text('E'), text('NG-42', 'bold'));
     expect(markdownToDoc(docToMarkdown(split))).toEqual(split);
   });

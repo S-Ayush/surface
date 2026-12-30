@@ -285,14 +285,11 @@ export function codeSpan(code: string): string {
   return pad ? `${ticks} ${code} ${ticks}` : `${ticks}${code}${ticks}`;
 }
 
-/** Whether two characters end up in one text node. */
-function sameMarks(a: readonly DocMarkJSON[], b: readonly DocMarkJSON[]): boolean {
-  return a.length === b.length && a.every((mark) => hasMark(b, mark));
-}
-
 /**
- * The items before which a backslash keeps plain text from being linked: what linking would look
- * at, so an e-mail address, a path, code and link text stay as they are.
+ * The items before which a backslash keeps a plain `@handle` from being linked, which would notify
+ * someone: what linking would look at, so an e-mail address, a path, code and link text stay as
+ * they are. Identifiers are written as typed (SPEC-041 §4.3): a backslash before a letter is not a
+ * Markdown escape, so every other reader would show it, and linking one notifies nobody.
  */
 function escapedMentions(items: readonly InlineItem[]): ReadonlySet<number> {
   let text = '';
@@ -305,18 +302,11 @@ function escapedMentions(items: readonly InlineItem[]): ReadonlySet<number> {
   });
   const escaped = new Set<number>();
   for (const match of plainMentionsIn(text)) {
+    if (match.kind !== 'user') continue;
     const index = at[match.start];
     const first = index === undefined ? undefined : items[index];
     if (index === undefined || first?.kind !== 'char') continue;
     if (hasType(first.marks, 'code') || hasType(first.marks, 'link')) continue;
-    // An identifier split by formatting is never linked, and a backslash there would be kept.
-    if (match.kind === 'issue') {
-      const end = at[(match.options[0]?.end ?? 0) - 1] ?? index;
-      const whole = items
-        .slice(index, end + 1)
-        .every((item) => item.kind === 'char' && sameMarks(item.marks, first.marks));
-      if (!whole) continue;
-    }
     escaped.add(index);
   }
   return escaped;

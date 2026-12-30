@@ -1,6 +1,12 @@
 // PLAN-041 S2: plain `@handle` and `ENG-42` in Markdown input (SPEC-041 §4.3; AC-8, E-6).
 import type { DocNodeJSON } from '@surface/domain';
-import { docMentions, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import {
+  docMentions,
+  docToMarkdown,
+  docToText,
+  markdownToDoc,
+  validateDoc,
+} from '@surface/editor/schema';
 import { describe, expect, it } from 'vitest';
 import { LINK_KEYS_MAX, linkMentions } from '../src/mentions/link.js';
 import { memoryMentions } from './support/memory-mentions.js';
@@ -144,5 +150,21 @@ describe('escaped Markdown input (SPEC-041 §4.3)', () => {
   it('links what stands beside it', async () => {
     const doc = await marked('\\@ana @ana \\ENG-42 ENG-42');
     expect(left(doc)).toBe('@ana * ENG-42 *');
+  });
+});
+
+describe('Markdown output read back as input (SPEC-041 §4.3)', () => {
+  it('keeps a plain @handle as text, and may link a plain identifier', async () => {
+    const plain: DocNodeJSON = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '@ana on ENG-42' }] }],
+    };
+    const doc = await linkMentions(
+      markdownToDoc(docToMarkdown(plain), { literalMark: true }),
+      world().lookup,
+    );
+    // The accepted cost of writing identifiers as typed: it names an issue, so it is a chip.
+    expect(left(doc)).toBe('@ana on *');
+    expect(ids(doc)).toEqual([ISSUE]);
   });
 });
