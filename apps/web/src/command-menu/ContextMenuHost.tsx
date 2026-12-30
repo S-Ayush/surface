@@ -181,7 +181,24 @@ export function returnFocus(
 
 const NOT_OFFERED = 'That action is no longer available for this item.';
 const OFF_SCREEN = 'This item is no longer in view. Scroll to it and try again.';
-const FOCUS_BOUND = /^(board|issue):move-/;
+/**
+ * Commands that act on the target's id (`withTarget`), so they may run while its item is off
+ * screen. Anything else, a move included, acts on the focused item and may not.
+ */
+const BY_ID =
+  /^(?!issue:move-)(op|prop|issue|comment|attachment|reaction|favorite|team|teamTab|view|label|member|draft|status|group):/;
+
+/** Whether `element` still shows the menu's item. */
+function shows(
+  targets: ContextTargetRegistry,
+  element: HTMLElement | null,
+  request: OpenMenu['request'],
+): boolean {
+  const located = element?.isConnected === true ? targets.locate(element) : null;
+  return (
+    located !== null && located.entry.type === request.type && targets.idOf(located) === request.id
+  );
+}
 
 function focusAgain(targets: ContextTargetRegistry, request: OpenMenu['request']): boolean {
   const entry = targets.get(request.type);
@@ -443,11 +460,12 @@ export function ContextMenuHost({
       // Read again now: the target may have gone, or the command stopped being offered, since the
       // menu was drawn. The id of the target is what is used, never a row or an element.
       const fresh = read(open.request);
-      // Focus goes back first, to the item wherever the list draws it now. Commands act on the
-      // target's id (`withTarget`), so one whose item is off screen still runs for that item.
+      // Focus goes back first. A list that moved under the menu draws the item anew: that is
+      // the element to focus. Focus the user put elsewhere is left where it is.
+      const moved = !shows(targets, open.origin, open.request);
       let onItem = closeMenu(open);
       if (fresh === null) return;
-      if (!onItem) onItem = focusAgain(targets, open.request);
+      if (!onItem && moved) onItem = focusAgain(targets, open.request);
       const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
         (candidate) => candidate.id === command.id,
       );
@@ -455,8 +473,7 @@ export function ContextMenuHost({
         toast({ message: NOT_OFFERED });
         return;
       }
-      // A move is relative to the focused card: without it, it would move another one.
-      if (!onItem && FOCUS_BOUND.test(again.id)) {
+      if (!onItem && !BY_ID.test(again.id)) {
         toast({ message: OFF_SCREEN });
         return;
       }

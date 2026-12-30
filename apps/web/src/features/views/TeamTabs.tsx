@@ -4,13 +4,11 @@ import type { BuiltInTab } from '@surface/domain';
 import { CustomView } from '@surface/domain/model';
 import { useSyncStore } from '@surface/sync-react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
-import { teamTabId, useRowTarget, type RowAction } from '../context-menu/row-commands.js';
-import { DeleteViewDialog } from './DeleteViewDialog.js';
-import { EditViewDialog } from './EditViewDialog.js';
-import { DuplicateView } from './ViewListItem.js';
+import { teamTabId, useRowTarget } from '../context-menu/row-commands.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
+import { useViewMenu } from './useViewMenu.js';
 import { useStoredViewState } from './use-tab-view-state.js';
 import { viewStateSenderFor } from './view-state-sender.js';
 import styles from '../issues/IssueList.module.css';
@@ -94,46 +92,13 @@ function ViewTab({
   teamKey: string;
   current: boolean;
 }) {
-  const app = useApp();
-  const store = useSyncStore();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<'edit' | 'duplicate' | 'delete' | null>(null);
-  const close = () => {
-    setDialog(null);
-  };
-  const target = { view: view.id };
-  const { state, personal } = useStoredViewState(target);
-  // The server decides; this only keeps the item out of the menu of someone it would refuse.
-  const mayDelete = view.ownerId === app.session?.userId || app.isAdmin() === true;
-  const actions: RowAction[] = [
-    { id: 'view:edit', title: 'Edit view…', run: () => setDialog('edit') },
-    { id: 'view:duplicate', title: 'Duplicate view…', run: () => setDialog('duplicate') },
-    {
-      id: 'view:set-default',
-      title: 'Set display as default for everyone',
-      run: () => {
-        void viewStateSenderFor(store).setViewStateDefault(target, state);
-      },
+  const { menu, dialogs } = useViewMenu(
+    { ...view, scope: 'team', teamId, teamKey, project: false },
+    () => {
+      if (current) void navigate({ href: teamTabPath(teamKey, 'all'), replace: true });
     },
-  ];
-  if (personal) {
-    actions.push({
-      id: 'view:reset-display',
-      title: 'Reset display to default',
-      run: () => {
-        void viewStateSenderFor(store).resetViewState(target);
-      },
-    });
-  }
-  if (mayDelete) {
-    actions.push({
-      id: 'view:delete',
-      title: 'Delete view…',
-      destructive: true,
-      run: () => setDialog('delete'),
-    });
-  }
-  const menu = useRowTarget('view', view.name, actions, view.id);
+  );
   return (
     <>
       <Link
@@ -145,25 +110,7 @@ function ViewTab({
       >
         {view.name}
       </Link>
-      {dialog === 'edit' && <EditViewDialog viewId={view.id} onClose={close} />}
-      {dialog === 'duplicate' && (
-        <DuplicateView
-          view={{ id: view.id, name: view.name, scope: 'team', teamId, teamKey }}
-          onClose={close}
-        />
-      )}
-      {dialog === 'delete' && (
-        <DeleteViewDialog
-          viewId={view.id}
-          name={view.name}
-          lists="issues"
-          open
-          onClose={close}
-          onDeleted={() => {
-            if (current) void navigate({ href: teamTabPath(teamKey, 'all'), replace: true });
-          }}
-        />
-      )}
+      {dialogs}
     </>
   );
 }

@@ -4,6 +4,7 @@
 import { userActor, type Actor } from '@surface/domain';
 import {
   Cycle,
+  Favorite,
   CustomView,
   Issue,
   Label,
@@ -113,6 +114,8 @@ export class IssueApp extends AppModel {
   refuseNext: { code: string; message: string } | undefined;
   /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
   readonly displayChoices: unknown[] = [];
+  /** The viewer's favorites; set before mounting. */
+  readonly favorites: unknown[] = [];
   /** The teams' cycles; set before mounting. */
   readonly cycles: unknown[] = [];
   /** More users than Ada and Bob; set before mounting. */
@@ -174,6 +177,7 @@ export class IssueApp extends AppModel {
       [Issue, () => this.issues.get()],
       [ViewPreference, () => this.displayChoices],
       [Cycle, () => this.cycles],
+      [Favorite, () => this.favorites],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;
