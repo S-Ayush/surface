@@ -25,7 +25,7 @@ import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
 import { myIssuesKey } from './focus-model.js';
-import { CreateIssueButton, ListSkeleton, NewIssueButton } from './ListParts.js';
+import { CreateIssueButton, HiddenSubIssues, ListSkeleton, NewIssueButton } from './ListParts.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { myIssuesPath, rememberMyIssuesTab, type MyIssuesTab } from './my-issues-tab.js';
 import { useIssueRows } from './useIssueRows.js';
@@ -134,6 +134,13 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
             description="Remove the filter marked in the bar."
           />
         </div>
+      ) : rows.groups.length === 0 && (rows.hiddenSubIssues ?? 0) > 0 ? (
+        <HiddenSubIssues
+          count={rows.hiddenSubIssues ?? 0}
+          onShow={() => {
+            sender.setViewState(target, { ...viewState, showSubIssues: true });
+          }}
+        />
       ) : rows.groups.length === 0 && filterBar.chips.length > 0 ? (
         <div className={styles.empty}>
           <EmptyState

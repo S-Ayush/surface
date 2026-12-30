@@ -50,7 +50,7 @@
   width: var(--space-12);
   margin-right: var(--space-8);
   vertical-align: middle;
-  border-top: var(--focus-ring-width) solid var(--border-strong);
+  border-top: var(--focus-ring-width) solid var(--border-control);
 }
 
 .swatch[data-line='started'] {
@@ -92,7 +92,7 @@
 
 .line {
   fill: none;
-  stroke: var(--border-strong);
+  stroke: var(--border-control);
   stroke-width: 2;
   stroke-linejoin: round;
 }

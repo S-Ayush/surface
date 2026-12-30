@@ -1,6 +1,7 @@
 // Scope, started and completed over time (SPEC-032 §7, SPEC-033 §7). The numbers come from the
 // server, so the panel says so when they can't be loaded.
 import { ProgressBar, VisuallyHidden } from '@surface/ui';
+import { formatDueDate } from '@surface/domain';
 import type { AnyOperation, InputOf } from '@surface/operations';
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
@@ -10,6 +11,8 @@ import {
   LINES,
   burnUp,
   completedPercent,
+  dateInZone,
+  dayRows,
   type Line,
   type SeriesPoint,
   type Totals,
@@ -69,21 +72,27 @@ const NAMES: Readonly<Record<Line, string>> = {
 };
 
 const BOX = { left: 36, right: 628, top: 12, bottom: 150 };
-const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 
 export function ProgressPanel({
   state,
   range,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 }: {
   state: State;
   /** The cycle's own dates, for the graph's time axis; without it the series' first and last day. */
   range?: { readonly startsAt: string; readonly endsAt: string };
+  /** The team's zone, which the graph's days are read in; the viewer's without one. */
+  timeZone?: string;
 }) {
   const [now] = useState(() => Date.now());
   if (state.kind === 'loading') return null;
   if (state.kind === 'unavailable') return <p className={shared.muted}>{state.message}</p>;
   const { totals, series } = state.progress;
   const percent = completedPercent(totals);
+  const today = dateInZone(new Date(now).toISOString(), timeZone);
+  /** The app's short date ("Dec 30"), of an instant in the team's zone. */
+  const label = (ms: number) =>
+    formatDueDate(dateInZone(new Date(ms).toISOString(), timeZone), today);
   const chart = series.length > 1 ? burnUp(series, BOX, now, range) : undefined;
   return (
     <section className={styles.root} aria-label="Progress">
@@ -130,10 +139,10 @@ export function ProgressPanel({
               );
             })}
             <text className={styles.label} x={BOX.left} y={170}>
-              {day.format(chart.start)}
+              {label(chart.start)}
             </text>
             <text className={styles.label} x={BOX.right} y={170} textAnchor="end">
-              {day.format(chart.end - 1)}
+              {label(chart.end - 1)}
             </text>
             {chart.today !== undefined && (
               <g>
@@ -159,7 +168,7 @@ export function ProgressPanel({
             ))}
           </svg>
           <figcaption className={styles.caption}>
-            {chart.unit === 'points' ? 'Points per day' : 'Issues per day'}
+            {chart.unit === 'points' ? 'Points' : 'Issues'}
           </figcaption>
           <VisuallyHidden>
             <table>
@@ -175,11 +184,13 @@ export function ProgressPanel({
                 </tr>
               </thead>
               <tbody>
-                {series.map((point) => (
-                  <tr key={point.at}>
-                    <th scope="row">{day.format(new Date(point.at))}</th>
+                {dayRows(series, timeZone).map((row) => (
+                  <tr key={row.day ?? 'start'}>
+                    <th scope="row">
+                      {row.day === null ? 'Start' : formatDueDate(row.day, today)}
+                    </th>
                     {LINES.map((line) => (
-                      <td key={line}>{point.totals[line][chart.unit]}</td>
+                      <td key={line}>{row.totals[line][chart.unit]}</td>
                     ))}
                   </tr>
                 ))}

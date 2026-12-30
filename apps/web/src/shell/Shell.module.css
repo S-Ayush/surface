@@ -499,3 +499,13 @@
 .team[data-drop='after'] {
   box-shadow: inset 0 calc(var(--space-2) * -1) 0 var(--accent);
 }
+
+/* The team a page belongs to is brighter; only the page itself takes the fill. With its pages
+   shown, "Home" is that page, so the team row never fills then. */
+.team .item[data-within] {
+  color: var(--text-primary);
+}
+
+.team .item[data-open][aria-current='page'] {
+  background: transparent;
+}

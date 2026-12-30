@@ -194,7 +194,7 @@
 }
 
 .ringTrack {
-  stroke: var(--border-strong);
+  stroke: var(--border-control);
 }
 
 .ringValue {

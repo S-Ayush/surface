@@ -1,6 +1,6 @@
 // Pieces both list pages show: the delayed skeleton and the Create issue button.
-import { Button, Skeleton, VisuallyHidden } from '@surface/ui';
-import { Plus } from 'lucide-react';
+import { Button, EmptyState, Skeleton, VisuallyHidden } from '@surface/ui';
+import { ListTree, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useObserved } from '../../app/context.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
@@ -74,5 +74,19 @@ export function NewIssueButton() {
     >
       New issue
     </Button>
+  );
+}
+
+/** A list that is empty only because its sub-issues are switched off says so (SPEC-030 §3). */
+export function HiddenSubIssues({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <div className={styles.hidden}>
+      <EmptyState
+        icon={<ListTree />}
+        title="Sub-issues are hidden"
+        description={`${String(count)} ${count === 1 ? 'sub-issue is' : 'sub-issues are'} not shown here.`}
+        action={<Button onClick={onShow}>Show sub-issues</Button>}
+      />
+    </div>
   );
 }

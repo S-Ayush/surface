@@ -41,7 +41,7 @@ import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
-import { CreateIssueButton, ListSkeleton, NewIssueButton } from './ListParts.js';
+import { CreateIssueButton, HiddenSubIssues, ListSkeleton, NewIssueButton } from './ListParts.js';
 import { teamListKey } from './focus-model.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
@@ -285,6 +285,21 @@ function TeamIssueList({
         <div className={styles.empty}>
           <EmptyState icon={<CloudOff />} title="Available when online" />
         </div>
+      </>
+    );
+  }
+  const hidden = rows.groups.length === 0 ? (rows.hiddenSubIssues ?? 0) : 0;
+  if (hidden > 0) {
+    return (
+      <>
+        {header}
+        {filter.bar}
+        <HiddenSubIssues
+          count={hidden}
+          onShow={() => {
+            sender.setViewState(target, { ...viewState, showSubIssues: true });
+          }}
+        />
       </>
     );
   }

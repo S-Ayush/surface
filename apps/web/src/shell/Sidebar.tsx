@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../app/context.js';
+import { COMMANDS, type CommandId } from '../commands/catalog.js';
 import { FavoritesSection } from '../features/favorites/FavoritesSection.js';
 import { TeamRow } from '../features/teams/TeamRow.js';
 import { useCommandRegistry } from '../shortcuts/ShortcutProvider.js';
@@ -32,7 +33,9 @@ import styles from './Shell.module.css';
 export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolean }) {
   const app = useApp();
   const shell = useShell();
-  const commands = useCommandRegistry();
+  const within = useLocation({
+    select: (location) => /^\/team\/([^/]+)/.exec(location.pathname)?.[1]?.toUpperCase(),
+  });
   const { workspace, logo, online, teams, expanded, withCycles, cycles, sections } = useObserved(
     useCallback(() => {
       const teams = app.sidebarTeams();
@@ -97,16 +100,7 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
           // A reconnect remounts it, so a logo that failed offline loads again.
           logo={<WorkspaceLogo key={online ? 'online' : 'offline'} src={logo} />}
         />
-        <Tooltip content="Search" shortcut="Mod+K">
-          <IconButton
-            aria-label="Search"
-            size="sm"
-            icon={<Search />}
-            onClick={() => {
-              commands.run('ui:command-menu');
-            }}
-          />
-        </Tooltip>
+        <SearchButton />
         <NewIssueButton />
       </div>
       <ul className={styles.nav}>
@@ -167,6 +161,8 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
                   params={{ key: team.key }}
                   className={styles.item}
                   activeOptions={{ exact: true }}
+                  data-within={within === team.key.toUpperCase() ? '' : undefined}
+                  data-open={open ? '' : undefined}
                 >
                   <span className={styles.key}>{team.key}</span>
                   {team.name}
@@ -289,6 +285,30 @@ export function Sidebar({ width, autoFocus }: { width: number; autoFocus: boolea
         <AvatarMenu />
       </div>
     </nav>
+  );
+}
+
+/** The search page's command (SPEC-023 §3.2), once a feature registers it. */
+const SEARCH_PAGE: string = 'nav:search';
+const isCommandId = (id: string): id is CommandId => id in COMMANDS;
+
+/** Opens the Search page; until that command exists, the command menu. */
+function SearchButton() {
+  const commands = useCommandRegistry();
+  const page = useObserved(
+    useCallback(() => isCommandId(SEARCH_PAGE) && commands.isAvailable(SEARCH_PAGE), [commands]),
+  );
+  return (
+    <Tooltip content="Search" shortcut={page ? '/' : 'Mod+K'}>
+      <IconButton
+        aria-label="Search"
+        size="sm"
+        icon={<Search />}
+        onClick={() => {
+          commands.run(page && isCommandId(SEARCH_PAGE) ? SEARCH_PAGE : 'ui:command-menu');
+        }}
+      />
+    </Tooltip>
   );
 }
 

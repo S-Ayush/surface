@@ -24,6 +24,7 @@ import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js'
 import {
   blockedText,
   buildGroups,
+  selectIssues,
   type ListGroup,
   type ListLookups,
   type ListScope,
@@ -38,6 +39,8 @@ export type IssueRows =
       readonly groups: readonly ListGroup[];
       /** PLAN-021 S13: a filter the page can't read. `groups` is empty; show the error state. */
       readonly filterError?: true;
+      /** Issues left out because "Show sub-issues" is off (SPEC-030 §3). */
+      readonly hiddenSubIssues?: number;
     };
 
 /** Today as `YYYY-MM-DD` in the viewer's zone. */
@@ -145,6 +148,9 @@ export function useIssueRows(
     }));
     return {
       ready: true,
+      hiddenSubIssues:
+        selectIssues(scope, variant, kept, lookups.statuses).length -
+        selectIssues(scope, variant, shown, lookups.statuses).length,
       groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
     };
   }, [app, scope, variant, passes, custom, now, cycleId]);

@@ -112,3 +112,27 @@ export function burnUp(
     today: now >= start && now <= end ? x(now) : undefined,
   };
 }
+
+export interface DayRow {
+  /** `YYYY-MM-DD`, or null for the totals the cycle began with. */
+  readonly day: string | null;
+  readonly totals: Totals;
+}
+
+/**
+ * The series as one row a day in `timeZone`. A point holds the totals at its instant: the one at a
+ * midnight is what the day before ended with (12 hours back stays right across a clock change),
+ * and the last one is the day it falls on, or the cycle's last day once it has closed.
+ */
+export function dayRows(series: readonly SeriesPoint[], timeZone: string): DayRow[] {
+  const rows = new Map<string | null, Totals>();
+  series.forEach((point, index) => {
+    const back = index === series.length - 1 ? 1 : DAY / 2;
+    const day =
+      index === 0
+        ? null
+        : dateInZone(new Date(Date.parse(point.at) - back).toISOString(), timeZone);
+    rows.set(day, point.totals);
+  });
+  return [...rows].map(([day, totals]) => ({ day, totals }));
+}

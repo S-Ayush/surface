@@ -1,6 +1,6 @@
 // A team's cycles and one cycle's page (SPEC-032 §7).
-import { DEFAULT_VIEW_STATE, parseDueDate, type ViewState } from '@surface/domain';
-import { Cycle, Issue, Team } from '@surface/domain/model';
+import { DEFAULT_VIEW_STATE, formatDueDate, parseDueDate, type ViewState } from '@surface/domain';
+import { Cycle, Issue, Team, TeamMembership } from '@surface/domain/model';
 import { cycleProgress, cycleUpdate, type InputOf } from '@surface/operations';
 import {
   Badge,
@@ -16,8 +16,8 @@ import {
   ViewToolbar,
 } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { IterationCw, ListFilter } from 'lucide-react';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { CircleAlert, IterationCw, ListFilter } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
@@ -26,10 +26,11 @@ import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useFilterControls } from '../filters/FilterBarHost.js';
 import { useFilterBar } from '../filters/filter-state.js';
 import { useFilterLookups } from '../filters/use-filter-lookups.js';
+import { useRelativeClock } from '../filters/use-filter-url.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import { issueCount, type ListScope } from '../issues/list-model.js';
-import { NewIssueButton } from '../issues/ListParts.js';
+import { HiddenSubIssues, NewIssueButton } from '../issues/ListParts.js';
 import { localToday, useIssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
@@ -64,14 +65,8 @@ interface CycleRow {
   readonly endsAt: string;
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
-
-/** A calendar date as "Jan 4". */
-const dayLabel = (date: string) => DAY_FORMAT.format(new Date(`${date}T00:00:00Z`));
+/** A calendar date as the app writes short dates ("Jan 4"). */
+const dayLabel = (date: string) => formatDueDate(date, localToday());
 
 /** The cycle's first and last day in the team's zone: `endsAt` is exclusive. */
 function days(cycle: CycleRow, timeZone: string) {
@@ -175,11 +170,25 @@ export function TeamCyclesPage({ teamKey }: { teamKey: string }) {
 
 function CycleListRow({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
   const [now] = useState(() => Date.now());
-  const progress = useCycleProgress(team.key, cycle.id);
   const { first, last } = days(cycle, team.timezone);
-  const totals = progress.kind === 'ready' ? progress.progress.totals : undefined;
+  // Past cycles pile up: their numbers are asked for only once the row is on screen.
+  const [seen, setSeen] = useState(
+    () => cycle.state !== 'completed' || typeof IntersectionObserver === 'undefined',
+  );
+  const row = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (seen || row.current === null) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    });
+    observer.observe(row.current);
+    return () => {
+      observer.disconnect();
+    };
+  }, [seen]);
   return (
     <Link
+      ref={row}
       to="/team/$key/cycles/$number"
       params={{ key: team.key, number: String(cycle.number) }}
       className={styles.row}
@@ -191,20 +200,26 @@ function CycleListRow({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
         {cycle.state !== 'completed' && (
           <span className={styles.meta}>{timeLeft(cycle.startsAt, cycle.endsAt, now)}</span>
         )}
-        {totals !== undefined && (
-          <>
-            <ProgressBar
-              className={styles.bar}
-              value={completedPercent(totals)}
-              aria-label={`${cycle.name} completed`}
-            />
-            <span className={styles.meta}>
-              {`${String(completedPercent(totals))}% of ${String(totals.scope.count)} ${totals.scope.count === 1 ? 'issue' : 'issues'}`}
-            </span>
-          </>
-        )}
+        {seen && <CycleNumbers team={team} cycle={cycle} />}
       </span>
     </Link>
+  );
+}
+
+/** The share completed, and what it is a share of: points where estimated, else issues. */
+function CycleNumbers({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
+  const progress = useCycleProgress(team.key, cycle.id);
+  if (progress.kind !== 'ready') return null;
+  const { scope } = progress.progress.totals;
+  const percent = completedPercent(progress.progress.totals);
+  const [amount, unit] = scope.points > 0 ? [scope.points, 'point'] : [scope.count, 'issue'];
+  return (
+    <>
+      <ProgressBar className={styles.bar} value={percent} aria-label={`${cycle.name} completed`} />
+      <span className={styles.meta}>
+        {`${String(percent)}% of ${String(amount)} ${amount === 1 ? unit : `${unit}s`}`}
+      </span>
+    </>
   );
 }
 
@@ -251,6 +266,7 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
   const scope = useMemo<ListScope>(() => ({ kind: 'team', teamId: team.id }), [team.id]);
   const rows = useIssueRows(scope, 'active', filterBar.passes, viewState, cycle.id);
   const count = rows.ready ? issueCount(rows.groups) : 0;
+  useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   const filter = useFilterControls({ bar: filterBar, lookups, teamIds, count, narrow });
   const controls = displayControls(viewState, 'all', [], setViewState);
 
@@ -269,7 +285,7 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
         actions={<NewIssueButton />}
       />
       <CycleHeader team={team} cycle={cycle}>
-        <ProgressPanel state={progress} range={cycle} />
+        <ProgressPanel state={progress} range={cycle} timeZone={team.timezone} />
       </CycleHeader>
       <div className={styles.toolbar}>
         {filter.button}
@@ -285,7 +301,8 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
               layout="list"
               onLayoutChange={() => undefined}
               // No board on a cycle yet, so no layout choice.
-              narrow
+              layoutToggle={false}
+              narrow={narrow}
               showReset={!isDefaultViewState(viewState)}
               onReset={() => {
                 setViewState(DEFAULT_VIEW_STATE);
@@ -298,7 +315,21 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
       </div>
       {filter.bar}
       <div className={styles.issues}>
-        {!rows.ready ? null : rows.groups.length > 0 ? (
+        {!rows.ready ? null : rows.filterError === true ? (
+          <EmptyState
+            className={styles.centre}
+            icon={<CircleAlert />}
+            title="This filter can't be read"
+            description="Remove the filter marked in the bar."
+          />
+        ) : rows.groups.length === 0 && (rows.hiddenSubIssues ?? 0) > 0 ? (
+          <HiddenSubIssues
+            count={rows.hiddenSubIssues ?? 0}
+            onShow={() => {
+              setViewState({ ...viewState, showSubIssues: true });
+            }}
+          />
+        ) : rows.groups.length > 0 ? (
           <IssueList
             ariaLabel={`Issues in ${cycle.name}`}
             listKey={`cycle:${cycle.id}`}
@@ -340,6 +371,17 @@ function CycleHeader({
   const [editing, setEditing] = useState(false);
   const [now] = useState(() => Date.now());
   const { first, last } = days(cycle, team.timezone);
+  const canEdit = useObserved(
+    useCallback(
+      () =>
+        app.isAdmin() === true ||
+        (app.readyStore?.pool
+          .all(TeamMembership)
+          .some((m) => m.teamId === team.id && m.userId === app.session?.userId) ??
+          false),
+      [app, team.id],
+    ),
+  );
   const update = (change: Omit<InputOf<typeof cycleUpdate>, 'team' | 'cycle'>) => {
     const store = app.readyStore;
     if (store === null) return;
@@ -354,6 +396,7 @@ function CycleHeader({
       <EditableTitle
         className={styles.title}
         level={2}
+        readOnly={!canEdit}
         value={cycle.name}
         editing={editing}
         onEditingChange={setEditing}
@@ -363,7 +406,7 @@ function CycleHeader({
       />
       <div className={styles.facts}>
         <Badge>{STATE_LABELS[cycle.state]}</Badge>
-        {cycle.state === 'upcoming' ? (
+        {cycle.state === 'upcoming' && canEdit ? (
           <>
             <DateButton
               label="Start date"

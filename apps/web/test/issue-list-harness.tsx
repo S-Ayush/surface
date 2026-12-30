@@ -3,6 +3,7 @@
 // app gives it, and an issue route that shows the router state it was opened with. Not a test file.
 import { userActor, type Actor } from '@surface/domain';
 import {
+  Cycle,
   Issue,
   Label,
   Team,
@@ -35,6 +36,7 @@ import { ArchiveScreen } from '../src/features/archive/ArchiveScreen.js';
 import { IssueApiContext } from '../src/features/issues/issue-api.js';
 import { IssueListPage } from '../src/features/issues/IssueListPage.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
+import { CyclePage, TeamCyclesPage } from '../src/features/planning/CyclePages.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
 import type { ListIssue } from '../src/features/issues/list-model.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
@@ -67,6 +69,7 @@ const team = (id: string, key: string, name: string, scale: string) => ({
   color: 'blue',
   timezone: 'UTC',
   private: false,
+  cyclesEnabled: true,
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
@@ -95,6 +98,8 @@ export class IssueApp extends AppModel {
   }>([], { deep: false });
   /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
   readonly displayChoices: unknown[] = [];
+  /** The teams' cycles; set before mounting. */
+  readonly cycles: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -141,6 +146,7 @@ export class IssueApp extends AppModel {
       ],
       [Issue, () => this.issues.get()],
       [ViewPreference, () => this.displayChoices],
+      [Cycle, () => this.cycles],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;
@@ -311,8 +317,30 @@ export async function mountLists(
       );
     },
   });
+  const cycleList = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles',
+    component: () => <TeamCyclesPage teamKey="ENG" />,
+  });
+  const cyclePage = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles/$number',
+    component: function OneCycle() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <CyclePage teamKey="ENG" number={String(params.number)} />;
+    },
+  });
   const router = createRouter({
-    routeTree: root.addChildren([team, assigned, created, issueRoute, archive, recentlyDeleted]),
+    routeTree: root.addChildren([
+      team,
+      assigned,
+      created,
+      issueRoute,
+      archive,
+      recentlyDeleted,
+      cycleList,
+      cyclePage,
+    ]),
     history: createMemoryHistory({ initialEntries: [path] }),
     origin: 'http://localhost',
     isServer: false,
