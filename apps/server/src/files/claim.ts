@@ -97,7 +97,13 @@ export function planClaims(
     if (row === undefined) return undefined;
     if (row.purpose === 'inline' && row.issueId === issueId) kept.push(id);
     // The uploader, not visibility, decides (D25): a key limited to some teams claims its own.
-    else if (row.purpose === 'inline' && row.issueId === null && row.uploaderId === userId) {
+    else if (
+      row.purpose === 'inline' &&
+      row.issueId === null &&
+      row.documentId === null &&
+      row.projectId === null &&
+      row.uploaderId === userId
+    ) {
       claims.push(id);
     } else if (row.copyable) copies.push(row);
     else return undefined;

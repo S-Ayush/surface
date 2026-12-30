@@ -28,6 +28,7 @@ import {
   ProjectMilestone,
   ProjectTeam,
 } from './project-models.js';
+import { Document, DocumentContent, ResourceLink } from './document-models.js';
 
 const audit = { createdAt: timestamp(), updatedAt: timestamp() };
 
@@ -207,4 +208,7 @@ export const PRODUCTION_MODELS = [
   ProjectMember,
   ProjectMilestone,
   ProjectContent,
+  Document,
+  DocumentContent,
+  ResourceLink,
 ] as const;

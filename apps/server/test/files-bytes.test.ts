@@ -55,7 +55,7 @@ describe('pgFileTx (SPEC-014 §4.5)', () => {
     const text = claimed.calls[0]?.text.replace(/\s+/g, ' ');
     expect(text).toContain('UPDATE files SET issue_id = $1');
     expect(text).toContain(
-      "WHERE id = $2 AND issue_id IS NULL AND uploader_id = $3 AND purpose = 'inline'",
+      "WHERE id = $2 AND issue_id IS NULL AND document_id IS NULL AND project_id IS NULL AND uploader_id = $3 AND purpose = 'inline'",
     );
     expect(text).toContain('RETURNING id');
     expect(claimed.calls[0]?.values).toEqual(['i1', 'f1', 'u1']);
@@ -144,11 +144,11 @@ describe('the clean-up statement (SPEC-014 §4.6)', () => {
   });
 
   it('names the reason a row matched', () => {
-    expect(cleanupReason({ purpose: 'inline', issueId: null })).toBe('unclaimed');
-    expect(cleanupReason({ purpose: 'attachment', issueId: null })).toBe('unclaimed');
-    expect(cleanupReason({ purpose: 'attachment', issueId: 'i' })).toBe('detached');
-    expect(cleanupReason({ purpose: 'logo', issueId: null })).toBe('unused');
-    expect(cleanupReason({ purpose: 'avatar', issueId: null })).toBe('unused');
+    expect(cleanupReason({ purpose: 'inline', issueId: null, documentId: null, projectId: null })).toBe('unclaimed');
+    expect(cleanupReason({ purpose: 'attachment', issueId: null, documentId: null, projectId: null })).toBe('unclaimed');
+    expect(cleanupReason({ purpose: 'attachment', issueId: 'i', documentId: null, projectId: null })).toBe('detached');
+    expect(cleanupReason({ purpose: 'logo', issueId: null, documentId: null, projectId: null })).toBe('unused');
+    expect(cleanupReason({ purpose: 'avatar', issueId: null, documentId: null, projectId: null })).toBe('unused');
   });
 });
 

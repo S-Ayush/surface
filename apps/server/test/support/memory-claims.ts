@@ -17,6 +17,8 @@ export interface MemoryFileRow {
   readonly id: string;
   readonly purpose: FilePurpose;
   issueId: string | null;
+  documentId: string | null;
+  projectId: string | null;
   readonly uploaderId: string;
   readonly detachedAt: Date | null;
   readonly storageKey: string;
@@ -90,6 +92,8 @@ export function memoryClaims(): MemoryClaims {
       if (
         row === undefined ||
         row.issueId !== null ||
+        row.documentId !== null ||
+        row.projectId !== null ||
         row.uploaderId !== uploaderId ||
         row.purpose !== 'inline'
       ) {
@@ -118,6 +122,8 @@ export function memoryClaims(): MemoryClaims {
         id: file.id,
         purpose: file.purpose,
         issueId: file.issueId ?? null,
+        documentId: null,
+        projectId: null,
         uploaderId: file.uploaderId,
         detachedAt: null,
         storageKey: file.storageKey,
@@ -147,10 +153,13 @@ export function memoryClaims(): MemoryClaims {
         const row = rows.get(id);
         if (row === undefined) continue;
         const { name, mimeType, size, width, height, purpose, issueId, uploaderId } = row;
+        const { documentId, projectId } = row;
         found.push({
           id,
           purpose,
           issueId,
+          documentId,
+          projectId,
           uploaderId,
           name,
           mimeType,
@@ -204,6 +213,8 @@ export function memoryClaims(): MemoryClaims {
       const row: MemoryFileRow = {
         purpose: 'inline',
         issueId: null,
+        documentId: null,
+        projectId: null,
         uploaderId: '',
         detachedAt: null,
         storageKey,

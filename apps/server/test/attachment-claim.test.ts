@@ -483,6 +483,8 @@ describe('planClaims (§4.3’s table)', () => {
     id: 'f',
     purpose: 'inline',
     issueId: null,
+    documentId: null,
+    projectId: null,
     uploaderId: ADA,
     name: 'a.png',
     mimeType: 'image/png',

@@ -18,7 +18,7 @@ import { LOCK_CLASSES } from '../db/locks.js';
 import type { Queryable } from '../db/pool.js';
 import { FILE_PURPOSES, type FilePurpose } from '../db/schema/index.js';
 import type { BlobStore } from './blob-store.js';
-import { insertUpload, pgFileTx, type NewFile } from './bytes.js';
+import { insertUpload, pgFileTx, unownedFile, type NewFile } from './bytes.js';
 import { overCaps, type UnclaimedUsage } from './limits.js';
 
 export type { NewFile } from './bytes.js';
@@ -88,7 +88,7 @@ export function fileVisibilityBranches(reader: FileReader): readonly SQL[] {
     branches.push(
       sql`(f.preview_of IS NULL
            AND s.purpose IN ('attachment', 'inline')
-           AND s.issue_id IS NULL
+           AND ${unownedFile('s.')}
            AND s.uploader_id = ${reader.userId})`,
     );
   }
@@ -161,6 +161,8 @@ export interface DocumentFile {
   readonly id: string;
   readonly purpose: FilePurpose;
   readonly issueId: string | null;
+  readonly documentId: string | null;
+  readonly projectId: string | null;
   readonly uploaderId: string;
   readonly name: string;
   readonly mimeType: string;
@@ -177,7 +179,8 @@ export interface DocumentFile {
 
 /** The rows of `ids` that exist, each with `copyable` for `reader` (§4.3); one statement. */
 export function documentFilesQuery(ids: readonly string[], reader: FileReader): SQL {
-  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId", f.uploader_id AS "uploaderId",
+  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId", f.document_id AS "documentId",
+                    f.project_id AS "projectId", f.uploader_id AS "uploaderId",
                     f.name, f.mime_type AS "mimeType", f.size, f.width, f.height,
                     ${ownedFileSeenBy(reader)} AS copyable
                FROM files f
@@ -190,6 +193,8 @@ const DocumentFileRow = z.object({
   id: z.string(),
   purpose: z.enum(FILE_PURPOSES),
   issueId: z.string().nullable(),
+  documentId: z.string().nullable(),
+  projectId: z.string().nullable(),
   uploaderId: z.string(),
   name: z.string(),
   mimeType: z.string(),
@@ -285,7 +290,7 @@ export function unclaimedUsageQuery(userId: string): SQL {
   return sql`SELECT count(*) AS files, coalesce(sum(size), 0) AS bytes
                FROM files
               WHERE uploader_id = ${userId}
-                AND issue_id IS NULL
+                AND ${unownedFile()}
                 AND purpose IN ('attachment', 'inline')`;
 }
 

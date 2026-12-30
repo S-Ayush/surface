@@ -44,6 +44,9 @@ export interface NewFile {
   readonly uploaderId: string;
   /** The owning issue; null or absent while unclaimed (SPEC-014 §4.2). */
   readonly issueId?: string | null;
+  /** The other owners (SPEC-043 §4.2); at most one of the three is set. */
+  readonly documentId?: string | null;
+  readonly projectId?: string | null;
   /** Raster images only. */
   readonly width?: number | null;
   readonly height?: number | null;
@@ -60,6 +63,17 @@ export interface FileKeyRow {
 /** A locked preview row, with the source it shows. */
 export interface PreviewKeyRow extends FileKeyRow {
   readonly previewOf: string;
+}
+
+/**
+ * The one definition of "unclaimed" (SPEC-043 §4.2): no issue, no document and no project owns
+ * the file. Clean-up, the upload caps, the uploader-only read and every claim use it; an owner
+ * left out here would delete people's images. `alias` is ours, never input.
+ */
+export function unownedFile(alias: '' | 'f.' | 's.' = ''): ReturnType<typeof sql> {
+  return sql.raw(
+    `${alias}issue_id IS NULL AND ${alias}document_id IS NULL AND ${alias}project_id IS NULL`,
+  );
 }
 
 /** Why `files-cleanup` deletes a row (SPEC-014 §4.6). */
@@ -451,11 +465,12 @@ async function run<T extends object>(
 
 /** The SQL of `cleanupCandidates` (SPEC-014 §4.6 step 1), exported for its statement test. */
 export function cleanupCandidatesQuery(cutoff: Date, after: string | undefined, limit: number) {
-  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId"
+  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId", f.document_id AS "documentId",
+                    f.project_id AS "projectId"
                FROM files f
               WHERE (${after ?? null}::uuid IS NULL OR f.id > ${after ?? null}::uuid)
                 AND ((f.purpose IN ('attachment', 'inline')
-                      AND f.issue_id IS NULL
+                      AND ${unownedFile('f.')}
                       AND f.created_at < ${cutoff})
                   OR (f.purpose = 'attachment' AND f.detached_at < ${cutoff})
                   OR (f.purpose IN ('avatar', 'logo')
@@ -471,9 +486,13 @@ export function cleanupCandidatesQuery(cutoff: Date, after: string | undefined, 
 export function cleanupReason(row: {
   purpose: FilePurpose;
   issueId: string | null;
+  documentId: string | null;
+  projectId: string | null;
 }): CleanupReason {
   if (row.purpose === 'avatar' || row.purpose === 'logo') return 'unused';
-  return row.issueId === null ? 'unclaimed' : 'detached';
+  return row.issueId === null && row.documentId === null && row.projectId === null
+    ? 'unclaimed'
+    : 'detached';
 }
 
 /**
@@ -509,7 +528,7 @@ export function pgFileTx(client: PoolClient): FileTx {
       const rows = await run<{ id: string }>(
         client,
         sql`UPDATE files SET issue_id = ${issueId}
-             WHERE id = ${id} AND issue_id IS NULL AND uploader_id = ${uploaderId}
+             WHERE id = ${id} AND ${unownedFile()} AND uploader_id = ${uploaderId}
                AND purpose = 'inline'
             RETURNING id`,
       );
@@ -553,7 +572,13 @@ export function pgFileTx(client: PoolClient): FileTx {
       return rows.length > 0;
     },
     async cleanupCandidates(cutoff, after, limit) {
-      const rows = await run<{ id: string; purpose: FilePurpose; issueId: string | null }>(
+      const rows = await run<{
+        id: string;
+        purpose: FilePurpose;
+        issueId: string | null;
+        documentId: string | null;
+        projectId: string | null;
+      }>(
         client,
         cleanupCandidatesQuery(cutoff, after, limit),
       );

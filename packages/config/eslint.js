@@ -52,6 +52,9 @@ export const SYNCED_TABLES = [
   { identifier: 'projectMilestones', name: 'project_milestones' },
   { identifier: 'projectContent', name: 'project_content' },
   { identifier: 'recents', name: 'recents' },
+  { identifier: 'documents', name: 'documents' },
+  { identifier: 'documentContent', name: 'document_content' },
+  { identifier: 'resourceLinks', name: 'resource_links' },
   { identifier: 'syncLog', name: 'sync_log' },
   { identifier: 'syncState', name: 'sync_state' },
 ];
