@@ -59,6 +59,11 @@
   flex-direction: column;
   padding: 0 var(--space-12) var(--space-24);
   overflow-x: auto;
+}
+
+/* Focused only so that J and K work on arrival; it is no tab stop, so it draws no ring. */
+.table:focus,
+.table:focus-visible {
   outline: none;
 }
 
