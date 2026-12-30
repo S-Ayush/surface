@@ -1,11 +1,15 @@
 /* What is inside a chip (SPEC-041 §7); the box around it is the editor's. */
+/* Inline, not flex: a flex box's children are copied to the clipboard as separate lines. */
 .chip {
-  display: inline-flex;
-  gap: var(--space-4);
-  align-items: center;
+  display: inline;
   color: inherit;
-  vertical-align: bottom;
   text-decoration: none;
+}
+
+/* The icon before the words. */
+.chip > :first-child:not(:last-child) {
+  margin-right: var(--space-4);
+  vertical-align: middle;
 }
 
 /* Above the editor's own link style: a chip keeps the colour of its box. */

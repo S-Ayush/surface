@@ -228,6 +228,17 @@ export const Mention = Node.create({
           id: element.getAttribute('data-id'),
         }) ?? false,
     },
+    // A chip's own link, which is all a browser copies from a selection inside one (SPEC-041 §5).
+    // Ahead of the link mark, which would keep its address.
+    {
+      tag: 'a[data-mention-id]',
+      priority: 60,
+      getAttrs: (element: HTMLElement) =>
+        mentionRefOf({
+          kind: element.getAttribute('data-mention-kind'),
+          id: element.getAttribute('data-mention-id'),
+        }) ?? false,
+    },
   ],
   renderHTML: ({ node }) => [
     'span',

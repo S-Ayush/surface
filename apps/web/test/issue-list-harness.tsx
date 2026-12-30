@@ -206,6 +206,7 @@ export class IssueApp extends AppModel {
         );
       },
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => byModel.get(model)?.() ?? [],
         get: (model: unknown, id: string) =>
           (byModel.get(model)?.() ?? []).find((row) => (row as { id?: string }).id === id),

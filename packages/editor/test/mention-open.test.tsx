@@ -58,13 +58,27 @@ describe('clicking a chip in a description', () => {
     expect(open).toHaveBeenCalledTimes(3);
   });
 
-  it('leaves selecting alone: a drag, Shift and a standing selection', () => {
-    const { open, click, harness } = setup();
+  it('leaves selecting alone: a drag and Shift', () => {
+    const { open, click } = setup();
     click({}, 40);
     click({ shiftKey: true });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  // In a browser the selection at the time of a click may be an earlier one, or the block that
+  // ProseMirror's own Cmd+click selects: neither is the user selecting over the chip.
+  it('opens with text selected', () => {
+    const { open, click, harness } = setup();
     harness.editor.commands.setTextSelection({ from: 1, to: 8 });
     click();
-    expect(open).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Cmd+click from selecting the block around the chip', () => {
+    const { harness } = setup();
+    const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, metaKey: true });
+    harness.editor.view.dom.querySelector('[data-type="mention"]')?.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('does nothing while a comment is written', () => {

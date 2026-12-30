@@ -76,8 +76,10 @@ describe('MentionChip', () => {
   it('shows an issue’s status, identifier and title, and a project’s name', () => {
     const { show } = setup();
     show('issue', MENTION_IDS.issue);
-    expect(link('ENG-4Fix sign-in')?.getAttribute('title')).toBe('ENG-4 Fix sign-in (In Progress)');
+    expect(link('ENG-4 Fix sign-in')?.getAttribute('title')).toBe('ENG-4 Fix sign-in (In Progress)');
     expect(document.querySelector('[aria-label="In Progress"]')).not.toBeNull();
+    // What makes a copied part of the chip paste as the chip.
+    expect(link('ENG-4 Fix sign-in')?.getAttribute('data-mention-id')).toBe(MENTION_IDS.issue);
     show('project', MENTION_IDS.project);
     expect(link('Adoption')).toBeDefined();
   });

@@ -267,6 +267,7 @@ export class FakeServer {
         open: () => ({ release: () => undefined }),
       },
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => this.#rows(model),
         get: (model: unknown, id: string) => this.#rows(model).find((row) => row['id'] === id),
         findBy: (model: unknown, field: string, value: unknown) =>

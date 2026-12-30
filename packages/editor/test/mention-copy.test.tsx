@@ -16,6 +16,23 @@ const clipboard = (html: string) =>
     clipboardData: { getData: (type: string) => (type === 'text/html' ? html : ''), files: [] },
   }) as unknown as ClipboardEvent;
 
+// A browser copying part of a chip's title keeps the link around it, not the chip's own box.
+describe('a part of a chip', () => {
+  it('pastes as the chip', () => {
+    const html =
+      `<a href="http://localhost/issue/SEC-2/plan-the-move" title="SEC-2 Plan the move" ` +
+      `data-mention-kind="issue" data-mention-id="${ID}"><span>Plan</span></a>`;
+    const harness = makeEditor({ mode: 'description' });
+    harness.editor.view.pasteHTML(html, clipboard(html));
+    expect(harness.json()).toEqual({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'mention', attrs: { kind: 'issue', id: ID } }] },
+      ],
+    });
+  });
+});
+
 describe('a chip copied from a comment', () => {
   it.each(['issue', 'user', 'project'] as const)('pastes as the %s chip', (kind) => {
     const source: DocNodeJSON = {

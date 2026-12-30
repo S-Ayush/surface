@@ -56,7 +56,17 @@ export function MentionChip({
   };
   const chip = (href: string, title: string, children: ReactNode, data: object = {}) =>
     linked ? (
-      <a className={styles.chip} href={href} title={title} onClick={follow(href)} {...data}>
+      // A browser copying part of the chip keeps this link: the two `data-mention-*` make it
+      // paste as the chip, not as the address and title (SPEC-041 §5).
+      <a
+        className={styles.chip}
+        href={href}
+        title={title}
+        onClick={follow(href)}
+        data-mention-kind={mention.kind}
+        data-mention-id={mention.id}
+        {...data}
+      >
         {children}
       </a>
     ) : (
@@ -87,7 +97,7 @@ export function MentionChip({
             label={view.status.name}
             {...hue(view.status.color)}
           />
-          <span className={styles.identifier}>{view.identifier}</span>
+          <span className={styles.identifier}>{view.identifier}</span>{' '}
           <span className={closed ? styles.closed : undefined}>{cutTitle(view.title)}</span>
         </>,
       );

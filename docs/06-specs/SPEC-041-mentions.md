@@ -113,7 +113,7 @@ Label lookup for outputs is one query per kind and response, never one per menti
 - **Resolving:** people, projects and documents from the replica, which holds every one the viewer may see. Issues from the replica, else one batched `issue.lookup` per 50 ms, cached in memory for the session and asked again on window focus. While loading, the chip shows "Issue" as a skeleton; offline it reads "Issue (offline)".
 - **Copy:** HTML and text on the clipboard carry the visible label; the HTML also carries kind and id, so pasting into another Surface editor keeps the mention.
 - **Keyboard:** a chip is one step for the arrow keys; `Backspace` after it deletes it. In read mode chips are links in the tab order; an inaccessible chip is plain text.
-- **Opening from an editor** *(added 2026-12-30, as Linear does)*: in a description or an overview, a plain click on a chip opens what it names and `Cmd` or `Ctrl` click opens it in a new tab; `Alt+Enter` with the cursor beside a chip does the same as a plain click, and `Tab` stays the editor's. A drag, `Shift`+click or a click while text is selected only selects. In a comment being written a chip does nothing, so the comment isn't left behind.
+- **Opening from an editor** *(added 2026-12-30, as Linear does)*: in a description or an overview, a plain click on a chip opens what it names and `Cmd` or `Ctrl` click opens it in a new tab; `Alt+Enter` with the cursor beside a chip does the same as a plain click, and `Tab` stays the editor's. A drag or `Shift`+click only selects. In a comment being written a chip does nothing, so the comment isn't left behind.
 - **Shortcut:** `@` in the `editor` scope (already in shortcuts.md §3.7).
 
 ## 8. Edge cases

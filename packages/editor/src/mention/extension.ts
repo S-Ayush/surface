@@ -69,6 +69,9 @@ export function mentionBehaviour(source: MentionSource, mode: () => EditorMode):
   /** Where the button went down, to tell a click from a drag that selects. */
   let pressed: { readonly x: number; readonly y: number } | null = null;
 
+  const chipAt = (target: EventTarget | null): HTMLElement | null =>
+    target instanceof Element ? target.closest<HTMLElement>('[data-type="mention"]') : null;
+
   return Extension.create({
     name: 'surfaceMention',
     // Above the input rules and the core keymap.
@@ -129,21 +132,22 @@ export function mentionBehaviour(source: MentionSource, mode: () => EditorMode):
             handleDOMEvents: {
               mousedown: (_view, event) => {
                 pressed = { x: event.clientX, y: event.clientY };
-                return false;
+                // `Cmd`+press would select the whole block around the chip.
+                if (mode() !== 'description' || !(event.metaKey || event.ctrlKey)) return false;
+                if (chipAt(event.target) === null) return false;
+                event.preventDefault();
+                return true;
               },
-              click: (view, event) => {
+              click: (_view, event) => {
                 const from = pressed;
                 pressed = null;
-                const { target } = event;
-                const chip =
-                  target instanceof Element ? target.closest('[data-type="mention"]') : null;
+                const chip = chipAt(event.target);
                 if (
-                  !(chip instanceof HTMLElement) ||
+                  chip === null ||
                   from === null ||
                   event.button !== 0 ||
                   event.shiftKey ||
                   event.altKey ||
-                  !view.state.selection.empty ||
                   Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP
                 ) {
                   return false;
