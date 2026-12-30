@@ -72,16 +72,16 @@ export function storeDescriptionSource(
   const read = (): DescriptionSnapshot => {
     const store = app.store;
     if (store !== owner || store.queueLost) return GONE;
-    const key = (clientId: string | undefined, seq: number) =>
-      `${clientId ?? store.clientId}:${seq}`;
     return {
       saved: descriptionOf(store.content.rows(issueId)['IssueContent']),
       changes: store.pending
         .filter(({ op, input }) => changesDescription(op, input, issueId))
-        .map(({ clientId, seq }) => key(clientId, seq)),
+        .flatMap(({ localKey }) => (localKey === undefined ? [] : [localKey])),
       refusals: store.rejections
         .filter(({ op, input }) => changesDescription(op, input, issueId))
-        .map(({ clientId, seq, message }) => ({ key: key(clientId, seq), message })),
+        .flatMap(({ localKey, message }) =>
+          localKey === undefined ? [] : [{ key: localKey, message }],
+        ),
     };
   };
   return {
@@ -143,8 +143,8 @@ function EditableDescription({
           { issue: issueId, baseVersion, description: docInput(description) },
           {
             reportRejection: () => !shown(),
-            onQueued: ({ clientId, seq }) => {
-              queued(`${clientId}:${seq}`);
+            onQueued: ({ localKey }) => {
+              queued(localKey);
             },
           },
         );

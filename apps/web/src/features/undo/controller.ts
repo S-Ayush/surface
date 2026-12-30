@@ -248,6 +248,14 @@ export class UndoController {
 
   /** Redo of a call that created a row deletes that row, not the original (E46). */
   #redoForward(entry: UndoEntry, calls: readonly OperationCall[]): ForwardAction {
+    // A batch of creates was undone by deleting it: redo restores the same issues.
+    if (entry.forward.op.name === 'issue.bulkCreate') {
+      const restore = this.#deps.operation('issue.bulkRestore');
+      const { ids } = entry.forward.input as { readonly ids?: readonly string[] };
+      if (restore !== undefined && ids !== undefined) {
+        return { op: restore, input: { issues: [...ids] } };
+      }
+    }
     const inverse = entry.inverse ?? [];
     const creating = inverse.find(
       (call) => call.freshId !== undefined && call.op.startsWith('attachment.'),

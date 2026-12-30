@@ -15,8 +15,8 @@ export default handler(issueBulkCreate, async (ctx, input) => {
   const teamId = resolved(ctx.refs['team'], 'team').id;
   const parentId = optionalId(ctx, 'parent');
   const created: { id: string; identifier: string }[] = [];
-  for (const title of input.titles) {
-    const id = uuidv7();
+  for (const [at, title] of input.titles.entries()) {
+    const id = input.ids?.[at] ?? uuidv7();
     const plan = await planIssueWrite(ctx, {
       teamId,
       newId: id,

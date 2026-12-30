@@ -5,15 +5,18 @@ import { ALL_OPERATIONS } from './index.js';
 import { lintOperations, UNDOABLE_OPERATIONS } from '../lint.js';
 
 describe('inverse and UNDOABLE_OPERATIONS', () => {
-  it('lists exactly the seven operations of SPEC-022 §4.3', () => {
+  it('lists exactly the operations of SPEC-022 §4.3', () => {
     expect([...UNDOABLE_OPERATIONS].sort()).toEqual([
       'attachment.delete',
+      'issue.bulkCreate',
       'issue.bulkDelete',
       'issue.bulkRestore',
       'issue.bulkUpdate',
       'issue.delete',
       'issue.restore',
       'issue.update',
+      'relation.create',
+      'relation.delete',
     ]);
   });
 

@@ -10,7 +10,7 @@
 //   confirmed, from the version that save made (its `baseVersion` + 1: the server raises it by
 //   exactly one).
 // - **Never sends on a predicted version** (D31). While a change to this description that isn't
-//   one of this saver's own saves (known by their `(clientId, seq)`) is unconfirmed (an earlier
+//   one of this saver's own saves (known by their `localKey`) is unconfirmed (an earlier
 //   page's save still queued, or the issue's create), the replica's version is the overlay's
 //   prediction: the saver keeps the text and sends nothing. Once it is confirmed or refused, the
 //   replica holds the server's row: when its text is what the saver was building on, saves
@@ -84,9 +84,9 @@ export interface DescriptionSnapshot {
    * queue: a save in flight will never be answered, and nothing more can be sent.
    */
   readonly abandoned?: boolean;
-  /** `clientId:seq` of each unconfirmed change to this description in the queue. */
+  /** The `localKey` of each unconfirmed change to this description in the queue. */
   readonly changes: readonly string[];
-  /** The store's recent refusals of changes to this description, by `clientId:seq`. */
+  /** The store's recent refusals of changes to this description, by `localKey`. */
   readonly refusals: readonly { readonly key: string; readonly message: string }[];
 }
 
@@ -101,7 +101,7 @@ export interface DescriptionSaveDeps {
   /**
    * Sends one save. `shown()` says, when asked, whether the page is still attached and shows a
    * refusal itself (the banner or a toast); after it closed, the shell's toast should. `queued`
-   * gets the mutation's `clientId:seq` (`DispatchOptions.onQueued`). A send that throws never
+   * gets the mutation's `localKey` (`DispatchOptions.onQueued`). A send that throws never
    * reached the store, so the saver reports it whether attached or not.
    */
   send(
@@ -144,7 +144,10 @@ export interface DescriptionSaveState {
 export function descriptionSendResult(
   outcome:
     | { readonly status: 'confirmed' }
-    | { readonly status: 'rejected'; readonly error: { code: string; message: string } },
+    | {
+        readonly status: 'rejected' | 'withdrawn';
+        readonly error: { code: string; message: string };
+      },
 ): DescriptionSendResult {
   if (outcome.status === 'confirmed') return { kind: 'confirmed' };
   // An archived or deleted issue is `CONFLICT` too, with its own message ("ENG-42 was deleted.
@@ -171,11 +174,11 @@ export class DescriptionSaver {
   #predicted: boolean;
   /** The replica's latest description (it may be newer than `#base`, or predicted). */
   #remote: SavedDescription;
-  /** Unconfirmed changes to this description that aren't this saver's, by `clientId:seq`. */
+  /** Unconfirmed changes to this description that aren't this saver's, by `localKey`. */
   #foreign: readonly string[];
   /** Every foreign change seen while predicted: a refusal among them explains a conflict. */
   readonly #seen = new Set<string>();
-  /** This saver's own saves, by `clientId:seq`, until they are answered. */
+  /** This saver's own saves, by `localKey`, until they are answered. */
   readonly #own = new Set<string>();
   #refusals: DescriptionSnapshot['refusals'] = [];
   #doc: DocNodeJSON;

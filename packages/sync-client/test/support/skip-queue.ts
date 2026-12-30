@@ -405,9 +405,9 @@ export class Harness {
     const tracked: Dispatched = { seq: -1, outcomes: [], results: [], events: [] };
     const outcome = this.live.queue.dispatch(op, input, {
       ...extra,
-      onQueued: ({ seq }) => {
-        (tracked as { seq: number }).seq = seq;
-        extra.onQueued?.({ clientId: SKIP_CLIENT, seq });
+      onQueued: (key) => {
+        (tracked as { seq: number }).seq = key.seq;
+        extra.onQueued?.({ ...key, clientId: SKIP_CLIENT });
       },
       onResult: (result) => {
         tracked.results.push(result);

@@ -30,7 +30,12 @@
  *   `SEQ_GAP` means the server has lost seqs this client already removed
  *   (e.g. a database restore): the unsent mutations are renumbered from
  *   `lastSeq + 1` and sent again.
+ * - **Revising** (SPEC-022 §4.3): a call that was never sent can be changed or withdrawn
+ *   (`revise`). Nothing is sent while that runs; it and a renumbering run one at a time. A crash
+ *   between a withdrawal and the renumbering of a call dispatched during it leaves a gap, which
+ *   `SEQ_GAP` repairs like any other.
  */
+import { uuidv7 } from '@surface/domain';
 import type { AnyOperation, InputOf, OperationRegistry } from '@surface/operations';
 import type {
   MutateRequest,
@@ -97,7 +102,16 @@ export type MutationOutcome =
       readonly resultLost?: undefined;
     }
   | { readonly status: 'confirmed'; readonly resultLost: true; readonly skipped?: undefined }
-  | { readonly status: 'rejected'; readonly error: RejectionError };
+  | { readonly status: 'rejected'; readonly error: RejectionError }
+  /** Taken back by `revise` before it was ever sent: nothing happened (SPEC-022 §4.3). */
+  | { readonly status: 'withdrawn'; readonly error: RejectionError };
+
+export type ReviseResult = 'ok' | 'refused';
+
+const WITHDRAWN: MutationOutcome = {
+  status: 'withdrawn',
+  error: { code: 'WITHDRAWN', message: 'That change was taken back before it was sent.' },
+};
 
 /**
  * What `DispatchOptions.onResult` hears, once per mutation (SPEC-022 §4.3, §6.2 item 4): the
@@ -129,7 +143,12 @@ export interface DispatchOptions {
    * content mutation may wait for its parent first (SPEC-011 §5.3 step 6), so this can come after
    * `dispatch` returns. For tests and tools that track mutations by key.
    */
-  readonly onQueued?: (key: { readonly clientId: string; readonly seq: number }) => void;
+  readonly onQueued?: (key: {
+    readonly clientId: string;
+    readonly seq: number;
+    /** Stays the same when the seq is renumbered or the queue adopted: what `revise` takes. */
+    readonly localKey: string;
+  }) => void;
   /**
    * Called once, synchronously, when the mutation's result arrives (a response, a replay, or for
    * an operation without `skips` an ack that came first), before the queue's next send and
@@ -155,6 +174,7 @@ export interface Rejection extends RejectionError {
    * needn't carry it.
    */
   readonly clientId?: string;
+  readonly localKey?: string;
 }
 
 /** A pending mutation, for the inspector and the offline badge (SPEC-002 §5.4, §7). */
@@ -167,8 +187,10 @@ export interface PendingView {
    * arrived (SPEC-022 §6.2 item 4). It is not "not sent yet", but the queue isn't idle.
    */
   readonly state: 'queued' | 'sent' | 'committed' | 'acked';
-  /** The `clientId` it was queued under (with `seq`, its key, as `onQueued` gave it). */
+  /** The `clientId` it was queued under (with `seq`, its key on the wire). */
   readonly clientId?: string;
+  /** Its stable key, as `onQueued` gave it (SPEC-022 §4.3). */
+  readonly localKey?: string;
   /**
    * What was dispatched, as dispatched: lets a page tell whose change is still unconfirmed (the
    * issue page's description waits for one, PLAN-012 S4b). Never send or store it from here.
@@ -235,9 +257,11 @@ interface Entry {
   record: PendingRecord;
   readonly op: AnyOperation | undefined;
   /** `undefined` when the input no longer parses (an older client's mutation). */
-  readonly parsed: { readonly value: unknown } | undefined;
+  parsed: { readonly value: unknown } | undefined;
   persisted: boolean;
   sent: boolean;
+  /** Dispatched by this queue instance: one read from storage may have been sent before. */
+  readonly own: boolean;
   /** Epoch ms of the last send, kept when `sent` is reset: a lost response may still commit. */
   sentAt: number | undefined;
   readonly settle: (outcome: MutationOutcome) => void;
@@ -353,6 +377,10 @@ export class MutationQueue {
   #retry: unknown;
   /** Failed sends since the last answer: picks the next backoff (`backoffDelay`). */
   #attempt = 0;
+  /** Revisions running or waiting: nothing is sent while there is one. */
+  #revising = 0;
+  /** `revise` and `#renumber` move seqs, so they run one at a time. */
+  #structure: Promise<unknown> = Promise.resolve();
   /** At most this many mutations per batch; lowered when the server refuses a batch (413, 400). */
   #batchLimit = MAX_MUTATIONS_PER_BATCH;
 
@@ -361,13 +389,18 @@ export class MutationQueue {
     this.#ownership = ownership;
     this.#persistence = persistence;
     this.#nextSeq = ownership.nextSeq;
-    for (const record of ownership.pending) {
+    const keyed: PendingRecord[] = [];
+    for (const stored of ownership.pending) {
+      // A record written before `localKey` gets one now, and keeps it.
+      const record = stored.localKey === undefined ? { ...stored, localKey: uuidv7() } : stored;
+      if (record !== stored) keyed.push(record);
       this.#entries.set(
         record.seq,
         this.#entry(record, () => undefined, true),
       );
     }
     this.#publish();
+    if (keyed.length > 0) void this.#write({ put: keyed });
   }
 
   get clientId(): string {
@@ -418,6 +451,7 @@ export class MutationQueue {
       op: op.name,
       input: structuredClone(input),
       at,
+      localKey: uuidv7(),
     };
     // The server's body limit refuses anything larger, however it is batched (review M2).
     const bytes = wireBytes(wire.data);
@@ -441,6 +475,7 @@ export class MutationQueue {
       persisted: false,
       sent: false,
       sentAt: undefined,
+      own: true,
       settle,
       keeps: op.skips !== undefined,
       dropped: false,
@@ -455,7 +490,7 @@ export class MutationQueue {
     if (refusal instanceof Error) throw refusal;
     this.#nextSeq += 1;
     this.#entries.set(seq, entry);
-    options.onQueued?.({ clientId: this.clientId, seq });
+    options.onQueued?.({ clientId: this.clientId, seq, localKey: record.localKey ?? '' });
     this.#publish();
     this.#write({ nextSeq: this.#nextSeq, put: [record] }).then(
       () => {
@@ -465,6 +500,114 @@ export class MutationQueue {
       () => undefined,
     );
     return outcome;
+  }
+
+  /**
+   * Changes the input of a call that was never sent, or withdraws it (`null`), before any further
+   * send (SPEC-022 §4.3). `refused`: it (or a later call) may have been sent, was read from
+   * storage, or the new input or the write failed; the call then stays as it was.
+   */
+  revise(localKey: string, input: unknown): Promise<ReviseResult> {
+    // The hold is set before this returns, so `onResult` can call it ahead of the next send.
+    this.#revising += 1;
+    return this.#oneAtATime(() => this.#revise(localKey, input)).finally(() => {
+      this.#revising -= 1;
+      this.#flush();
+    });
+  }
+
+  #oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.#structure.then(run);
+    this.#structure = next.catch(() => undefined);
+    return next;
+  }
+
+  async #revise(localKey: string, input: unknown): Promise<ReviseResult> {
+    if (this.#stopped) return 'refused';
+    const entries = [...this.#entries.values()];
+    const at = entries.findIndex((entry) => entry.record.localKey === localKey);
+    const target = entries[at];
+    // The queue sends in seq order, so every later call has to be as untouched as this one.
+    const tail = entries.slice(at);
+    const untouched = (entry: Entry) =>
+      entry.own &&
+      !entry.sent &&
+      entry.sentAt === undefined &&
+      entry.record.lastSyncId === undefined &&
+      entry.record.acked !== true;
+    if (target === undefined || !tail.every(untouched)) return 'refused';
+
+    if (input !== null) {
+      const revised = this.#revised(target, input);
+      if (revised === undefined || !(await this.#commit({ put: [revised.record] }))) {
+        return 'refused';
+      }
+      target.record = revised.record;
+      target.parsed = revised.parsed;
+      this.#publish();
+      this.#options.onRebuild();
+      return 'ok';
+    }
+
+    const later = tail.slice(1);
+    const written = await this.#commit({
+      nextSeq: this.#nextSeq - 1,
+      remove: tail.map((entry) => entry.record.seq),
+      put: later.map(({ record }) => ({ ...record, seq: record.seq - 1 })),
+    });
+    if (!written) return 'refused';
+    // Calls dispatched while that wrote are behind the gap too: they move down with the rest.
+    const removed = target.record.seq;
+    const known = new Set(entries);
+    const moving = [...this.#entries.values()].filter((entry) => entry.record.seq > removed);
+    const added = moving.filter((entry) => !known.has(entry));
+    const addedSeqs = added.map((entry) => entry.record.seq);
+    for (const entry of [target, ...moving]) this.#entries.delete(entry.record.seq);
+    for (const entry of moving) {
+      entry.record = { ...entry.record, seq: entry.record.seq - 1 };
+      this.#entries.set(entry.record.seq, entry);
+    }
+    this.#nextSeq -= 1;
+    if (added.length > 0) {
+      await this.#commit({
+        nextSeq: this.#nextSeq,
+        remove: addedSeqs,
+        put: added.map(({ record }) => record),
+      });
+    }
+    this.#publish();
+    this.#options.onRebuild();
+    target.settle(WITHDRAWN);
+    return 'ok';
+  }
+
+  /** The record with its new input, checked like a dispatch; undefined when it doesn't pass. */
+  #revised(
+    entry: Entry,
+    input: unknown,
+  ): { record: PendingRecord; parsed: { value: unknown } } | undefined {
+    const parsed = entry.op?.input.safeParse(input);
+    if (parsed?.success !== true) return undefined;
+    const { seq, op, at } = entry.record;
+    const wire = mutationSchema.safeParse({ seq, op, input, at });
+    if (!wire.success || wireBytes(wire.data) > MAX_SEND_BYTES) return undefined;
+    return {
+      record: { ...entry.record, input: structuredClone(input) },
+      parsed: { value: parsed.data },
+    };
+  }
+
+  /**
+   * One write that must have happened before memory changes. A fenced or failing queue says no; a
+   * queue already held in memory only (storage lost earlier) has nothing to wait for.
+   */
+  async #commit(write: Omit<QueueWrite, 'clientId' | 'owner'>): Promise<boolean> {
+    const lostBefore = this.#persistence.lost;
+    let wrote = false;
+    await this.#write(write, () => {
+      wrote = true;
+    });
+    return !this.#stopped && (wrote || lostBefore);
   }
 
   /**
@@ -585,6 +728,7 @@ export class MutationQueue {
       persisted,
       sent: false,
       sentAt: undefined,
+      own: false,
       settle,
       // An operation the registry no longer has (or no longer lets skip) is handled like any
       // other: an ack finishes it, and a stored `acked` still proves it was applied.
@@ -620,6 +764,7 @@ export class MutationQueue {
               : 'queued',
       clientId: record.clientId,
       input: record.input,
+      ...(record.localKey === undefined ? {} : { localKey: record.localKey }),
     }));
     runInAction(() => this.#view.replace(view));
   }
@@ -631,10 +776,13 @@ export class MutationQueue {
   }
 
   /** Persist in call order. A fenced queue stops; a lost storage carries on in memory. */
-  #write(write: Omit<QueueWrite, 'clientId' | 'owner'>): Promise<void> {
+  #write(write: Omit<QueueWrite, 'clientId' | 'owner'>, wrote?: () => void): Promise<void> {
     const { clientId, owner } = this.#ownership;
     const run = this.#writes.then(() =>
-      this.#persistence.writeQueue((storage) => storage.writeQueue({ ...write, clientId, owner })),
+      this.#persistence.writeQueue(async (storage) => {
+        await storage.writeQueue({ ...write, clientId, owner });
+        wrote?.();
+      }),
     );
     this.#writes = run.catch(() => undefined);
     return run.then(
@@ -653,6 +801,7 @@ export class MutationQueue {
     if (
       this.#stopped ||
       this.#parked ||
+      this.#revising > 0 ||
       !this.#online ||
       this.#inFlight ||
       this.#retry !== undefined
@@ -851,7 +1000,8 @@ export class MutationQueue {
     }
     if (code === MutateErrorCode.SeqGap && lastSeq !== undefined) {
       // Nothing to renumber means the server's answer makes no sense: back off.
-      return (await this.#renumber(lastSeq + 1)) ? 'next' : 'retry';
+      const moved = await this.#oneAtATime(() => this.#renumber(lastSeq + 1));
+      return moved ? 'next' : 'retry';
     }
     // The server read the request and refused it: the same batch would fail forever.
     if ((response.status === 400 || response.status === 422) && code && message) {
@@ -937,8 +1087,11 @@ export class MutationQueue {
     else this.#publish();
     // Reported once rolled back, so a toast handler sees what the user sees (review m2).
     for (const { entry, error } of rejected) {
-      const { op, seq, input, clientId } = entry.record;
-      this.#options.onRejected({ op, seq, input, clientId, ...error }, reportable(entry));
+      const { op, seq, input, clientId, localKey } = entry.record;
+      this.#options.onRejected(
+        { op, seq, input, clientId, ...(localKey === undefined ? {} : { localKey }), ...error },
+        reportable(entry),
+      );
       entry.settle({ status: 'rejected', error });
     }
     for (const { entry, outcome } of finished) entry.settle(outcome);

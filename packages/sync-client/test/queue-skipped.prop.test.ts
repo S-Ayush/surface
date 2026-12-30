@@ -209,9 +209,10 @@ describe('skipped results, acks, crashes and takeovers (property)', () => {
             // `onResult` heard the same thing as the promise.
             const [heard] = item.call.results;
             if (outcome?.status === 'rejected') expect(heard).toMatchObject({ status: 'rejected' });
-            else if (outcome?.resultLost === true) {
+            else if (outcome?.status !== 'confirmed') expect.unreachable();
+            else if (outcome.resultLost === true) {
               expect(heard).toStrictEqual({ status: 'ok', resultLost: true });
-            } else expect(heard).toStrictEqual({ status: 'ok', skipped: outcome?.skipped ?? [] });
+            } else expect(heard).toStrictEqual({ status: 'ok', skipped: outcome.skipped ?? [] });
           }
         };
 
