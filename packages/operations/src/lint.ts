@@ -302,6 +302,10 @@ function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
  */
 export const FILTERED_ID_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   'issue.lookup': ['issues[]'],
+  'notification.list': ['notifications[]'],
+  'notification.markRead': ['notifications[]'],
+  'notification.snooze': ['notification'],
+  'notification.delete': ['notifications[]'],
 };
 
 /**

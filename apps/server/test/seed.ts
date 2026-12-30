@@ -90,6 +90,8 @@ export const SEED_COMMENTS = {
  * The actor's password, which `user.changePassword`'s example gives as the current one. Test
  * only: it never ships (this file is outside `src/`), and it guards nothing.
  */
+/** The actor's inbox row for ENG-1, which the `notification.*` examples act on. */
+export const SEED_NOTIFICATION_ID = '01930000-0000-7000-8000-000000000b01';
 export const SEED_PASSWORD = 'seed-password-not-secret';
 
 /** The files the attachment examples name (`packages/operations/src/ops/attachment.ts`). */
@@ -366,6 +368,27 @@ async function seed(db: TestDatabase): Promise<SeedFixture> {
         syncGroups: [],
       });
     }
+    // PLAN-040 S4: a row of the actor's inbox, unread.
+    const firstIssue = issueIds[0] ?? '';
+    await repo.insert('Notification', {
+      id: SEED_NOTIFICATION_ID,
+      userId: users.me,
+      groupKey: `issue:${firstIssue}`,
+      issueId: firstIssue,
+      type: 'assigned',
+      entries: [
+        {
+          type: 'assigned',
+          actorId: null,
+          commentId: null,
+          statusId: null,
+          outcome: null,
+          at: new Date().toISOString(),
+        },
+      ],
+      eventCount: 1,
+      lastEventAt: new Date(),
+    });
     await repo.flush({});
     // Server-only, so plain SQL. The id is the one `invite.revoke`'s example names.
     await client.query(

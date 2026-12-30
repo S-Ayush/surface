@@ -37,6 +37,8 @@ Owns: `packages/operations/src/ops/notification.ts`, `issue-lookup.ts` (new), `a
 
 **As built (2026-12-30), `issue.lookup` only so far** (built first, the mentions branch needed it): `packages/operations/src/ops/issue-lookup.ts` and `handlers/issues/lookup.ts`. Input `{issues: uuid[1..100]}`, output `{issues: IssueSummary[]}` in the order asked, repeats once; archived included; invisible, deleted and unknown ids are absent. Its raw ids are [ADR-0039](../04-architecture/adr/0039-ids-filtered-by-the-handler.md) (`FILTERED_ID_OPERATIONS`). Unit test `apps/server/test/issue-lookup.test.ts` run; the Postgres half of AC-16 comes with the leak test and is not run.
 
+**✅ Done 2026-12-30. As built:** `packages/operations/src/ops/notification.ts` and `handlers/notifications/*`. `notification.list` takes `listInput` for the registry's list rule but refuses `filter`, `orderBy` and `includeArchived`; naming rows returns snoozed ones too; a document row has no record yet, so it is not listed. The notification ids are added to ADR-0039. The seed fixture gained one notification for the operation examples. Not run: the registry contract, the list's SQL against Postgres and every `*.int.test.ts`.
+
 ### S5: SplitView and the embedded issue page · M
 `SplitView` (list, resizable divider, detail, one column under 768 px, width kept per device), and `embedded` on `IssuePage`: no header, no page title, no `J`/`K`, optional scroll to a comment. With stories. Needs: nothing. **PLAN-042 S5 uses it too.**
 Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/features/issues/IssuePage.tsx`.

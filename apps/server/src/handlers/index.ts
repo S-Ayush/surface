@@ -113,6 +113,13 @@ import favoriteRemove from './favorites/remove.js';
 import favoriteReorder from './favorites/reorder.js';
 import viewPreferenceSet from './view-preferences/set.js';
 import issueLookup from './issues/lookup.js';
+import notificationList from './notifications/list.js';
+import notificationMarkRead from './notifications/mark-read.js';
+import notificationMarkAllRead from './notifications/mark-all-read.js';
+import notificationSnooze from './notifications/snooze.js';
+import notificationDelete from './notifications/delete.js';
+import notificationDeleteRead from './notifications/delete-read.js';
+import notificationUpdateSettings from './notifications/update-settings.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -226,4 +233,11 @@ export const HANDLERS: readonly Handler[] = [
   recentRecord,
   recentRemove,
   issueLookup,
+  notificationList,
+  notificationMarkRead,
+  notificationMarkAllRead,
+  notificationSnooze,
+  notificationDelete,
+  notificationDeleteRead,
+  notificationUpdateSettings,
 ];
