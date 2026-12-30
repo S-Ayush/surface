@@ -1,25 +1,25 @@
 // Scope, started and completed over time (SPEC-032 §7, SPEC-033 §7). The numbers come from the
 // server, so the panel says so when they can't be loaded.
-import { ProgressBar } from '@surface/ui';
+import { ProgressBar, VisuallyHidden } from '@surface/ui';
 import type { AnyOperation, InputOf } from '@surface/operations';
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { csrfFetch } from '../../app/http.js';
 import { postOperation } from '../files/operation.js';
-import styles from './planning.module.css';
+import {
+  LINES,
+  burnUp,
+  completedPercent,
+  type Line,
+  type SeriesPoint,
+  type Totals,
+} from './cycle-model.js';
+import shared from './planning.module.css';
+import styles from './ProgressPanel.module.css';
 
-interface Amount {
-  readonly count: number;
-  readonly points: number;
-}
-interface Totals {
-  readonly scope: Amount;
-  readonly started: Amount;
-  readonly completed: Amount;
-}
 export interface Progress {
   readonly totals: Totals;
-  readonly series: readonly { readonly at: string; readonly totals: Totals }[];
+  readonly series: readonly SeriesPoint[];
 }
 
 type State =
@@ -62,59 +62,131 @@ export function useProgress<Op extends AnyOperation, Output extends z.ZodType>(
   return state;
 }
 
-function points(progress: Progress, pick: keyof Totals): string {
-  const max = Math.max(1, ...progress.series.map((p) => p.totals.scope.points));
-  const last = Math.max(1, progress.series.length - 1);
-  return progress.series
-    .map(
-      (p, i) => `${String((i / last) * 100)},${String(100 - (p.totals[pick].points / max) * 100)}`,
-    )
-    .join(' ');
-}
+const NAMES: Readonly<Record<Line, string>> = {
+  scope: 'Scope',
+  started: 'Started',
+  completed: 'Completed',
+};
 
-export function ProgressPanel({ state }: { state: State }) {
+const BOX = { left: 36, right: 628, top: 12, bottom: 150 };
+const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+
+export function ProgressPanel({
+  state,
+  range,
+}: {
+  state: State;
+  /** The cycle's own dates, for the graph's time axis; without it the series' first and last day. */
+  range?: { readonly startsAt: string; readonly endsAt: string };
+}) {
+  const [now] = useState(() => Date.now());
   if (state.kind === 'loading') return null;
-  if (state.kind === 'unavailable') return <p className={styles.muted}>{state.message}</p>;
-  const { totals } = state.progress;
-  const percent =
-    totals.scope.points === 0
-      ? 0
-      : Math.round((totals.completed.points / totals.scope.points) * 100);
+  if (state.kind === 'unavailable') return <p className={shared.muted}>{state.message}</p>;
+  const { totals, series } = state.progress;
+  const percent = completedPercent(totals);
+  const chart = series.length > 1 ? burnUp(series, BOX, now, range) : undefined;
   return (
-    <section className={styles.section} aria-label="Progress">
-      <ProgressBar value={percent} aria-label="Completed" />
-      <table>
-        <caption className={styles.heading}>{`${String(percent)}% completed`}</caption>
-        <thead>
-          <tr>
-            <th scope="col" />
-            <th scope="col">Issues</th>
-            <th scope="col">Points</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(['scope', 'started', 'completed'] as const).map((row) => (
-            <tr key={row}>
-              <th scope="row">
-                {row === 'scope' ? 'Scope' : row === 'started' ? 'Started' : 'Completed'}
+    <section className={styles.root} aria-label="Progress">
+      <div className={styles.summary}>
+        <ProgressBar value={percent} aria-label="Completed" />
+        <table className={styles.totals}>
+          <caption>{`${String(percent)}% completed`}</caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                <VisuallyHidden>Line</VisuallyHidden>
               </th>
-              <td>{totals[row].count}</td>
-              <td>{totals[row].points}</td>
+              <th scope="col">Issues</th>
+              <th scope="col">Points</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {state.progress.series.length > 1 && (
-        <svg
-          className={styles.graph}
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <polyline className={styles.scope} points={points(state.progress, 'scope')} />
-          <polyline className={styles.started} points={points(state.progress, 'started')} />
-          <polyline className={styles.completed} points={points(state.progress, 'completed')} />
-        </svg>
+          </thead>
+          <tbody>
+            {LINES.map((line) => (
+              // The row headers are also the graph's legend.
+              <tr key={line}>
+                <th scope="row">
+                  <span className={styles.swatch} data-line={line} aria-hidden="true" />
+                  {NAMES[line]}
+                </th>
+                <td>{totals[line].count}</td>
+                <td>{totals[line].points}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {chart !== undefined && (
+        <figure className={styles.figure}>
+          <svg className={styles.graph} viewBox="0 0 640 176" aria-hidden="true">
+            {[0, chart.max / 2, chart.max].map((value) => {
+              const y = BOX.bottom - (value / chart.max) * (BOX.bottom - BOX.top);
+              return (
+                <g key={value}>
+                  <line className={styles.grid} x1={BOX.left} x2={BOX.right} y1={y} y2={y} />
+                  <text className={styles.label} x={BOX.left - 8} y={y + 4} textAnchor="end">
+                    {value}
+                  </text>
+                </g>
+              );
+            })}
+            <text className={styles.label} x={BOX.left} y={170}>
+              {day.format(chart.start)}
+            </text>
+            <text className={styles.label} x={BOX.right} y={170} textAnchor="end">
+              {day.format(chart.end - 1)}
+            </text>
+            {chart.today !== undefined && (
+              <g>
+                <line
+                  className={styles.today}
+                  x1={chart.today}
+                  x2={chart.today}
+                  y1={BOX.top}
+                  y2={BOX.bottom}
+                />
+                <text className={styles.label} x={chart.today} y={170} textAnchor="middle">
+                  {chart.today > BOX.left + 80 && chart.today < BOX.right - 80 ? 'Today' : ''}
+                </text>
+              </g>
+            )}
+            {LINES.map((line) => (
+              <polyline
+                key={line}
+                className={styles.line}
+                data-line={line}
+                points={chart.lines[line]}
+              />
+            ))}
+          </svg>
+          <figcaption className={styles.caption}>
+            {chart.unit === 'points' ? 'Points per day' : 'Issues per day'}
+          </figcaption>
+          <VisuallyHidden>
+            <table>
+              <caption>{`Scope, started and completed ${chart.unit === 'points' ? 'points' : 'issues'} by day`}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  {LINES.map((line) => (
+                    <th key={line} scope="col">
+                      {NAMES[line]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {series.map((point) => (
+                  <tr key={point.at}>
+                    <th scope="row">{day.format(new Date(point.at))}</th>
+                    {LINES.map((line) => (
+                      <td key={line}>{point.totals[line][chart.unit]}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </VisuallyHidden>
+        </figure>
       )}
     </section>
   );

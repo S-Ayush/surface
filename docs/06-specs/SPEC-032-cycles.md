@@ -76,7 +76,7 @@ _Added 2026-12-30:_ `cycle: null` on `issue.create` and `issue.bulkCreate` means
 
 ## 7. UI
 
-Routes: `/team/:key/cycles` (Current, Upcoming, Past), `/team/:key/cycles/:number`. Empty states: "Cycles are off for this team" with a link to settings; "No issues in this cycle yet. Press Shift+C on an issue to add one". The graph is SVG drawn in the app with no new dependency, and has a text table for screen readers.
+Routes: `/team/:key/cycles` (Current, Upcoming, Past), `/team/:key/cycles/:number`. Empty states: "Cycles are off for this team" with a link to settings; "No issues in this cycle yet. Press Shift+C on an issue to add one". The graph is SVG drawn in the app with no new dependency, and has a text table for screen readers. *Changed 2026-12-30 (user: copy Linear):* the list splits into Current, Upcoming (soonest first) and Past, each row with dates, days left and progress. The cycle page has a header with the name (editable, `cycle.update`), state, dates (editable while upcoming; the picker shows the cycle's last day), days left and progress; the burn-up graph with axes, a legend, a today marker and a data table; then the issue list with filters and display options. Those filters and options are not saved, and a cycle has no board yet.
 
 ## 8. Edge cases
 

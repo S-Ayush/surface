@@ -57,6 +57,8 @@ export function useIssueRows(
   passes?: FilterPasses,
   /** PLAN-020 S14: how the list is grouped and ordered. Absent or the default: the M1 list. */
   viewState?: ViewState,
+  /** Narrows the page to one cycle's issues, before the filters (SPEC-032 §3). */
+  cycleId?: string,
 ) {
   const app = useApp();
   const custom = viewState !== undefined && !isDefaultViewState(viewState) ? viewState : undefined;
@@ -66,7 +68,8 @@ export function useIssueRows(
     if (store === null) return { ready: false };
     const { pool } = store;
     const lookups = readListLookups(pool);
-    const all = pool.all(Issue);
+    const all =
+      cycleId === undefined ? pool.all(Issue) : pool.all(Issue).filter((i) => i.cycleId === cycleId);
     // The page's filters run over the replica rows before grouping (SPEC-021 §3.2 item 9). An
     // unreadable filter is an error state, never every issue.
     let kept = all;
@@ -142,7 +145,7 @@ export function useIssueRows(
       ready: true,
       groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
     };
-  }, [app, scope, variant, passes, custom, now]);
+  }, [app, scope, variant, passes, custom, now, cycleId]);
   return useObserved(read);
 }
 

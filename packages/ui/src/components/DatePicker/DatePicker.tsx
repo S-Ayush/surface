@@ -17,6 +17,8 @@ export type DatePickerProps = {
   parse: (text: string) => string | null;
   /** Called after a change, so the host can close. */
   onClose?: () => void;
+  /** False for a date that can't be empty: the "No due date" button is left out. */
+  clearable?: boolean;
   /** A BCP 47 tag for month and weekday names. Defaults to the browser's language. */
   locale?: string;
   /** The typed-date field's hint ("Mixed" for a selection whose dates differ). */
@@ -41,6 +43,7 @@ export function DatePicker({
   onChange,
   parse,
   onClose,
+  clearable = true,
   locale,
   placeholder = 'Try tomorrow or next friday',
   className,
@@ -185,11 +188,13 @@ export function DatePicker({
           </div>
         ))}
       </div>
-      <div className={styles.footer}>
-        <Button variant="ghost" size="sm" disabled={value === null} onClick={() => pick(null)}>
-          No due date
-        </Button>
-      </div>
+      {clearable && (
+        <div className={styles.footer}>
+          <Button variant="ghost" size="sm" disabled={value === null} onClick={() => pick(null)}>
+            No due date
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
