@@ -4,6 +4,7 @@
 // SPEC-022 §3.5 and §3.11 on the mounted team list: the menu is opened on a real row and an item
 // chosen, as a user does it.
 import { afterEach, describe, expect, it } from 'vitest';
+import { useCurrentTarget } from '../src/command-menu/context.js';
 import { focusMemory } from '../src/features/issues/focus-model.js';
 import { DEFAULT_VIEW_STATE } from '@surface/domain';
 import { ENG, ENG_TODO, ME } from './issue-list-fixtures.js';
@@ -194,5 +195,25 @@ describe('text selected by the right-click itself (macOS)', () => {
     press(text);
     await rightClick(text);
     expect(menus()).toHaveLength(0);
+  });
+});
+
+describe('after a team tab is clicked', () => {
+  it('no longer has the tab as the command target', async () => {
+    const app = new IssueApp([todo, other]);
+    let kind = '';
+    function Probe() {
+      kind = useCurrentTarget().kind;
+      return null;
+    }
+    mounted = await mountWithMenu(app, '/team/ENG/issues', <Probe />);
+    const tab = [...document.querySelectorAll<HTMLElement>('nav a')].find(
+      (a) => a.textContent === 'All issues',
+    );
+    if (tab === undefined) throw new Error('No tab');
+    await settle(() => tab.focus());
+    expect(kind).toBe('teamTab');
+    await settle(() => tab.click());
+    expect(kind).not.toBe('teamTab');
   });
 });

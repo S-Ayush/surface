@@ -217,9 +217,18 @@ export function ContextMenuHost({
       } else if (handle === null) handle = targetStore.push(target, 'focus');
       else handle.update(target);
     };
+    // A followed link (a sidebar favorite, a team tab) keeps focus, but the user is now on the
+    // page it opened: `Mod+K` is for what that page shows, not for the link.
+    const onClick = (event: MouseEvent) => {
+      if (eventElement(event.target)?.closest('a[href]') == null) return;
+      handle?.remove();
+      handle = null;
+    };
     document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('click', onClick);
     return () => {
       document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('click', onClick);
       handle?.remove();
     };
   }, [targetStore, targets, env]);
