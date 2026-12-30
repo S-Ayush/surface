@@ -474,3 +474,80 @@ describe('the column moves on an ungrouped board', () => {
     void announcer;
   });
 });
+
+describe('a saved view shown as a board', () => {
+  const VIEW = uuid(950);
+  const board = {
+    ...DEFAULT_VIEW_STATE,
+    ...manual,
+    layout: 'board',
+    showEmptyGroups: { list: false, board: true },
+  } as const;
+  /** A personal view over several teams, or a team's own view, filtered to these statuses. */
+  let asked: ComposerRequest | undefined;
+  function Composer() {
+    useCommand('issue:create', () => {
+      asked = takeComposerRequest();
+    });
+    return null;
+  }
+  async function openView(issues: Row[], statuses: string[], teamId: string | null) {
+    const app = new IssueApp(issues);
+    app.views.set([
+      {
+        id: VIEW,
+        model: 'issue',
+        name: 'Quiet',
+        description: '',
+        icon: null,
+        color: null,
+        scope: teamId === null ? 'personal' : 'team',
+        teamId,
+        ownerId: ME,
+        creatorId: ME,
+        filters: { and: [{ field: 'status', op: 'in', value: statuses }] },
+        display: board,
+      },
+    ]);
+    live(app);
+    mounted = await mountLists(app, `/view/${VIEW}`, <Composer />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return app;
+  }
+
+  it.each([['a team’s', ENG] as const, ['a personal', null] as const])(
+    'drags a card to another column in %s view',
+    async (_, teamId) => {
+      const [one, two] = [row(1), row(2, { statusId: ENG_DOING })];
+      const app = await openView([one, two], [ENG_TODO, ENG_DOING], teamId);
+      layOut();
+      await drag(copy('ENG-1'), null, 340, 100);
+      expect(patches(app)).toMatchObject([{ issue: one.id, status: ENG_DOING }]);
+    },
+  );
+
+  it.each([['a team’s', ENG] as const, ['a personal', null] as const])(
+    'moves a card out of %s view by keyboard, and the focus stays on the board',
+    async (_, teamId) => {
+      const [one, two] = [row(1), row(2)];
+      const app = await openView([one, two], [ENG_TODO], teamId);
+      await focus('ENG-1');
+      await command('board:move-right');
+      expect(patches(app)).toMatchObject([{ issue: one.id, status: ENG_DOING }]);
+      expect(copies('ENG-1')).toEqual([]);
+      expect(document.activeElement?.textContent).toContain('ENG-2');
+    },
+  );
+
+  it('gives the composer the column’s value from the + of a team’s view', async () => {
+    await openView([row(1)], [ENG_TODO], ENG);
+    asked = undefined;
+    await settle(() =>
+      document.querySelector<HTMLElement>('[aria-label="Create issue in In Progress"]')?.click(),
+    );
+    const request = asked as ComposerRequest | undefined;
+    expect(request).toMatchObject({ add: { teamId: ENG, statusId: ENG_DOING } });
+  });
+});
