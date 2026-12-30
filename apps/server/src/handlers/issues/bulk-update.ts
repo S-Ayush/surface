@@ -47,14 +47,8 @@ import {
   type UpdateIssueInput,
 } from './core.js';
 import { issueWriteContext } from './access.js';
-import { refreshSourceOpen } from '../../issues/relations.js';
-import {
-  applyIssuePlan,
-  planIssueWrite,
-  planParent,
-  type IssuePlan,
-  type PlanningInput,
-} from './planning.js';
+import { bulkPlanning } from './bulk-planning.js';
+import type { PlanningInput } from './planning.js';
 import {
   effectivePlacements,
   lockPlan,
@@ -96,12 +90,22 @@ export interface BulkItem {
   readonly planning?: PlanningInput | undefined;
 }
 
-/** What the handler adds around each write; the in-memory tests run without. */
+/** What the handler adds around the four phases; the in-memory tests run without. */
 export interface BulkHooks {
-  /** Just before an element's write. A refusal here skips the element, before any of its writes. */
-  before(item: BulkItem): Promise<void>;
+  /** Before the key and issue locks: takes the planning locks; answers status ids to lock too. */
+  lock(items: readonly BulkItem[]): Promise<readonly string[]>;
+  /** After the issue locks: reads what the plans need, once for the call. */
+  load(items: readonly BulkItem[]): Promise<void>;
+  /**
+   * The element as it is to be checked, over the locked row. A refusal skips it, before the order
+   * keys are laid out. `accept` follows for an element that also passes its checks.
+   */
+  plan(item: BulkItem, row: LockedIssue): BulkItem;
+  accept(item: BulkItem): void;
   /** After its write, with the row as stored. */
-  after(item: BulkItem, row: IssueRow, check: UpdateCheck): Promise<void>;
+  written(item: BulkItem, row: IssueRow, check: UpdateCheck): Promise<void>;
+  /** After the last write. */
+  finish(): Promise<void>;
 }
 
 /** The neighbours of a `position`, as the caller wrote them (absent: not given). */
@@ -219,78 +223,12 @@ export function bulkItems(
 
 export default handler(issueBulkUpdate, async (ctx, input) => {
   const { items, skipped, failed } = bulkItems(input.updates, ctx.elementRefs('updates'));
-  const wctx = issueWriteContext(ctx);
-  // The order lock is first in the lock order, and planning below takes it shared.
-  const moves =
-    items.some((i) => i.input.position !== undefined) || failed.some((f) => f.hasPosition);
-  if (moves && ctx.order.respace) await wctx.access.lockOrder(true);
-
-  // As `issue.update`: everything planning locks (issue tree, projects, cycles) comes before any
-  // issue row lock. A refusal skips its own element; nothing is written here.
-  const plans = new Map<number, IssuePlan>();
-  const planned: BulkItem[] = [];
-  for (const item of items) {
-    try {
-      const plan = await planIssueWrite(ctx, {
-        teamId: item.teamId,
-        issueId: item.issueId,
-        statusId: item.statusId,
-        input: item.planning ?? {},
-      });
-      plans.set(item.index, plan);
-      // A Backlog issue put in a cycle takes the team's first unstarted status.
-      planned.push(
-        plan.statusId === undefined
-          ? item
-          : {
-              ...item,
-              statusId: plan.statusId,
-              input: { ...item.input, statusId: plan.statusId },
-            },
-      );
-    } catch (error) {
-      if (!(error instanceof SurfaceError) || !SKIPPABLE.has(error.code)) throw error;
-      skipped.push({ index: item.index, error, path: error.details.issues?.[0]?.path });
-    }
-  }
-  // An element refused by planning is left out of the placement chain, like a failed lookup.
-  const passed = new Set(planned.map((i) => i.index));
-  const refused: BulkFailed[] = items
-    .filter((i) => !passed.has(i.index))
-    .map((i) => ({
-      index: i.index,
-      sent: i.sent,
-      issueId: i.issueId,
-      hasPosition: i.input.position !== undefined,
-      afterId: i.input.position?.afterId,
-      beforeId: i.input.position?.beforeId,
-      positionText: i.positionText,
-    }));
-
-  const done = await applyBulkUpdate(wctx, planned, [...failed, ...refused], {
-    async before(item) {
-      const plan = plans.get(item.index);
-      const parentId = item.planning?.parentId;
-      if (plan === undefined || typeof parentId !== 'string') return;
-      // Again, now that earlier elements are written: no loop, and each child its own place.
-      const { subIssueSortOrder } = await planParent(
-        ctx,
-        item.teamId,
-        item.issueId,
-        parentId,
-        item.issueId,
-      );
-      plans.set(item.index, { ...plan, subIssueSortOrder });
-    },
-    async after(item, row, check) {
-      if (check.changes.statusId !== undefined) {
-        await refreshSourceOpen(ctx, item.issueId);
-        await ctx.enqueueIssueAutomation(item.issueId);
-      }
-      const plan = plans.get(item.index);
-      if (plan !== undefined) await applyIssuePlan(ctx, plan, row, { created: false });
-    },
-  });
+  const done = await applyBulkUpdate(
+    issueWriteContext(ctx),
+    items,
+    failed,
+    await bulkPlanning(ctx),
+  );
   skipped.push(...done.skipped);
   // The skips go in last, in input order, after every write has been made.
   for (const { index, error, path } of [...skipped].sort((a, b) => a.index - b.index)) {
@@ -411,9 +349,10 @@ export async function applyBulkUpdate(
     const team = await access.readTeam(teamId);
     if (team !== undefined) teams.set(teamId, team);
   }
+  const planStatuses = (await hooks?.lock(items)) ?? [];
   const keys = await lockUpdateKeys(
     access,
-    items.flatMap((i) => (i.statusId === undefined ? [] : [i.statusId])),
+    [...items.flatMap((i) => (i.statusId === undefined ? [] : [i.statusId])), ...planStatuses],
     items.flatMap((i) => i.input.addLabelIds),
   );
   await addLabelGroups(access, keys.labels);
@@ -436,6 +375,7 @@ export async function applyBulkUpdate(
   const locked = new Map<string, LockedIssue>(
     (await access.lockIssues(items.map((i) => i.issueId))).map((row) => [row.id, row]),
   );
+  await hooks?.load(items);
 
   // The check (part C): one plain query in every call, after all the locks, which of the issues the
   // call names (its elements' and the neighbours of those with a `position`) the caller can still
@@ -499,27 +439,30 @@ export async function applyBulkUpdate(
       continue;
     }
     try {
+      // An issue that moved is refused by `checkUpdate`; its old team's rules never apply to it.
+      const element = row.teamId === team.id ? (hooks?.plan(item, row) ?? item) : item;
       // A status or label found for the issue's old team is never used: if the issue moved,
       // `checkUpdate` refuses first, so nothing of the old team is read.
       const moved = row.teamId !== team.id;
       const status =
-        moved || item.statusId === undefined ? undefined : keys.statuses.get(item.statusId);
+        moved || element.statusId === undefined ? undefined : keys.statuses.get(element.statusId);
       if (!moved) {
-        if (item.statusId !== undefined && status === undefined) {
+        if (element.statusId !== undefined && status === undefined) {
           throw new SurfaceError('CONFLICT', STATUS_GONE, {
             issues: [{ path: ['status'], message: STATUS_GONE }],
           });
         }
-        requireLabels(keys.labels, item.input.addLabelIds, 'addLabels');
+        requireLabels(keys.labels, element.input.addLabelIds, 'addLabels');
       }
       const check = await checkUpdate(
         access,
         team,
         row,
         { status, labels: keys.labels },
-        item.input,
+        element.input,
       );
-      planned.push({ item, row, team, status, check });
+      hooks?.accept(element);
+      planned.push({ item: element, row, team, status, check });
     } catch (error) {
       if (error instanceof SurfaceError && SKIPPABLE.has(error.code)) skip(item.index, error);
       else throw error;
@@ -561,13 +504,6 @@ export async function applyBulkUpdate(
   // position-only change writes the key alone, without `updatedAt`, history or event (§4.3 item 5).
   const updated: { id: string; identifier: string }[] = [];
   for (const { item, row, team, status, check } of planned) {
-    try {
-      await hooks?.before(item);
-    } catch (error) {
-      if (!(error instanceof SurfaceError) || !SKIPPABLE.has(error.code)) throw error;
-      skip(item.index, error);
-      continue;
-    }
     const sortOrder = keysByIssue.get(row.id);
     let written: IssueRow = row;
     if (Object.keys(check.changes).length > 0) {
@@ -576,12 +512,14 @@ export async function applyBulkUpdate(
       await wctx.repo.updateWhere('Issue', [row.id], { sortOrder }, { touchUpdatedAt: false });
       written = { ...row, sortOrder };
     }
-    await hooks?.after(item, written, check);
+    await hooks?.written(item, written, check);
     updated.push({
       id: row.id,
       identifier: row.number === null ? team.key : issueIdentifier(team.key, row.number),
     });
   }
+
+  await hooks?.finish();
 
   return { updated, skipped };
 }

@@ -62,10 +62,7 @@ function identifierBranch(query: SearchQuery, visible: SQL, q: SQL): SQL {
      WHERE ${visible}
        AND NOT EXISTS (
          SELECT 1
-           FROM unnest(${array(
-             query.terms.map(sqlKind),
-             'text',
-           )}, ${array(
+           FROM unnest(${array(query.terms.map(sqlKind), 'text')}, ${array(
              query.terms.map((t) => t.text),
              'text',
            )}, ${array(

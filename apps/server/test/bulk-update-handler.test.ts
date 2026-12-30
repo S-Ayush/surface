@@ -485,7 +485,7 @@ describe('issue.bulkUpdate: its SQL (the real access over a recording connection
 });
 
 describe('issue.bulkUpdate hooks (planning fields)', () => {
-  it('skips an element refused just before its write, and writes the others', async () => {
+  it('skips an element its plan refuses, before the keys are laid out, and writes the others', async () => {
     const { m, issues } = await workspace();
     const [a, b] = issues as [IssueRow, IssueRow, IssueRow];
     const after: number[] = [];
@@ -494,11 +494,17 @@ describe('issue.bulkUpdate hooks (planning fields)', () => {
       [item(0, a, { priority: 1 }), item(1, b, { priority: 2 })],
       [],
       {
-        before: (element) =>
-          element.index === 0
-            ? Promise.reject(new SurfaceError('INVALID_INPUT', 'That would make a loop.'))
-            : Promise.resolve(),
-        after: (element) => {
+        lock: () => Promise.resolve([]),
+        load: () => Promise.resolve(),
+        plan: (element) => {
+          if (element.index === 0) {
+            throw new SurfaceError('INVALID_INPUT', 'That would make a loop.');
+          }
+          return element;
+        },
+        accept: () => undefined,
+        finish: () => Promise.resolve(),
+        written: (element) => {
           after.push(element.index);
           return Promise.resolve();
         },

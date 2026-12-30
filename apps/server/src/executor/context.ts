@@ -111,6 +111,8 @@ export interface HandlerContext {
    * (SPEC-030 §4.3), so it runs only if the operation commits.
    */
   enqueueIssueAutomation(issueId: string): Promise<void>;
+  /** The same for many issues, in one statement. */
+  enqueueIssueAutomations(issueIds: readonly string[]): Promise<void>;
   readonly query: QueryHelpers;
   /** Buffers a domain event; the executor writes it to `event_outbox` before commit. */
   emit(event: DomainEvent): void;
