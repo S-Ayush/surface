@@ -204,7 +204,7 @@ Errors: `until` in the past: `INVALID_INPUT` "Pick a time in the future." Over a
 
 **Never twice.** The state row's lock serialises two servers, and the job is queued on the transaction that records the time. It is sent again only when the server certainly did not take the message: no connection or greeting, or a refusal before `DATA`; up to 5 times, within the 15 minutes. A timeout, a dropped connection, any reply after `DATA` or a crash while sending loses that digest, and the rows stay in the Inbox.
 
-**No backlog.** Turning email or a category back on emails only what happens afterwards (`notification.updateSettings` notes the time in the preferences). Without SMTP the job runs `notification.skipDigests`, which moves every digest clock to now, so setting SMTP up later sends nothing from before.
+**No backlog.** Turning email or a category back on emails only what happens afterwards (`notification.updateSettings` notes the time in the preferences). Without SMTP the job runs `notification.skipDigests`, which moves every digest clock to now, so setting SMTP up later sends nothing from before. Each run with SMTP first moves the clocks of deactivated users, so reactivating one sends nothing from before either.
 
 New template `digest`, sealed like the others. Subject: "3 unread notifications in <workspace>", or for one row "ENG-42: Leo commented". At most 20 rows, each with the identifier, title, what happened, who did it and a link; then "and 5 more in your Inbox"; a button to the Inbox; and a line saying where to turn the email off. **It never contains comment or description text.** No images and no remote content. Each row says what its newest entry was. The log of a failed send holds no address and no title.
 

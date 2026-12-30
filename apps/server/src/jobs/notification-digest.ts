@@ -1,7 +1,7 @@
 /**
  * The `notification-digest` job (SPEC-040 §6.1): every 5 minutes, with SMTP,
  * `notification.sendDigest` for each active user who wants email, one transaction per user; without
- * it, `notification.skipDigests`.
+ * it, `notification.skipDigests`. Each run first moves the clocks of deactivated users.
  */
 import { systemActor } from '@surface/domain';
 import { sql } from 'drizzle-orm';
@@ -44,8 +44,10 @@ export function notificationDigestRun(deps: {
   readonly executor: Pick<Executor, 'execute'>;
   readonly log: { warn(object: object, message: string): void };
 }): () => Promise<BatchCounts> {
-  return () =>
-    runDailyBatch<string>({
+  const skipInactive = skipDigestsRun(deps, { inactiveOnly: true });
+  return async () => {
+    await skipInactive();
+    return runDailyBatch<string>({
       select: (after, limit) => deps.db.due(after, limit),
       async handle(user): Promise<ItemOutcome> {
         const result = await deps.executor.execute(
@@ -58,14 +60,18 @@ export function notificationDigestRun(deps: {
         return 'failed';
       },
     });
+  };
 }
 
-export function skipDigestsRun(deps: {
-  readonly executor: Pick<Executor, 'execute'>;
-  readonly log: { warn(object: object, message: string): void };
-}): () => Promise<void> {
+export function skipDigestsRun(
+  deps: {
+    readonly executor: Pick<Executor, 'execute'>;
+    readonly log: { warn(object: object, message: string): void };
+  },
+  input: { readonly inactiveOnly?: boolean } = {},
+): () => Promise<void> {
   return async () => {
-    const result = await deps.executor.execute('notification.skipDigests', {}, systemActor());
+    const result = await deps.executor.execute('notification.skipDigests', input, systemActor());
     if (!result.ok) deps.log.warn({ code: result.error.code }, 'email digest clocks not moved');
   };
 }

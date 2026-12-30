@@ -586,4 +586,29 @@ describe('reading notifications', () => {
       [randomUUID(), pat, h.teams.sec],
     );
   });
+
+  it('emails a reactivated user nothing from before', async () => {
+    await clearInboxes();
+    await secIssue();
+    await fanOut();
+    await h.pool.query(
+      `UPDATE notifications SET last_event_at = now() - interval '2 hours' WHERE user_id = $1`,
+      [pat],
+    );
+    await h.pool.query(
+      `UPDATE notification_email_state SET last_digest_at = now() - interval '1 day'
+        WHERE user_id = $1`,
+      [pat],
+    );
+    // Deactivated (M7 has the operation; here the column), a digest tick, then back.
+    await h.pool.query('UPDATE users SET active = false WHERE id = $1', [pat]);
+    await expect(
+      ok('notification.skipDigests', { inactiveOnly: true }, systemActor()),
+    ).resolves.toEqual({ users: 1 });
+    await h.pool.query('UPDATE users SET active = true WHERE id = $1', [pat]);
+
+    await expect(ok('notification.sendDigest', { user: pat }, systemActor())).resolves.toEqual({
+      notifications: 0,
+    });
+  });
 });

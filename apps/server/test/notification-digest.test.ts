@@ -384,10 +384,26 @@ describe('turning email back on (SPEC-040 §6.1)', () => {
   });
 });
 
+// SPEC-040 §6.1: there is no reactivate operation yet (M7), so the clock of a deactivated user
+// is kept at now, however they come back.
+describe('a deactivated user', () => {
+  it('has their clock moved along, and only theirs', async () => {
+    const { db, statements } = database({ rows: [] });
+    await skipDigests.run({ tx: db, now: () => new Date(NOW) } as unknown as HandlerContext, {
+      inactiveOnly: true,
+    });
+    expect(statements[0]?.text).toMatch(
+      /^update "notification_email_state" set "last_digest_at" = \$1 where .*"user_id" in \(select "id" from "users" where "users"."active" = \$2\)/,
+    );
+    expect(statements[0]?.params).toEqual([NOW.toISOString(), false]);
+  });
+});
+
 describe('the digest job', () => {
   it('runs notification.sendDigest for each due user, and a failure does not stop the rest', async () => {
     const execute = vi
       .fn()
+      .mockResolvedValueOnce({ ok: true, result: { users: 0 } })
       .mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL' } })
       .mockResolvedValue({ ok: true, result: { notifications: 1 } });
     const run = notificationDigestRun({
@@ -396,6 +412,10 @@ describe('the digest job', () => {
       log: { warn: vi.fn() },
     });
     await expect(run()).resolves.toEqual({ done: 1, skipped: 0, failed: 1 });
+    expect(execute.mock.calls.shift()?.slice(0, 2)).toEqual([
+      'notification.skipDigests',
+      { inactiveOnly: true },
+    ]);
     expect(execute.mock.calls.map((call: unknown[]) => call.slice(0, 2))).toEqual([
       ['notification.sendDigest', { user: 'ada' }],
       ['notification.sendDigest', { user: 'bo' }],
