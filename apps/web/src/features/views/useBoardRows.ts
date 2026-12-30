@@ -2,6 +2,7 @@
 // same filter passes and the same `groupIssues`, with each issue's row for its card.
 import { groupIssues, type ViewState } from '@surface/domain';
 import { Issue } from '@surface/domain/model';
+import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { cycleWordFacts, issueFilterRow, planningFilterFacts } from '../planning/planning-data.js';
@@ -36,13 +37,14 @@ export function useBoardRows(
   scope: ListScope,
   passes: FilterPasses | undefined,
   state: ViewState,
+  source?: (pool: ReadonlyPool) => ReadonlyPool,
 ): BoardRows | null {
   const app = useApp();
   const now = useCompletedWindowClock(state.completedIssues !== 'all');
   const read = useCallback((): BoardRows | null => {
     const store = app.readyStore;
     if (store === null) return null;
-    const { pool } = store;
+    const pool = source === undefined ? store.pool : source(store.pool);
     const lookups = readListLookups(pool);
     const statuses = new Map(lookups.statuses.map((status) => [status.id, status]));
     let kept = pool.all(Issue);
@@ -105,6 +107,6 @@ export function useBoardRows(
         ? state.grouping
         : `labelGroup:${state.grouping.labelGroup}`;
     return { board: buildBoard(groups, state.hiddenColumns[key] ?? []), statuses, groups };
-  }, [app, scope, passes, state, now]);
+  }, [app, scope, passes, state, now, source]);
   return useObserved(read);
 }

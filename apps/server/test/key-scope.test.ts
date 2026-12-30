@@ -185,6 +185,8 @@ describe('what a key may run (AC-24, property)', () => {
     'issue.lookup',
     'notification.list',
     'favorite.list',
+    'template.get',
+    'template.list',
     'cycle.get',
     'cycle.list',
     'cycle.progress',
@@ -242,6 +244,7 @@ describe('what a key may run (AC-24, property)', () => {
   ]);
   const DESTRUCTIVE = new Set([
     'view.delete',
+    'template.delete',
     'favorite.remove',
     'recent.remove',
     'milestone.delete',

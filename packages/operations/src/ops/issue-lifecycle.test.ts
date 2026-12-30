@@ -106,7 +106,8 @@ describe('issue.restore (§6.1, §6.2)', () => {
     expect(issueRestore).toMatchObject({ kind: 'mutation', domain: 'issue', destructive: false });
     expect(issueRestore.ui).toMatchObject({
       title: 'Restore issue',
-      contexts: ['issue'],
+      // One issue, or a selection, which the command sends to `issue.bulkRestore`.
+      contexts: ['issue', 'issues'],
       shortcut: '#',
     });
   });

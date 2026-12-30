@@ -63,6 +63,20 @@ function report(store: SendingStore, outcome: BulkOutcome, entry: string | undef
   });
 }
 
+/**
+ * A bulk change is built from the rows the device holds, so the rest of a selection (My issues →
+ * Subscribed lists issues it doesn't) is left out: say so (SPEC-040 §7).
+ */
+export function noteUnheld(chosen: number, held: number): void {
+  const skipped = chosen - held;
+  if (skipped <= 0) return;
+  const what = chosen === 1 ? 'issue' : 'issues';
+  toast({
+    tone: 'danger',
+    message: `${String(skipped)} of ${String(chosen)} ${what} skipped: not on this device, so they can’t be changed here.`,
+  });
+}
+
 /** A change the server refused whole (nothing skipped, nothing changed) already has the shell's toast. */
 export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): void {
   // Nothing differs from what the issues already have: nothing to send, like a single issue (§3.6).

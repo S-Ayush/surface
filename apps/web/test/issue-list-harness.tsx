@@ -8,6 +8,7 @@ import {
   CustomView,
   Issue,
   Label,
+  Subscription,
   Team,
   TeamMembership,
   User,
@@ -37,6 +38,7 @@ import { readListSource } from '../src/features/issues/focus-model.js';
 import { ArchiveScreen } from '../src/features/archive/ArchiveScreen.js';
 import { IssueApiContext } from '../src/features/issues/issue-api.js';
 import { IssueListPage } from '../src/features/issues/IssueListPage.js';
+import { LookupApiContext, type LookupApi } from '../src/features/subscriptions/lookup.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
 import { CyclePage, TeamCyclesPage } from '../src/features/planning/CyclePages.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
@@ -119,6 +121,10 @@ export class IssueApp extends AppModel {
   readonly favorites: unknown[] = [];
   /** The teams' cycles; set before mounting. */
   readonly cycles: unknown[] = [];
+  /** The user's subscription rows (SPEC-040); set before mounting. */
+  readonly subscriptions: unknown[] = [];
+  /** `issue.lookup` for the Subscribed tab; it gives nothing unless a test sets it. */
+  lookup: LookupApi = { lookup: () => Promise.resolve({ ok: true, result: { issues: [] } }) };
   /** More users than Ada and Bob; set before mounting. */
   readonly extraUsers: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
@@ -178,6 +184,7 @@ export class IssueApp extends AppModel {
       [Issue, () => this.issues.get()],
       [ViewPreference, () => this.displayChoices],
       [Cycle, () => this.cycles],
+      [Subscription, () => this.subscriptions],
       [Favorite, () => this.favorites],
     ]);
     const connection = this.#connection;
@@ -347,6 +354,11 @@ export async function mountLists(
     path: 'my-issues/created',
     component: () => <MyIssuesPage tab="created" />,
   });
+  const subscribed = createRoute({
+    getParentRoute: () => root,
+    path: 'my-issues/subscribed',
+    component: () => <MyIssuesPage tab="subscribed" />,
+  });
   const issueRoute = createRoute({
     getParentRoute: () => root,
     path: 'issue/$ref/$slug',
@@ -417,6 +429,7 @@ export async function mountLists(
       all,
       assigned,
       created,
+      subscribed,
       issueRoute,
       archive,
       recentlyDeleted,
@@ -441,16 +454,18 @@ export async function mountLists(
       <AppContext value={app}>
         <IssueApiContext value={app instanceof IssueApp ? app.api : new FakeIssueApi()}>
           <SyncStoreProvider store={storeOf(app)}>
-            <ShellContext value={new ShellStore(null)}>
-              <OverlayProvider>
-                <TargetContext value={new TargetStore()}>
-                  <ShortcutProvider>
-                    {hosts}
-                    <RouterProvider router={router} />
-                  </ShortcutProvider>
-                </TargetContext>
-              </OverlayProvider>
-            </ShellContext>
+            <LookupApiContext value={app instanceof IssueApp ? app.lookup : null}>
+              <ShellContext value={new ShellStore(null)}>
+                <OverlayProvider>
+                  <TargetContext value={new TargetStore()}>
+                    <ShortcutProvider>
+                      {hosts}
+                      <RouterProvider router={router} />
+                    </ShortcutProvider>
+                  </TargetContext>
+                </OverlayProvider>
+              </ShellContext>
+            </LookupApiContext>
           </SyncStoreProvider>
         </IssueApiContext>
       </AppContext>,

@@ -12,10 +12,18 @@ const text = (row: StoreRow | undefined, field: string): string | undefined => {
 /** What the store says now, or undefined when it can't tell. */
 function current(store: InverseRead, issueRef: string) {
   const userId = text(store.get('User', 'me'), 'id');
+  if (userId === undefined) return undefined;
   const issue = store.get('Issue', issueRef);
+  if (issue === undefined) {
+    // An issue the store doesn't hold: its subscription row, if there is one, says enough.
+    const row = store.find('Subscription', { userId, issueId: issueRef })[0];
+    return row === undefined
+      ? undefined
+      : { userId, issueId: issueRef, row, subscribed: row['active'] === true };
+  }
   const issueId = text(issue, 'id');
   const creatorId = text(issue, 'creatorId');
-  if (userId === undefined || issueId === undefined || creatorId === undefined) return undefined;
+  if (issueId === undefined || creatorId === undefined) return undefined;
   const row = store.find('Subscription', { userId, issueId })[0];
   const subscribed = isSubscribed(
     row === undefined ? undefined : { active: row['active'] === true },

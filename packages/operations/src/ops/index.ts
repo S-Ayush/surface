@@ -113,6 +113,13 @@ import {
 } from './view.js';
 import { viewPreferenceReset, viewPreferenceSet } from './view-preference.js';
 import {
+  templateCreate,
+  templateDelete,
+  templateGet,
+  templateList,
+  templateUpdate,
+} from './template.js';
+import {
   cycleGet,
   cycleList,
   cycleProgress,
@@ -169,6 +176,7 @@ export * from './view-preference.js';
 export * from './cycle.js';
 export * from './relation.js';
 export * from './project.js';
+export * from './template.js';
 export * from './issue-lookup.js';
 export * from './notification.js';
 export * from './notification-system.js';
@@ -343,6 +351,12 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   favoriteList,
   recentRecord,
   recentRemove,
+  // Read the seed's template, then create, change and delete (SPEC-044 §6).
+  templateGet,
+  templateList,
+  templateCreate,
+  templateUpdate,
+  templateDelete,
   issueLookup,
   // The Inbox (SPEC-040 §6): read, snooze on the seed's row, then delete it.
   notificationList,

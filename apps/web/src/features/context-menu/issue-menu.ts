@@ -8,6 +8,8 @@ import { Favorite, Issue, Team } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { PriorityIcon, StatusIcon, type MenuEntry } from '@surface/ui';
 import {
+  Bell,
+  BellOff,
   Box,
   Calendar,
   CircleDot,
@@ -316,6 +318,8 @@ export const ISSUE_MENU_ORDER: readonly string[] = [
   'prop:issue.moveTeam',
   ...MOVES,
   'issue:favorite',
+  'prop:issue.subscribe',
+  'prop:issue.unsubscribe',
   ...COPIES,
   'op:issue.restore',
 ];
@@ -366,6 +370,8 @@ export function presentIssue(
       icon: icon(Star),
     };
   }
+  if (command.id === 'prop:issue.subscribe') return { icon: icon(Bell) };
+  if (command.id === 'prop:issue.unsubscribe') return { icon: icon(BellOff) };
   if (command.id === 'op:issue.delete') {
     return { icon: icon(Trash2), ...(ids.length > 1 ? {} : { label: 'Delete…' }) };
   }

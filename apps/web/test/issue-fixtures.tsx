@@ -17,7 +17,7 @@ import {
 import { SyncStoreProvider } from '@surface/sync-react';
 import { TooltipProvider } from '@surface/ui';
 import { observable, runInAction, type IObservableArray } from 'mobx';
-import { act, useEffect, type ReactNode, StrictMode } from 'react';
+import { act, createContext, useContext, useEffect, type ReactNode, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -25,7 +25,7 @@ import { AppContext } from '../src/app/context.js';
 import { TargetContext, TargetStore } from '../src/command-menu/context.js';
 import type { IssueApi } from '../src/features/issues/issue-api.js';
 import { IssueApiContext } from '../src/features/issues/issue-api.js';
-import { IssuePage } from '../src/features/issues/IssuePage.js';
+import { IssuePage, type Embedded } from '../src/features/issues/IssuePage.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import type { CommandRegistry } from '../src/commands/registry.js';
@@ -159,6 +159,8 @@ export class FakeApp extends AppModel {
     presence?: unknown;
     /** The signed-in user's role; Member by default. */
     role?: 'admin' | 'member';
+    /** More models' rows, like the Inbox's notifications (an observable array stays one). */
+    rows?: readonly (readonly [unknown, readonly Row[]])[];
   }) {
     const unused = () => Promise.reject(new Error('unused'));
     super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
@@ -196,6 +198,7 @@ export class FakeApp extends AppModel {
       ],
       [Label, options.labels ?? []],
       [Issue, this.issues],
+      ...(options.rows ?? []),
     ]);
     const queueLost = this.queueLost;
     const connection = this.connection;
@@ -344,12 +347,14 @@ export function AppProviders({ app, children }: { app: AppModel; children: React
   );
 }
 
+const Inside = createContext<Embedded | undefined>(undefined);
+
 function IssueRoute() {
   const ref: unknown = useParams({
     strict: false,
     select: (params: Record<string, unknown>) => params['ref'],
   });
-  return <IssuePage issueRef={typeof ref === 'string' ? ref : ''} />;
+  return <IssuePage issueRef={typeof ref === 'string' ? ref : ''} embedded={useContext(Inside)} />;
 }
 
 export type Mounted = {
@@ -380,6 +385,8 @@ export async function mountIssuePage(options: {
   state?: Record<string, unknown>;
   /** Under React's StrictMode, which mounts every effect twice. */
   strict?: boolean;
+  /** Shows the page as a split view's detail column does. */
+  embedded?: Embedded;
 }): Promise<Mounted> {
   const rootRoute = createRootRoute();
   const issueRoute = createRoute({
@@ -433,7 +440,9 @@ export async function mountIssuePage(options: {
                 <RegistryProbe onRegistry={onRegistry} />
                 {/* The shell's overlays provide it; the comment cards' tooltips need it. */}
                 <TooltipProvider>
-                  <RouterProvider router={router} />
+                  <Inside value={options.embedded}>
+                    <RouterProvider router={router} />
+                  </Inside>
                 </TooltipProvider>
               </ShortcutProvider>
             </TargetContext>

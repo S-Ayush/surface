@@ -10,6 +10,7 @@ import { INVITE_COMMANDS } from './invites/commands.js';
 import { ESTIMATE_COMMANDS } from './estimates/commands.js';
 import { FAVORITE_COMMANDS } from './favorites/commands.js';
 import { ISSUE_COMMANDS, ISSUE_PROPERTY_COMMANDS } from './issues/commands.js';
+import { SUBSCRIPTION_COMMANDS } from './subscriptions/commands.js';
 import { COMMENT_COMMANDS } from './comments/commands.js';
 import { ATTACHMENT_COMMANDS } from './attachments/commands.js';
 import { LABEL_COMMANDS } from './labels/commands.js';
@@ -40,5 +41,6 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
  */
 export const PROPERTY_COMMANDS: readonly PropertyCommand[] = [
   ...ISSUE_PROPERTY_COMMANDS,
+  ...SUBSCRIPTION_COMMANDS,
   ...LINK_PROPERTY_COMMANDS,
 ];

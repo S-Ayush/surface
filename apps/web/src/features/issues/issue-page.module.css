@@ -262,3 +262,31 @@ button.labelRow:hover {
   flex-flow: row wrap;
   align-items: center;
 }
+
+/* The embedded page's actions, in place of the breadcrumb header (SPEC-040 §7). */
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  min-height: var(--control-md);
+  padding: var(--space-8) var(--space-16) 0;
+}
+
+.toolbarLink {
+  margin-right: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+  text-decoration: none;
+}
+
+.toolbarLink:hover {
+  color: var(--text-primary);
+}
+
+.toolbarLink:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
