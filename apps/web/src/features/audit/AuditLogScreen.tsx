@@ -413,7 +413,11 @@ export function AuditList({
               <Cell column="Person" value={person(entry)} className={styles.person} />
               <Cell column="Event" value={sentence(entry, nameOf)} className={styles.event} />
               <Cell column="Details" value={details(entry)} className={styles.extra} />
-              <Cell column="Source" value={SOURCE_LABEL[entry.actorKind]} className={styles.source} />
+              <Cell
+                column="Source"
+                value={SOURCE_LABEL[entry.actorKind]}
+                className={styles.source}
+              />
               <Cell column="IP address" value={entry.ip} className={styles.address} />
             </button>
             {open === entry.id && <Details entry={entry} nameOf={nameOf} />}

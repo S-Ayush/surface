@@ -50,6 +50,13 @@ Needs: S3's operation definition; can start against its types.
 - The other-doc changes of SPEC-071 §12 are applied.
 - AC-8's "no mutation writes the table" is `audit-writes.test.ts`, which reads the server's source.
 
+**Review fixes (2026-12-30).** After the review of S1 to S4.
+- `ExecutorDeps.writeRefusals` is now `writeAlone`: it also stores a query's entries, and a failed write refuses the query (SPEC-071 §4.4). SPEC-062 exports depend on this.
+- Entries on a team's content carry that team from the time of writing, including user-scoped operations (`withContentTeams`). A content entry with no team whose record is gone is hidden.
+- Dead links are limited per address under `ip:links:`, and a live link still works for others behind that address.
+- New action `auth.reset_link_created` for the CLI. **Open:** `user.createResetLink` (Admin, web) records no event of its own.
+- The migration must include `audit_log_target_idx`.
+
 ## Migration and rollback
 
 One new table. An older version ignores it.

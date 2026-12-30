@@ -164,7 +164,9 @@ describe('private teams in the audit log', () => {
     expect(await list(admin, about)).toHaveLength(1);
     await h.db.pool.query('UPDATE teams SET private = true WHERE id = $1', [h.teams.eng]);
     expect(await list(admin, about)).toEqual([]);
-    expect((await list(admin, { actions: ['issue.purged'] })).every((e) => e.detailHidden)).toBe(true);
+    expect((await list(admin, { actions: ['issue.purged'] })).every((e) => e.detailHidden)).toBe(
+      true,
+    );
   });
 
   it('E-6: content with a team that can’t be found stays hidden', async () => {

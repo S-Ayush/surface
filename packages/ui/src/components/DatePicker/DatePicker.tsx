@@ -131,11 +131,7 @@ export function DatePicker({
         role="status"
         className={cx(styles.status, problem && styles.problem)}
       >
-        {problem
-          ? problemText
-          : parsed !== null
-            ? fullDate(parsed, locale)
-            : ''}
+        {problem ? problemText : parsed !== null ? fullDate(parsed, locale) : ''}
       </div>
       <div className={styles.header}>
         <IconButton

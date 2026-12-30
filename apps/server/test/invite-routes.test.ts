@@ -489,6 +489,7 @@ describe('POST /api/invite/:token/accept (SPEC-001 §3.4 step 4)', () => {
       expect.objectContaining({
         level: 'info',
         event: 'user.joined',
+        via: 'invite',
         userId: 'user-3',
         actorId: ADA,
         reason: 'invite',

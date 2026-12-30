@@ -61,12 +61,7 @@ const CHANGE: RowChange = { action: 'U', model: 'Issue', id: ID, groups: [], row
 
 function setup(
   run: (ctx: HandlerContext) => void,
-  {
-    changes = [] as RowChange[],
-    failWrite = false,
-    failAlone = false,
-    kind = 'mutation' as 'mutation' | 'query',
-  } = {},
+  { changes = [] as RowChange[], failWrite = false, failAlone = false, kind = 'mutation' } = {},
 ) {
   const statements: string[] = [];
   const written: AuditEntry[] = [];
@@ -102,7 +97,7 @@ function setup(
       written.push(...entries);
       return Promise.resolve();
     },
-    writeRefusals: (entries) => {
+    writeAlone: (entries) => {
       statements.push('REFUSAL');
       if (failAlone) return Promise.reject(new Error('relation does not exist'));
       refused.push(...entries);

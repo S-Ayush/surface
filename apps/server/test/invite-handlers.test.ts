@@ -235,8 +235,9 @@ describe('invite.create (SPEC-001 §3.4)', () => {
 
 describe('invite.revoke (SPEC-001 §3.4 step 5)', () => {
   it('turns off a pending invite, under its row lock', async () => {
-    const { ctx, writes } = fakeCtx({ stored: inviteRow() });
+    const { ctx, writes, audited } = fakeCtx({ stored: inviteRow() });
     const result = await revoke.run(ctx, { invite: INVITE });
+    expect(audited).toMatchObject([{ event: 'invite.revoked', reason: 'revoked' }]);
     expect(result.status).toBe('revoked');
     expect(writes).toEqual(['lock update', 'update invite revokedAt']);
   });

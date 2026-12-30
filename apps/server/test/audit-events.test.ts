@@ -272,7 +272,10 @@ describe('the teams of referenced content (§5)', () => {
       userId: ID,
       role: 'admin',
       memberships: [],
-      via: { kind: 'api', apiKey: { id: KEY, permissions: null, teamIds: null, allowDestructive: false } },
+      via: {
+        kind: 'api',
+        apiKey: { id: KEY, permissions: null, teamIds: null, allowDestructive: false },
+      },
     }),
     { ip: undefined, now: NOW, log: { error: vi.fn() } },
   );

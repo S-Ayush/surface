@@ -220,7 +220,7 @@ export interface ExecutorDeps {
    * Inserts an operation's audit entries in its transaction (SPEC-071 §4.4). Tests pass a fake.
    */
   readonly writeAudit?: (tx: NodePgDatabase, entries: readonly AuditEntry[]) => Promise<void>;
-  /** Stores refusals after their transaction has ended. Default: the pool. */
+  /** Stores refusals and query entries, outside the operation’s transaction. Default: the pool. */
   readonly writeAlone?: AuditWriter;
 }
 
@@ -412,7 +412,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     (defaultModels ??= serverSyncRegistry({}).models.map((model) => model.name));
 
   const writeAudit = deps.writeAudit ?? insertAuditEntries;
-  const writeAlone = deps.writeRefusals ?? poolAuditWriter(deps.pool);
+  const writeAlone = deps.writeAlone ?? poolAuditWriter(deps.pool);
 
   /** After the transaction, committed or not. A failure is logged and changes nothing. */
   async function storeRefusals(origin: CallOrigin, actor: Actor, log: Logger): Promise<void> {
