@@ -26,6 +26,8 @@ The post-handler check of SPEC-040 §5.1 (subscribe, then delete what someone lo
 Owns: `apps/server/src/notifications/after-operation.ts` (new), `handlers/subscriptions/set.ts` (new), `packages/operations/src/ops/subscription.ts` (new), the emit in `handlers/relations/index.ts`, one line in the purge of `handlers/projects/index.ts`.
 Note: the check reads memberships with plain reads. It takes no team lock, because it runs after the issue lock (SPEC-011 §4.8).
 
+**✅ Done 2026-12-30. As built:** `notifications/after-operation.ts` (§5.1's table in one file), wired in `server.ts` through `ExecutorDeps.checks`; an executor a test builds has no check unless it passes one. Also beyond §5.1: a `project.updated` whose lead team is now private removes non-members' project notifications. `subscription.set` is on the undo stack; its inverse is empty when nothing changes or the client doesn't hold the issue. A duplicate mark now emits `issue.updated` for the source with `changes.statusId`. Not run: every `*.int.test.ts`.
+
 ### S3: Fan-out and pruning · L
 The producer (executor step 11, on the operation's connection), the worker, `notification.fanOut` with its locks and visibility rule, `notification.prune` and its daily job. Needs: S1.
 Owns: `apps/server/src/jobs/notification-queue.ts`, `notification-fanout.ts`, `notification-prune.ts` (new), `handlers/notifications/fan-out.ts`, `recipients.ts`, `prune.ts` (new), `packages/operations/src/ops/notification-system.ts` (new), the enqueue in `executor/execute.ts`.

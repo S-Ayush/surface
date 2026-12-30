@@ -82,6 +82,7 @@ import {
   notificationSnooze,
   notificationUpdateSettings,
 } from './notification.js';
+import { subscriptionSet } from './subscription.js';
 import { draftDiscard, draftSave } from './draft.js';
 import {
   commentCreate,
@@ -165,6 +166,7 @@ export * from './relation.js';
 export * from './project.js';
 export * from './issue-lookup.js';
 export * from './notification.js';
+export * from './subscription.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -342,6 +344,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   notificationDelete,
   notificationDeleteRead,
   notificationUpdateSettings,
+  subscriptionSet,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

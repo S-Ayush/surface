@@ -217,6 +217,7 @@ describe('the permission of every public operation that is not session-only (SPE
     'notification.delete': 'write',
     'notification.deleteRead': 'write',
     'notification.updateSettings': 'write',
+    'subscription.set': 'write',
   };
 
   const actual = (op: AnyOperation): string => {

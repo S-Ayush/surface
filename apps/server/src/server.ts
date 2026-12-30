@@ -20,6 +20,7 @@ import { transactionRunner } from './executor/transaction.js';
 import { localBlobStore } from './files/blob-store.js';
 import { fileStorageStats } from './files/store.js';
 import { HANDLERS } from './handlers/index.js';
+import { notificationsAfterOperation } from './notifications/after-operation.js';
 import { pgAttemptStore } from './auth/attempts.js';
 import { CredentialAuth, pgApiKeyStore } from './auth/key-auth.js';
 import { SessionAuth } from './auth/sessions.js';
@@ -207,6 +208,7 @@ export async function startServer(
           pool,
           registry,
           handlers: HANDLERS,
+          checks: [notificationsAfterOperation],
           log: logger,
           // Internal (debug) operations exist only outside production (SPEC-003 §6 step 2).
           allowInternal: config.nodeEnv !== 'production',
