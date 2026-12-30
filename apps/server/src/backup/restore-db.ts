@@ -1,5 +1,7 @@
 /** `RestoreDb` on Postgres. Its connections are named apart from a running Surface's. */
+import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Logger } from 'pino';
+import { entryOfLine, insertAuditEntries } from '../audit/store.js';
 import { ensureExtensions } from '../db/checks.js';
 import { LOCKS } from '../db/locks.js';
 import { migrate, type Migration } from '../db/migrate.js';
@@ -123,6 +125,18 @@ export function pgRestoreDb(
       });
     },
     fileKeys: () => fileKeys(pool),
+    async auditRestore(backupCreatedAt) {
+      const { rows } = await pool.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
+      const entry = entryOfLine(
+        {
+          event: 'backup.restored',
+          fields: { workspaceId: rows[0]?.id, backupAt: backupCreatedAt },
+          message: 'backup restored',
+        },
+        { actorKind: 'system', now: new Date(), log },
+      );
+      if (entry) await insertAuditEntries(drizzle({ client: pool, casing: 'snake_case' }), [entry]);
+    },
     counts: () =>
       one<{ people: number; issues: number }>(
         `SELECT (SELECT count(*)::int FROM users) AS people,

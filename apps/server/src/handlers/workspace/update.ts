@@ -43,5 +43,17 @@ export default handler(workspaceUpdate, async (ctx, input) => {
         : { logoFileId: { from: current.logoFileId, to: changes.logoFileId } }),
     },
   });
+  ctx.audit(
+    'workspace.updated',
+    {
+      workspaceId: current.id,
+      // Field names only: the name itself is never stored.
+      changes: [
+        ...(changes.name === undefined ? [] : ['name']),
+        ...(changes.logoFileId === undefined ? [] : ['logo']),
+      ],
+    },
+    'workspace updated',
+  );
   return workspaceOutput(updated);
 });

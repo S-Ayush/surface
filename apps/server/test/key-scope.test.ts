@@ -214,7 +214,13 @@ describe('what a key may run (AC-24, property)', () => {
     'view.list',
     'workspace.get',
   ]);
-  const ADMIN_ONLY = new Set(['invite.list', 'invite.revoke', 'issue.purge', 'workspace.update']);
+  const ADMIN_ONLY = new Set([
+    'audit.list',
+    'invite.list',
+    'invite.revoke',
+    'issue.purge',
+    'workspace.update',
+  ]);
   const CREATE_OF: Readonly<Record<string, KeyPermission>> = {
     'issue.create': 'create_issues',
     'comment.create': 'create_comments',
@@ -343,13 +349,17 @@ describe('what a key may run (AC-24, property)', () => {
 });
 
 describe('a full-access key and an Admin operation (SPEC-060 §5.6, E21)', () => {
-  const adminOps = ['invite.list', 'invite.revoke', 'issue.purge', 'workspace.update'].map(
-    (name) => {
-      const found = ALL_OPERATIONS.find((o) => o.name === name);
-      if (!found) throw new Error(`${name} is missing`);
-      return found;
-    },
-  );
+  const adminOps = [
+    'audit.list',
+    'invite.list',
+    'invite.revoke',
+    'issue.purge',
+    'workspace.update',
+  ].map((name) => {
+    const found = ALL_OPERATIONS.find((o) => o.name === name);
+    if (!found) throw new Error(`${name} is missing`);
+    return found;
+  });
   const owned = (role: 'admin' | 'member', permissions: KeyPermission[] | null) =>
     actorFor(
       { ...user, role },

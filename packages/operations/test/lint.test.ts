@@ -14,6 +14,7 @@ import {
   lenientRefProblems,
   lintOperations,
   OPAQUE_ID_OPERATIONS,
+  OWN_PAGE_SHAPE_OPERATIONS,
   parseSnapshot,
   type LintRule,
 } from '../src/lint.js';
@@ -168,12 +169,13 @@ describe('rule 4: reference types', () => {
     ]);
   });
 
-  it('the allowlist is exactly draft.save and draft.discard, and they are the ones that use it', () => {
-    // Changing either list is a reviewed decision (ADR-0025), so this test changes with it.
-    expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard']);
+  it('the allowlist is the two draft operations and audit.list, and they are the ones that use it', () => {
+    // Changing either list is a reviewed decision (ADR-0025, ADR-0042), so this test changes with it.
+    expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard', 'audit.list']);
     expect(ALL_OPERATIONS.filter((op) => op.opaqueIds !== undefined).map((op) => op.name)).toEqual([
       'draft.save',
       'draft.discard',
+      'audit.list',
     ]);
   });
 
@@ -193,6 +195,12 @@ describe('rule 4: reference types', () => {
 });
 
 describe('rule 6: list conventions', () => {
+  it('excepts only audit.list, and only it needs the exception (ADR-0042)', () => {
+    expect(OWN_PAGE_SHAPE_OPERATIONS).toEqual(['audit.list']);
+    const audit = ALL_OPERATIONS.find((op) => op.name === 'audit.list');
+    expect(Object.keys((audit?.input as z.ZodObject).shape)).not.toContain('orderBy');
+  });
+
   const node = z.object({ id: z.uuid(), name: z.string() });
 
   it('passes a list built from listInput and connectionOf, with extra inputs', () => {
@@ -616,7 +624,7 @@ describe('rule 4: the checked ids of ADR-0034', () => {
     ]);
     expect(CHECKED_ID_ADR_PATHS).toEqual([GROUP, SUB]);
     // Nothing is opaque and checked at once, and OPAQUE_ID_OPERATIONS is unchanged (ADR-0025).
-    expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard']);
+    expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard', 'audit.list']);
   });
 
   it('passes the real view operations with the real list, and finds both paths as raw uuids', () => {

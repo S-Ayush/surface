@@ -82,6 +82,11 @@
   min-width: 0;
 }
 
+.settingsColumnWide {
+  composes: settingsColumn;
+  max-width: calc(var(--settings-column) * 1.75);
+}
+
 .settingsHeader {
   display: flex;
   flex-direction: column;

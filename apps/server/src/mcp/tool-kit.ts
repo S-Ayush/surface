@@ -16,6 +16,8 @@ export interface ToolContext {
   /** True on `/mcp/readonly`. */
   readonly readOnly: boolean;
   readonly correlationId: string;
+  /** The client's address, for the audit log. */
+  readonly ip?: string;
   readonly log: Pick<Logger, 'error'>;
   /** Counts what was too large; absent where nothing is scraped. */
   readonly metrics?: McpMetrics;
