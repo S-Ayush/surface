@@ -7,6 +7,7 @@ import { Button, Dialog, DialogClose } from '@surface/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { BulkSkippedDialog } from '../issues/BulkSkippedDialog.js';
+import { skippedList } from '../issues/bulk-skipped.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { undoController } from './runtime.js';
 
@@ -47,6 +48,7 @@ export function UndoHost() {
       store.setActionRecorder(undefined);
       undoController.setReader(undefined);
       undoController.stack.clear();
+      skippedList.show(undefined);
     };
   }, [store]);
 

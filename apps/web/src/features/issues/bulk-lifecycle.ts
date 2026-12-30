@@ -56,6 +56,7 @@ export function dispatchBulkLifecycle(
     const hear = bulkAggregator(
       chunks,
       (result) => {
+        if (result.confirmed.length > 0) recorded?.narrow(result.confirmed.flat());
         recorded?.settle(result.confirmed.length > 0 ? { status: 'confirmed' } : undefined);
         onOutcome?.(result);
         resolve(result);

@@ -62,7 +62,35 @@ export function expectedAfter(op: string, input: unknown, read: InverseRead): Ex
     }
     if (Object.keys(set).length > 0) expected[id] = set;
   }
+  const duplicate = duplicateStatus(op, input, read);
+  if (duplicate !== undefined) expected[duplicate.id] = { status: duplicate.status };
   return expected;
+}
+
+/**
+ * The status a `duplicate` relation leaves its issue in: the team's Duplicate status after
+ * marking, the same as before after unmarking (the server changes none then).
+ */
+function duplicateStatus(
+  op: string,
+  input: unknown,
+  read: InverseRead,
+): { readonly id: string; readonly status: string } | undefined {
+  if (op !== 'relation.create' && op !== 'relation.delete') return undefined;
+  const fields = input as { readonly issue?: unknown; readonly type?: unknown };
+  if (fields.type !== 'duplicate' || typeof fields.issue !== 'string') return undefined;
+  const row = read.get('Issue', fields.issue);
+  const id = row?.['id'];
+  if (typeof id !== 'string') return undefined;
+  const [first] =
+    op === 'relation.create'
+      ? [...read.find('WorkflowStatus', { teamId: row?.['teamId'], category: 'duplicate' })].sort(
+          (a, b) =>
+            String(a['position']).localeCompare(String(b['position']), 'en', { numeric: true }),
+        )
+      : [];
+  const status = op === 'relation.create' ? first?.['id'] : row?.['statusId'];
+  return typeof status === 'string' ? { id, status } : undefined;
 }
 
 const ids = (value: unknown): string[] =>
@@ -137,6 +165,27 @@ export interface Narrowed {
   readonly changed: number;
 }
 
+interface Anchors {
+  readonly after?: unknown;
+  readonly before?: unknown;
+}
+
+/**
+ * A later issue of the move goes back after the one before it (SPEC-020 §4.3 item 11). When that
+ * one stays where someone put it, it must not be followed: its own anchor is used instead, as the
+ * server does for a skipped element (SPEC-022 §4.2).
+ */
+function reanchored(position: Anchors, stayed: ReadonlyMap<string, Anchors>): Anchors | undefined {
+  let { after } = position;
+  while (typeof after === 'string' && stayed.has(after)) after = stayed.get(after)?.after;
+  if (after === position.after) return position;
+  const next = {
+    ...(typeof after === 'string' ? { after } : {}),
+    ...(position.before === undefined ? {} : { before: position.before }),
+  };
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 /** Drops from the inverse each field whose stored value is no longer the one the forward set. */
 export function narrowInverse(
   calls: readonly OperationCall[],
@@ -148,6 +197,8 @@ export function narrowInverse(
   let total = 0;
   let changed = 0;
   const kept: OperationCall[] = [];
+  /** Issues left where they are, with where they would have gone. */
+  const stayed = new Map<string, Anchors>();
   const narrow = (patch: Record<string, unknown>): Record<string, unknown> | undefined => {
     const id = patch['issue'];
     const want = typeof id === 'string' ? expected[id] : undefined;
@@ -158,6 +209,13 @@ export function narrowInverse(
     if (row === undefined) return patch;
     const next = { ...patch };
     let dropped = false;
+    if ('position' in next) {
+      const position = reanchored(next['position'] as Anchors, stayed);
+      if (position === undefined) {
+        delete next['position'];
+        dropped = true;
+      } else next['position'] = position;
+    }
     for (const [field, value] of Object.entries(want)) {
       const column = COLUMNS[field];
       if (column !== undefined && field in next && !Object.is(row[column] ?? null, value)) {
@@ -174,6 +232,7 @@ export function narrowInverse(
       // `withPlaces` is the only writer of this key.
       const at = placed as Parameters<typeof isStillPlaced>[1];
       if (!isStillPlaced(id, at, (other) => orderRow(read, other))) {
+        stayed.set(id, next['position'] as Anchors);
         delete next['position'];
         dropped = true;
       }
@@ -191,11 +250,24 @@ export function narrowInverse(
     } else if (call.op === 'issue.bulkUpdate') {
       const updates = patches(call.op, call.input).flatMap((patch) => narrow(patch) ?? []);
       if (updates.length > 0) kept.push({ ...call, input: { updates } });
+    } else if (call.op === 'relation.create' && movesStatus(call.input, expected, read)) {
+      // Linking again would set the status over a newer one.
+      total += 1;
+      changed += 1;
     } else {
       kept.push(call);
     }
   }
   return { calls: kept, total, changed };
+}
+
+function movesStatus(input: unknown, expected: Expected, read: InverseRead): boolean {
+  const fields = input as { readonly issue?: unknown; readonly type?: unknown };
+  if (fields.type !== 'duplicate' || typeof fields.issue !== 'string') return false;
+  const row = read.get('Issue', fields.issue);
+  const id = row?.['id'];
+  const want = typeof id === 'string' ? expected[id]?.['status'] : undefined;
+  return want !== undefined && row?.['statusId'] !== want;
 }
 
 function countIssues(calls: readonly OperationCall[]): number {

@@ -14,7 +14,8 @@ import { showBulkOutcome } from './bulk-toast.js';
 
 /** How long an online change waits for its answer before the toast says it is still going. */
 export const UPDATING_AFTER_MS = 1000;
-const UPDATING_ID = 'bulk-updating';
+/** Numbers the progress toasts: each change dismisses its own, not another's still running. */
+let sends = 0;
 
 export const updatingMessage = (count: number) =>
   `Updating ${String(count)} ${count === 1 ? 'issue' : 'issues'}…`;
@@ -71,6 +72,8 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
       return;
     }
   }
+  sends += 1;
+  const updating = `bulk-updating-${String(sends)}`;
   const before = undoController.newestId();
   let answered = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +82,7 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
     onOutcome: (outcome) => {
       answered = true;
       clearTimeout(waiting);
-      overlayManager.dismissToast(UPDATING_ID);
+      overlayManager.dismissToast(updating);
       if (outcome.kind === 'none' && outcome.skipped.length === 0) return;
       report(store, outcome, recorded.entry);
     },
@@ -92,7 +95,7 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
   recorded.entry = newest === before ? undefined : newest;
   if (online && !answered) {
     waiting = setTimeout(() => {
-      toast({ id: UPDATING_ID, message: updatingMessage(patches.length), duration: 60_000 });
+      toast({ id: updating, message: updatingMessage(patches.length), duration: 60_000 });
     }, UPDATING_AFTER_MS);
   }
 }

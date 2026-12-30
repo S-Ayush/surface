@@ -36,6 +36,8 @@ export interface UndoDeps {
   readonly page: () => string;
   /** A toast and a polite announcement. */
   readonly say: (message: string, tone?: 'neutral' | 'danger') => void;
+  /** Closes what else names issues the stack knows, when a resync empties it. */
+  readonly onReset?: () => void;
   readonly newId?: () => string;
 }
 
@@ -63,6 +65,70 @@ export function forwardCalls(forward: ForwardAction): OperationCall[] {
   return calls;
 }
 
+/** The handle of a recorded action. */
+export interface UndoRecord extends RecordedAction {
+  /** Only these elements (as the input named them) were accepted: the entry keeps their part. */
+  narrow(accepted: readonly string[]): void;
+}
+
+type Parsed = { readonly data: unknown } | undefined;
+
+/** The list of a chunked operation's input, when it has one. */
+function listOf(op: string, input: unknown): { key: string; list: unknown[] } | undefined {
+  const key = CHUNKED[op];
+  if (key === undefined || typeof input !== 'object' || input === null) return undefined;
+  const list: unknown = (input as Record<string, unknown>)[key];
+  return Array.isArray(list) ? { key, list } : undefined;
+}
+
+/**
+ * The whole action's input, checked. A selection is larger than one call may be, so it is checked
+ * in the chunks it is sent in; `inverse` then sees it whole, to keep the manual order (SPEC-020
+ * §4.3 item 11).
+ */
+function parseAction(op: AnyOperation, input: unknown): Parsed {
+  const held = listOf(op.name, input);
+  if (held === undefined || held.list.length <= CHUNK) {
+    const parsed = op.input.safeParse(input);
+    return parsed.success ? { data: parsed.data } : undefined;
+  }
+  const all: unknown[] = [];
+  let data: unknown;
+  for (let at = 0; at < held.list.length; at += CHUNK) {
+    const parsed = op.input.safeParse({
+      ...(input as object),
+      [held.key]: held.list.slice(at, at + CHUNK),
+    });
+    if (!parsed.success) return undefined;
+    data = parsed.data;
+    all.push(...(listOf(op.name, parsed.data)?.list ?? []));
+  }
+  return { data: { ...(data as object), [held.key]: all } };
+}
+
+/**
+ * A read that keeps what it answered, so the inverse of a part of the action can be built later
+ * from the same pre-state. Rows are copied: the store's own change as the action applies.
+ */
+function remembering(read: InverseRead): InverseRead {
+  const seen = new Map<string, unknown>();
+  const once = <T>(key: unknown[], answer: () => T): T => {
+    const name = JSON.stringify(key);
+    if (!seen.has(name)) seen.set(name, answer());
+    return seen.get(name) as T;
+  };
+  const copy = <T extends object | undefined>(row: T): T => (row === undefined ? row : { ...row });
+  return {
+    get: (model, ref) => once(['get', model, ref], () => copy(read.get(model, ref))),
+    find: (model, fields) =>
+      once(['find', model, fields], () => read.find(model, fields).map(copy)),
+    neighbour: (model, ref, direction, skip) =>
+      once(['near', model, ref, direction, skip === undefined ? [] : [...skip]], () =>
+        copy(read.neighbour(model, ref, direction, skip)),
+      ),
+  };
+}
+
 export type UndoOutcome = 'empty' | 'barrier' | 'failed' | 'changed' | 'done';
 
 export class UndoController {
@@ -81,6 +147,7 @@ export class UndoController {
     // After a resync the stack may name what the user can no longer see (SPEC-022 §4.3).
     reset: () => {
       this.stack.clear();
+      this.#deps.onReset?.();
     },
   };
 
@@ -94,20 +161,30 @@ export class UndoController {
    * `[]` (the action changes nothing) adds no entry; `null` adds a barrier. The handle says how
    * the forward ended: a refused or never-queued forward removes its entry.
    */
-  beginAction(op: AnyOperation, input: unknown, held: InverseRead): RecordedAction | undefined {
-    const read = withSummaryRows(held);
+  beginAction(op: AnyOperation, input: unknown, held: InverseRead): UndoRecord | undefined {
     if (op.inverse === undefined) return undefined;
-    const parsed = op.input.safeParse(input);
-    if (!parsed.success) return undefined;
-    let inverse: readonly OperationCall[] | null;
-    try {
-      inverse = op.inverse(parsed.data, read);
-    } catch {
-      inverse = null;
+    const parsed = parseAction(op, input);
+    if (parsed === undefined) return undefined;
+    const live = withSummaryRows(held);
+    const read = listOf(op.name, parsed.data) === undefined ? live : remembering(live);
+    // The order's neighbours of every issue, while the store is still as it was: a narrower
+    // inverse asks for some the whole one did not.
+    for (const element of listOf(op.name, parsed.data)?.list ?? []) {
+      const ref = (element as { issue?: unknown }).issue;
+      if (op.name !== 'issue.bulkUpdate' || typeof ref !== 'string') continue;
+      const id = read.get('Issue', ref)?.['id'];
+      if (typeof id !== 'string') continue;
+      read.neighbour('Issue', id, 'prev', new Set());
+      read.neighbour('Issue', id, 'next', new Set());
     }
+    const inverse = this.#inverseOf(op, parsed.data, read);
     if (inverse !== null && inverse.length === 0) return undefined;
     const label = actionLabel(op.name, parsed.data, read);
     const restoring = op.name === 'issue.restore' || op.name === 'issue.bulkRestore';
+    const barrierFor = (name: string) =>
+      restoring
+        ? `${name} (Surface archives issues automatically only)`
+        : `${name} (it wasn't loaded here)`;
     const entry: UndoEntry = {
       id: (this.#deps.newId ?? (() => crypto.randomUUID()))(),
       label,
@@ -115,29 +192,64 @@ export class UndoController {
       forward: { op, input: parsed.data },
       inverse,
       expect: expectedAfter(op.name, parsed.data, read),
-      ...(inverse === null
-        ? {
-            barrier: restoring
-              ? `${label} (Surface archives issues automatically only)`
-              : `${label} (it wasn't loaded here)`,
-          }
-        : {}),
+      ...(inverse === null ? { barrier: barrierFor(label) } : {}),
       state: 'pending',
     };
     this.stack.push(entry);
     return {
-      settle: (outcome) => {
-        if (outcome === undefined || outcome.status === 'rejected') {
+      narrow: (accepted) => {
+        const found = this.stack.find(entry.id);
+        if (found === undefined) return;
+        const whole = listOf(op.name, found.entry.forward.input);
+        if (whole === undefined) return;
+        const kept = new Set(accepted);
+        const list = whole.list.filter((element) => {
+          const ref =
+            typeof element === 'string' ? element : (element as { issue?: unknown }).issue;
+          return typeof ref === 'string' && kept.has(ref);
+        });
+        if (list.length === whole.list.length) return;
+        const part = { ...(found.entry.forward.input as object), [whole.key]: list };
+        found.entry.forward = { op, input: part };
+        // Already undone: its calls have gone; only what Redo sends changes.
+        if (found.side === 'redo') return;
+        const back = list.length === 0 ? [] : this.#inverseOf(op, part, read);
+        if (back !== null && back.length === 0) {
           this.stack.remove(entry.id);
           return;
         }
-        entry.state = 'confirmed';
-        const now = this.#current?.();
-        if (now !== undefined && entry.expect !== undefined) {
-          entry.expect = withPlaces(op.name, parsed.data, entry.expect, withSummaryRows(now));
+        found.entry.inverse = back;
+        found.entry.label = actionLabel(op.name, part, read);
+        if (back === null) found.entry.barrier = barrierFor(found.entry.label);
+      },
+      settle: (outcome) => {
+        // Refused, never queued or withdrawn: nothing was done, so there is nothing to take back.
+        if (outcome?.status !== 'confirmed') {
+          this.stack.remove(entry.id);
+          return;
         }
+        const current = this.stack.find(entry.id)?.entry;
+        if (current === undefined) return;
+        this.#confirmed(current);
       },
     };
+  }
+
+  /** The forward is in the replica: where it left what it moved is recorded (§3.6 item 4). */
+  #confirmed(entry: UndoEntry): void {
+    entry.state = 'confirmed';
+    const now = this.#current?.();
+    if (now === undefined || entry.expect === undefined) return;
+    const { op, input } = entry.forward;
+    entry.expect = withPlaces(op.name, input, entry.expect, withSummaryRows(now));
+  }
+
+  #inverseOf(op: AnyOperation, input: unknown, read: InverseRead): readonly OperationCall[] | null {
+    try {
+      return op.inverse?.(input, read) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** The newest entry on the undo side, for the page question and the command's title. */
@@ -168,9 +280,12 @@ export class UndoController {
       this.#deps.say(`Can't undo: ${entry.barrier ?? entry.label}.`, 'danger');
       return 'barrier';
     }
+    // A duplicate's status changes on the server only, so before its answer there is nothing to
+    // compare with.
+    const unanswered = entry.state === 'pending' && entry.forward.op.name === 'relation.create';
     const narrowed = narrowInverse(
       entry.inverse.map((call) => this.#withFreshId(call)),
-      entry.expect,
+      unanswered ? undefined : entry.expect,
       store.readView?.(),
     );
     const calls = narrowed.calls;
@@ -185,9 +300,16 @@ export class UndoController {
       this.stack.pushUndo(entry);
       return 'failed';
     }
+    // Redoing a relation whose status was left alone would set that status over someone's (E13).
+    const statusKept = narrowed.changed > 0 && entry.forward.op.name.startsWith('relation.');
     // An attachment removal is redone by deleting what the undo created (E46).
-    this.stack.pushRedo({ ...entry, forward: this.#redoForward(entry, calls) });
-    if (narrowed.changed > 0) {
+    if (!statusKept) {
+      this.stack.pushRedo({ ...entry, forward: this.#redoForward(entry, calls) });
+    }
+    if (statusKept) {
+      this.#deps.say(`Undo ${entry.label}. The status was changed since, so it was left as it is.`);
+      this.#watchRefused(sent, 'Undo', entry.label);
+    } else if (narrowed.changed > 0) {
       this.#deps.say(changedSinceMessage(entry.label, narrowed.total, narrowed.changed));
       this.#watchRefused(sent, 'Undo', entry.label);
     } else {
@@ -201,7 +323,7 @@ export class UndoController {
     const entry = this.stack.popRedo();
     if (entry === undefined) return 'empty';
     const { forward } = entry;
-    const inverse = this.#inverseNow(forward, store.readView());
+    const inverse = forward.inverse ?? this.#inverseOf(forward.op, forward.input, store.readView());
     const sent = this.#send(store, forwardCalls(forward));
     if (sent === undefined) {
       this.stack.pushRedo(entry);
@@ -219,8 +341,8 @@ export class UndoController {
       this.stack.pushUndo(next);
       void Promise.all(sent.outcomes).then(
         (results) => {
-          if (results.every((r) => r.status === 'rejected')) this.stack.remove(next.id);
-          else next.state = 'confirmed';
+          if (results.every((r) => r.status !== 'confirmed')) this.stack.remove(next.id);
+          else this.#confirmed(next);
         },
         () => {
           this.stack.remove(next.id);
@@ -229,14 +351,6 @@ export class UndoController {
     }
     this.#say('Redo', entry.label, sent);
     return 'done';
-  }
-
-  #inverseNow(forward: ForwardAction, read: InverseRead): readonly OperationCall[] | null {
-    try {
-      return forward.op.inverse?.(forward.input, read) ?? null;
-    } catch {
-      return null;
-    }
   }
 
   #withFreshId(call: OperationCall): OperationCall {
@@ -253,7 +367,12 @@ export class UndoController {
       const restore = this.#deps.operation('issue.bulkRestore');
       const { ids } = entry.forward.input as { readonly ids?: readonly string[] };
       if (restore !== undefined && ids !== undefined) {
-        return { op: restore, input: { issues: [...ids] } };
+        // The deleted rows aren't held after the undo, so the way back is named here.
+        return {
+          op: restore,
+          input: { issues: [...ids] },
+          inverse: [{ op: 'issue.bulkDelete', input: { issues: [...ids] } }],
+        };
       }
     }
     const inverse = entry.inverse ?? [];
