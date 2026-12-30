@@ -5,6 +5,7 @@
 // the page under the dialog. The real editor, unlike `composer.test.tsx`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { overlayManager } from '@surface/ui';
+import { act } from 'react';
 import { inAct } from './issue-fixtures.js';
 import { BOB, ComposerApp, dialogNamed, mountComposer, type Mounted } from './composer-harness.js';
 
@@ -59,7 +60,10 @@ describe('a chip in the composer’s description', () => {
         chip().dispatchEvent(new MouseEvent('mousedown', base));
         chip().dispatchEvent(new MouseEvent('click', base));
       });
-      await inAct(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      // The router moves after the click is handled.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
     };
 
     await click();
