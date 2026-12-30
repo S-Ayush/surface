@@ -197,7 +197,8 @@ stateDiagram-v2
 ```
 
 - Users are **never notified of their own actions**.
-- **Grouping:** a new event with the same `groupKey` while one is Unread **updates** that notification (adds the event, bumps the time) instead of creating a new row.
+- **Grouping:** a new event updates the row of the same `groupKey`, read or not (SPEC-040 §4.4): an unread row gains an entry, a read one starts over and is unread again.
+- **Snoozed** is derived from the clock (`snoozedUntil > now`); no job runs when the time comes.
 - **Retention:** read notifications are deleted ⚙️ after 90 days. Each user keeps at most 2,000 (the oldest read ones are removed first).
 
 ---

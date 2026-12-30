@@ -30,6 +30,9 @@ import { fileJobs } from './files.js';
 import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
 import { issueAutomationsHandler } from './issue-automations.js';
+import { NOTIFICATION_WORK, notificationFanOutHandler } from './notification-fanout.js';
+import { notificationPruneJob, pgNotificationPruneDb } from './notification-prune.js';
+import { createNotificationQueue, NOTIFICATION_QUEUE } from './notification-queue.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
 import { expireProjects } from './project-expiry.js';
 import { pgTrashDb, trashPurgeJob, trashPurgeMetrics } from './trash-purge.js';
@@ -59,6 +62,8 @@ export const QUEUES = {
   autoClose: { name: 'auto-close', cron: '17 3 * * *', expireInSeconds: 2 * 60 * 60 },
   /** Closes, rolls over, activates and generates cycles (SPEC-032 §4.3, ADR-0037). */
   cyclesTick: { name: 'cycles-tick', cron: '*/5 * * * *', expireInSeconds: 30 * 60 },
+  /** Deletes old notifications (SPEC-040 §5.2): daily, with catch-up. */
+  notificationPrune: { name: 'notification-prune', cron: '7 4 * * *', expireInSeconds: 60 * 60 },
 } as const;
 
 export interface Jobs {
@@ -180,6 +185,7 @@ export async function registerJobs(
   // Every role queues previews (SPEC-014 §4.4), the `web` role too, so every role makes the queue.
   await createPreviewQueue(boss);
   await createAutomationQueue(boss);
+  await createNotificationQueue(boss);
   if (!work) {
     // Every role that queues email needs the queue, the `web` role too.
     if (mail) await createEmailQueue(boss);
@@ -266,6 +272,23 @@ export async function registerJobs(
     AUTOMATION_QUEUE.name,
     { pollingIntervalSeconds: previewPollingIntervalSeconds },
     issueAutomationsHandler({ executor, log: jobLog }),
+  );
+
+  // SPEC-040 §5.2: queued by the events that can notify, polled every second.
+  await boss.work(
+    NOTIFICATION_QUEUE.name,
+    NOTIFICATION_WORK,
+    notificationFanOutHandler({ executor, log: jobLog }),
+  );
+  await registerDailyJob(
+    boss,
+    notificationPruneJob(QUEUES.notificationPrune, {
+      db: pgNotificationPruneDb(pool),
+      executor,
+      clock,
+      log: jobLog,
+    }),
+    { clock, log: jobLog, pollingIntervalSeconds },
   );
 
   // SPEC-015 §6.3: the daily issue jobs, one run at a time across replicas, caught up on start.

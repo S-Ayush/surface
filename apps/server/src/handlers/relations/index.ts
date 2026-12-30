@@ -258,6 +258,7 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   if (status === undefined || !isStatusCategory(status.category))
     throw new Error(`Issue ${source.id} has no status`);
   let category = status.category;
+  let statusChange: { from: string; to: string } | undefined;
   if (type === 'duplicate') {
     const [duplicate] = await ctx.tx
       .select({ id: workflowStatuses.id })
@@ -273,6 +274,7 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
         ...statusSideEffects<Date>(category, 'duplicate', ctx.now(), source),
       });
       category = 'duplicate';
+      statusChange = { from: source.statusId, to: duplicate.id };
     }
   }
   await ctx.repo.insert('IssueRelation', {
@@ -291,7 +293,13 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   });
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
   await recordHistory(ctx, 'relation_added', type, source, target);
-  ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: locked.issue.id } });
+  // SPEC-040 §6: marking a duplicate closes the source issue, which its subscribers hear about.
+  // For a duplicate the source is the issue the caller named, so one event says both things.
+  ctx.emit({
+    type: 'issue.updated',
+    subject: { type: 'issue', id: locked.issue.id },
+    ...(statusChange === undefined ? {} : { changes: { statusId: statusChange } }),
+  });
   return relationList(ctx, locked.issue.id);
 });
 

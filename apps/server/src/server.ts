@@ -20,6 +20,7 @@ import { transactionRunner } from './executor/transaction.js';
 import { localBlobStore } from './files/blob-store.js';
 import { fileStorageStats } from './files/store.js';
 import { HANDLERS } from './handlers/index.js';
+import { notificationsAfterOperation } from './notifications/after-operation.js';
 import { pgAttemptStore } from './auth/attempts.js';
 import { CredentialAuth, pgApiKeyStore } from './auth/key-auth.js';
 import { SessionAuth } from './auth/sessions.js';
@@ -27,6 +28,7 @@ import { pgAuthStore } from './auth/store.js';
 import type { ActorResolver } from './http/ops.js';
 import { emailOutbox } from './jobs/email.js';
 import { automationOutbox } from './jobs/automation-queue.js';
+import { notificationOutbox } from './jobs/notification-queue.js';
 import { previewOutbox } from './jobs/preview-queue.js';
 import { startJobs, type Jobs } from './jobs/index.js';
 import { backupDeps } from './backup/deps.js';
@@ -156,6 +158,7 @@ export async function startServer(
   // Previews are queued the same way, in every role (SPEC-014 §4.4).
   const previews = previewOutbox(() => jobs?.boss);
   const automations = automationOutbox(() => jobs?.boss);
+  const notifications = notificationOutbox(() => jobs?.boss);
   // The uploads volume: the jobs read and write it; operations check bytes on it (§4.3).
   const blobs = localBlobStore(uploadsDir(config.dataDir));
   const setupStore = pgSetupStore(pool);
@@ -210,6 +213,7 @@ export async function startServer(
           pool,
           registry,
           handlers: HANDLERS,
+          checks: [notificationsAfterOperation],
           log: logger,
           // Internal (debug) operations exist only outside production (SPEC-003 §6 step 2).
           allowInternal: config.nodeEnv !== 'production',
@@ -217,6 +221,7 @@ export async function startServer(
           email,
           previews,
           automations,
+          notifications,
           blobs,
           closeSessions,
           publicUrl: config.publicUrl,
