@@ -13,6 +13,13 @@ export interface HandlerRef {
   current: KeyHandlers;
 }
 
+/** A key the editor has no use for: `Escape`, and `Mod+Enter` outside a checklist item. */
+function forTheHost(state: EditorState, event: KeyboardEvent): boolean {
+  if (event.shiftKey || event.altKey) return false;
+  if (event.key === 'Escape') return !event.metaKey && !event.ctrlKey;
+  return event.key === 'Enter' && hasMod(event) && !inside(state, ['taskItem']);
+}
+
 /** Formatting, block, move and link keys. */
 export function formattingKeys(ref: HandlerRef): Extension {
   return Extension.create({
@@ -24,6 +31,13 @@ export function formattingKeys(ref: HandlerRef): Extension {
         new Plugin({
           key: new PluginKey('surfaceFormattingKeys'),
           props: {
+            // ProseMirror's view takes every `Enter` and `Escape` keydown once no handler has,
+            // whatever the modifiers, and prevents it; the shortcut engine ignores a prevented
+            // key (SPEC-013 AC-19). Saying "handled" here keeps the view out and the key alive.
+            handleDOMEvents: {
+              keydown: (view, event) =>
+                !view.composing && !isSuggestionOpen(editor) && forTheHost(view.state, event),
+            },
             handleKeyDown: (view, event) => {
               if (!view.editable || event.isComposing) return false;
               if (hasMod(event) && !event.shiftKey && !event.altKey && letterOf(event) === 'k') {
