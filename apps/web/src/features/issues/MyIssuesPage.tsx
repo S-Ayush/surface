@@ -18,6 +18,7 @@ import { useNarrow } from '../filters/use-narrow.js';
 import { BoardView } from '../views/BoardView.js';
 import { TeamDisplayToolbar } from '../views/TeamDisplayToolbar.js';
 import { useStoredViewState } from '../views/use-tab-view-state.js';
+import { useGroupCount } from '../views/use-group-count.js';
 import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
@@ -57,6 +58,7 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   const target = useMemo(() => ({ myIssues: tab }), [tab]);
   const resolved = useStoredViewState(target);
   const viewState = useViewState(target, resolved.state);
+  const groupCount = useGroupCount(null, target, viewState);
   const sender = viewStateSenderFor(useSyncStore());
   const narrow = useNarrow();
   const lookups = useFilterLookups();
@@ -87,37 +89,33 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   const empty = EMPTY[tab];
   return (
     <>
-      <PageHeader
-        crumbs={['My issues']}
-        title="My issues"
-        actions={<NewIssueButton />}
-      />
+      <PageHeader crumbs={['My issues']} title="My issues" actions={<NewIssueButton />} />
       {/* Subscribed (M4) and Activity (later) stay hidden until they are built. */}
       <div className={styles.toolbar}>
         <nav aria-label="My issues views" className={styles.tabs}>
-        {(['assigned', 'created'] as const).map((value) => (
-          <Link
-            key={value}
-            to={value === 'assigned' ? '/my-issues' : '/my-issues/created'}
-            activeOptions={{ exact: true }}
-            className={styles.tab}
-            aria-current={value === tab ? 'page' : undefined}
-          >
-            {value === 'assigned' ? 'Assigned' : 'Created'}
-          </Link>
-        ))}
+          {(['assigned', 'created'] as const).map((value) => (
+            <Link
+              key={value}
+              to={value === 'assigned' ? '/my-issues' : '/my-issues/created'}
+              activeOptions={{ exact: true }}
+              className={styles.tab}
+              aria-current={value === tab ? 'page' : undefined}
+            >
+              {value === 'assigned' ? 'Assigned' : 'Created'}
+            </Link>
+          ))}
         </nav>
         <div className={styles.toolbarActions}>
-            {filter.button}
-            <TeamDisplayToolbar
-              teamId={null}
-              // Assigned holds open issues only, so Completed issues is not offered there.
-              tab={tab === 'assigned' ? 'active' : 'all'}
-              target={target}
-              state={viewState}
-              personal={resolved.personal}
-              narrow={narrow}
-            />
+          {filter.button}
+          <TeamDisplayToolbar
+            teamId={null}
+            // Assigned holds open issues only, so Completed issues is not offered there.
+            tab={tab === 'assigned' ? 'active' : 'all'}
+            target={target}
+            state={viewState}
+            personal={resolved.personal}
+            narrow={narrow}
+          />
         </div>
       </div>
       {filter.bar}
@@ -177,6 +175,7 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
             href={myIssuesPath(tab)}
             groups={rows.groups}
             {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
+            {...(groupCount === undefined ? {} : { groupCount })}
           />
         </div>
       )}

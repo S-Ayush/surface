@@ -123,6 +123,8 @@ export interface ListRow {
   readonly assignee: { readonly name: string; readonly avatarUrl?: string } | null;
   /** The created day; the archive day on the archived variant, the deletion day on the deleted. */
   readonly createdLabel: string;
+  /** The updated day, and the full time for its tooltip (SPEC-020 §3.8). */
+  readonly updated?: { readonly label: string; readonly title: string };
 }
 
 /** What the composer needs from a group's `+` (PLAN-012 S5): the status to start with. */
@@ -148,6 +150,8 @@ export interface ListGroup {
   readonly rowKeys?: readonly string[];
   /** The issues in the group, when its rows are in `subGroups`. */
   readonly count?: number;
+  /** The group's estimate total, shown in place of the count (SPEC-020 §3.3). */
+  readonly estimateSum?: number;
   readonly subGroups?: readonly ListGroup[];
   readonly startsCollapsed?: boolean;
   /** Not a status group: no status icon. */
@@ -277,6 +281,10 @@ export function toRow(
     ...(subIssues === undefined ? {} : { subIssues }),
     assignee: assignee ?? null,
     createdLabel: formatCreated(dateShown(issue, variant), lookups.today),
+    updated: {
+      label: formatCreated(issue.updatedAt, lookups.today),
+      title: `Updated ${new Date(issue.updatedAt).toLocaleString('en-US')}`,
+    },
   };
 }
 

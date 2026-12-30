@@ -47,28 +47,28 @@ export function TeamTabs({
   return (
     <div className={styles.toolbar}>
       <nav aria-label="Issue views" className={styles.tabs}>
-      {TABS.map(({ tab: value, label }) => (
-        <Link
-          key={value}
-          to={teamTabPath(teamKey, value)}
-          activeOptions={{ exact: true }}
-          className={styles.tab}
-          aria-current={viewId === null && value === tab ? 'page' : undefined}
-        >
-          {label}
-        </Link>
-      ))}
-      {views.map((view) => (
-        <Link
-          key={view.id}
-          to={viewPath(view.id)}
-          activeOptions={{ exact: true }}
-          className={styles.tab}
-          aria-current={view.id === viewId ? 'page' : undefined}
-        >
-          {view.name}
-        </Link>
-      ))}
+        {TABS.map(({ tab: value, label }) => (
+          <Link
+            key={value}
+            to={teamTabPath(teamKey, value)}
+            activeOptions={{ exact: true }}
+            className={styles.tab}
+            aria-current={viewId === null && value === tab ? 'page' : undefined}
+          >
+            {label}
+          </Link>
+        ))}
+        {views.map((view) => (
+          <Link
+            key={view.id}
+            to={viewPath(view.id)}
+            activeOptions={{ exact: true }}
+            className={styles.tab}
+            aria-current={view.id === viewId ? 'page' : undefined}
+          >
+            {view.name}
+          </Link>
+        ))}
       </nav>
       {actions !== undefined && <div className={styles.toolbarActions}>{actions}</div>}
     </div>

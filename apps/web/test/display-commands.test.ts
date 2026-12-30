@@ -34,6 +34,7 @@ describe('display commands', () => {
       displayControls(DEFAULT_VIEW_STATE, 'active', [], () => undefined),
     );
     expect(offered()).toEqual([
+      'Hide sub-issues',
       'Show or hide property…',
       'Group by…',
       'Sub-group by…',

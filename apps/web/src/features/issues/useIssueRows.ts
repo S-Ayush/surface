@@ -69,7 +69,9 @@ export function useIssueRows(
     const { pool } = store;
     const lookups = readListLookups(pool);
     const all =
-      cycleId === undefined ? pool.all(Issue) : pool.all(Issue).filter((i) => i.cycleId === cycleId);
+      cycleId === undefined
+        ? pool.all(Issue)
+        : pool.all(Issue).filter((i) => i.cycleId === cycleId);
     // The page's filters run over the replica rows before grouping (SPEC-021 §3.2 item 9). An
     // unreadable filter is an error state, never every issue.
     let kept = all;
@@ -150,7 +152,9 @@ export function useIssueRows(
 }
 
 /** "1/5" per parent, over the live sub-issues this replica holds (SPEC-030 §5.3). */
-function subIssueProgress(pool: ReadonlyPool): ReadonlyMap<string, { done: number; total: number }> {
+function subIssueProgress(
+  pool: ReadonlyPool,
+): ReadonlyMap<string, { done: number; total: number }> {
   const completed = new Set(
     pool
       .all(WorkflowStatus)
@@ -159,7 +163,8 @@ function subIssueProgress(pool: ReadonlyPool): ReadonlyMap<string, { done: numbe
   );
   const progress = new Map<string, { done: number; total: number }>();
   for (const issue of pool.all(Issue)) {
-    if (issue.parentId === null || issue.parentId === undefined || issue.deletedAt !== null) continue;
+    if (issue.parentId === null || issue.parentId === undefined || issue.deletedAt !== null)
+      continue;
     const entry = progress.get(issue.parentId) ?? { done: 0, total: 0 };
     entry.total += 1;
     if (completed.has(issue.statusId)) entry.done += 1;

@@ -57,7 +57,11 @@ export function useBoardRows(
       if (!outcome.ok) return null;
       kept = outcome.rows.map((row) => row.issue);
     }
-    const issues = kept.flatMap((i) => {
+    // SPEC-030 §3: with "Show sub-issues" off, the board leaves them out as the list does.
+    const shown = state.showSubIssues
+      ? kept
+      : kept.filter((i) => i.parentId === null || pool.get(Issue, i.parentId)?.deletedAt !== null);
+    const issues = shown.flatMap((i) => {
       const fields = {
         id: i.id,
         teamId: i.teamId,

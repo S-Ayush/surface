@@ -116,6 +116,8 @@ export type IssueListProps = {
    * menu has Copy › and Restore and nothing else.
    */
   archive?: ArchiveListOptions;
+  /** Where a team uses estimates: what group headers count, and the click that changes it. */
+  groupCount?: { readonly mode: 'issues' | 'estimate'; readonly toggle: () => void };
 };
 
 export type ArchiveListOptions = {
@@ -189,7 +191,15 @@ function SelectionTarget({ ids }: { ids: readonly string[] }) {
 
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
-export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }: IssueListProps) {
+export function IssueList({
+  ariaLabel,
+  listKey,
+  href,
+  groups,
+  columns,
+  archive,
+  groupCount,
+}: IssueListProps) {
   const app = useApp();
   const commands = useCommandRegistry();
   const navigate = useNavigate();
@@ -752,6 +762,15 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
           key={item.id}
           name={group.name}
           count={group.count ?? group.rows.length}
+          {...(groupCount === undefined
+            ? {}
+            : {
+                countMode: groupCount.mode,
+                onToggleCountMode: groupCount.toggle,
+                ...(group.estimateSum === undefined
+                  ? {}
+                  : { estimateLabel: `${String(group.estimateSum)} pts` }),
+              })}
           {...(item.level === undefined ? {} : { level: item.level })}
           icon={
             group.plain === true ? null : (
@@ -822,6 +841,9 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
             {...(row.subIssues === undefined ? {} : { subIssues: row.subIssues })}
             assignee={row.assignee}
             createdLabel={row.createdLabel}
+            {...(row.updated === undefined
+              ? {}
+              : { updatedLabel: row.updated.label, updatedTitle: row.updated.title })}
             compact={compact}
             {...(columns === undefined ? {} : { columns })}
             pending={row.pending}

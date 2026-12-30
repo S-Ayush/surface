@@ -52,6 +52,8 @@ export type DisplayOptionsProps = {
   completed?: DisplaySelect;
   /** Omit it while grouping is None. Named "Show empty columns" on a board. */
   showEmpty?: { checked: boolean; onCheckedChange: (checked: boolean) => void };
+  /** "Show sub-issues" (SPEC-030 §3). */
+  subIssues?: { checked: boolean; onCheckedChange: (checked: boolean) => void };
   properties: readonly DisplayProperty[];
   onPropertyToggle: (id: string, shown: boolean) => void;
   /** The footer slot: PLAN-021 S16 passes the handlers (SPEC-021 §3.6). */
@@ -118,6 +120,7 @@ export function DisplayOptions({
   reverseDisabled = false,
   completed,
   showEmpty,
+  subIssues,
   properties,
   onPropertyToggle,
   showReset = false,
@@ -186,6 +189,15 @@ export function DisplayOptions({
             label={board ? 'Show empty columns' : 'Show empty groups'}
             checked={showEmpty.checked}
             onCheckedChange={showEmpty.onCheckedChange}
+          />
+        </div>
+      )}
+      {subIssues !== undefined && (
+        <div className={styles.field}>
+          <Switch
+            label="Show sub-issues"
+            checked={subIssues.checked}
+            onCheckedChange={subIssues.onCheckedChange}
           />
         </div>
       )}

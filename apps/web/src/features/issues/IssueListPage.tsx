@@ -14,6 +14,7 @@ import { BoardView } from '../views/BoardView.js';
 import { TeamTabs } from '../views/TeamTabs.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import { useStoredViewState } from '../views/use-tab-view-state.js';
+import { useGroupCount } from '../views/use-group-count.js';
 import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
 import { isDefaultViewState } from './view-groups.js';
 import { useSyncStore } from '@surface/sync-react';
@@ -160,6 +161,7 @@ function TeamIssueList({
   }, [tab, viewId, barPasses, me]);
   const resolved = useStoredViewState(target);
   const viewState = useViewState(target, resolved.state);
+  const groupCount = useGroupCount(team.id, target, viewState);
   const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
   const narrow = useNarrow();
@@ -238,31 +240,31 @@ function TeamIssueList({
           </>
         }
       />
-            <CreateViewDialog
-              key={saving ?? 'closed'}
-              open={saving !== null}
-              {...(saving === 'duplicate' && savedView !== null
-                ? { initialName: `${savedView.name} copy` }
-                : {})}
+      <CreateViewDialog
+        key={saving ?? 'closed'}
+        open={saving !== null}
+        {...(saving === 'duplicate' && savedView !== null
+          ? { initialName: `${savedView.name} copy` }
+          : {})}
 
-              onOpenChange={(open) => {
-                if (!open) setSaving(null);
-              }}
+        onOpenChange={(open) => {
+          if (!open) setSaving(null);
+        }}
 
-              teamId={team.id}
+        teamId={team.id}
 
-              teamKey={team.key}
+        teamKey={team.key}
 
-              builtIn={viewId === null ? builtInFilter(tab) : undefined}
+        builtIn={viewId === null ? builtInFilter(tab) : undefined}
 
-              filter={
-                saving === 'duplicate' && savedView !== null
-                  ? savedView.filters
-                  : filterFromChips(filterBar.chips)
-              }
+        filter={
+          saving === 'duplicate' && savedView !== null
+            ? savedView.filters
+            : filterFromChips(filterBar.chips)
+        }
 
-              display={viewState}
-            />
+        display={viewState}
+      />
     </>
   );
 
@@ -365,6 +367,7 @@ function TeamIssueList({
         href={address}
         groups={rows.groups}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
+        {...(groupCount === undefined ? {} : { groupCount })}
       />
     );
   }
