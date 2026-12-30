@@ -20,6 +20,9 @@ import { createEmailQueue, startEmailWorker } from '../mail/job.js';
 import type { SmtpSettings } from '../mail/smtp.js';
 import { pruneSyncLog, SYNC_LOG_RETENTION_DAYS } from '../sync/repo.js';
 import { registerDailyJob } from './daily-batch.js';
+import { registerBackupJob, type BackupQueue } from './backup.js';
+import { createBackup, type CreateBackupDeps } from '../backup/create.js';
+import { removePartials, backupHistory, unlessBackingUp } from '../backup/store.js';
 import { autoArchiveJob, autoArchiveMetrics, pgAutoArchiveDb } from './auto-archive.js';
 import { autoCloseJob, autoCloseMetrics, pgAutoCloseDb } from './auto-close.js';
 import { cyclesTick, cycleTeams } from './cycles-tick.js';
@@ -98,6 +101,8 @@ export interface JobOptions {
   readonly mail?: { readonly smtp: SmtpSettings; readonly sessionSecret: string };
   /** Seconds between polls of the email queue when idle. Default: the worker's own (2 s). */
   readonly emailPollingIntervalSeconds?: number;
+  /** Scheduled backups (SPEC-072 §4.5): the `all` and `worker` roles. */
+  readonly backup?: CreateBackupDeps & { readonly schedule: readonly string[] | null };
 }
 
 /** What `registerJobs` needs: everything but the connection string, which only pg-boss uses. */
@@ -127,6 +132,7 @@ export async function startJobs(options: JobOptions): Promise<Jobs> {
   await boss.start();
   try {
     await registerJobs(boss, options);
+    if (work) await registerBackups(boss, options);
   } catch (error) {
     await boss.stop({ graceful: false }).catch(() => undefined);
     throw error;
@@ -208,7 +214,14 @@ export async function registerJobs(
       expireInSeconds: queue.expireInSeconds,
     });
     await boss.schedule(queue.name, queue.cron, null, { singletonKey: queue.name });
-    await boss.work(queue.name, { pollingIntervalSeconds }, () => run(queue.name));
+    // Skipped while a backup copies the uploads (SPEC-072 AC-10).
+    await boss.work(queue.name, { pollingIntervalSeconds }, async () => {
+      const ran = await unlessBackingUp(pool, async () => {
+        await run(queue.name);
+        return true;
+      });
+      if (!ran) jobLog.info({ queue: queue.name }, 'skipped: a backup is running');
+    });
   }
 
   const tick = QUEUES.cyclesTick;
@@ -285,5 +298,38 @@ export async function registerJobs(
       ...(metrics ? { metrics: autoArchiveMetrics(metrics) } : {}),
     }),
     { clock, log: jobLog, pollingIntervalSeconds },
+  );
+}
+
+/** The scheduled backup (SPEC-072 §4.5), in the roles that run jobs. */
+async function registerBackups(
+  boss: BackupQueue,
+  { pool, backup, clock = () => new Date(), log, pollingIntervalSeconds = 30 }: JobSetup,
+): Promise<void> {
+  if (!backup) return;
+  const jobLog = log.child({ component: 'jobs' });
+  await registerBackupJob(
+    boss,
+    {
+      times: backup.schedule,
+      dir: backup.dir,
+      run: (signal) => createBackup(backup, 'auto', signal ? { signal } : {}),
+      history: () => backupHistory(pool),
+      recover: async () => {
+        const lock = await backup.db.lock();
+        if (!lock) return;
+        try {
+          await backup.db.failStaleRuns();
+          await removePartials(backup.dir);
+        } catch (error) {
+          jobLog.warn({ err: loggableError(error) }, 'could not clean up after an old backup');
+        } finally {
+          await lock.release();
+        }
+      },
+      clock,
+      log: jobLog,
+    },
+    { pollingIntervalSeconds },
   );
 }

@@ -29,6 +29,14 @@ Needs: nothing.
 Needs: S1. Job, catch-up, overdue rule, prune, `files-cleanup` and `files-sweep` skip, doctor check.
 - Owns: `backup/{schedule,retention}.ts`, `jobs/backup.ts`, `jobs/files.ts`, `cli/doctor/*`.
 
+**As built (2026-12-30).**
+
+- Built: the `backup` job (one pg-boss schedule per time, keyed by the time; stale ones removed), one retry after 15 minutes, a two-hour expiry, catch-up at start, the E-1 cleanup at start, retention, the file jobs' skip, the doctor check.
+- The skip wraps the handlers in `jobs/index.ts` (`unlessBackingUp`), so `jobs/files.ts` is unchanged.
+- "Overdue" and catch-up count from the workspace's creation when no backup has succeeded yet: a new install isn't overdue for 26 hours, and an upgraded one backs up at its first start. After a restore `backup_runs` is empty, so a backup runs at the next start.
+- **Not built:** the System page's part (S4).
+- **Not run:** the job against a real pg-boss and Postgres; `doctor.int.test.ts`, which may need the new "Backups" line.
+
 ### S3: Restore · L
 Needs: S1.
 - Owns: `backup/restore.ts`, `cli/restore.ts`.
@@ -62,7 +70,7 @@ Two new tables. An older version ignores them. Backups start by themselves after
 | AC-11, AC-13 | `handlers/system/get.test.ts`, registry list test |
 | AC-12 | `handlers/system/test-email.test.ts`, `mail/job.test.ts` (fake SMTP) |
 | AC-14 | `handlers/system/no-secrets.prop.test.ts` |
-| AC-15 | `cli/doctor/checks.test.ts` |
+| AC-15 | `test/doctor.test.ts` |
 | AC-16 | `config.test.ts` |
 | AC-17 | Test that each `surface …` command in `docs/ops` exists in the CLI table |
 | E-8, E-9, backup time | ⏸ |

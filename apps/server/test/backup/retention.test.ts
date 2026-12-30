@@ -1,0 +1,72 @@
+// SPEC-072 §4.4 step 8: AC-2, E-2, E-11, E-12.
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { propertyParameters } from '@surface/config/properties';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { expiredBackups, pruneBackups } from '../../src/backup/retention.js';
+import { backupName, parseBackupName } from '../../src/backup/store.js';
+import { workspace } from './fixtures.js';
+
+const auto = (day: number) => backupName('auto', new Date(Date.UTC(2026, 11, day, 2)), '1.0.0');
+
+describe('retention', () => {
+  it('keeps the newest N automatic files and deletes the rest', () => {
+    expect(expiredBackups([auto(1), auto(3), auto(2), auto(4)], 2, auto(4))).toEqual([
+      auto(2),
+      auto(1),
+    ]);
+  });
+
+  it('keeps the new file even when the clock jumped back', () => {
+    expect(expiredBackups([auto(1), auto(8), auto(9)], 2, auto(1))).toEqual([auto(8)]);
+  });
+
+  it('never chooses a manual file, another name, a link or a folder', async () => {
+    const { dir } = workspace();
+    const manual = backupName('manual', new Date(Date.UTC(2020, 0, 1)), '1.0.0');
+    for (const name of [auto(1), auto(2), manual, 'notes.txt', `${auto(3)}.partial`]) {
+      writeFileSync(path.join(dir, name), 'x');
+    }
+    mkdirSync(path.join(dir, auto(4)));
+    symlinkSync(path.join(dir, 'notes.txt'), path.join(dir, auto(5)));
+    expect(await pruneBackups(dir, 1, auto(2))).toEqual([auto(1)]);
+    expect(readdirSync(dir).sort()).toEqual(
+      [auto(2), auto(4), auto(5), manual, 'notes.txt', `${auto(3)}.partial`].sort(),
+    );
+  });
+
+  it('only ever chooses older-ranked automatic backups, for any file names', () => {
+    const name = fc.oneof(
+      fc.string(),
+      fc
+        .tuple(
+          fc.constantFrom('auto' as const, 'manual' as const),
+          fc.integer({ min: 0, max: 4e9 }),
+        )
+        .map(([kind, seconds]) => backupName(kind, new Date(seconds * 1000), '1.0.0')),
+    );
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(name, { maxLength: 30 }),
+        fc.integer({ min: 1, max: 10 }),
+        (files, retention) => {
+          const current = auto(15);
+          const all = [...new Set([...files, current])];
+          const gone = expiredBackups(all, retention, current);
+          const autos = all.filter((f) => parseBackupName(f)?.kind === 'auto');
+          expect(gone).not.toContain(current);
+          expect(gone.every((f) => autos.includes(f))).toBe(true);
+          expect(autos.length - gone.length).toBe(Math.min(autos.length, retention));
+          const kept = autos.filter((f) => !gone.includes(f) && f !== current);
+          for (const old of gone) {
+            for (const newer of kept) {
+              expect(parseBackupName(old)!.stamp <= parseBackupName(newer)!.stamp).toBe(true);
+            }
+          }
+        },
+      ),
+      propertyParameters({ seed: 72, numRuns: 300 }),
+    );
+  });
+});

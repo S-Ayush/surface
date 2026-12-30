@@ -4,6 +4,7 @@
 // doctor.int.test.ts.
 import { describe, expect, it } from 'vitest';
 import {
+  backupsCheck,
   collationsCheck,
   encodingCheck,
   configCheck,
@@ -271,6 +272,40 @@ describe('doctor verdicts', () => {
         message: 'https://s.example.com reaches Surface',
       });
     });
+  });
+});
+
+describe('backups check (SPEC-072 AC-15)', () => {
+  const healthy = {
+    times: ['02:00'],
+    dir: { path: '/data/backups', state: 'writable' } as const,
+    freeBytes: 5_000 * MiB,
+    lastBytes: 100 * MiB,
+    lastSuccess: new Date('2026-12-30T02:00:00Z'),
+    overdue: false,
+  };
+
+  it('is ok with a recent backup, and before the first one makes the folder', () => {
+    expect(backupsCheck(healthy)).toMatchObject({
+      status: 'ok',
+      message: 'daily at 02:00 UTC, last backup 2026-12-30 02:00 UTC',
+    });
+    const fresh = { ...healthy, dir: { path: '/data/backups', state: 'missing' } as const };
+    expect(backupsCheck(fresh).status).toBe('ok');
+  });
+
+  it('fails when overdue or when the folder cannot be written', () => {
+    expect(backupsCheck({ ...healthy, overdue: true })).toMatchObject({
+      status: 'fail',
+      message: expect.stringContaining('overdue') as string,
+    });
+    const dir = { path: '/data/backups', state: 'not-writable', reason: 'EACCES', uid: 1 } as const;
+    expect(backupsCheck({ ...healthy, dir }).status).toBe('fail');
+  });
+
+  it('warns when off, or with less space than the last backup took', () => {
+    expect(backupsCheck({ ...healthy, times: null }).status).toBe('warn');
+    expect(backupsCheck({ ...healthy, freeBytes: 50 * MiB }).status).toBe('warn');
   });
 });
 

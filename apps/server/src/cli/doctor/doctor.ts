@@ -4,6 +4,8 @@
  * there is any problem. It runs next to a live server without disturbing it.
  */
 import { pino } from 'pino';
+import { isOverdue, type BackupHistory } from '../../backup/schedule.js';
+import { backupHistory, backupsDir, listBackups } from '../../backup/store.js';
 import { buildInfo, type BuildInfo } from '../../build-info.js';
 import { ConfigError, loadConfig, type Config } from '../../config.js';
 import { REQUIRED_COLLATIONS } from '../../db/checks.js';
@@ -14,6 +16,7 @@ import { REDACTED } from '../../logger.js';
 import { EXIT, type CliIo } from '../io.js';
 import {
   CHECKS,
+  backupsCheck,
   collationsCheck,
   encodingCheck,
   configCheck,
@@ -200,6 +203,41 @@ function publicUrlChecks(config: Config, timeoutMs: number): Promise<CheckResult
   });
 }
 
+/** From the database when it answers, else from the newest file in the folder. */
+async function historyFacts(config: Config, newest: Date | undefined): Promise<BackupHistory> {
+  const pool = createPool(config.databaseUrl, pino({ level: 'silent' }), { max: 1 });
+  try {
+    const history = await backupHistory(pool);
+    return { ...history, lastSuccess: history.lastSuccess ?? newest };
+  } catch {
+    return { lastSuccess: newest, workspaceCreatedAt: undefined };
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
+const timeOfStamp = (stamp: string) =>
+  new Date(stamp.replace(/^(....)(..)(..)T(..)(..)(..)Z$/, '$1-$2-$3T$4:$5:$6Z'));
+
+function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<CheckResult[]> {
+  return group(['backups'], async (report) => {
+    const dir = await dataDirFacts(backupsDir(config.dataDir));
+    const readable = dir.state === 'writable';
+    const last = readable ? (await listBackups(dir.path)).at(-1) : undefined;
+    const history = await historyFacts(config, last && timeOfStamp(last.stamp));
+    report(
+      backupsCheck({
+        times: config.backup.schedule,
+        dir,
+        freeBytes: readable ? (await disk(dir.path)).freeBytes : undefined,
+        lastBytes: last?.bytes,
+        lastSuccess: history.lastSuccess,
+        overdue: isOverdue(config.backup.schedule, history, now),
+      }),
+    );
+  });
+}
+
 /** The result of loading the configuration: a valid config, or its problems. */
 export type DoctorInput = { config: Config } | { problems: readonly string[] };
 
@@ -222,6 +260,7 @@ export async function runDoctor(
     storageChecks(config, options.disk ?? diskFacts),
     smtpChecks(config, timeoutMs),
     publicUrlChecks(config, timeoutMs),
+    backupChecks(config, options.disk ?? diskFacts, new Date()),
   ]);
   return [configCheck([]), ...groups.flat()];
 }

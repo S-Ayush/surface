@@ -29,6 +29,7 @@ import { emailOutbox } from './jobs/email.js';
 import { automationOutbox } from './jobs/automation-queue.js';
 import { previewOutbox } from './jobs/preview-queue.js';
 import { startJobs, type Jobs } from './jobs/index.js';
+import { backupDeps } from './backup/deps.js';
 import { Lifecycle, startUnlessDraining } from './lifecycle.js';
 import { createLogger } from './logger.js';
 import { installProcessHandlers } from './shutdown.js';
@@ -275,6 +276,10 @@ export async function startServer(
         ...(appMetrics ? { metrics: appMetrics } : {}),
         log: logger,
         work: config.role !== 'web',
+        backup: {
+          ...backupDeps(config, pool, logger.child({ component: 'backup' })),
+          schedule: config.backup.schedule,
+        },
         ...(config.smtp === null
           ? {}
           : { mail: { smtp: config.smtp, sessionSecret: config.sessionSecret } }),

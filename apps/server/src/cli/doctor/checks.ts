@@ -23,6 +23,7 @@ export const CHECKS = {
   disk: 'Disk space',
   smtp: 'Email (SMTP)',
   publicUrl: 'Public URL',
+  backups: 'Backups',
 } as const;
 
 export type CheckId = keyof typeof CHECKS;
@@ -207,6 +208,53 @@ export function diskCheck(path: string, freeBytes: number, totalBytes: number): 
     return warn('disk', `Only ${free}. Free up space or grow the volume soon.`);
   }
   return ok('disk', free);
+}
+
+// ---------------------------------------------------------------------------
+// Backups (SPEC-072 §4.7, AC-15)
+// ---------------------------------------------------------------------------
+
+export interface BackupFacts {
+  /** `BACKUP_SCHEDULE`'s times; `null` when off. */
+  readonly times: readonly string[] | null;
+  /** The backups folder; `missing` is fine, as the first backup makes it. */
+  readonly dir: DataDirFacts;
+  readonly freeBytes: number | undefined;
+  readonly lastBytes: number | undefined;
+  readonly lastSuccess: Date | undefined;
+  readonly overdue: boolean;
+}
+
+export function backupsCheck(facts: BackupFacts): CheckResult {
+  const { dir, times, lastSuccess } = facts;
+  const problem = dir.state === 'missing' ? undefined : dataDirProblem(dir);
+  if (problem !== undefined) return fail('backups', `Backups can't be written. ${problem}`);
+  const last = lastSuccess
+    ? `last backup ${lastSuccess.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : 'no backup yet';
+  if (facts.overdue) {
+    return fail(
+      'backups',
+      `Backups are overdue (${last}). Check the server log for "backup", then run: surface backup`,
+    );
+  }
+  if (times === null) {
+    return warn(
+      'backups',
+      `Automatic backups are off (${last}). Set BACKUP_SCHEDULE=02:00 to back up daily.`,
+    );
+  }
+  if (
+    facts.freeBytes !== undefined &&
+    facts.lastBytes !== undefined &&
+    facts.freeBytes < facts.lastBytes
+  ) {
+    return warn(
+      'backups',
+      `Only ${formatBytes(facts.freeBytes)} free, less than the last backup (${formatBytes(facts.lastBytes)}). Free up space, lower BACKUP_RETENTION or grow the volume.`,
+    );
+  }
+  return ok('backups', `daily at ${times.join(', ')} UTC, ${last}`);
 }
 
 // ---------------------------------------------------------------------------
