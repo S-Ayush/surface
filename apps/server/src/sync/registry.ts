@@ -37,8 +37,10 @@ export interface SyncModel {
    * Attachment): a bootstrap leaves out archived and deleted issues and their eager children, and a
    * partial bootstrap streams only these (§5.7). Content children (IssueContent, IssueHistory) are
    * not marked: `/sync/content` returns an archived or deleted issue's content (SPEC-015 §3.4).
+   * `relation` for IssueRelation (SPEC-030 §5.1): a partial bootstrap streams it too, and it is
+   * chosen by its groups alone, which name only teams whose audience may see both ends.
    */
-  readonly issueRows?: 'issue' | 'child';
+  readonly issueRows?: 'issue' | 'child' | 'relation';
 }
 
 export interface SyncRegistry {
@@ -154,7 +156,13 @@ export function syncModel(
     columns.set(field, column.keyAsName ? toSnakeCase(column.name) : column.name);
   }
   const issueRows =
-    name === 'Issue' ? 'issue' : isIssueChild(name) && def.load === 'eager' ? 'child' : undefined;
+    name === 'Issue'
+      ? 'issue'
+      : name === 'IssueRelation'
+        ? 'relation'
+        : isIssueChild(name) && def.load === 'eager'
+          ? 'child'
+          : undefined;
   return {
     name,
     def,

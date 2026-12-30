@@ -121,11 +121,13 @@ describe('the partial bootstrap (SPEC-011 §5.7)', () => {
     expect(counted(statements)).toEqual([
       ['issues', [teamGroup(DES)]],
       ['attachments', [teamGroup(DES)]],
+      ['issue_relations', [teamGroup(DES)]],
     ]);
     const declares = statements.filter(({ text }) => text.startsWith('DECLARE'));
     expect(declares.map(({ text }) => /FROM "?(\w+)"?/.exec(text)?.[1])).toEqual([
       'issues',
       'attachments',
+      'issue_relations',
     ]);
     expect(declares[0]?.text).toContain('archived_at IS NULL AND deleted_at IS NULL');
     expect(declares[1]?.text).toContain(
@@ -142,6 +144,7 @@ describe('the partial bootstrap (SPEC-011 §5.7)', () => {
     expect(counted(statements)).toEqual([
       ['issues', groups],
       ['attachments', groups],
+      ['issue_relations', groups],
     ]);
   });
 
@@ -165,6 +168,7 @@ describe('the partial bootstrap (SPEC-011 §5.7)', () => {
       expect(counted(statements)).toEqual([
         ['issues', []],
         ['attachments', []],
+        ['issue_relations', []],
       ]);
     }
     expect(JSON.stringify(hidden.statements.slice(1))).not.toContain(OPS);
@@ -251,6 +255,7 @@ describe('archived and deleted issues (AC-26, AC-29 server part)', () => {
     expect(registry.models.filter((m) => m.issueRows !== undefined).map((m) => m.name)).toEqual([
       'Issue',
       'Attachment',
+      'IssueRelation',
     ]);
   });
 });

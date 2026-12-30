@@ -32,6 +32,8 @@ Cascade, detach of invisible descendants, `deletedWithId` restore, purge `SET NU
 ### S5: Relations, server · L
 `IssueRelation` model, group builder per SPEC-030 §5.1, `relation.*` operations, duplicate status, `sourceOpen` maintenance in every status and lifecycle path, purge step, history. Leak tests in this slice. Needs: S2.
 
+> **As built (2026-12-30).** The partial bootstrap streams a followed team’s `IssueRelation` rows, filtered by the same sync groups as its issues, so a relation reaches only a client following the team it belongs to and never one whose groups hide it. The client keeps those rows, sweeps them on a new answer and removes them with the team (`partial.ts`, `partial-plan.ts`, `subscriptions.ts`). The bootstrap leak test against Postgres is written and not run.
+
 ### S6: Status automations · M
 `issue-automations` queue, the three team settings, Automations page toggles. Needs: S2.
 

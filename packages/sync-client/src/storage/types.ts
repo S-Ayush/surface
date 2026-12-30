@@ -127,6 +127,8 @@ export interface IssueShape {
   readonly issue: string;
   readonly children: readonly IssueChildRef[];
   readonly content: readonly IssueChildRef[];
+  /** Models held by their `groups` (IssueRelation): see `PartialLoading.relations`. */
+  readonly relations?: readonly string[];
 }
 
 /**

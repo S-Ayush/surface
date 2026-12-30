@@ -30,6 +30,7 @@ export function shapeModels(shape: IssueShape): string[] {
       shape.issue,
       ...shape.children.map((c) => c.model),
       ...shape.content.map((c) => c.model),
+      ...(shape.relations ?? []),
     ]),
   ];
 }
@@ -119,6 +120,15 @@ export function planPartialWrite(write: PartialWrite, read: ReadRecords): Record
       });
     }
   }
+  // Relations of the teams that the answer no longer has were removed while not followed.
+  const groups = new Set(write.teams.map((team) => `team:${team}`));
+  for (const model of shape.relations ?? []) {
+    const kept = answered.get(model) ?? new Set<string>();
+    for (const record of stored(model).values()) {
+      if (record.row === null || record.version >= version || kept.has(record.id)) continue;
+      if (meetsGroups(record.row, groups)) tombstone(model, record.id);
+    }
+  }
   // The answer carries no content: only the swept issues' content goes.
   for (const content of shape.content) {
     for (const record of stored(content.model).values()) {
@@ -152,6 +162,13 @@ export function planTeamRemoval(removal: TeamRemoval, read: ReadRecords): Record
       if (ofTeams.has(String(record.row[child.field])) || (team !== undefined && teams.has(team))) {
         deletes.push({ model: child.model, id: record.id });
       }
+    }
+  }
+  const removed = new Set(removal.teams.map((team) => `team:${team}`));
+  for (const model of shape.relations ?? []) {
+    for (const record of read(model)) {
+      if (record.row === null || !meetsGroups(record.row, removed)) continue;
+      if (!meetsGroups(record.row, keep)) deletes.push({ model, id: record.id });
     }
   }
   return deletes;
