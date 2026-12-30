@@ -1,10 +1,10 @@
 // What the comment components read of the app: the store's one `CommentActions`, the viewer, the
 // names of users and the open issue's identifier and lifecycle.
-import { docToMarkdown } from '@surface/editor/schema';
 import { User } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { toast } from '@surface/ui';
 import { useCallback, useEffect, useState } from 'react';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { copyText } from '../members/reset-link.js';
 import { draftAdapterFor } from '../issues/draft-adapter.js';
@@ -21,7 +21,7 @@ export function commentActionsFor(store: SyncStore): CommentActions {
       store,
       drafts: draftAdapterFor(store),
       toast: (options) => toast(options),
-      markdownOf: docToMarkdown,
+      markdownOf: markdownWithMentions,
       copy: (text) => copyText(text, navigator.clipboard),
     });
     actionsByStore.set(store, actions);

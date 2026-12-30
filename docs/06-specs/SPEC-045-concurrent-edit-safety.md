@@ -68,6 +68,8 @@ The base is the document the user's text started from, which the saver already h
 6. **The page was closed:** a clean merge is saved silently. A conflict keeps the text in the saver and shows the toast "Your changes to ENG-42 conflict with someone else's." with **Review**, which opens the page with the banner up.
 7. **The tab was reloaded** before a queued save was refused: the base text is gone, so nothing can be merged. The refusal toast offers **Copy text**, whatever the reason (changed 2026-12-30).
 
+8. **The other version is from a newer app** (SPEC-041 §4.5; added 2026-12-30): nothing is merged. The banner says it was changed by a newer version and to reload, and offers only **Copy my text** and **Discard**, since **Overwrite** or a saved merge would destroy what it holds.
+
 ### 4.4 Project overview
 
 - `project.create` already writes `ProjectContent` at version 1. The page reads it from the replica through `/sync/content` (§5.1).

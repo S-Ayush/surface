@@ -41,6 +41,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { useCommandContext } from '../../command-menu/context.js';
 import { useApp, useObserved } from '../../app/context.js';
+import { targetedIds, targetsAnother } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { copyText } from '../members/reset-link.js';
 import { useNow } from '../comments/useComments.js';
@@ -65,6 +66,7 @@ import { listenForPaste } from './paste.js';
 import { RenameDialog } from './RenameDialog.js';
 import { OFFLINE_UPLOAD_MESSAGE, useUploader } from './transport.js';
 import { useUpload, type UploadRow } from './useUpload.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './attachments.module.css';
 
 /** What the issue page passes a slot (`issues/slots.ts`; not imported, which would be circular). */
@@ -200,7 +202,11 @@ export function AttachmentsSection({ issueId }: SlotProps) {
 
   // The focused row is the command target (the `attachment` context, SPEC-014 §7).
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const focused = items.find((item) => item.id === focusedId);
+  // The listed target's row (a right-clicked one), else the focused one.
+  const focused = () => {
+    const id = targetedIds('attachment')?.[0] ?? focusedId;
+    return items.find((item) => item.id === id);
+  };
   const onFocus = (event: FocusEvent<HTMLElement>) => {
     const row = event.target.closest('[data-attachment-id]');
     const id = row?.getAttribute('data-attachment-id');
@@ -246,51 +252,67 @@ export function AttachmentsSection({ issueId }: SlotProps) {
   );
 
   // `Mod+Shift+U` and `Ctrl+L` here; an editor with focus answers `Mod+Shift+U` itself (inline).
-  useCommand('issue-page:attach-file', pickFiles, { level: 'page', when: () => editable });
+  // The page's own issue only: another issue's menu (a sub-issue row) doesn't offer these.
+  const ownPage = () => editable && !targetsAnother('issue', issueId);
+  useCommand('issue-page:attach-file', pickFiles, { level: 'page', when: ownPage });
   useCommand(
     'issue-page:link-url',
     () => {
       openLink('');
     },
-    { level: 'page', when: () => editable },
+    { level: 'page', when: ownPage },
   );
   useCommand(
     'attachment:open',
     () => {
-      if (focused !== undefined) open(focused);
+      const item = focused();
+      if (item !== undefined) open(item);
     },
-    { when: () => focused !== undefined },
+    { when: () => focused() !== undefined },
   );
   useCommand(
     'attachment:download',
     () => {
-      const fileId = focused?.kind === 'file' ? focused.fileId : null;
+      const item = focused();
+      const fileId = item?.kind === 'file' ? item.fileId : null;
       if (fileId !== null) download(fileId);
     },
-    { when: () => focused?.kind === 'file' && focused.fileId !== null },
+    {
+      when: () => {
+        const item = focused();
+        return item?.kind === 'file' && item.fileId !== null;
+      },
+    },
   );
   useCommand(
     'attachment:copy-link',
     () => {
-      if (focused !== undefined) copyLink(focused);
+      const item = focused();
+      if (item !== undefined) copyLink(item);
     },
-    { when: () => focused !== undefined },
+    { when: () => focused() !== undefined },
   );
+  const changeable = () => {
+    const item = focused();
+    return item !== undefined && mayChange(item) ? item : undefined;
+  };
   useCommand(
     'attachment:rename',
     () => {
-      setRenaming(focused);
+      setRenaming(changeable());
     },
-    { when: () => focused !== undefined && mayChange(focused) },
+    { when: () => changeable() !== undefined },
   );
   useCommand(
     'attachment:remove',
     () => {
-      if (focused !== undefined) remove(focused);
+      const item = changeable();
+      if (item !== undefined) remove(item);
     },
-    { when: () => focused !== undefined && mayChange(focused) },
+    { when: () => changeable() !== undefined },
   );
 
+  const target = items.find((item) => item.id === focusedId);
   // Read-only with nothing attached: nothing to show (SPEC-012 §3.4 item 8).
   if (!editable && items.length === 0) return null;
 
@@ -363,7 +385,7 @@ export function AttachmentsSection({ issueId }: SlotProps) {
           ))}
         </ul>
       )}
-      {focused !== undefined && <AttachmentTarget id={focused.id} label={targetLabel(focused)} />}
+      {target !== undefined && <AttachmentTarget id={target.id} label={targetLabel(target)} />}
       {editable && (
         <>
           <DropZone subject={live.subject} onFiles={attachFiles} />
@@ -456,8 +478,10 @@ export function AttachmentRowView({
         ] satisfies MenuEntry[])
       : []),
   ];
+  // The right-click menu lists the `attachment` commands (SPEC-022 §3.11).
+  const contextMenu = useRowTarget('attachment', item.title, [], item.id);
   return (
-    <li className={styles.row} data-attachment-id={item.id}>
+    <li className={styles.row} data-attachment-id={item.id} {...contextMenu}>
       <span className={styles.thumb} aria-hidden="true">
         {item.previewUrl !== null ? (
           <img className={styles.thumbImage} src={item.previewUrl} alt="" loading="lazy" />

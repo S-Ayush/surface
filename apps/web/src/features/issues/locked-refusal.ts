@@ -2,7 +2,7 @@
 // refused because the issue was deleted or archived, access was lost, or someone else saved first
 // rolls back, so its toast offers **Copy text** and stays until it is used or dismissed. Comments
 // already do (SPEC-013 §3.1, `comments/actions.ts`).
-import { isDocJson, type DocNodeJSON } from '@surface/domain';
+import { isDocJson, OUTDATED_TEXT_MESSAGE, type DocNodeJSON } from '@surface/domain';
 import type { ToastOptions } from '@surface/ui';
 import { guardOffered } from './description-savers.js';
 
@@ -52,4 +52,18 @@ export function refusedDescription(op: string, input: unknown): DocNodeJSON | un
   }
   const description: unknown = Reflect.get(input, 'description');
   return isDocJson(description) ? description : undefined;
+}
+
+/** The text of a `draft.save` refused because this app is too old: nothing else keeps it. */
+export function refusedDraftText(
+  op: string,
+  input: unknown,
+  message: string,
+): DocNodeJSON | undefined {
+  if (op !== 'draft.save' || message !== OUTDATED_TEXT_MESSAGE) return undefined;
+  if (typeof input !== 'object' || input === null) return undefined;
+  const data: unknown = Reflect.get(input, 'data');
+  if (typeof data !== 'object' || data === null) return undefined;
+  const text: unknown = Reflect.get(data, 'text') ?? Reflect.get(data, 'description');
+  return isDocJson(text) ? text : undefined;
 }

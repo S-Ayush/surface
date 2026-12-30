@@ -4,13 +4,19 @@
 // on CONFLICT, never sent; only changed text is saved; "Discard and reload" takes the replica's
 // version; never a predicted version; it keeps watching the store after the page closed until
 // what it holds is sent.
-import { DESCRIPTION_MESSAGES, EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
+import {
+  DESCRIPTION_MESSAGES,
+  EMPTY_DOC,
+  OUTDATED_TEXT_MESSAGE,
+  type DocNodeJSON,
+} from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import {
   CONTENT_IDLE_MS,
   ContentSaver,
   MAX_AUTO_MERGES,
   MERGE_INVALID_MESSAGE,
+  NEWER_VERSION_MESSAGE,
   reviewParts,
   type ContentAdapter,
   type ContentSendResult,
@@ -297,6 +303,17 @@ describe('a conflict (AC-12, D17)', () => {
       descriptionSendResult({ status: 'rejected', error: { code: 'CONFLICT', message: deleted } }),
     ).toEqual({ kind: 'refused', message: deleted });
     expect(descriptionSendResult({ status: 'confirmed' })).toEqual({ kind: 'confirmed' });
+
+    // An old tab's refusal (SPEC-041 §4.5) is also CONFLICT: reloading is the answer, not the banner.
+    expect(
+      descriptionSendResult({
+        status: 'rejected',
+        error: { code: 'CONFLICT', message: OUTDATED_TEXT_MESSAGE },
+      }),
+    ).toEqual({ kind: 'refused', message: OUTDATED_TEXT_MESSAGE });
+    // The project overview tells its stale conflict by its words, so they must stay apart too.
+    // (`overview-draft.ts` matches /changed this overview/, the handler's stale message.)
+    expect(OUTDATED_TEXT_MESSAGE).not.toMatch(/changed this overview/);
 
     const { sent, saver, answer, refused } = world();
     saver.edit(doc('Mine'));
@@ -978,6 +995,20 @@ describe('merging a conflict', () => {
         theirs: theirs.doc.content,
       },
     ]);
+  });
+
+  it('never merges into, or writes over, a version this app can’t read', async () => {
+    const w = merging({ ...ISSUE_DESCRIPTION_ADAPTER, readable: () => false });
+    await refusedBy(w, theirs, lines('A', 'b', 'c'));
+    const state = w.saver.getState();
+    expect([state.conflict, state.newer, state.conflictMessage]).toEqual([
+      true,
+      true,
+      NEWER_VERSION_MESSAGE,
+    ]);
+    expect(w.saver.overwrite()).toBeUndefined();
+    expect(w.saver.resolve(lines('x'), 4)).toBe(false);
+    expect([w.sent.length, w.saver.getState().doc]).toEqual([1, lines('A', 'b', 'c')]);
   });
 
   it('asks when the merged text can’t be saved', async () => {

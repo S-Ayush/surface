@@ -5,6 +5,7 @@ import type { Rejection } from '@surface/sync-client';
 import type { ToastOptions } from '@surface/ui';
 import {
   refusedDescription,
+  refusedDraftText,
   refusedTextToast,
   type CopyTextDeps,
 } from '../features/issues/locked-refusal.js';
@@ -24,11 +25,13 @@ export function reportRejection(rejection: Rejection, deps: RejectionReportDeps)
   // reload is silent too (SPEC-023 AC-11).
   if (rejection.op === 'recent.record' || rejection.op === 'recent.remove') return;
   if (deps.queuedComment(rejection)) return;
-  // A description save refused after the page closed or a reload: the typed text goes with the
-  // refusal, so the toast offers **Copy text**.
-  const description = refusedDescription(rejection.op, rejection.input);
-  if (description !== undefined) {
-    deps.toast(refusedTextToast(rejection.message, description, deps.copyText));
+  // A description or draft save refused after the page closed or a reload: the typed text goes with
+  // the refusal, so the toast offers **Copy text**.
+  const text =
+    refusedDescription(rejection.op, rejection.input) ??
+    refusedDraftText(rejection.op, rejection.input, rejection.message);
+  if (text !== undefined) {
+    deps.toast(refusedTextToast(rejection.message, text, deps.copyText));
     return;
   }
   deps.toast({ tone: 'danger', message: deps.statusGone(rejection) });

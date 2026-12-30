@@ -5,6 +5,7 @@
  * A draft belongs to the actor. Nothing here reads a team or an issue, or checks a permission on
  * one: the key's ids are stored as given (permissions.md §2, "Drafts").
  */
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import { DRAFT_LIMITS, type DraftKind } from '@surface/domain/model';
 import type { DraftKey } from '@surface/operations';
 import type { CommentDraftData, ComposerDraftData } from '@surface/domain/model';
@@ -55,6 +56,8 @@ export interface SaveInput {
   readonly data: ComposerDraftData | CommentDraftData;
   /** The id for a new draft: the client's, or one the handler made. */
   readonly newId: string;
+  /** Refuses a save over what the calling app can't show (SPEC-041 §4.5). */
+  readonly assertOverwrite?: OverwriteGuard;
 }
 
 /**
@@ -65,10 +68,11 @@ export async function saveDraft(
   access: DraftAccess,
   repo: DraftRepo,
   userId: string,
-  { key, data, newId }: SaveInput,
+  { key, data, newId, assertOverwrite }: SaveInput,
 ): Promise<DraftRow> {
   await access.lockOwner(userId);
   const existing = await access.find(userId, key);
+  if (existing !== undefined) assertOverwrite?.(existing.data);
   const row: DraftRow =
     existing === undefined
       ? await repo.insert('Draft', {

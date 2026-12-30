@@ -2,8 +2,9 @@
 // name, a "Default" badge, "·" and the description, the issue count (the server's, from
 // `issue.groupBy`; "—" until it answers and offline, §5), and a "…" menu. It is an option of the page's listbox in the
 // `settings-row` scope: its keys are the registry's (rowKeys.ts), not handlers here.
-import { Badge, Menu, StatusIcon } from '@surface/ui';
+import { Badge, Menu, StatusIcon, type MenuEntry } from '@surface/ui';
 import { CircleCheck, GripVertical, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './statuses.module.css';
 import { STATUS_ROW_ATTRIBUTE } from './rowKeys.js';
 import { canMakeDefault, descriptionText, isSystemStatus, type StatusItem } from './model.js';
@@ -25,6 +26,12 @@ export type StatusRowProps = {
   readonly onDragStart: (pointerId: number) => void;
 };
 
+const STATUS_COMMANDS: Readonly<Record<string, string>> = {
+  Edit: 'status:edit',
+  'Make default': 'status:make-default',
+  'Delete…': 'status:delete',
+};
+
 export function StatusRow({
   status,
   isDefault,
@@ -40,6 +47,44 @@ export function StatusRow({
 }: StatusRowProps) {
   const system = isSystemStatus(status);
   const description = descriptionText(status);
+  const menu: MenuEntry[] =
+    canEdit && !system
+      ? [
+          { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
+          ...(canMakeDefault(status, isDefault)
+            ? [
+                {
+                  type: 'item' as const,
+                  label: 'Make default',
+                  icon: <CircleCheck size={16} />,
+                  onSelect: onMakeDefault,
+                },
+              ]
+            : []),
+          { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
+        ]
+      : [];
+  // The row's commands (SPEC-022 §3.11), the `⋯` button's items under stable ids.
+  const contextMenu = useRowTarget(
+    'status',
+    status.name,
+    menu.flatMap((item) =>
+      item.type === 'item'
+        ? [
+            {
+              id: STATUS_COMMANDS[item.label] ?? 'status:edit',
+              title:
+                item.label === 'Make default'
+                  ? item.label
+                  : `${item.label.replace('…', '')} status…`,
+              destructive: item.label === 'Delete…',
+              run: item.onSelect,
+            },
+          ]
+        : [],
+    ),
+    status.id,
+  );
   return (
     <div
       role="option"
@@ -49,6 +94,7 @@ export function StatusRow({
       {...{ [STATUS_ROW_ATTRIBUTE]: status.id }}
       data-dragging={dragging || undefined}
       className={styles.row}
+      {...contextMenu}
       onFocus={onFocus}
     >
       {canEdit && !system ? (
@@ -92,20 +138,7 @@ export function StatusRow({
               <MoreHorizontal size={16} aria-hidden="true" />
             </button>
           }
-          items={[
-            { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
-            ...(canMakeDefault(status, isDefault)
-              ? [
-                  {
-                    type: 'item' as const,
-                    label: 'Make default',
-                    icon: <CircleCheck size={16} />,
-                    onSelect: onMakeDefault,
-                  },
-                ]
-              : []),
-            { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
-          ]}
+          items={menu}
         />
       ) : (
         <span className={styles.menuSpace} />

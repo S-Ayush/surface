@@ -9,12 +9,12 @@ import { Outlet } from '@tanstack/react-router';
 import { CloudAlert, RefreshCw } from 'lucide-react';
 import { reaction } from 'mobx';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { markdownWithMentions, mentionResolverFor } from '../features/mentions/resolver.js';
 import { followPreferences } from '../preferences/apply.js';
 import { savePreferences } from '../preferences/save.js';
 import { Shell } from '../shell/Shell.js';
 import { commentActionsFor } from '../features/comments/useComments.js';
 import { copyText } from '../features/members/reset-link.js';
-import { docToMarkdown } from '@surface/editor/schema';
 import { SystemBanners } from '../shell/SystemBanners.js';
 import { browserThemeEnvironment } from '../theme/toggleTheme.js';
 import styles from '../shell/Shell.module.css';
@@ -144,7 +144,7 @@ function useSyncStore(app: AppModel, { userId, workspaceId }: Session, epoch: nu
           statusGone: (rejected) => statusGoneMessage(rejected, seenDeletes),
           toast,
           copyText: {
-            markdownOf: docToMarkdown,
+            markdownOf: markdownWithMentions,
             copy: (copied) => copyText(copied, navigator.clipboard),
             show: toast,
           },
@@ -175,6 +175,8 @@ function useSyncStore(app: AppModel, { userId, workspaceId }: Session, epoch: nu
         if (ready) readyOnce = true;
       },
     );
+    // "Copy as Markdown" names chips from this store even before one is drawn.
+    mentionResolverFor(store, userId);
     app.openStore(store, epoch);
     // Starts once the previous session's store has closed, so it can adopt the queue (E5).
     const dispose = runStore(app.stores, store);

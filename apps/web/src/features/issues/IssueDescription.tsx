@@ -13,12 +13,12 @@ import { issueUpdateDescription } from '@surface/operations';
 import type { DocNodeJSON } from '@surface/domain';
 import { Issue } from '@surface/domain/model';
 import type { RichTextEditorHandle } from '@surface/editor';
-import { docToMarkdown } from '@surface/editor/schema';
 import { ConflictBanner, MergeDialog, Skeleton, toast } from '@surface/ui';
 import { useRouter } from '@tanstack/react-router';
 import type { SyncStore } from '@surface/sync-client';
 import { reaction } from 'mobx';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import type { AppModel } from '../../app/AppModel.js';
 import { structurallyEqual } from '../../app/equal.js';
 import { useApp } from '../../app/context.js';
@@ -196,7 +196,7 @@ function EditableDescription({
         if (!created.getState().conflict) toast.dismiss(`description-conflict:${issueId}`);
         toast(
           refusedTextToast(message, doc, {
-            markdownOf: docToMarkdown,
+            markdownOf: markdownWithMentions,
             copy: (text) => copyText(text, navigator.clipboard),
             show: toast,
           }),
@@ -242,7 +242,7 @@ function EditableDescription({
     () => {
       setReviewing(true);
     },
-    { level: 'page', when: () => saver.getState().conflict },
+    { level: 'page', when: () => saver.getState().conflict && !saver.getState().newer },
   );
 
   // SPEC-012 §3.6, SPEC-014 §3.3: `Mod+Shift+U` with focus in the description inserts the file
@@ -264,6 +264,14 @@ function EditableDescription({
     editor.current?.focus();
   });
 
+  const copy = (doc: DocNodeJSON) => {
+    void copyText(markdownWithMentions(doc), navigator.clipboard).then((ok) => {
+      if (!ok) toast({ tone: 'danger', message: "Couldn't copy the text." });
+    });
+  };
+  const copyMine = () => {
+    copy(saver.getState().doc);
+  };
   const offerCopy = (message: string, label: string, doc: DocNodeJSON) => {
     toast({
       message,
@@ -271,9 +279,7 @@ function EditableDescription({
       action: {
         label,
         onAction: () => {
-          void copyText(docToMarkdown(doc), navigator.clipboard).then((ok) => {
-            if (!ok) toast({ tone: 'danger', message: "Couldn't copy the text." });
-          });
+          copy(doc);
         },
       },
     });
@@ -285,15 +291,20 @@ function EditableDescription({
       {state.conflict && (
         <ConflictBanner
           message={state.conflictMessage ?? DESCRIPTION_CONFLICT_MESSAGE}
-          onReview={() => {
-            setReviewing(true);
-          }}
-          onOverwrite={() => {
-            const replaced = saver.overwrite();
-            if (replaced !== undefined) {
-              offerCopy('You replaced the other version', 'Copy their version', replaced);
-            }
-          }}
+          {...(state.newer
+            ? // Overwriting or merging would destroy what the newer version wrote.
+              { onCopy: copyMine }
+            : {
+                onReview: () => {
+                  setReviewing(true);
+                },
+                onOverwrite: () => {
+                  const replaced = saver.overwrite();
+                  if (replaced !== undefined) {
+                    offerCopy('You replaced the other version', 'Copy their version', replaced);
+                  }
+                },
+              })}
           onDiscard={() => {
             const mine = saver.getState().doc;
             saver.discardAndReload();
@@ -301,7 +312,7 @@ function EditableDescription({
           }}
         />
       )}
-      {theirs !== undefined && (
+      {theirs !== undefined && !state.newer && (
         <MergeDialog
           open={reviewing}
           onOpenChange={setReviewing}
@@ -334,6 +345,7 @@ function EditableDescription({
         }}
         placeholder="Add description…"
         ariaLabel="Description"
+        mentionScope={{ issueId }}
         onUploadFile={uploadFile}
         onError={(message) => {
           toast({ tone: 'danger', message });

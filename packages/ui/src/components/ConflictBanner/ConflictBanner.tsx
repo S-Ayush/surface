@@ -5,8 +5,11 @@ import styles from './ConflictBanner.module.css';
 export type ConflictBannerProps = {
   /** What happened, as one sentence. */
   message: string;
-  onReview: () => void;
-  onOverwrite: () => void;
+  /** Left out, with `onOverwrite`, when the other version must not be written over. */
+  onReview?: () => void;
+  onOverwrite?: () => void;
+  /** Offered then instead: the text to the clipboard. */
+  onCopy?: () => void;
   onDiscard: () => void;
   className?: string;
 };
@@ -16,6 +19,7 @@ export function ConflictBanner({
   message,
   onReview,
   onOverwrite,
+  onCopy,
   onDiscard,
   className,
 }: ConflictBannerProps) {
@@ -29,14 +33,23 @@ export function ConflictBanner({
       </span>
       <p className={styles.message}>{message}</p>
       <div className={styles.actions}>
-        <Button size="sm" variant="primary" onClick={onReview}>
-          Review and merge
-        </Button>
-        <Button size="sm" onClick={onOverwrite}>
-          Overwrite
-        </Button>
+        {onReview !== undefined && (
+          <Button size="sm" variant="primary" onClick={onReview}>
+            Review and merge
+          </Button>
+        )}
+        {onOverwrite !== undefined && (
+          <Button size="sm" onClick={onOverwrite}>
+            Overwrite
+          </Button>
+        )}
+        {onCopy !== undefined && (
+          <Button size="sm" variant="primary" onClick={onCopy}>
+            Copy my text
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onDiscard}>
-          Discard mine
+          {onCopy === undefined ? 'Discard mine' : 'Discard'}
         </Button>
       </div>
     </div>

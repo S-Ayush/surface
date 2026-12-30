@@ -135,27 +135,14 @@ function FavoriteList({ items }: { items: readonly Favorite[] }) {
         hidden={!open}
       >
         {items.map((item) => (
-          <FavoriteRow key={item.id} id={item.id}>
-            {/* Right-click or the context-menu key: the two commands of a favorite (§3.7 item 4). */}
+          <FavoriteRow
+            key={item.id}
+            id={item.id}
+            name={item.name}
+            onCopy={item.href === '' ? undefined : () => copyUrl(item.href)}
+          >
             <FavoriteItem
               name={item.name}
-              menu={[
-                {
-                  type: 'item',
-                  label: 'Copy URL',
-                  disabled: item.href === '',
-                  onSelect: () => {
-                    copyUrl(item.href);
-                  },
-                },
-                {
-                  type: 'item',
-                  label: 'Remove favorite',
-                  onSelect: () => {
-                    remove(item.id);
-                  },
-                },
-              ]}
               onRemove={() => {
                 remove(item.id);
               }}

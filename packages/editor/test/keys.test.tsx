@@ -44,7 +44,7 @@ describe('the web schema equals the headless schema (AC-9)', () => {
     for (const type of Object.values(schema.nodes)) {
       expect(attrNames(editor.schema.nodes[type.name]!)).toEqual(attrNames(type));
     }
-    expect(DOC_SCHEMA_VERSION).toBe(1);
+    expect(DOC_SCHEMA_VERSION).toBe(2);
     expect(schemaHash(editor.schema)).toBe(schemaHash(schema));
   });
 });

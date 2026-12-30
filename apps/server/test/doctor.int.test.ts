@@ -135,6 +135,7 @@ describe('surface doctor', () => {
       ['disk', 'ok'],
       ['smtp', 'ok'],
       ['publicUrl', 'ok'],
+      ['backups', 'ok'],
     ]);
     expect(r.postgres.message).toMatch(/^1[7-9]\./);
     expect(r.collations.message).toBe('und-x-icu available');
@@ -379,6 +380,7 @@ describe('surface doctor', () => {
         'disk',
         'smtp',
         'publicUrl',
+        'backups',
       ]);
       expect(r.dataDir.status).toBe('ok');
       expect(r.disk).toMatchObject({

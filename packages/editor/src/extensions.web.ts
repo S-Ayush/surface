@@ -10,6 +10,11 @@ import { CodeHighlight } from './codeHighlight.js';
 import { applyEmoji, matchEmojiTrigger, searchEmoji } from './emoji/autocomplete.js';
 import { loadEmoji, type Emoji } from './emoji/data.js';
 import { InputRules } from './inputRules.js';
+import { mentionBehaviour, webMention } from './mention/extension.js';
+import { applyMention } from './mention/insert.js';
+import { arrangeCandidates, matchMentionTrigger } from './mention/list.js';
+import type { ChipStore } from './mention/chips.js';
+import type { MentionCandidate, MentionSource } from './mention/provider.js';
 import { blockKeys, formattingKeys, type HandlerRef } from './blockKeys.js';
 import { CoreKeymap } from './keymap.js';
 import { pasteExtension } from './paste.js';
@@ -28,6 +33,11 @@ export interface WebExtensionOptions {
   readonly canToggle: (editable: boolean) => boolean;
   readonly onSlash: (state: SuggestionState<SlashItem> | null) => void;
   readonly onEmoji: (state: SuggestionState<Emoji> | null) => void;
+  /** Who and what `@`, typed identifiers and pasted addresses can name (SPEC-041 §7). */
+  readonly mentions?: MentionSource;
+  /** Where chips the host draws are listed. */
+  readonly chips?: ChipStore;
+  readonly onMention?: (state: SuggestionState<MentionCandidate> | null) => void;
   /** Opens the file chooser for the slash menu's Image and File entries. */
   readonly chooseFile: (kind: 'image' | 'file') => void;
 }
@@ -89,9 +99,28 @@ export const webEditorOptions = {
 } as const;
 
 export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
+  const mentions: MentionSource = options.mentions ?? (() => undefined);
   const schemaExtensions: AnyExtension[] = SCHEMA_EXTENSIONS.map((extension) =>
-    extension.name === 'taskItem' ? webTaskItem(options) : extension,
+    extension.name === 'taskItem'
+      ? webTaskItem(options)
+      : extension.name === 'mention'
+        ? webMention(mentions, options.chips)
+        : extension,
   );
+  const mention: Extension = suggestionExtension<MentionCandidate>({
+    name: 'mentionSuggestion',
+    match: matchMentionTrigger,
+    items: (query) => {
+      const found = mentions()?.search(query) ?? [];
+      return 'then' in found
+        ? found.then((all) => arrangeCandidates(all, query))
+        : arrangeCandidates(found, query);
+    },
+    select: (editor, match, item) => {
+      applyMention(editor, match, { kind: item.kind, id: item.id });
+    },
+    onChange: options.onMention ?? (() => undefined),
+  });
   const slash: Extension = suggestionExtension<SlashItem>({
     name: 'slashSuggestion',
     match: matchSlashTrigger,
@@ -119,8 +148,10 @@ export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
     CodeHighlight,
     formattingKeys(options.handlers),
     blockKeys(options.handlers),
-    pasteExtension({ upload: options.upload, onError: options.onError }),
+    mentionBehaviour(mentions, () => options.handlers.current.mode),
+    pasteExtension({ upload: options.upload, onError: options.onError, mentions }),
     slash,
     emoji,
+    mention,
   ];
 }

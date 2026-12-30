@@ -34,8 +34,8 @@ describe('EMPTY_DOC', () => {
 });
 
 describe('document limits', () => {
-  it('starts the schema version at 1 and sets the D14 size limits', () => {
-    expect(DOC_SCHEMA_VERSION).toBe(1);
+  it('is at schema version 2 and sets the D14 size limits', () => {
+    expect(DOC_SCHEMA_VERSION).toBe(2);
     expect(DOC_MAX_BYTES).toEqual({ comment: 51_200, description: 204_800 });
   });
 

@@ -212,6 +212,8 @@ Callers: `issue.update`, `issue.updateDescription`, comment and reaction writes 
 
 One global order: **order lock → workspace row → team row → status rows (ascending id) → label rows (ascending id) → issue rows, in ascending id → thread root comment.** A writer takes only the subset it needs, so a team label's writer starts at the team row and a workspace label's at the workspace row. (Status rows are in the order because an edit that sets a status takes a key lock on it; the status is taken before the labels.) Every writer takes the subset it needs, in that order:
 
+*Added 2026-12-30 (SPEC-040 §5.2, PLAN-040 S3):* the notification fan-out takes **outbox row → team row (`FOR SHARE`) → issue row (`FOR SHARE`), or lead team → project → notification rows in ascending user id**. `team.removeMember` and `issue.moveTeam` lock the same team and issue rows in a conflicting mode, so a fan-out either sees the change or the change's cleanup sees the fan-out's rows.
+
 *Changed 2026-11-30 (SPEC-020 §4.3 item 3 and item 6, SPEC-022 §5, M2 gate; not built yet; [ADR-0027](../04-architecture/adr/0027-shared-manual-order.md), [ADR-0029](../04-architecture/adr/0029-bulk-issue-operations.md)):*
 - **The order lock** (`LOCKS.issueOrder`, `apps/server/src/db/locks.ts`) is a transaction-scoped advisory lock, first in the order. Every writer of `sortOrder` takes it before any row lock: `issue.create` and an edit or bulk chunk with a `position` take it **shared**; a re-space takes it **exclusive**, then the status and label key locks, then its run and the moved issues `FOR UPDATE` in one ascending-id statement, planned and grown **before** locking (SPEC-020 §4.3 item 6). Writers that don't touch `sortOrder` (cascades, auto-archive, purge) don't take it.
 - **Key locks are statuses in ascending id, then labels in ascending id.** (The code takes the status before the labels; "in id order" was ambiguous.)
@@ -542,6 +544,8 @@ SPEC-003 shape, naming the field:
 - "Someone changed this description since you opened it. Your text is kept: copy it, then reload." (`CONFLICT`)
 - "Description is too long. Attach the long parts as a file." (`INVALID_INPUT` on `description`: over 200 KB of editor JSON, Q9)
 - "A file in this text can't be used here. Upload it again." (`INVALID_INPUT` on `description`: a file reference the actor can't use, SPEC-014 §4.3; the same answer for every such case, so it never confirms that a file exists)
+
+*Added 2026-12-30 (SPEC-041 §4.3, PLAN-041 S2):* when a description, comment body or project overview is given as Markdown (not editor JSON), a plain `@handle` naming an active user (ignoring case) and an identifier like `ENG-42` naming an issue the actor can see become mentions, at word boundaries and never in code, a link or a bare address. Anything else stays as typed, with no message.
 
 ## 7. UI
 

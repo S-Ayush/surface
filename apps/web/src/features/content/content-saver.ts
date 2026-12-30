@@ -50,7 +50,13 @@ export interface ContentAdapter {
   abandoned(subject: string): string;
   /** Whether a merged document may be saved. Without it, a conflict is never merged. */
   readonly valid?: (doc: DocNodeJSON) => boolean;
+  /** Whether this app can hold `doc` in full. One it can't is never merged or written over. */
+  readonly readable?: (doc: DocNodeJSON) => boolean;
 }
+
+/** The banner's message when the other version holds what this app can't. */
+export const NEWER_VERSION_MESSAGE =
+  'This was changed by a newer version of Surface. Reload the page to see it.';
 
 /** The banner's message when the merged text can't be saved. */
 export const MERGE_INVALID_MESSAGE = 'Both versions together are too long. Choose what to keep.';
@@ -169,6 +175,8 @@ export interface ContentSaveState {
    * reason (too long, the issue deleted), and its message says so.
    */
   readonly conflictMessage: string | undefined;
+  /** The newer version holds what this app can't: nothing may be written over it. */
+  readonly newer: boolean;
   /** The newer version, while the banner is up. */
   readonly theirs: SavedContent | undefined;
   /** What the text and `theirs` both started from; undefined when that can't be known. */
@@ -267,7 +275,7 @@ export class ContentSaver {
 
   /** **Overwrite**: the text is saved over the newer version, which is returned. */
   overwrite(): DocNodeJSON | undefined {
-    if (!this.#conflict || this.#gone) return undefined;
+    if (!this.#conflict || this.#gone || !this.#readable()) return undefined;
     const theirs = this.#remote;
     this.#leaveConflict();
     this.#manual = true;
@@ -283,6 +291,7 @@ export class ContentSaver {
    */
   resolve(doc: DocNodeJSON, against: number): boolean {
     if (!this.#conflict || this.#gone || this.#remote.version !== against) return false;
+    if (!this.#readable()) return false;
     this.#leaveConflict();
     this.#manual = false;
     this.#merges = 0;
@@ -603,6 +612,11 @@ export class ContentSaver {
   #merge(): void {
     const theirs = this.#remote;
     this.#stale = undefined;
+    if (!this.#readable()) {
+      this.#enterConflict(undefined);
+      this.#stopWhenIdle();
+      return;
+    }
     const merged = mergeDocs(this.#base.doc, this.#doc, theirs.doc);
     const fits = merged.kind === 'clean' && this.#deps.adapter.valid?.(merged.doc) === true;
     if (merged.kind === 'clean' && fits && !this.#manual && this.#merges < MAX_AUTO_MERGES) {
@@ -616,6 +630,11 @@ export class ContentSaver {
     }
     this.#enterConflict(merged.kind === 'clean' && !fits ? MERGE_INVALID_MESSAGE : undefined);
     this.#stopWhenIdle();
+  }
+
+  /** Whether this app can hold the newest version in full. */
+  #readable(): boolean {
+    return this.#deps.adapter.readable?.(this.#remote.doc) ?? true;
   }
 
   #show(doc: DocNodeJSON): void {
@@ -725,7 +744,9 @@ export class ContentSaver {
     return {
       doc: this.#doc,
       conflict: this.#conflict && !this.#gone,
-      conflictMessage: this.#conflictMessage,
+      conflictMessage:
+        this.#conflict && !this.#readable() ? NEWER_VERSION_MESSAGE : this.#conflictMessage,
+      newer: this.#conflict && !this.#readable(),
       theirs: this.#conflict && !this.#gone ? this.#remote : undefined,
       mergeBase: this.#conflict && !this.#blind ? this.#base.doc : undefined,
       saving: this.#inFlight,
@@ -740,6 +761,7 @@ export class ContentSaver {
       next.doc === now.doc &&
       next.conflict === now.conflict &&
       next.conflictMessage === now.conflictMessage &&
+      next.newer === now.newer &&
       next.theirs === now.theirs &&
       next.mergeBase === now.mergeBase &&
       next.saving === now.saving &&

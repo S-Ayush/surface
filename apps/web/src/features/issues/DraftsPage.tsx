@@ -6,13 +6,14 @@
 // window regains focus, so a restored issue comes back. Each row's menu has **Delete draft**.
 import { issueIdentifier, issuePath } from '@surface/domain';
 import { docFirstLine, Issue, readComposerDraft, Team } from '@surface/domain/model';
-import { EmptyState, IconButton, Menu } from '@surface/ui';
+import { EmptyState, IconButton, Menu, type MenuEntry } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { FilePen, MoreHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './composer.module.css';
 import { openComposerWith } from './composer-request.js';
 import { draftAdapterFor, type DraftEntry } from './draft-adapter.js';
@@ -232,40 +233,74 @@ export function DraftsPage() {
           />
         ) : (
           <ul className={styles.list} aria-label="Drafts">
-            {lines.map((line) => (
-              <li key={line.key} className={styles.row}>
-                <button
-                  type="button"
-                  className={styles.rowMain}
-                  aria-disabled={line.open === null || undefined}
-                  onClick={() => {
-                    openLine(line);
-                  }}
-                >
-                  <span className={styles.rowTitle}>{line.title}</span>
-                  <span className={styles.rowMeta}>{line.meta}</span>
-                </button>
-                <Menu
-                  align="end"
-                  trigger={
-                    <IconButton
-                      aria-label={`Actions for ${line.title}`}
-                      size="sm"
-                      icon={<MoreHorizontal />}
-                    />
-                  }
-                  items={[
-                    {
-                      type: 'item',
-                      label: 'Delete draft',
-                      onSelect: () => {
-                        draftAdapterFor(store).discard(line.entry);
+            {lines.map((line) => {
+              const entries: MenuEntry[] = [
+                ...(line.open === null
+                  ? []
+                  : [
+                      {
+                        type: 'item' as const,
+                        label: 'Open draft',
+                        onSelect: () => {
+                          openLine(line);
+                        },
                       },
+                    ]),
+                {
+                  type: 'item',
+                  label: 'Discard draft',
+                  onSelect: () => {
+                    draftAdapterFor(store).discard(line.entry);
+                  },
+                },
+              ];
+              return (
+                <RowTarget
+                  key={line.key}
+                  kind="draft"
+                  id={line.key}
+                  label={line.title}
+                  actions={[
+                    ...(line.open === null
+                      ? []
+                      : [{ id: 'draft:open', title: 'Open draft', run: () => openLine(line) }]),
+                    {
+                      id: 'draft:discard',
+                      title: 'Discard draft',
+                      destructive: true,
+                      run: () => draftAdapterFor(store).discard(line.entry),
                     },
                   ]}
-                />
-              </li>
-            ))}
+                >
+                  {(contextMenu) => (
+                    <li className={styles.row} {...contextMenu}>
+                      <button
+                        type="button"
+                        className={styles.rowMain}
+                        aria-disabled={line.open === null || undefined}
+                        onClick={() => {
+                          openLine(line);
+                        }}
+                      >
+                        <span className={styles.rowTitle}>{line.title}</span>
+                        <span className={styles.rowMeta}>{line.meta}</span>
+                      </button>
+                      <Menu
+                        align="end"
+                        trigger={
+                          <IconButton
+                            aria-label={`Actions for ${line.title}`}
+                            size="sm"
+                            icon={<MoreHorizontal />}
+                          />
+                        }
+                        items={entries}
+                      />
+                    </li>
+                  )}
+                </RowTarget>
+              );
+            })}
           </ul>
         )}
       </div>

@@ -9,11 +9,12 @@ import type { DocNodeJSON } from '@surface/domain';
 import type { RichTextEditorHandle } from '@surface/editor';
 import { Button, IconButton, toast } from '@surface/ui';
 import { Paperclip } from 'lucide-react';
-import { useImperativeHandle, useRef, type Ref } from 'react';
+import { use, useImperativeHandle, useRef, type Ref } from 'react';
 import { useEditorUpload } from '../attachments/editor-upload.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { CommentEditor } from './editor-host.js';
 import styles from './comments.module.css';
+import { CommentsEnvContext } from './env.js';
 
 export interface ComposerBoxProps {
   readonly value: DocNodeJSON;
@@ -51,6 +52,7 @@ export function ComposerBox({
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const handle = useRef<RichTextEditorHandle | null>(null);
+  const env = use(CommentsEnvContext);
   const uploadFile = useEditorUpload();
   // The caller's handle (`editorRef`) reaches the editor through the box's own.
   useImperativeHandle(
@@ -104,6 +106,7 @@ export function ComposerBox({
           {...(onBlur === undefined ? {} : { onBlur })}
           placeholder={placeholder}
           ariaLabel={ariaLabel}
+          {...(env === null ? {} : { mentionScope: { issueId: env.issueId } })}
           autofocus={autofocus}
           onUploadFile={uploadFile}
           onError={(message) => {

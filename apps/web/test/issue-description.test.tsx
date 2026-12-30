@@ -6,7 +6,7 @@
 // buttons,
 // a remote save while typing (E5), the loading and offline states, and "Copy issue as Markdown"
 // carrying the description.
-import { DESCRIPTION_MESSAGES } from '@surface/domain';
+import { DESCRIPTION_MESSAGES, type DocNodeJSON } from '@surface/domain';
 import type { MutationOutcome } from '@surface/sync-client';
 import { overlayManager } from '@surface/ui';
 import { observable, runInAction } from 'mobx';
@@ -61,6 +61,11 @@ function contentWorld(
     gone() {
       runInAction(() => {
         gone.set(true);
+      });
+    },
+    remoteDoc(description: DocNodeJSON, version: number) {
+      runInAction(() => {
+        row.set({ ...row.get(), description, version });
       });
     },
     remote(text: string, version: number) {
@@ -119,6 +124,54 @@ async function settle(): Promise<void> {
 }
 
 describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
+  // First in the file: a saver an earlier test left holding text would answer for it.
+  it('is still guarded under StrictMode, which detaches and attaches again', async () => {
+    const content = contentWorld();
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () =>
+        Promise.resolve({
+          status: 'rejected',
+          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
+        }),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42', strict: true });
+    expect(askedBeforeUnload()).toBe(false);
+    await type('My version');
+    content.remote('Their version', 4);
+    await blur();
+    await settle();
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(askedBeforeUnload()).toBe(true);
+  });
+
+  it('offers only Copy my text and Discard when the other version is from a newer app', async () => {
+    const content = contentWorld();
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () =>
+        Promise.resolve({
+          status: 'rejected',
+          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
+        }),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('My version');
+    content.remoteDoc(
+      { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'poll' }] }] },
+      4,
+    );
+    await blur();
+    await settle();
+    const banner = document.querySelector('[role="alert"]');
+    expect([...(banner?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
+      'Copy my text',
+      'Discard',
+    ]);
+  });
+
   const kept = () => {
     const { visibleToasts, queuedToasts } = overlayManager.getSnapshot();
     return [...visibleToasts, ...queuedToasts].filter((t) => t.action?.label === 'Copy text');
@@ -156,27 +209,6 @@ describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
     expect(saves(app)).toEqual([]);
     expect(kept()).toHaveLength(1);
     // Closing the tab now would drop it.
-    expect(askedBeforeUnload()).toBe(true);
-  });
-
-  it('is still guarded under StrictMode, which detaches and attaches again', async () => {
-    const content = contentWorld();
-    const app = new FakeApp({
-      issues: [issueRow(ISSUE_A, 42)],
-      content: content.api,
-      answer: () =>
-        Promise.resolve({
-          status: 'rejected',
-          error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale },
-        }),
-    });
-    page = await mountIssuePage({ app, ref: 'ENG-42', strict: true });
-    expect(askedBeforeUnload()).toBe(false);
-    await type('My version');
-    content.remote('Their version', 4);
-    await blur();
-    await settle();
-    expect(document.querySelector('[role="alert"]')).not.toBeNull();
     expect(askedBeforeUnload()).toBe(true);
   });
 });

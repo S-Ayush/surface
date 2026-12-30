@@ -18,3 +18,9 @@ export const SomeoneElse: Story = {
 export const TooLong: Story = {
   args: { message: 'Both versions together are too long. Choose what to keep.' },
 };
+export const NewerVersion: Story = {
+  args: { message: 'This was changed by a newer version of Surface. Reload the page to see it.' },
+  render: ({ message }) => (
+    <ConflictBanner message={message} onCopy={nothing} onDiscard={nothing} />
+  ),
+};

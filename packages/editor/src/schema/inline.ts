@@ -7,10 +7,20 @@
  * `**` bold, `*` italic, `~~` strikethrough, backticks for code, `[text](href)` for links and
  * `[name](/files/<uuid>)` for file chips. Text is escaped so that nothing in it reads as syntax.
  */
-import type { DocMarkJSON, DocNodeJSON } from '@surface/domain';
+import {
+  escapesIdentifier,
+  LITERAL_MARK,
+  MENTION_FALLBACK_LABEL,
+  plainMentionsIn,
+  type DocMarkJSON,
+  type DocNodeJSON,
+  type MentionLabel,
+  type MentionRef,
+} from '@surface/domain';
 import MarkdownIt from 'markdown-it';
-import type { StateCore, Token } from 'markdown-it';
+import type { StateCore, StateInline, Token } from 'markdown-it';
 import { fileIdOfSrc, isAllowedHref } from './links.js';
+import { mentionHref, mentionOfHref, mentionRefOf } from './mentions.js';
 import { stringAttr } from './schema.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -48,6 +58,25 @@ function taskItems(state: StateCore): void {
 }
 
 /**
+ * `\@ana` and `\ENG-42` are text, not mentions (SPEC-041 §4.3). The backslash is taken here,
+ * inside the inline parser, so code keeps its own. With `env.literalMark`, the mark that tells the
+ * linking to leave it alone is put in its place.
+ */
+function literalMention(state: StateInline, silent: boolean): boolean {
+  const { src, pos } = state;
+  if (src.charAt(pos) !== '\\') return false;
+  if (!src.startsWith('@', pos + 1) && !escapesIdentifier(src, pos)) return false;
+  if (!silent) {
+    const env: unknown = state.env;
+    const mark = typeof env === 'object' && env !== null && 'literalMark' in env;
+    const token = state.push('text', '', 0);
+    token.content = mark ? LITERAL_MARK : '';
+  }
+  state.pos += 1;
+  return true;
+}
+
+/**
  * markdown-it's nesting limit. Its commonmark preset stops at 20 levels and silently drops what
  * is deeper. A stored document may nest 64 levels (`validateDoc`), and each level of JSON is at
  * most one level here, so 100 reads every document `validateDoc` accepts in full, and reads a
@@ -64,6 +93,7 @@ function createMarkdownIt() {
     maxNesting: MAX_NESTING,
   });
   md.enable('strikethrough');
+  md.inline.ruler.before('escape', 'surface_literal_mention', literalMention);
   // Links are checked by the link rule and stored exactly as written: no percent-encoding.
   md.normalizeLink = (url) => url;
   md.normalizeLinkText = (text) => text;
@@ -92,7 +122,11 @@ export interface FileItem {
   readonly src: string;
   readonly name: string;
 }
-export type InlineItem = CharItem | BreakItem | FileItem;
+export interface MentionItem {
+  readonly kind: 'mention';
+  readonly mention: MentionRef;
+}
+export type InlineItem = CharItem | BreakItem | FileItem | MentionItem;
 
 /** Marks Markdown writes with delimiter runs (CommonMark flanking rules apply to them). */
 export const EMPHASIS = new Set(['bold', 'italic', 'strike']);
@@ -125,6 +159,9 @@ export function sameItem(a: InlinePiece | undefined, b: InlinePiece | undefined)
     );
   }
   if (a.kind === 'file' && b.kind === 'file') return a.src === b.src && a.name === b.name;
+  if (a.kind === 'mention' && b.kind === 'mention') {
+    return a.mention.kind === b.mention.kind && a.mention.id === b.mention.id;
+  }
   if (a.kind === 'image' && b.kind === 'image') return a.src === b.src && a.alt === b.alt;
   return a.kind === 'break' && b.kind === 'break';
 }
@@ -133,7 +170,7 @@ function sortMarks(marks: readonly DocMarkJSON[]): DocMarkJSON[] {
   return [...marks].sort((a, b) => markRank(a.type) - markRank(b.type));
 }
 
-/** Inline JSON content (text, hardBreak, file) as items. Underline and unknown marks drop. */
+/** Inline JSON content (text, hardBreak, file, mention) as items. Underline and unknown marks drop. */
 export function itemsFromContent(content: readonly DocNodeJSON[]): InlineItem[] {
   const items: InlineItem[] = [];
   for (const node of content) {
@@ -150,6 +187,9 @@ export function itemsFromContent(content: readonly DocNodeJSON[]): InlineItem[] 
         src: stringAttr(node, 'src'),
         name: stringAttr(node, 'name'),
       });
+    } else if (node.type === 'mention') {
+      const mention = mentionRefOf(node.attrs);
+      if (mention !== null) items.push({ kind: 'mention', mention });
     }
   }
   return items;
@@ -180,7 +220,9 @@ export function contentFromItems(items: readonly InlineItem[]): DocNodeJSON[] {
     content.push(
       item.kind === 'break'
         ? { type: 'hardBreak' }
-        : { type: 'file', attrs: { src: item.src, name: item.name } },
+        : item.kind === 'file'
+          ? { type: 'file', attrs: { src: item.src, name: item.name } }
+          : { type: 'mention', attrs: { kind: item.mention.kind, id: item.mention.id } },
     );
   }
   flush();
@@ -244,12 +286,39 @@ export function codeSpan(code: string): string {
 }
 
 /**
+ * The items before which a backslash keeps a plain `@handle` from being linked, which would notify
+ * someone: what linking would look at, so an e-mail address, a path, code and link text stay as
+ * they are. Identifiers are written as typed (SPEC-041 §4.3): a backslash before a letter is not a
+ * Markdown escape, so every other reader would show it, and linking one notifies nobody.
+ */
+function escapedMentions(items: readonly InlineItem[]): ReadonlySet<number> {
+  let text = '';
+  /** The item at each UTF-16 offset of `text`. */
+  const at: number[] = [];
+  items.forEach((item, index) => {
+    const part = item.kind === 'char' ? item.ch : item.kind === 'break' ? '\n' : '\uFFFC';
+    for (let i = 0; i < part.length; i += 1) at.push(index);
+    text += part;
+  });
+  const escaped = new Set<number>();
+  for (const match of plainMentionsIn(text)) {
+    if (match.kind !== 'user') continue;
+    const index = at[match.start];
+    const first = index === undefined ? undefined : items[index];
+    if (index === undefined || first?.kind !== 'char') continue;
+    if (hasType(first.marks, 'code') || hasType(first.marks, 'link')) continue;
+    escaped.add(index);
+  }
+  return escaped;
+}
+
+/**
  * Markdown for inline items. In `heading` mode every `#` is escaped (a trailing one would close
  * the heading). Marks open longest-first, so a mark that outlasts another nests outside it.
  */
 export function serializeInline(
   items: readonly InlineItem[],
-  options: { readonly heading?: boolean } = {},
+  options: { readonly heading?: boolean; readonly label?: MentionLabel | undefined } = {},
 ): SerializedInline {
   // Linear in the length of the block: parts are joined once, and the escaping rules that depend
   // on the line so far read two flags instead of the line.
@@ -341,6 +410,11 @@ export function serializeInline(
     bareBang = ch === '!';
   };
 
+  // On the way to linking, the marks already say what was escaped. Escaping a plain `@handle` too
+  // would read back as one more mark, and that handle would no longer be linked.
+  const marked = items.some((item) => item.kind === 'char' && item.ch === LITERAL_MARK);
+  const literal = marked ? new Set<number>() : escapedMentions(items);
+
   let i = 0;
   while (i < items.length) {
     const item = items[i];
@@ -367,17 +441,32 @@ export function serializeInline(
     for (const { mark } of toOpen) open(mark, i);
 
     if (item.kind === 'char') {
-      emitChar(item.ch, () => {
-        let ahead = '';
-        for (let j = i + 1; j < items.length && ahead.length < 40; j++) {
+      const ahead = () => {
+        let text = '';
+        for (let j = i + 1; j < items.length && text.length < 40; j++) {
           const next = items[j];
           if (next?.kind !== 'char') break;
-          ahead += next.ch;
+          text += next.ch;
         }
-        return ahead;
-      });
+        return text;
+      };
+      if (item.ch === LITERAL_MARK && ahead().startsWith('@')) {
+        // The mark stands for the backslash of `\@ana`, which is written again once it is
+        // removed, so emphasis beside it flanks as beside punctuation, not as beside a letter.
+        // (An identifier is written without one, so its mark stays a letter.)
+        emit('\\');
+      } else {
+        // Text that would be read back as a mention (SPEC-041 §4.3).
+        if (literal.has(i)) emit('\\');
+        emitChar(item.ch, ahead);
+      }
     } else if (item.kind === 'break') {
       emit('\\\n');
+    } else if (item.kind === 'mention') {
+      // SPEC-041 §4.3: the label is only what this reader may see.
+      const label = options.label?.(item.mention) ?? MENTION_FALLBACK_LABEL[item.mention.kind];
+      emitBracket();
+      emit(`${escapeLabel(label.replace(/[\r\n]+/g, ' '))}](${mentionHref(item.mention)})`);
     } else {
       emitBracket();
       emit(`${escapeLabel(item.name)}](${item.src})`);
@@ -433,6 +522,8 @@ export function piecesFromTokens(
   // `null` entries are links that failed the link rule: their text stays, unlinked.
   const stack: (DocMarkJSON | null)[] = [];
   let file: { src: string; name: string; depth: number } | null = null;
+  // A `surface:` link being skipped: its label is dropped (SPEC-041 §4.3).
+  let mentioned: { mention: MentionRef; depth: number } | null = null;
 
   const currentMarks = (): DocMarkJSON[] => {
     const marks: DocMarkJSON[] = [];
@@ -450,6 +541,14 @@ export function piecesFromTokens(
   const insideLink = () => stack.some((mark) => mark?.type === 'link');
 
   for (const token of tokens) {
+    if (mentioned !== null) {
+      if (token.type === 'link_open') mentioned.depth++;
+      else if (token.type === 'link_close' && --mentioned.depth === 0) {
+        pieces.push({ kind: 'mention', mention: mentioned.mention });
+        mentioned = null;
+      }
+      continue;
+    }
     if (file !== null) {
       if (token.type === 'link_open') file.depth++;
       else if (token.type === 'link_close' && --file.depth === 0) {
@@ -480,7 +579,10 @@ export function piecesFromTokens(
         break;
       case 'link_open': {
         const href = String(token.attrGet('href') ?? '');
-        if (fileIdOfSrc(href) !== null) file = { src: href, name: '', depth: 1 };
+        // `<surface:…>` is an autolink, not the link form of a mention: it stays text.
+        const mention = token.markup === 'autolink' ? null : mentionOfHref(href);
+        if (mention !== null) mentioned = { mention, depth: 1 };
+        else if (fileIdOfSrc(href) !== null) file = { src: href, name: '', depth: 1 };
         else stack.push(isAllowedHref(href) ? { type: 'link', attrs: { href } } : null);
         break;
       }
@@ -511,7 +613,12 @@ function linkMark(href: string): DocMarkJSON {
 }
 
 /** Parse one line of inline Markdown (no block syntax) to items. */
-export function parseInline(text: string, mode: 'paragraph' | 'heading'): InlinePiece[] {
-  const inline = md.parseInline(text, {})[0];
+export function parseInline(
+  text: string,
+  mode: 'paragraph' | 'heading',
+  options: { readonly literalMark?: boolean } = {},
+): InlinePiece[] {
+  const env = options.literalMark === true ? { literalMark: true } : {};
+  const inline = md.parseInline(text, env)[0];
   return piecesFromTokens(inline?.children ?? [], mode);
 }
