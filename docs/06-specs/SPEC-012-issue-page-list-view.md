@@ -65,6 +65,8 @@ Drafts are saved on the server and follow the user to every device (Linear does 
 - **Sign-out:** drafts are the user's data on the server, so they survive it. Explicit sign-out deletes the replica on the device (§3.12); the next sign-in bootstraps it again, drafts included.
 - On restore, values that no longer resolve (a deleted status or label, an archived label, a team the user can no longer see, an assignee who can't see a private team) are dropped with the same inline note as a team change.
 
+_Added 2026-12-30:_ a composer draft also keeps the chosen project, milestone and cycle (`data.projectId`, `milestoneId`, `cycleId`, optional, so older drafts still open). One the user can no longer see, or a cycle that has ended, is dropped on restore without naming it.
+
 ### 3.3 The issue list (`/team/:key/issues`)
 
 1. Reached from the sidebar (team ▸ **Issues**), `G` `E`, `Ctrl+Shift+1…9` (the n-th team in the sidebar, D15; *changed 2026-11-30, SPEC-021 §3.12, M2 gate, not built yet:* the n-th of `sidebarTeams`, the user's own team order, so the key agrees with the sidebar), "Go to ENG issues" in `Mod+K`, and links.

@@ -1,6 +1,16 @@
 // The composer's view of the replica (`ComposerWorld`), read inside an observer so it updates when
 // a delta lands (a status renamed, a label archived while the composer is open).
-import { Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import {
+  Cycle,
+  Label,
+  Project,
+  ProjectMilestone,
+  Team,
+  TeamMembership,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
+import { cycleAcceptsIssues } from '@surface/domain';
 import type { ReadonlyPool } from '@surface/sync-client';
 import type { ComposerWorld } from './composer-model.js';
 
@@ -22,6 +32,15 @@ export function readComposerWorld(
   return {
     me,
     homeTeamId,
+    projects: pool
+      .all(Project)
+      .filter((p) => p.deletedAt === null && p.archivedAt === null)
+      .map((p) => p.id),
+    milestones: pool.all(ProjectMilestone).map((m) => ({ id: m.id, projectId: m.projectId })),
+    cycles: pool
+      .all(Cycle)
+      .filter((c) => cycleAcceptsIssues(c.state))
+      .map((c) => ({ id: c.id, teamId: c.teamId })),
     memberTeamIds,
     members,
     teams: live(pool.all(Team)).map((t) => ({

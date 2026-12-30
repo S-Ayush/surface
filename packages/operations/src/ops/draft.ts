@@ -138,7 +138,17 @@ export const draftSave = defineOperation({
       }
     }),
   output: DraftSchema,
-  opaqueIds: ['id', 'teamId', 'issueId', 'data.statusId', 'data.assigneeId', 'data.labelIds[]'],
+  opaqueIds: [
+    'id',
+    'teamId',
+    'issueId',
+    'data.statusId',
+    'data.assigneeId',
+    'data.labelIds[]',
+    'data.projectId',
+    'data.milestoneId',
+    'data.cycleId',
+  ],
   // Anyone signed in, for their own drafts only: the handler writes the actor's rows.
   permission: (p) => p.any(),
   destructive: false,
