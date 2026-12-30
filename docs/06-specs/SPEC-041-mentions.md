@@ -1,0 +1,138 @@
+# SPEC-041: Mentions and references
+
+Status: **Draft** · Milestone: **M4** · Date: 2026-12-30 · Covers: FR-COL-03 · Plan: [PLAN-041](../07-plans/PLAN-041-mentions.md) · Related: [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md), [SPEC-013](SPEC-013-comments-reactions-editor.md)
+
+## 1. Problem & goal
+
+A description or comment often needs to pull in a person or point at other work. A mention names them once, stays correct when names change, reaches the person's Inbox, and tells people outside a private team nothing.
+
+## 2. Scope / non-scope
+
+In: mentions of people, issues, projects and documents in issue descriptions, comments and replies, project overviews and document bodies; live chips; Markdown for the API and MCP; subscribing and notifying mentioned people.
+
+Out: teams, cycles, dates and groups of people; backlinks ("mentioned in"); automatic relations from a mention; mentions in titles.
+
+## 3. User flows
+
+1. Type `@` in any editor. A list shows People, Issues, Projects and Documents, filtered as you type. `↑` `↓` move, `Enter` or `Tab` picks, `Esc` closes.
+2. Type `ENG-42` and a space, or paste the address of a Surface issue: it becomes a chip.
+3. A chip shows the current name, title and status. Clicking it opens what it names.
+4. The mentioned person gets an Inbox notification and, on an issue, is subscribed to it.
+
+## 4. Domain changes
+
+### 4.1 The node
+
+One new inline atom in the document schema:
+
+```
+{ "type": "mention", "attrs": { "kind": "user" | "issue" | "project" | "document", "id": "<uuid, lowercase>" } }
+```
+
+- **It stores no label.** A label would copy a private issue's identifier or title into a public comment. Every reader resolves the id with their own access.
+- `validateDoc` checks the kind and the uuid shape, and nothing else. The server does not check that the id exists or that the author can see it: it stores whatever id was sent, and each viewer resolves it. So saving can't be used to test whether something exists.
+- `DOC_SCHEMA_VERSION` becomes 2. Every version 1 document is valid in version 2, so the release rewrites no rows (ADR-0023 applies to the version bump only).
+- Marks don't apply to a mention. It can't be in a code block.
+
+### 4.2 Text
+
+- `docToText(doc, label?)` takes an optional resolver. Without one, a mention adds nothing.
+- **Search text** is written with user mentions as `@displayName` and with nothing for the other kinds, so a public comment is never found through a private issue's identifier. It isn't rewritten when a display name changes.
+- `docHasContent(doc)`: text, a file, an image or a mention. It replaces the "empty" checks of comments and descriptions, so a comment holding only a mention can be sent.
+
+### 4.3 Markdown
+
+- **Out:** `[@ana](surface:user/<uuid>)`, `[ENG-42](surface:issue/<uuid>)`, `[Apollo](surface:project/<uuid>)`, `[Launch plan](surface:document/<uuid>)`. The label is what the reader of the output may see, else "Unknown user", "Inaccessible issue", "Inaccessible project" or "Inaccessible document".
+- **In:** that link form becomes a mention and its label is dropped. A `surface:` address of any other shape stays text.
+- **In, plain:** when an operation's input is Markdown (not editor JSON), text `@handle` that equals an active user's display name, ignoring case, becomes a mention, and text like `ENG-42` that names an issue the actor can see becomes one too. Both only at a word boundary, and never inside code or a link. Anything else stays as typed, with no message.
+- `markdownToDoc(docToMarkdown(doc))` equals `doc` for any document with mentions.
+
+### 4.4 Newly mentioned people
+
+`newUserMentions(before, after)`: the distinct user ids in `after` that aren't in `before`, in document order, at most 50. Unknown ids are dropped. The handlers put it in the event as `data.mentioned: uuid[]` when it isn't empty:
+
+| Operation | Event | `before` |
+|---|---|---|
+| `issue.create`, `issue.bulkCreate` | `issue.created` | nothing |
+| `issue.updateDescription` | `issue.updated` | the stored description |
+| `comment.create` | `comment.created` | nothing |
+| `comment.update` | `comment.updated` | the stored body |
+| `project.updateOverview` | `project.updated` | the stored overview |
+| `document.create`, `document.updateBody` | `document.created`, `document.updated` | nothing; the stored body |
+
+SPEC-040 does the rest: subscribing (§4.2) and notifying (§4.3).
+
+## 5. Sync & permissions
+
+- No new model. Mentions travel inside content rows, which the parent's groups already limit.
+- **Someone who can't see the record is never subscribed or notified.** Mentioning a person in a private team's issue when they aren't a member shows a chip and does nothing else. SPEC-040 §5.2 decides it when the notification is written.
+- **Chips for invisible things.** A viewer who can't see the issue gets a plain chip "Inaccessible issue", with no link, status, identifier or team. Deleted, purged and made-up ids look exactly the same. Projects and documents: "Inaccessible project", "Inaccessible document".
+- **Outputs.** The JSON form of a document contains the ids of mentioned rows the reader may not see. An id alone reveals nothing: every operation answers it as unknown. Labels in Markdown are resolved with the reader's groups and the API key's `teamIds`.
+
+## 6. API
+
+No new operation. `issue.lookup` (SPEC-040 §6) resolves issue ids the replica doesn't hold. Operation descriptions of `comment.create`, `comment.update`, `issue.create` and `issue.updateDescription` gain one sentence: "Write @ana to mention someone and ENG-42 to reference an issue."
+
+Label lookup for outputs is one query per kind and response, never one per mention.
+
+## 7. UI
+
+- **`@` list**, on the existing suggestion engine, opened after `@` at the start of a word:
+  - People: active users, by display name, then name; for a private team's issue, project or document, only its members. "Me" is listed too, and mentioning yourself notifies nobody.
+  - Issues: the replica's issues by identifier or title, ranked as in `Mod+K`. Projects by name, documents by title.
+  - At most 5 per section with a query, and 5 people alone without one. An empty result closes the list.
+- **Typed identifiers:** `ENG-42` followed by a space or punctuation becomes a chip when the replica holds that issue. Undo brings the text back. Not in code.
+- **Pasted addresses:** a lone `https://<this Surface>/issue/ENG-42…` or `/project/<id>…` becomes a chip when it resolves in the replica. With text selected it stays a link, as today.
+- **Chips:** a person as `@ana` in the accent colour, with a stronger background when it is you; an issue as status icon, identifier and title (struck through when closed); a project as icon and name; a document as icon and title. Title cut at 40 characters, full title in the tooltip.
+- **Resolving:** people, projects and documents from the replica, which holds every one the viewer may see. Issues from the replica, else one batched `issue.lookup` per 50 ms, cached in memory for the session and asked again on window focus. While loading, the chip shows "Issue" as a skeleton; offline it reads "Issue (offline)".
+- **Copy:** HTML and text on the clipboard carry the visible label; the HTML also carries kind and id, so pasting into another Surface editor keeps the mention.
+- **Keyboard:** a chip is one step for the arrow keys; `Backspace` after it deletes it. In read mode chips are links in the tab order; an inaccessible chip is plain text.
+- **Shortcut:** `@` in the `editor` scope (already in shortcuts.md §3.7).
+
+## 8. Edge cases
+
+- **E-1** A mention is removed and added again: SPEC-040 §4.4 avoids a second notification while the first is unread.
+- **E-2** Someone who can't see a mentioned issue edits the comment around it: the chip is kept as it is.
+- **E-3** Mentioned in a comment and also a subscriber: one entry, "mentioned you".
+- **E-4** The display name changes: chips show the new one at once.
+- **E-5** A mentioned person is deactivated: the chip reads `@ana` in the muted colour; no notification.
+- **E-6** An email address like `a@ana.dev` in Markdown is not a mention.
+- **E-7** An offline draft written before the upgrade is valid as it is.
+- **E-8** An issue moves team after being mentioned: the chip follows the id and shows the new identifier.
+- **E-9** Over 50 people are newly mentioned in one save: the first 50 are notified; all chips are kept.
+- **E-10** A private team's issue moves to a public team with mentions inside: nobody is notified by the move.
+
+## 9. Acceptance criteria
+
+- **AC-1** `@` offers people, issues, projects and documents, and picks by keyboard in descriptions, comments, replies, project overviews and document bodies.
+- **AC-2** Chips show the current name, title and status, and change live when they change.
+- **AC-3** Newly mentioned people who can see the record are subscribed and notified once; people mentioned before are not notified again by an edit.
+- **AC-4** A person who can't see the record is neither subscribed nor notified.
+- **AC-5** A viewer who can't see a mentioned issue, project or document gets the "Inaccessible" chip, identical for private, deleted and made-up ids, and receives no identifier, title, team or status by any path: content, Markdown output, search, notifications.
+- **AC-6** Stored documents hold no label.
+- **AC-7** Markdown round-trips mentions without loss (property test).
+- **AC-8** `@handle` and `ENG-42` in Markdown input become mentions by the rules of §4.3, and an identifier the actor can't see is left as text exactly like one that doesn't exist.
+- **AC-9** A comment holding only a mention can be sent.
+- **AC-10** Every version 1 document still validates and renders the same.
+- **AC-11** Typed identifiers and pasted Surface addresses become chips, and undo restores the text.
+
+## 10. Metrics / perf budget
+
+The `@` list opens in under 50 ms with 10,000 issues in the replica. A page with 100 issue mentions makes at most one `issue.lookup` for the first render.
+
+## 11. Open questions
+
+None that need the user.
+
+## 12. Changes to other docs
+
+Not applied yet.
+
+| Doc | Change |
+|---|---|
+| SPEC-013 §4.4 | The `mention` node, `DOC_SCHEMA_VERSION` 2, `docHasContent`, the Markdown form. |
+| SPEC-011 §6, SPEC-013 §6 | Plain `@handle` and `ENG-42` in Markdown input. |
+| events.md | `data.mentioned` on the events of §4.4. |
+| permissions §5 | Tick "A private-team issue, mentioned as `X-12`…" when `mention-leak.int.test.ts` passes. Reword: "renders as a plain 'Inaccessible issue' chip". |
+| glossary | "Mention: a reference to a person, issue, project or document inside rich text, stored as an id." |
+| ADR-0009 | No change: the node is part of the TipTap schema. |
