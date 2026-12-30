@@ -38,6 +38,12 @@ const MENU_COMMANDS: readonly {
   { id: 'view:reverse-order', section: 'settings', keywords: ['order', 'sort', 'ascending'] },
   { id: 'view:toggle-empty-groups', section: 'settings', keywords: ['empty columns', 'groups'] },
   // The issue commands of PLAN-012 S6. Their handlers come from the issue list or the issue page.
+  { id: 'issue:move-up', section: 'settings', keywords: ['reorder'], issue: true },
+  { id: 'issue:move-down', section: 'settings', keywords: ['reorder'], issue: true },
+  { id: 'issue:move-top', section: 'settings', keywords: ['reorder'], issue: true },
+  { id: 'issue:move-bottom', section: 'settings', keywords: ['reorder'], issue: true },
+  { id: 'board:move-left', section: 'settings', keywords: ['move card'], issue: true },
+  { id: 'board:move-right', section: 'settings', keywords: ['move card'], issue: true },
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
   { id: 'issue:favorite', section: 'settings', keywords: ['star', 'unfavorite'], issue: true },
   {

@@ -361,6 +361,8 @@ The list and My issues read a `ViewState` and the S2 functions. No stored state 
 - **Covers:** AC-1 (the rendering half), AC-7 (list half), AC-16 (list half), AC-26 (focus half), E1 (list), E19, E27.
 - **Docs:** SPEC-012 §3.3 item 4 (row keys) and §4.1 were updated at the gate; check them.
 
+**As built (2026-12-30):** the team, My issues and label lists take `move={{ scope, viewState }}` for drag and keyboard moves. The project, cycle and profile lists don't (they have no view state). Focus is shared between list and board per page address.
+
 ### S15: `cardHeight`, `BoardCard`, board tokens · M
 - **`packages/ui/src/board-card-height.ts`** (new, exported as `cardHeight`): the pure function of §4.5 with `wrapLines` (greedy over code points; a long word breaks at the limit; an empty title is one line) and the constants `CARD_TITLE_CHARS_PER_LINE` (proposed 36 at 320 px), `CARD_INNER_WIDTH` and the per-kind chip widths, **settled in this slice against the real font** and recorded in "As built". The height is `max(72, 24 + 16 + 4 + 20 * titleLines + (chipRows > 0 ? 8 + 20 * chipRows : 0))`, an integer in 72 to 132, with the avatar's width always reserved.
 - **`packages/ui/src/components/BoardCard/`** (new): the card, rendered at exactly `cardHeight` (title clamped to the computed lines), the identifier above the title, up to three label chips then "+n", the avatar at the right end, no interactive children (pills are pointer targets only). `--bg-panel`, `--radius-md`, the hairline edge, no 1 px rules, v0.2 row states.
@@ -391,6 +393,8 @@ The two-axis window and the presentational board parts. No store.
 - **Covers:** AC-17 (gate proxy), AC-6 (presentational half), AC-21 (the structure; tested in S23), E24, E25.
 - **Docs:** design-system §5.3 (applied at the gate; check it).
 
+**As built (2026-12-30):** `VirtualGrid` has `dropLine`, `scroller()`, `cellAt` with a line, initial scroll and `anchoredScrollTop` for the focused card. No component tests for these were added.
+
 ### S17: `DisplayOptions` and the toolbar buttons · M
 Presentational, no store, no persistence.
 - **`packages/ui/src/components/DisplayOptions/`** (new): the popover body of §3.1: Layout (SegmentedControl, List and Board), Grouping and Sub-grouping (Columns and Rows on a board; hidden controls are hidden, not disabled), Ordering with the reverse button (disabled for Manual, with the tooltip "Manual order can't be reversed." in `aria-describedby`), Completed issues, Show empty groups (named "Show empty columns" on a board), Display properties as `aria-pressed` toggle chips ("Show Labels"), and a **footer slot** that PLAN-021 fills with Reset to default and Set as default. Focus goes to its first control. The v0.2 popover craft (`--radius-lg`, `--shadow-e1`, `--bg-elevated`, no backdrop). Below 768 px it hides Layout and Display properties (§7.3).
@@ -412,6 +416,8 @@ The board on the web side, behind `IssueViewSurface` (S14).
 - **Done when:** a custom `ViewState` with `layout: 'board'` renders and navigates by keyboard in the unit harness.
 - **Covers:** AC-6, AC-7 (swimlane half), AC-18, AC-5 (the narrow-width half), E1, E16, E18, E19 (board), E27 (board).
 - **Docs:** none.
+
+**As built (2026-12-30):** `+` on team columns (status, status type, priority, assignee, label) and in each lane's header row, through `AddTarget.preset`; project and cycle columns have none (the composer has no such fields). Lanes have icons; collapsed lanes are kept in local storage. Cards hide the chip of the grouped property. A title's line count now weighs thin and wide glyphs (SPEC-020 §4.5). The card context menu belongs to the shared menu work, not here.
 
 ### S19: Display options in the app: keys, persistence, My issues · L
 > **As built 2026-12-16, part 1 (PARTIAL: not Done, nothing run, not tried in a browser).** The Display button, popover and List/Board switch on the team tabs, saved team views and both My issues tabs (Reset only on My issues), through PLAN-021 S16's sender. **Left:** `Mod+B`, `Shift+V` and the other §3.11 keys, every §3.12 `Mod+K` command, Team grouping on multi-team views, focus kept across a layout switch, and every test listed here.
@@ -440,6 +446,8 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 - **Covers:** AC-9, AC-31 (the drag half), E20, E2 (queued intents).
 - **Docs:** none.
 
+**As built (2026-12-30):** drag in list and board sends `position` on manual order, with a drop line, edge autoscroll, hidden-column drops and the same-group hint. Checked by hand in Chrome against a real server (drag in a column, across columns, in the list, order kept after a reload). The drag preview is `DragPreview`; e2e not written.
+
 ### S21: Keyboard moves and the automatic top move · M
 - **`apps/web/src/features/views/move-commands.ts`** (new): `Alt+↑/↓` (one position within the group, Manual only), `Alt+Shift+↑/↓` (top or bottom of the group), `Alt+←/→` (the previous or next visible column: `dropPatch` for that column, and with manual ordering the top of the column), registered through `useCommand` for the handlers S19 left unavailable. A move at a group's edge does nothing, and `Alt+↓` never crosses into the next group. Hints: "Order by Manual to move issues.", "Group the board to move cards between columns.", "Move one issue at a time." (the selection parameter is passed in; the real selection and the bulk dispatch are PLAN-022's).
 - **The automatic top move** (D4, `apps/web/src/features/issues/issue-pickers.ts`, `useIssueCommands.ts`): changing the grouped property by picker, `S` or the command menu on a manually ordered board adds `position: {before: <first card of the new column that is not the moved issue>}`, and none when the column has no such card; picking the current value sends nothing; a Label or label-group change by picker adds no automatic position; a list or another ordering sends none; no toast. For a selection the same rule gives `blockPositions` with `up` null (PLAN-022 dispatches it).
@@ -448,6 +456,8 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 - **Done when:** every key of §3.7 dispatches the expected input in the unit harness.
 - **Covers:** AC-10 (single-issue half; the bulk dispatch is PLAN-022's), AC-31 (keyboard half), E14, E31, E32 (computation).
 - **Docs:** shortcuts.md (with S19).
+
+**As built (2026-12-30):** `features/views/move-commands.ts`: `Alt` arrows, to top and bottom, and the automatic top move for single-issue pickers (`pickers/send.ts`); a selection changed by a picker moves to the top as one block (D16). A keyboard or hidden-column move keeps each item's own lane. `Alt+←`/`→` show no refusal outside a board, so browser Back and Forward still work.
 
 ### S22: Command-menu commands for display and moves · M
 > **As built 2026-12-16 (PARTIAL, not Done: nothing run, not tried in a browser).** `Mod+K` offers Show display options, Switch between list and board layout, Reverse order and Show or hide empty groups while a display toolbar is mounted (catalog commands registered by `TeamDisplayToolbar`, no `display-commands.ts`). Group by…, Sub-group by…, Order by… and Completed issues… are sub-pages (`command-menu/sources/display.ts`, `display-commands.test.ts` written, not run). Show or hide property… is a sub-page too. **Left:** the move commands (they wait for manual ordering) and the rest of the tests.
@@ -458,6 +468,8 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 - **Done when:** the commands show in `Mod+K` on a list or board page and nowhere else.
 - **Covers:** AC-20.
 - **Docs:** command-menu.md §2 (applied at the gate; check it).
+
+**As built (2026-12-30):** Move up, down, to top, to bottom, and to previous and next column are in `Mod+K` (`command-menu/sources/app.ts`), marked `issue: true`. The `issue-menu.ts` of the context-menu work builds its own entries, so they must be added there.
 
 ### S23: Accessibility, small screens, announcements, scale proxies · M
 - **Structure and names** (AC-21): the list treegrid levels and header names including the count ("In Progress, 12 issues, collapsed"); the board region, one `listbox` per column (per lane with swimlanes), `option` cards with the setsize and position, named cards ("ENG-42, Fix login, Todo, Urgent, assigned to Ada") and lanes. **Announcements** (`features/issues/announcer.ts`): "Moved ENG-42 to In Progress", "Moved ENG-42 to position 3 of 12", "ENG-42 can't move there: <reason>". **Narrow rows** below 768 px (SPEC-012 §7.3, renamed from "compact rows" so it doesn't clash with the 36 px compact density): priority, identifier, title, status and assignee whatever the display properties; Display options keeps Grouping, Ordering and the toggles. Every new component has stories in both themes that pass axe.
@@ -470,6 +482,8 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 - **Docs:** SPEC-012 §7.3 rename (applied at the gate); the M2 "As built" summary for this plan.
 
 ---
+
+**As built (2026-12-30):** moves announce destination and position, and refusals are announced. Small screens and scale checks not done.
 
 ## 2. Modules touched
 

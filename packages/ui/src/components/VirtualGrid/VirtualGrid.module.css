@@ -11,6 +11,8 @@
   z-index: var(--z-sticky);
   display: flex;
   gap: var(--space-8);
+  width: max-content;
+  min-width: 100%;
   height: var(--lane-header-height);
   background: var(--bg-app);
 }
@@ -46,4 +48,21 @@
   border-radius: var(--radius-md);
   background: var(--bg-hover);
   pointer-events: none;
+}
+
+.dropLine {
+  position: absolute;
+  z-index: var(--z-sticky);
+  width: var(--board-column-width);
+  height: var(--space-0);
+  pointer-events: none;
+}
+
+.laneCell {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  transform: translateX(calc(-100% - var(--space-4)));
 }

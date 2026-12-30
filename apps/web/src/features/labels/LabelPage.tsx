@@ -178,6 +178,7 @@ function LabeledIssues({
             listKey={`label:${id}`}
             href={address}
             groups={rows.groups}
+            move={{ scope, viewState }}
             {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
           />
         </div>

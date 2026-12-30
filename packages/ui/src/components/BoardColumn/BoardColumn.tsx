@@ -78,14 +78,21 @@ export type HiddenColumn = {
 export type HiddenColumnsProps = {
   columns: readonly HiddenColumn[];
   onShow: (key: string) => void;
+  /** The column a drag is over. */
+  dropKey?: string | null;
 };
 
-export function HiddenColumns({ columns, onShow }: HiddenColumnsProps) {
+export function HiddenColumns({ columns, onShow, dropKey = null }: HiddenColumnsProps) {
   if (columns.length === 0) return null;
   return (
     <div className={styles.hidden} role="group" aria-label="Hidden columns">
       {columns.map((column) => (
-        <div key={column.key} className={styles.hiddenRow}>
+        <div
+          key={column.key}
+          className={styles.hiddenRow}
+          data-hidden-column={column.key}
+          data-drop={column.key === dropKey || undefined}
+        >
           <span className={styles.name}>{column.name}</span>
           <span className={styles.count}>{column.count}</span>
           <Button

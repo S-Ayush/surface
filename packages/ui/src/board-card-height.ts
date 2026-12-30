@@ -31,11 +31,12 @@ export const CARD_INNER_WIDTH = 280;
 /** The avatar (20) and its 8 px gap stay reserved whether or not there is an assignee. */
 export const CARD_AVATAR_RESERVED = 28;
 /**
- * 252 px of title width (280 less the avatar's 28). Inter 13 px / 500 measured 6.05 to 6.25 px a
- * character on English titles (3.5 for i/l/t runs, 11.8 for W/M runs), so 36 is conservative: a
- * title it counts as two lines fits in at most two real lines.
+ * Title capacity of a line, in average characters: the title is about 268 px wide (the card less its
+ * padding and the avatar), and Inter 13 px / 500 measured 6.05 to 6.25 px a character on English
+ * titles. Narrow and wide glyphs count for less and more (`textUnits`), so a title that fits one
+ * line doesn't get a blank second one.
  */
-export const CARD_TITLE_CHARS_PER_LINE = 36;
+export const CARD_TITLE_CHARS_PER_LINE = 40;
 
 /**
  * Estimated width of each chip, its 4 px gap to the next one included. Settled against the real
@@ -66,6 +67,15 @@ export function labelChipWidth(name: string): number {
   );
 }
 
+/** A word's width in average characters: thin glyphs take about 0.6 of one, the widest 1.5. */
+function textUnits(word: string): number {
+  let units = 0;
+  for (const char of word) {
+    units += "iljtfrI.,:;'|!()[] ".includes(char) ? 0.6 : 'MWm@%'.includes(char) ? 1.5 : 1;
+  }
+  return units;
+}
+
 /** Greedy word wrap over code points; a word longer than a line breaks at the limit. Empty is one line. */
 export function wrapLines(text: string, charsPerLine: number): number {
   const limit = Math.max(1, Math.floor(charsPerLine));
@@ -73,11 +83,12 @@ export function wrapLines(text: string, charsPerLine: number): number {
   let used = 0;
   for (const word of text.split(/\s+/)) {
     if (word === '') continue;
-    let length = Array.from(word).length;
+    let length = textUnits(word);
     // A word that fits the rest of the line (after a space) stays on it; else it starts a new line.
     if (used > 0) {
-      if (used + 1 + length <= limit) {
-        used += 1 + length;
+      const space = textUnits(' ');
+      if (used + space + length <= limit) {
+        used += space + length;
         continue;
       }
       lines += 1;

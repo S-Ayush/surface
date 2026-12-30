@@ -135,6 +135,12 @@ export interface AddTarget {
   readonly statusId: string;
   readonly statusName: string;
   readonly assignToMe: boolean;
+  /** A board column or lane's own value (SPEC-020 §3.5). */
+  readonly preset?: {
+    readonly priority?: number;
+    readonly assigneeId?: string;
+    readonly labelIds?: string[];
+  };
 }
 
 export interface ListGroup {
@@ -157,6 +163,8 @@ export interface ListGroup {
   /** Not a status group: no status icon. */
   readonly plain?: true;
   readonly noAdd?: true;
+  /** The domain group key a drop on this group moves to (SPEC-020 §3.6). */
+  readonly dropKey?: string;
 }
 
 /** One line of the flattened list: what `VirtualList` indexes. */
@@ -338,6 +346,7 @@ export function buildGroups(
       {
         key: group.key,
         name: group.name,
+        ...(scope.kind === 'team' ? { dropKey: `id:${group.status.id}` } : {}),
         category: group.category,
         color,
         add: {

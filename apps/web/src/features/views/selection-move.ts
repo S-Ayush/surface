@@ -19,6 +19,8 @@ export interface SelectionMoveItem {
   readonly issue: DropIssue;
   /** The cell this issue is dragged from (its own group, not the dragged card's). */
   readonly from: BoardCell;
+  /** Where this issue goes, when it isn't the move's `to`: its own lane (SPEC-020 §3.7). */
+  readonly to?: BoardCell;
 }
 
 export interface RefusedMove {
@@ -78,7 +80,7 @@ export function planSelectionMove(request: SelectionMoveRequest): SelectionMoveP
   const refused: RefusedMove[] = [];
   const accepted: { readonly id: string; readonly fields: Fields }[] = [];
   for (const item of items) {
-    const result = resolveDropFields(item.issue, state, item.from, to, lookups);
+    const result = resolveDropFields(item.issue, state, item.from, item.to ?? to, lookups);
     if (!result.ok) {
       refused.push({ identifier: item.issue.identifier, message: result.message });
     } else if (result.input.project !== undefined || result.input.cycle !== undefined) {

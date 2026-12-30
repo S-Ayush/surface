@@ -39,6 +39,7 @@ export function IssueViewSurface(props: IssueViewSurfaceProps) {
       listKey={listKey}
       href={props.href}
       groups={rows.groups}
+      move={{ scope, viewState }}
       {...(custom ? { columns: viewState.properties } : {})}
     />
   );

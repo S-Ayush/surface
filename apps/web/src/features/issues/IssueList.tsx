@@ -3,9 +3,26 @@
 // and focus memory. The page decides which groups it shows (`useIssueRows`) and what surrounds it.
 import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
 import { PeekHost } from './Peek.js';
+import { DragPreview } from '../views/DragPreview.js';
+import {
+  isManual,
+  runMove,
+  say,
+  selectionItems,
+  tooMany,
+  useMoveCommands,
+  type MoveCells,
+  type MoveItem,
+} from '../views/move-commands.js';
+import type { BoardCell } from '../views/drop-resolve.js';
+import { useIssueDrag, type DropHit } from '../views/useBoardDrag.js';
+import type { ListScope } from './list-model.js';
+import type { ViewState } from '@surface/domain';
+import { useSyncStore } from '@surface/sync-react';
 import { issuePath } from '@surface/domain';
 import { User } from '@surface/domain/model';
 import {
+  Checkbox,
   ContextMenu,
   GROUP_HEADER_HEIGHT,
   GroupHeader,
@@ -46,7 +63,6 @@ import {
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { BulkBar } from './BulkBar.js';
-import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
 import type { CommandId } from '../../commands/catalog.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand, useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
@@ -58,8 +74,6 @@ import {
 } from '../archive/useLifecycleCommands.js';
 import { announce } from './announcer.js';
 import { browserStorage, readCollapse, writeCollapse } from './collapse-state.js';
-import { COPY_ITEMS, planCopy, runCopy } from './copy-actions.js';
-import { askDelete } from './delete-flow.js';
 import {
   EDIT_TITLE_STATE_KEY,
   INITIAL_MODALITY,
@@ -87,6 +101,9 @@ import {
   type Selection,
 } from './selection.js';
 import { readIssueFacts, type PickerKind } from './issue-pickers.js';
+import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
+import { COPY_ITEMS, planCopy, runCopy } from './copy-actions.js';
+import { askDelete } from './delete-flow.js';
 import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
 import styles from './IssueList.module.css';
@@ -111,6 +128,8 @@ export type IssueListProps = {
   groups: readonly ListGroup[];
   /** The properties rows show (SPEC-020 §3.8). Absent: the M1 set. */
   columns?: readonly IssueRowColumn[];
+  /** Set where rows can be dragged and moved by key (SPEC-020 §3.6, §3.7). */
+  move?: { readonly scope: ListScope; readonly viewState: ViewState };
   /**
    * The archive page (SPEC-015 §3.3; PLAN-015 S4): a flat list of rows read from the server, whose
    * menu has Copy › and Restore and nothing else.
@@ -191,18 +210,35 @@ function SelectionTarget({ ids }: { ids: readonly string[] }) {
   return null;
 }
 
+/** The new line of a focused row whose issue moved to another group; focus follows it. */
+function movedRow(id: string | null, ids: readonly string[]): string | undefined {
+  if (id === null || id.startsWith('group:') || ids.includes(id)) return undefined;
+  const issueId = id.slice(id.lastIndexOf('#') + 1);
+  return ids.find((key) => key === issueId || key.endsWith(`#${issueId}`));
+}
+
+/** The row of the issue last focused in either layout of this page. */
+function sharedFocus(href: string, items: readonly ListItem[]): string | undefined {
+  const issueId = focusMemory.recall(`issue:${href}`)?.focusedId;
+  return items.find((item) => item.kind === 'row' && item.row.issueId === issueId)?.id;
+}
+
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
-export function IssueList({
-  ariaLabel,
-  listKey,
-  href,
-  groups,
-  columns,
-  archive,
-  groupCount,
-  returning = false,
-}: IssueListProps) {
+export function IssueList(props: IssueListProps) {
+  const {
+    ariaLabel,
+    listKey,
+    href,
+    groups,
+    columns,
+    archive,
+    groupCount,
+    returning = false,
+    move: moving,
+  } = props;
+  const store = useSyncStore();
+  const manual = moving !== undefined && isManual(moving.viewState);
   const app = useApp();
   const commands = useCommandRegistry();
   const navigate = useNavigate();
@@ -244,13 +280,27 @@ export function IssueList({
   // moves to its neighbour (E2). Derived during render from the previous order, so the pinned row
   // is right on the very render that changes the list.
   const [focus, setFocus] = useState<Focus>(() => ({
-    id: focusMemory.restore(listKey, ids),
+    // The issue focused in the other layout wins (SPEC-020 §3.2).
+    id: sharedFocus(href, items) ?? focusMemory.restore(listKey, ids),
     order: ids,
   }));
   if (focus.order !== ids) {
-    setFocus({ id: resolveFocus(focus.order, ids, focus.id), order: ids });
+    setFocus({
+      id: movedRow(focus.id, ids) ?? resolveFocus(focus.order, ids, focus.id),
+      order: ids,
+    });
   }
   const focusedId = focus.id;
+  useEffect(() => {
+    const item = items.find((entry) => entry.id === focusedId);
+    if (item?.kind === 'row') {
+      focusMemory.remember(`issue:${href}`, {
+        focusedId: item.row.issueId,
+        order: [],
+        scrollTop: 0,
+      });
+    }
+  }, [items, focusedId, href]);
   // The focus treatment shows only after the first key press (design-system §4, audit row 13).
   const [modality, setModality] = useState<InputModality>(INITIAL_MODALITY);
   useEffect(() => {
@@ -611,6 +661,140 @@ export function IssueList({
     }
   });
 
+  // ---- Moving rows (SPEC-020 §3.6, §3.7; SPEC-022 §3.4). ----
+  /** The group a list item belongs to: its column, and its lane when sub-grouped. */
+  const cellAt = (index: number): { cell: BoardCell; rows: string[]; name: string } | null => {
+    let at = index;
+    while (at >= 0 && items[at]?.kind !== 'header') at -= 1;
+    const header = items[at];
+    if (header?.kind !== 'header') return null;
+    const leaf = header.group;
+    const top = header.level === 2 ? groups.find((g) => g.subGroups?.includes(leaf)) : leaf;
+    // A header that only holds sub-groups takes no drop of its own.
+    if (top?.dropKey === undefined || leaf.dropKey === undefined || leaf.subGroups !== undefined) {
+      return null;
+    }
+    return {
+      cell: { columnKey: top.dropKey, laneKey: header.level === 2 ? leaf.dropKey : null },
+      rows: leaf.rows.map((row) => row.issueId),
+      name: leaf.name,
+    };
+  };
+  const moveItem = (index: number): MoveItem | undefined => {
+    const item = items[index];
+    const found = cellAt(index);
+    return item?.kind !== 'row' || found === null
+      ? undefined
+      : { id: item.row.issueId, identifier: item.row.identifier, from: found.cell };
+  };
+  // From the groups, not from the lines shown: collapsed groups hold selected issues too.
+  function* itemCells() {
+    for (const top of groups) {
+      for (const leaf of top.subGroups ?? [top]) {
+        if (top.dropKey === undefined || leaf.dropKey === undefined) continue;
+        yield {
+          cell: { columnKey: top.dropKey, laneKey: leaf === top ? null : leaf.dropKey },
+          rows: leaf.rows.map((row) => ({ id: row.issueId, identifier: row.identifier })),
+        };
+      }
+    }
+  }
+  /** `lead` is the grabbed or focused line: under Label grouping that copy is the one that moves. */
+  const selectedItems = (lead = focusedIndex): MoveItem[] =>
+    selected.ids.length === 0 ? [] : selectionItems(itemCells(), selectedIds, moveItem(lead));
+  const cells: MoveCells = {
+    columns: groups.flatMap((g) =>
+      g.dropKey === undefined ? [] : [{ key: g.dropKey, name: g.name }],
+    ),
+    rows: (cell) => {
+      const top = groups.find((g) => g.dropKey === cell.columnKey);
+      const leaf =
+        cell.laneKey === null ? top : top?.subGroups?.find((g) => g.dropKey === cell.laneKey);
+      return leaf?.rows.map((row) => row.issueId) ?? [];
+    },
+  };
+  const send = (request: Parameters<typeof runMove>[1]) => {
+    const ready = app.readyStore;
+    if (moving === undefined || ready === null) return;
+    hasFocus.current = true;
+    runMove({ ready, store, scope: moving.scope, state: moving.viewState }, request);
+  };
+  useMoveCommands({
+    enabled: moving !== undefined,
+    manual,
+    focused: () => (focusedItem?.kind === 'row' ? moveItem(focusedIndex) : undefined),
+    selected: () => selectedItems(),
+    selectionSize: selected.ids.length,
+    cells: () => cells,
+    run: send,
+  });
+
+  interface ListHit extends DropHit {
+    /** Where the drop line (manual) or the target group's tint is drawn. */
+    readonly mark: { top: number; left: number; width: number; height: number };
+  }
+  const hitAt = (x: number, y: number): ListHit | null => {
+    const under = document.elementFromPoint(x, y)?.closest<HTMLElement>('[role="row"]');
+    if (under === null || under === undefined || !grid.current?.contains(under)) return null;
+    const index = Number(under.getAttribute('aria-rowindex')) - 1;
+    const found = cellAt(index);
+    if (found === null) return null;
+    const box = under.getBoundingClientRect();
+    const item = items[index];
+    let line: number | null = null;
+    let top = box.top;
+    if (manual) {
+      if (item?.kind === 'row') {
+        const below = y > box.top + box.height / 2;
+        line = found.rows.indexOf(item.row.issueId) + (below ? 1 : 0);
+        top = below ? box.bottom : box.top;
+      } else {
+        line = 0;
+        top = box.bottom;
+      }
+    }
+    return {
+      to: found.cell,
+      rows: found.rows,
+      line,
+      destination: found.name,
+      mark: { top, left: box.left, width: box.width, height: line === null ? box.height : 0 },
+    };
+  };
+  const drag = useIssueDrag<ListHit>({
+    hitAt,
+    itemsFor: (subject) => {
+      // The grabbed row, or where the issue is now if the grabbed one has gone.
+      let at = items.findIndex((item) => item.id === subject.rowKey);
+      if (at < 0) {
+        at = items.findIndex((item) => item.kind === 'row' && item.row.issueId === subject.issueId);
+      }
+      if (selectedIds.has(subject.issueId)) {
+        return tooMany(selected.ids.length) ? [] : selectedItems(at);
+      }
+      const found = moveItem(at);
+      return found === undefined ? [] : [found];
+    },
+    onDrop: (moved, hit, subject) => {
+      if (moved.length === 0) {
+        if (!tooMany(selected.ids.length)) {
+          say(`${subject.identifier} is no longer here. Nothing was moved.`);
+        }
+        return;
+      }
+      send({ ...hit, items: moved });
+    },
+    scroller: () => grid.current?.querySelector('[role="treegrid"]')?.parentElement ?? null,
+  });
+  const selectedCount = (group: ListGroup): number =>
+    selectedIds.size === 0
+      ? 0
+      : new Set(
+          allGroups([group])
+            .flatMap((g) => g.rows.map((row) => row.issueId))
+            .filter((id) => selectedIds.has(id)),
+        ).size;
+
   const itemHeight = useCallback(
     (index: number) => {
       const item = items[index];
@@ -774,6 +958,7 @@ export function IssueList({
                   ? {}
                   : { estimateLabel: `${String(group.estimateSum)} pts` }),
               })}
+          selectedCount={selectedCount(group)}
           {...(item.level === undefined ? {} : { level: item.level })}
           icon={
             group.plain === true ? null : (
@@ -808,12 +993,33 @@ export function IssueList({
           role="none"
           style={style}
           data-shortcut-scope="issue"
+          className={styles.rowFrame}
+          data-dragging={drag.dragging?.ids.has(row.issueId) === true || undefined}
+          data-selecting={selected.ids.length > 0 || undefined}
+          onPointerDown={(event) => {
+            if (moving === undefined || row.pending) return;
+            drag.start(event, {
+              rowKey: item.id,
+              issueId: row.issueId,
+              identifier: row.identifier,
+              title: row.title,
+            });
+          }}
           onPointerEnter={() => {
             hover.enter(row.issueId);
           }}
           onPointerLeave={hover.leave}
           onClickCapture={(event) => {
+            if (drag.swallowClick()) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
             if (!selectable) return;
+            // The gutter checkbox selects by itself.
+            if (event.target instanceof Element && event.target.closest(`.${styles.check ?? ''}`)) {
+              return;
+            }
             if (event.shiftKey) {
               // Shift-click selects from the anchor to this row and doesn't open it.
               event.preventDefault();
@@ -828,6 +1034,22 @@ export function IssueList({
             }
           }}
         >
+          {selectable && (
+            <span
+              aria-hidden="true"
+              className={styles.check}
+              data-checked={selectedIds.has(row.issueId) || undefined}
+            >
+              <Checkbox
+                aria-label={`Select ${row.identifier}`}
+                tabIndex={-1}
+                checked={selectedIds.has(row.issueId)}
+                onCheckedChange={() => {
+                  select(toggle(selected, allRows, { rowKey: item.id, issueId: row.issueId }));
+                }}
+              />
+            </span>
+          )}
           <IssueRow
             rowIndex={index + 1}
             identifier={row.identifier}
@@ -913,6 +1135,9 @@ export function IssueList({
       )}
       {archive === undefined && (
         <PeekHost
+          onOpenPage={() => {
+            if (focusedRow !== undefined) open(focusedRow);
+          }}
           subject={
             focusedRow === undefined
               ? undefined
@@ -920,6 +1145,7 @@ export function IssueList({
                   issueId: focusedRow.issueId,
                   identifier: focusedRow.identifier,
                   title: focusedRow.title,
+                  row: focusedRow,
                 }
           }
         />
@@ -945,6 +1171,14 @@ export function IssueList({
         }}
         onRangeChange={onRangeChange}
       />
+      {drag.dragging !== null && <DragPreview dragging={drag.dragging} />}
+      {drag.over !== null && (
+        <div
+          aria-hidden="true"
+          className={drag.over.line === null ? styles.dropGroup : styles.dropLine}
+          style={drag.over.mark}
+        />
+      )}
       {selected.ids.length > 0 && archive === undefined && (
         <div className={styles.bar}>
           <BulkBar
