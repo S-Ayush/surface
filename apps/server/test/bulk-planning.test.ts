@@ -116,6 +116,79 @@ describe('issue.bulkUpdate planning refusals', () => {
     expect(plan).toThrow(/ended|closed|completed/i);
   });
 
+  // Another issue of the call names a cycle, so the team's cycles are read either way.
+  it.each([
+    ['leaves a reopened issue in its ended cycle when the team has cycles off', false],
+    ['takes a reopened issue out of its ended cycle when the team has cycles on', true],
+  ])('%s', async (_, cyclesEnabled) => {
+    const CLOSED = uid(25);
+    const TODO = uid(26);
+    const { db } = recordingDb((text) => {
+      if (/from "teams"/.test(text)) {
+        return [rowOf(teams, { id: TEAM, key: 'ENG', private: false, cyclesEnabled })];
+      }
+      if (/from "cycles"/.test(text)) {
+        return [
+          rowOf(cycles, {
+            id: CLOSED,
+            teamId: TEAM,
+            number: 1,
+            startsAt: '2026-01-01 00:00:00+00',
+            endsAt: '2026-01-14 00:00:00+00',
+            state: 'completed',
+          }),
+        ];
+      }
+      return /from "workflow_statuses"/.test(text)
+        ? [
+            [DONE, TEAM, 'completed'],
+            [TODO, TEAM, 'unstarted'],
+          ]
+        : [];
+    });
+    const update = vi.fn((..._args: unknown[]) => Promise.resolve({}));
+    const ctx = {
+      tx: db,
+      repo: { update, insert: vi.fn(), updateWhere: vi.fn() },
+      actor: { kind: 'system' },
+      emit: vi.fn(),
+      enqueueIssueAutomations: vi.fn(() => Promise.resolve()),
+    } as unknown as HandlerContext;
+    const element = (
+      index: number,
+      planning: BulkItem['planning'],
+      statusId?: string,
+    ): BulkItem => {
+      const issueId = uid(40 + index);
+      return {
+        index,
+        sent: `ENG-${index + 1}`,
+        issueId,
+        teamId: TEAM,
+        statusId,
+        planning,
+        input: { issueId, teamId: TEAM, statusId, addLabelIds: [], removeLabelIds: [] },
+      };
+    };
+    const naming = element(0, { cycleId: CLOSED });
+    const reopened = element(1, undefined, TODO);
+    const hooks = bulkPlanning(ctx);
+    await hooks.lock([naming, reopened]);
+    await hooks.load([naming, reopened]);
+    const row = {
+      id: reopened.issueId,
+      statusId: DONE,
+      projectId: null,
+      cycleId: CLOSED,
+    } as LockedIssue;
+    const planned = hooks.plan(reopened, row);
+    hooks.accept(planned);
+    const check = { changes: { statusId: {} } } as unknown as UpdateCheck;
+    await hooks.written(planned, { ...row, statusId: TODO }, check);
+    const written = update.mock.calls.filter((call) => JSON.stringify(call).includes('cycleId'));
+    expect(written).toHaveLength(cyclesEnabled ? 1 : 0);
+  });
+
   it('refuses a milestone of another project', async () => {
     const { plan } = await planned(
       { milestoneId: MILESTONE },

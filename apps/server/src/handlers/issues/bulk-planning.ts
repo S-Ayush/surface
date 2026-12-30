@@ -280,7 +280,12 @@ export function bulkPlanning(ctx: HandlerContext): BulkHooks {
       let statusId: string | undefined;
       let cycleRule: IssuePlan['cycleRule'];
       if (team !== undefined) {
-        const teamCycles = cycleRows.get(item.teamId) ?? [];
+        // Another issue of the team may have loaded them: with cycles off, the rules apply only to
+        // an issue whose own input names a cycle, as in `issue.update`.
+        const teamCycles =
+          team.cyclesEnabled || typeof input.cycleId === 'string'
+            ? (cycleRows.get(item.teamId) ?? [])
+            : [];
         const category = categories.get(item.statusId ?? row.statusId);
         const decision = decideCycle({
           input,

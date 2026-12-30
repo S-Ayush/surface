@@ -245,16 +245,23 @@ export const OPAQUE_ID_OPERATIONS: readonly string[] = ['draft.save', 'draft.dis
 /** Creating mutations not named `create*`, whose top-level `id` is the client's id of the new row. */
 const OWN_ID_OPERATIONS: readonly string[] = ['favorite.add', 'recent.record'];
 
+/** The bulk create, whose top-level `ids` are the client's ids of its new rows, one per title. */
+const OWN_IDS_OPERATIONS: readonly string[] = ['issue.bulkCreate'];
+
 /**
  * A raw uuid names another entity in a form people and AI can't type; reference types accept
  * keys, identifiers and "me" too (§4). Exempt: a `create*` op's own top-level `id` (a
- * client-generated id, E7), the same id of `favorite.add` and `recent.record`, internal ops, which only tests call, and `systemOnly` ops, which
- * only jobs call (SPEC-003 §11).
+ * client-generated id, E7), the same id of `favorite.add` and `recent.record` and the `ids` of
+ * `issue.bulkCreate`, internal ops, which only tests call, and `systemOnly` ops, which only jobs
+ * call (SPEC-003 §11).
  */
 function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
   if (!isPublicOperation(op)) return;
-  const ownId =
-    verbOf(op).startsWith('create') || OWN_ID_OPERATIONS.includes(op.name) ? 'id' : undefined;
+  const ownId = OWN_IDS_OPERATIONS.includes(op.name)
+    ? 'ids[]'
+    : verbOf(op).startsWith('create') || OWN_ID_OPERATIONS.includes(op.name)
+      ? 'id'
+      : undefined;
   // ADR-0025: only reviewed operations may skip resolution. Listing one more is a decision.
   if (op.opaqueIds !== undefined && !OPAQUE_ID_OPERATIONS.includes(op.name)) {
     add(

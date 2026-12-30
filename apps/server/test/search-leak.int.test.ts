@@ -183,21 +183,24 @@ describe('issue.search: private rows in the archive, the trash, later pages and 
   beforeAll(async () => {
     await ok('issue.create', { team: 'ENG', title: 'ibex one' }, ana);
     await ok('issue.create', { team: 'ENG', title: 'ibex two' }, ana);
-    for (const title of ['ibex archived', 'ibex deleted', 'ibex live']) {
+    // The label and the default status are on "ibex live": without the visibility check, both
+    // filters below would find it.
+    await ok('label.create', { team: 'SEC', name: 'Heron' }, sam);
+    for (const title of ['ibex archived', 'ibex deleted']) {
       await ok('issue.create', { team: 'SEC', title }, sam);
     }
+    await ok('issue.create', { team: 'SEC', title: 'ibex live', labels: ['Heron'] }, sam);
     await h.pool.query(`UPDATE issues SET archived_at = now() WHERE title = 'ibex archived'`);
     const { rows: trash } = await h.pool.query<{ id: string }>(
       `SELECT id FROM issues WHERE title = 'ibex deleted'`,
     );
     await ok('issue.delete', { issue: trash[0]?.id }, sam);
-    await ok('label.create', { team: 'SEC', name: 'Heron' }, sam);
     const { rows: labels } = await h.pool.query<{ id: string }>(
       `SELECT id FROM labels WHERE name = 'Heron'`,
     );
     labelId = labels[0]?.id ?? '';
     const { rows: statuses } = await h.pool.query<{ id: string }>(
-      'SELECT id FROM workflow_statuses WHERE team_id = $1 ORDER BY position LIMIT 1',
+      'SELECT default_status_id AS id FROM teams WHERE id = $1',
       [h.teams.sec],
     );
     statusId = statuses[0]?.id ?? '';

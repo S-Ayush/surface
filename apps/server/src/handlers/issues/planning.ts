@@ -169,8 +169,7 @@ async function lastChildKey(ctx: HandlerContext, parentId: string, seed: string)
 }
 
 /**
- * The checks and the sort key of putting `issueId` under `parentId`. Reads only: the bulk handler
- * calls it again just before each write, so earlier writes of the same call are seen (INV-09).
+ * The checks and the sort key of putting `issueId` under `parentId` (INV-09). Reads only.
  */
 export async function planParent(
   ctx: HandlerContext,
