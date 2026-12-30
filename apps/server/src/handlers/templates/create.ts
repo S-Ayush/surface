@@ -9,7 +9,7 @@ import { createTemplate } from './core.js';
 
 export default handler(templateCreate, async (ctx, input) => {
   // Converted and validated before any lock.
-  const change = templateChange(ctx.refs, input);
+  const change = await templateChange(ctx, input);
   const row = await createTemplate(templateAccess(ctx), ctx.repo, {
     id: input.id ?? uuidv7(),
     teamId: resolved(ctx.refs['team'], 'team').id,

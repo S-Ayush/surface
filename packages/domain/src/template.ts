@@ -14,6 +14,8 @@ export const TEMPLATE_MESSAGES = {
   nameRequired: 'Template name is required, like Bug report',
   nameTaken: (teamKey: string, name: string) => `${teamKey} already has a template called ${name}.`,
   limit: `A team can have ${String(TEMPLATE_LIMIT)} templates.`,
+  mention:
+    'A template can’t mention something its team can’t all see. Remove the mention.',
   files: "Templates can't hold images or files yet. Use a link instead.",
   tooLong: 'The description is too long for a template. Keep it under 50 KB.',
   privateProject: "This project is private, so a public team's template can't use it.",

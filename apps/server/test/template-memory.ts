@@ -20,6 +20,8 @@ export const ids = {
   area: '0192f0c1-7e5a-7b3c-9d4e-000000000011',
   secret: '0192f0c1-7e5a-7b3c-9d4e-000000000012',
   open: '0192f0c1-7e5a-7b3c-9d4e-000000000013',
+  engIssue: '0192f0c1-7e5a-7b3c-9d4e-000000000014',
+  secIssue: '0192f0c1-7e5a-7b3c-9d4e-000000000015',
 } as const;
 
 const estimate = { scale: 'linear' as const, extended: false, allowZero: false };
@@ -63,6 +65,14 @@ export function templateMemory() {
     labels: (wanted) => ok(labels.filter((l) => wanted.includes(l.id))),
     isMember: (teamId, userId) => ok(teamId === ids.sec && userId === ids.sam),
     project: (id) => ok(projects.get(id)),
+    mentionHome: (kind, id) => {
+      if (kind === 'project') {
+        const project = projects.get(id);
+        return ok(project && { teamId: project.leadTeamId, private: project.leadPrivate });
+      }
+      if (id === ids.engIssue) return ok({ teamId: ids.eng, private: false });
+      return ok(id === ids.secIssue ? { teamId: ids.sec, private: true } : undefined);
+    },
   };
   const at = new Date('2026-12-30T10:00:00.000Z');
   const repo: TemplateRepo = {

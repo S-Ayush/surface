@@ -268,6 +268,7 @@ function Editor({
               }}
               placeholder="Add description…"
               ariaLabel="Description"
+              mentionScope={{ teamId: team.id }}
               onError={(message) => {
                 toast({ tone: 'danger', message });
               }}

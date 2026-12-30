@@ -94,3 +94,43 @@ describe('what a template may name', () => {
     expect(() => templateDocument(`![x](/files/${uuid(5)})`)).toThrow(TEMPLATE_MESSAGES.files);
   });
 });
+
+describe('mentions in a template’s description (SPEC-041 §4.5)', () => {
+  const mention = (kind: string, id: string) => ({
+    description: templateDocument({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { kind, id } }] }],
+    }),
+  });
+
+  it.each([
+    ['a private team’s issue', 'issue', ids.secIssue],
+    ['a private project', 'project', ids.secret],
+    ['an id nobody knows', 'issue', uuid(999)],
+  ])('refuses %s in a public team, all with one answer', async (_name, kind, id) => {
+    await expect(make(ids.eng, mention(kind, id))).rejects.toThrow(TEMPLATE_MESSAGES.mention);
+  });
+
+  it('allows what the whole team can see', async () => {
+    await expect(make(ids.eng, mention('issue', ids.engIssue))).resolves.toBeDefined();
+    await expect(make(ids.sec, mention('issue', ids.secIssue))).resolves.toBeDefined();
+    await expect(make(ids.sec, mention('project', ids.secret))).resolves.toBeDefined();
+    await expect(make(ids.eng, mention('user', ids.sam))).resolves.toBeDefined();
+  });
+
+  it('asks the overwrite guard only when the description is written', async () => {
+    const memory = templateMemory();
+    const row = await make(ids.eng, {}, 'Bug', memory);
+    const update = (change: TemplateChange) =>
+      updateTemplate(memory.access, memory.repo, {
+        id: row.id,
+        teamId: ids.eng,
+        change,
+        assertOverwrite: () => {
+          throw new Error('outdated');
+        },
+      });
+    await expect(update({ priority: 1 })).resolves.toBeDefined();
+    await expect(update({ description: null })).rejects.toThrow('outdated');
+  });
+});

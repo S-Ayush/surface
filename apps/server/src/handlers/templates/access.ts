@@ -1,7 +1,8 @@
 /** `TemplateAccess` over the operation's Postgres transaction. */
 import { readTemplateData, type ResolvedRef } from '@surface/domain';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
+  issues,
   labels,
   projects,
   teamMemberships,
@@ -11,6 +12,7 @@ import {
 } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 import { visibleTo } from '../../executor/list.js';
+import { mentionLabels } from '../../mentions/lookups.js';
 import { templateOutput, type TemplateAccess, type TemplateRow } from './core.js';
 
 export function templateAccess(ctx: HandlerContext): TemplateAccess {
@@ -74,6 +76,33 @@ export function templateAccess(ctx: HandlerContext): TemplateAccess {
         .limit(1);
       return row !== undefined;
     },
+    async mentionHome(kind, id) {
+      const [row] =
+        kind === 'issue'
+          ? await tx
+              .select({ teamId: issues.teamId, private: teams.private })
+              .from(issues)
+              .innerJoin(teams, eq(teams.id, issues.teamId))
+              .where(
+                and(
+                  eq(issues.id, id),
+                  isNull(issues.deletedAt),
+                  visibleTo(ctx.actor, issues.syncGroups, issues.teamId),
+                ),
+              )
+          : await tx
+              .select({ teamId: projects.leadTeamId, private: teams.private })
+              .from(projects)
+              .innerJoin(teams, eq(teams.id, projects.leadTeamId))
+              .where(
+                and(
+                  eq(projects.id, id),
+                  isNull(projects.deletedAt),
+                  visibleTo(ctx.actor, projects.syncGroups, projects.leadTeamId),
+                ),
+              );
+      return row;
+    },
     async project(id) {
       const [row] = await tx
         .select({ leadTeamId: projects.leadTeamId, leadPrivate: teams.private })
@@ -101,7 +130,11 @@ export async function templateOutputs(ctx: HandlerContext, rows: readonly Templa
             ),
           );
   const seen = new Set(visible.map((p) => p.id));
-  return rows.map((row) => templateOutput(row, seen));
+  const label = await mentionLabels(
+    ctx,
+    rows.flatMap((row) => readTemplateData(row.data).description ?? []),
+  );
+  return rows.map((row) => templateOutput(row, seen, label));
 }
 
 /** The id of a resolved reference field, or null when absent. */

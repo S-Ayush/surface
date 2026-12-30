@@ -9,6 +9,7 @@ import {
   EMPTY_TEMPLATE_DATA,
   isValidEstimate,
   issueStatusProblem,
+  type MentionLabel,
   readTemplateData,
   TEMPLATE_LIMIT,
   TEMPLATE_MESSAGES,
@@ -19,8 +20,9 @@ import {
   type StatusCategory,
   type TemplateData,
 } from '@surface/domain';
-import { docToMarkdown, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { docMentions, docToMarkdown, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { SurfaceError } from '../../executor/errors.js';
+import type { OverwriteGuard } from '../overwrite-guard.js';
 
 export interface TemplateRow {
   readonly id: string;
@@ -58,6 +60,11 @@ export interface TemplateAccess {
   labels(ids: readonly string[]): Promise<readonly TemplateLabel[]>;
   isMember(teamId: string, userId: string): Promise<boolean>;
   project(id: string): Promise<{ leadTeamId: string; leadPrivate: boolean } | undefined>;
+  /** The team of an issue or project the writer can see (a project's lead team). */
+  mentionHome(
+    kind: 'issue' | 'project',
+    id: string,
+  ): Promise<{ teamId: string; private: boolean } | undefined>;
 }
 
 export interface TemplateRepo {
@@ -108,11 +115,29 @@ export function templateDocument(input: string | object | null): DocNodeJSON | n
  * already resolved and visible to the actor; this is what the row may carry to everyone who sees
  * the team.
  */
+async function checkMentions(
+  access: TemplateAccess,
+  team: TemplateTeam,
+  doc: DocNodeJSON,
+): Promise<void> {
+  for (const mention of docMentions(doc)) {
+    // People are visible to everyone (permissions §5).
+    if (mention.kind === 'user') continue;
+    const home =
+      mention.kind === 'document' ? undefined : await access.mentionHome(mention.kind, mention.id);
+    // Unknown, hidden from the writer and private to another audience answer alike.
+    if (home === undefined || (home.private && !(team.private && home.teamId === team.id))) {
+      throw invalid('description', TEMPLATE_MESSAGES.mention);
+    }
+  }
+}
+
 async function checkAudience(
   access: TemplateAccess,
   team: TemplateTeam,
   change: TemplateChange,
 ): Promise<void> {
+  if (change.description) await checkMentions(access, team, change.description);
   if (change.statusId) {
     const status = await access.status(change.statusId);
     if (
@@ -221,12 +246,15 @@ export async function updateTemplate(
     readonly name?: string | undefined;
     readonly note?: string | undefined;
     readonly change: TemplateChange;
+    /** Refuses writing over a description the writer's app couldn't show (SPEC-041 §4.5). */
+    readonly assertOverwrite?: OverwriteGuard;
   },
 ): Promise<TemplateRow> {
   const team = await access.lockTeam(input.teamId);
   if (team === undefined) throw gone();
   const before = await access.lockTemplate(input.id);
   if (before === undefined) throw gone();
+  if (input.change.description !== undefined) input.assertOverwrite?.(before.data);
   if (
     input.name !== undefined &&
     templateNameTaken(await access.teamTemplates(team.id), input.name, before.id)
@@ -261,7 +289,12 @@ export async function deleteTemplate(
  * The output of a row. A project the caller can't see reads as none (`visibleProjects`), so an
  * id never reaches someone outside it even if the project changed after the template was saved.
  */
-export function templateOutput(row: TemplateRow, visibleProjects: ReadonlySet<string>) {
+export function templateOutput(
+  row: TemplateRow,
+  visibleProjects: ReadonlySet<string>,
+  /** The reader's labels for mentions; without one a mention reads as inaccessible. */
+  mention?: MentionLabel,
+) {
   const data = readTemplateData(row.data);
   return {
     id: row.id,
@@ -271,7 +304,7 @@ export function templateOutput(row: TemplateRow, visibleProjects: ReadonlySet<st
     creatorId: row.creatorId,
     data: {
       title: data.title,
-      description: data.description === null ? '' : docToMarkdown(data.description),
+      description: data.description === null ? '' : docToMarkdown(data.description, mention),
       statusId: data.statusId,
       priority: data.priority,
       assigneeId: data.assigneeId,
