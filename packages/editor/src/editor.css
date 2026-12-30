@@ -19,6 +19,8 @@
 .surface-editor-content {
   min-height: var(--control-lg);
   outline: none;
+  /* ProseMirror needs it: collapsed, the space after a chip at a line's end is lost on typing. */
+  white-space: pre-wrap;
 }
 
 .surface-editor-content:focus-visible {
