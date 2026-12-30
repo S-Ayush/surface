@@ -12,7 +12,6 @@ import {
   SEARCH_TOTAL_MAX,
 } from '@surface/operations';
 import { and, inArray, sql, type SQL } from 'drizzle-orm';
-import { searchableText } from '../../db/search-sql.js';
 import { issues } from '../../db/schema/index.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
@@ -68,7 +67,10 @@ type DetailRow = Record<string, unknown> & {
 const headline = (column: SQL, q: SQL, options: string): SQL =>
   sql`ts_headline('english'::regconfig, translate(${column}, ${HEADLINE_FROM}::text, ${HEADLINE_TO}::text), ${q}, ${options}::text)`;
 
-/** Title headline, and for description and comment hits the snippet and its comment. */
+/**
+ * Title headline, and for description and comment hits the snippet and its comment. A snippet is
+ * cut from the whole saved text, not only the indexed part (SPEC-023 §4.2, D37).
+ */
 async function details(
   ctx: HandlerContext,
   page: readonly PageRow[],
@@ -85,12 +87,12 @@ async function details(
            comment.comment_id, comment.author_id, comment.author_name
       FROM issues
       LEFT JOIN LATERAL (
-        SELECT ${headline(sql.raw(searchableText('t.description_text')), q, SNIPPET_OPTIONS)} AS headline
+        SELECT ${headline(sql`normalize(t.description_text, NFC)`, q, SNIPPET_OPTIONS)} AS headline
           FROM issue_search_text t
          WHERE t.issue_id = issues.id AND issues.id = ANY(${uuids(ids(TIER.description))})
       ) AS description ON TRUE
       LEFT JOIN LATERAL (
-        SELECT ${headline(sql.raw(searchableText('c.text')), q, SNIPPET_OPTIONS)} AS headline,
+        SELECT ${headline(sql`normalize(c.text, NFC)`, q, SNIPPET_OPTIONS)} AS headline,
                comments.id AS comment_id, users.id AS author_id, users.name AS author_name
           FROM comments
           JOIN comment_search_text c ON c.comment_id = comments.id

@@ -53,6 +53,16 @@ function refuse(message: string): SurfaceError {
 
 const BAD = 'This cursor is not valid. Use pageInfo.endCursor from the previous page.';
 
+function fitsType(type: SortKey['type'], value: string): boolean {
+  if (type === 'float4') {
+    const size = Math.abs(Number(value));
+    // `float4`'s range: beyond it, and below its smallest normal number, Postgres refuses.
+    return size === 0 ? /^-?0(\.0+)?(e[+-]?\d+)?$/.test(value) : size >= 1.2e-38 && size <= 3.4e38;
+  }
+  if (!/^-?\d{1,18}$/.test(value)) return false;
+  return type === 'bigint' || Math.abs(Number(value)) <= 2_147_483_647;
+}
+
 export function decodeSearchCursor(
   text: string,
   order: SearchOrder,
@@ -72,10 +82,8 @@ export function decodeSearchCursor(
     );
   }
   const keys = SORT_KEYS[order];
-  const fits = keys.every((key, i) => {
-    const value = parsed.data.k[i] ?? '';
-    return key.type === 'float4' || /^-?\d{1,18}$/.test(value);
-  });
+  // Each key must fit its Postgres type, or the cast in the query fails as a 500.
+  const fits = keys.every((key, i) => fitsType(key.type, parsed.data.k[i] ?? ''));
   if (parsed.data.k.length !== keys.length || !fits) throw refuse(BAD);
   return parsed.data;
 }

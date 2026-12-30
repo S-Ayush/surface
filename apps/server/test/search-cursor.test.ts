@@ -18,6 +18,20 @@ describe('search cursor', () => {
     expect(decodeSearchCursor(encodeSearchCursor(tiny), 'relevance', h).k[3]).toBe('-1.5e-07');
   });
 
+  it('refuses a tampered key its Postgres type can not hold', () => {
+    for (const k of [
+      ['99999999999', '0', '1', '0', '-1'],
+      ['1', '0', '1', '1e999', '-1'],
+      ['1', '0', '1', '1e-999', '-1'],
+      ['1', '0', '1', '0', '-99999999999999999999'],
+      ['1.5', '0', '1', '0', '-1'],
+    ]) {
+      expect(() =>
+        decodeSearchCursor(encodeSearchCursor({ ...cursor, k }), 'relevance', h),
+      ).toThrow(/cursor is not valid/);
+    }
+  });
+
   it('refuses a cursor of another query or order, and nonsense', () => {
     const text = encodeSearchCursor(cursor);
     const other = searchFingerprint(['other', null, null, false, 'relevance']);
