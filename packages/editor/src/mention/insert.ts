@@ -2,7 +2,7 @@
 import type { MentionRef } from '@surface/domain';
 import type { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
-import { TextSelection } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { SuggestionMatch } from '../suggestion.js';
 
@@ -33,4 +33,43 @@ export function replaceWithMention(
   const type = view.state.schema.nodes['mention'];
   if (type === undefined) return;
   view.dispatch(closeHistory(view.state.tr).replaceWith(from, to, type.create({ ...mention })));
+}
+
+/**
+ * Every chip in a textblock between `from` and `to` becomes the text it shows this viewer. A code
+ * block can't hold a chip (SPEC-041 §4.1), and ProseMirror would delete it on the way in.
+ */
+export function chipsToText(tr: Transaction, from: number, to: number): Transaction {
+  const chips: { readonly pos: number; readonly text: string }[] = [];
+  tr.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    node.forEach((child, offset) => {
+      if (child.type.name !== 'mention') return;
+      // TipTap keeps the node's `renderText` on the spec: the label on screen.
+      const toText: unknown = child.type.spec['toText'];
+      const text: unknown =
+        typeof toText === 'function' ? Reflect.apply(toText, undefined, [{ node: child }]) : '';
+      chips.push({ pos: pos + 1 + offset, text: typeof text === 'string' ? text : '' });
+    });
+    return false;
+  });
+  // From the end, so earlier positions stay true.
+  for (const { pos, text } of chips.reverse()) {
+    if (text === '') tr.delete(pos, pos + 1);
+    else tr.replaceWith(pos, pos + 1, tr.doc.type.schema.text(text));
+  }
+  return tr;
+}
+
+/** Turns the selected block, or blocks, into a code block without losing what chips say. */
+export function toCodeBlock(editor: Editor): void {
+  if (!editor.can().setNode('codeBlock')) return;
+  editor
+    .chain()
+    .command(({ tr }) => {
+      chipsToText(tr, tr.selection.from, tr.selection.to);
+      return true;
+    })
+    .setNode('codeBlock')
+    .run();
 }

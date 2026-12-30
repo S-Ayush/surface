@@ -6,7 +6,7 @@ import { Extension, type AnyExtension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Mention } from '../schema/extensions.js';
 import { mentionFallback, mentionRefOf } from '../schema/mentions.js';
-import { replaceWithMention } from './insert.js';
+import { chipsToText, replaceWithMention } from './insert.js';
 import type { MentionSource } from './provider.js';
 
 /** An identifier, then the space or punctuation that ends it. */
@@ -44,8 +44,34 @@ export function mentionBehaviour(source: MentionSource): Extension {
     priority: 1050,
     addKeyboardShortcuts() {
       return {
+        Delete: () => {
+          const { selection, doc } = this.editor.state;
+          const { $from, $to } = selection;
+          // Joining a line onto the end of a code block: its chips become text first.
+          if (!$from.parent.type.spec.code) return false;
+          const atEnd = selection.empty && $from.parentOffset === $from.parent.content.size;
+          const to = atEnd ? Math.min($from.after() + 1, doc.content.size) : $to.pos;
+          this.editor.commands.command(({ tr }) => {
+            chipsToText(tr, $from.pos, to);
+            return true;
+          });
+          return false;
+        },
         Backspace: () => {
-          const { selection } = this.editor.state;
+          const { selection, doc } = this.editor.state;
+          const { $from, $to } = selection;
+          const joinsCode =
+            selection.empty &&
+            $from.parentOffset === 0 &&
+            $from.parent.isTextblock &&
+            doc.resolve($from.before()).nodeBefore?.type.spec.code === true;
+          if (joinsCode || (!selection.empty && $from.parent.type.spec.code === true)) {
+            this.editor.commands.command(({ tr }) => {
+              chipsToText(tr, $from.pos, $to.pos);
+              return true;
+            });
+            return false;
+          }
           const before = selection.empty ? selection.$from.nodeBefore : null;
           if (before?.type.name !== 'mention') return false;
           return this.editor.commands.deleteRange({
