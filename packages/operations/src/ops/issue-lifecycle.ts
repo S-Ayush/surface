@@ -231,7 +231,8 @@ export const issueRestore = defineOperation({
   ui: {
     title: 'Restore issue',
     icon: 'rotate-ccw',
-    contexts: ['issue'],
+    // A selection too (SPEC-022 §3.2 item 6): the command routes by target, `issue.bulkRestore`.
+    contexts: ['issue', 'issues'],
     // `#` (SPEC-015 §6.1), like Delete's key: bound to `issue:restore`, hint from M1.
     shortcut: '#',
     // Only on an archived issue, or a deleted one before its purgeAfter (§7, D6). The replica

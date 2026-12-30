@@ -19,6 +19,7 @@ import { issueUpdate, type InputOf } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
 import { toast } from '@surface/ui';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { targetedIds, targetedKind } from '../context-menu/command-target.js';
 import { announce } from '../issues/announcer.js';
 import { BULK_CHUNK_SIZE, BULK_MAX_ISSUES, BULK_TOO_MANY } from '../issues/bulk-chunks.js';
 import { dispatchChunks, type BulkPatch, type BulkStore } from '../issues/bulk-dispatch.js';
@@ -324,9 +325,11 @@ export interface MoveCommandOptions {
 
 function moveBy(options: MoveCommandOptions, direction: MoveDirection): void {
   const focused = options.focused();
-  const selected = options.selected();
+  const alone = targetsOneCard();
+  if (alone && !isTargeted(focused)) return;
+  const selected = alone ? [] : options.selected();
   const block = direction === 'left' || direction === 'right';
-  if (block && tooMany(options.selectionSize)) return;
+  if (block && !alone && tooMany(options.selectionSize)) return;
   const items = block && selected.length > 0 ? selected : focused === undefined ? [] : [focused];
   const lead = items.find((item) => item.id === focused?.id) ?? items[0];
   if (lead === undefined) return;
@@ -334,11 +337,23 @@ function moveBy(options: MoveCommandOptions, direction: MoveDirection): void {
   if (target !== null) options.run({ ...target, items });
 }
 
+/**
+ * A menu opened on one issue moves that issue, whatever else is selected (SPEC-022 D8). A key
+ * carries no target, and a selection's menu targets `issues`: both move the selection.
+ */
+const targetsOneCard = (): boolean => targetedKind() === 'issue';
+const isTargeted = (item: MoveItem | undefined): boolean =>
+  item !== undefined && item.id === targetedIds('issue')?.[0];
+
 /** `Alt+↑`/`↓`, to top and bottom, and their `Mod+K` rows (SPEC-020 §3.7, §3.12). */
 export function useMoveCommands(options: MoveCommandOptions): void {
   const { manual, selectionSize, enabled = true } = options;
   const within = {
-    when: () => enabled && manual && selectionSize <= 1 && options.focused() !== undefined,
+    when: () =>
+      enabled &&
+      manual &&
+      (targetsOneCard() ? isTargeted(options.focused()) : selectionSize <= 1) &&
+      options.focused() !== undefined,
     reason: () => {
       // On a group header there is no issue to say anything about.
       if (!enabled || options.focused() === undefined) return undefined;
@@ -353,7 +368,10 @@ export function useMoveCommands(options: MoveCommandOptions): void {
 
 /** `Alt+←`/`→`, on a board only: with no list handler the keys stay the browser's. */
 export function useColumnMoveCommands(options: MoveCommandOptions & { grouped: boolean }): void {
-  const within = { when: () => options.grouped, reason: () => GROUP_THE_BOARD };
+  const within = {
+    when: () => options.grouped && (!targetsOneCard() || isTargeted(options.focused())),
+    reason: () => (options.grouped ? undefined : GROUP_THE_BOARD),
+  };
   useCommand('board:move-left', () => moveBy(options, 'left'), within);
   useCommand('board:move-right', () => moveBy(options, 'right'), within);
 }

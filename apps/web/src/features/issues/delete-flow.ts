@@ -1,11 +1,13 @@
 // Deleting an issue (SPEC-012 §3.11, SPEC-015 §3.1; PLAN-012 S6). Pure of React: `askDelete`
 // leaves a request the dialog host shows and `deleteIssue` runs the operation. Taking a delete back
 // is the undo stack's (`Mod+Z`, PLAN-022 S22): a delete is an ordinary entry there.
+import { Issue } from '@surface/domain/model';
 import { issueDelete } from '@surface/operations';
 import { toast as showToast, type ToastOptions } from '@surface/ui';
 import { lifecycleEvents } from '../archive/lifecycle-events.js';
 import { submitMutation, toastIfFailed, type MutationStore } from '../teams/submit.js';
 import { announce } from './announcer.js';
+import { AVAILABLE_WHEN_ONLINE, bulkAvailability } from './bulk-availability.js';
 import { dispatchBulkLifecycle, type BulkLifecycleStore } from './bulk-lifecycle.js';
 
 /** An issue a delete names. */
@@ -118,12 +120,27 @@ export async function deleteIssue(
  * whole has the shell's toast; the issues come back. `Mod+Z` is the undo stack's (S22).
  */
 export function deleteIssues(
-  store: BulkLifecycleStore,
+  store: BulkLifecycleStore & {
+    readonly connection?: string;
+    readonly pool?: { get(model: typeof Issue, id: string): unknown };
+  },
   issues: readonly DeleteTarget[],
   extras: DeleteExtras = {},
 ): void {
   if (issues.length === 0) return;
   const show = extras.toast ?? showToast;
+  // An issue the device doesn't hold (an archived one) can't be deleted offline (D30).
+  const { available, hint } = bulkAvailability(
+    issues.map((issue) => issue.issueId),
+    {
+      isHeld: (id) => store.pool?.get(Issue, id) !== undefined,
+      online: store.connection === undefined || store.connection === 'online',
+    },
+  );
+  if (!available) {
+    show({ tone: 'danger', message: hint ?? AVAILABLE_WHEN_ONLINE });
+    return;
+  }
   const result = dispatchBulkLifecycle(
     store,
     'delete',

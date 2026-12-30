@@ -4,6 +4,7 @@
 import { ReactionBar } from '@surface/ui';
 import { use, useMemo, useState } from 'react';
 import { TargetContext } from '../../command-menu/context.js';
+import { targetedKind, targetsAnother } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { useIssueContentView } from '../issues/server-issue.js';
 import { loadEmojiLazy, useEmojiNames } from './editor-host.js';
@@ -35,7 +36,13 @@ export function IssueReactions({ issueId }: SlotProps) {
     () => {
       setPickerOpen(true);
     },
-    { when: () => ready && !readOnly && targets?.current().kind !== 'comment' },
+    {
+      when: () =>
+        ready &&
+        !readOnly &&
+        (targetedKind() ?? targets?.current().kind) !== 'comment' &&
+        !targetsAnother('issue', issueId),
+    },
   );
 
   if (store === null || !ready) return null;

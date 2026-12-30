@@ -3,6 +3,7 @@
 // row the device doesn't hold, focus and selection when the list changes, what `Mod+K` and the
 // property keys act on, filters, the `@` quick filter, bulk selection, relative dates and
 // offline then reconnect (AC-12).
+import { CommandMenuProvider } from '../src/command-menu/CommandMenuProvider.js';
 import { encodeFilterParam } from '@surface/domain';
 import type { SearchHit } from '@surface/operations';
 import { OverlayProvider } from '@surface/ui';
@@ -163,7 +164,7 @@ const tick = async (ms = 0) => {
   });
 };
 
-async function mount(search = '?q=Login'): Promise<void> {
+async function mount(search = '?q=Login', menu = false): Promise<void> {
   window.history.replaceState(null, '', `/search${search}`);
   app = new IssueApp([alpha, bravo]);
   Object.assign(app.store as object, { pending: [], rejections: [] });
@@ -203,6 +204,11 @@ async function mount(search = '?q=Login'): Promise<void> {
                           registry = found;
                         }}
                       />
+                      {menu ? (
+                        <CommandMenuProvider actor={app.actor} store={app.store} teams={() => []}>
+                          {null}
+                        </CommandMenuProvider>
+                      ) : null}
                       <RouterProvider router={router} />
                     </ShortcutProvider>
                   </TargetContext>
@@ -470,5 +476,25 @@ describe('offline then reconnect (AC-12)', () => {
     await tick(200);
     expect(asked.length).toBeGreaterThan(before);
     expect(document.querySelectorAll('[data-id]')).toHaveLength(1);
+  });
+});
+
+describe('a result’s right-click menu (SPEC-022 §3.11)', () => {
+  it('is the issue menu, and its commands act on that result', async () => {
+    await mount('?q=Login', true);
+    await act(async () => {
+      row(bravo.id).dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }),
+      );
+      await Promise.resolve();
+    });
+    const assign = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.startsWith('Assign to me'),
+    );
+    await click(assign);
+    await tick();
+    expect(app.dispatched.filter((call) => call.op === 'issue.update')).toEqual([
+      { op: 'issue.update', input: { issue: bravo.id, assignee: 'u-ada' } },
+    ]);
   });
 });

@@ -196,3 +196,8 @@
 .cardCheck[data-checked] {
   opacity: 1;
 }
+
+/* A wrapper that only marks a context-menu target; its child keeps the layout. */
+.menuTarget {
+  display: contents;
+}
