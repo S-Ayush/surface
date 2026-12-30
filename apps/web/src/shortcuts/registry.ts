@@ -206,6 +206,31 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M0',
   }),
+  // SPEC-023 §3.11.
+  shortcut({
+    id: 'nav.search',
+    keys: '/',
+    scope: 'global',
+    command: 'nav:search',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'nav.openIssue',
+    keys: ['O', 'I'],
+    scope: 'global',
+    command: 'nav:open-recent-issue',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
+  shortcut({
+    id: 'nav.openPerson',
+    keys: ['O', 'U'],
+    scope: 'global',
+    command: 'nav:open-person',
+    group: 'Navigation',
+    milestone: 'M2',
+  }),
   // shortcuts.md §3.8 (the other picker and dialog keys are handled by the components)
   shortcut({
     id: 'dialog.submit',
