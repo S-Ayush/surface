@@ -47,6 +47,7 @@ describe('navigation commands', () => {
       'Go to current cycle',
       'Search',
       'Go to My issues',
+      'Go to inbox',
       // SPEC-021: the Views page.
       'Go to views',
       'Go to Drafts',

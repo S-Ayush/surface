@@ -338,6 +338,81 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Navigation',
     milestone: 'M2',
   }),
+  // shortcuts.md §3.5: the Inbox (SPEC-040 §7).
+  shortcut({
+    id: 'nav.inbox',
+    keys: ['G', 'I'],
+    scope: 'global',
+    command: 'nav:inbox',
+    group: 'Navigation',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.next',
+    keys: 'J',
+    scope: 'inbox',
+    command: 'inbox:next',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.previous',
+    keys: 'K',
+    scope: 'inbox',
+    command: 'inbox:previous',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.toggleRead',
+    keys: 'U',
+    scope: 'inbox',
+    command: 'inbox:toggle-read',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.readAll',
+    keys: 'Alt+U',
+    scope: 'inbox',
+    command: 'inbox:read-all',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.snooze',
+    keys: 'H',
+    scope: 'inbox',
+    command: 'inbox:snooze',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.delete',
+    keys: 'Backspace',
+    scope: 'inbox',
+    command: 'inbox:delete',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.deleteRead',
+    keys: 'Shift+Backspace',
+    scope: 'inbox',
+    command: 'inbox:delete-read',
+    group: 'Inbox',
+    milestone: 'M4',
+  }),
+  shortcut({
+    id: 'inbox.open',
+    keys: 'Enter',
+    scope: 'inbox',
+    command: 'inbox:open',
+    group: 'Inbox',
+    milestone: 'M4',
+    // On a link or a button in the detail, `Enter` keeps its own action.
+    quiet: true,
+  }),
   shortcut({
     id: 'nav.drafts',
     keys: ['G', 'D'],
@@ -453,6 +528,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:next',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.next'],
   }),
   shortcut({
     id: 'list.nextArrow',
@@ -469,6 +546,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:previous',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.previous'],
   }),
   shortcut({
     id: 'list.previousArrow',
@@ -532,6 +611,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'list:open',
     group: 'Issue list',
     milestone: 'M1',
+    // A list inside the Inbox's detail keeps these (SPEC-040 §7).
+    shadows: ['inbox.open'],
   }),
   shortcut({
     id: 'list.toggleGroup',

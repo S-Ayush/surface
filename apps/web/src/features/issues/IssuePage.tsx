@@ -63,6 +63,7 @@ import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { openComposerWith } from './composer-request.js';
 import { IssueNotFound } from './IssueNotFound.js';
 import { ScrollToComment } from './ScrollToComment.js';
+import { useReadOnOpen } from '../inbox/use-read-on-open.js';
 import { useIssueApi } from './issue-api.js';
 import { COPY_ITEMS, planCopy, runCopy, type CopyKind } from './copy-actions.js';
 import { readListSource, wantsTitleEdit, withoutEditTitle } from './focus-model.js';
@@ -455,6 +456,7 @@ function IssueBody({
   const now = new Date();
 
   usePageScope(inside ? null : 'issue-page');
+  useReadOnOpen(inside ? null : view.id);
   // The open issue is the target of the `issue` keys (shortcuts.md §3.4) wherever focus is: a
   // page load leaves it on the body. After `issue-page`, so this one is the more specific.
   usePageScope('issue');

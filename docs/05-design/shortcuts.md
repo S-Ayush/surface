@@ -211,6 +211,7 @@ Linear lists no keys to move through comments, edit or delete one, so Surface ha
 | `H`               | Snooze…                      | M4  |
 | `Backspace`       | Delete notification          | M4  |
 | `Shift+Backspace` | Delete all read              | M4  |
+| `Enter`           | Open the issue page          | M4  |
 
 ### 3.6 Triage (`triage` scope)
 

@@ -509,3 +509,11 @@
 .team .item[data-open][aria-current='page'] {
   background: transparent;
 }
+
+/* A sidebar item's number, at its end (the Inbox's unread rows). */
+.count {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}

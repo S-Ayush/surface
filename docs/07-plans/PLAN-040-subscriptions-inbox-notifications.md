@@ -54,6 +54,8 @@ Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/featur
 Owns: `apps/web/src/features/inbox/*` (new), the `/inbox` route, the Inbox lines in `shell/Sidebar.tsx`, the `inbox` bindings.
 Note: `SnoozeMenu.tsx` takes the choices and a callback only. PLAN-042 S5 reuses it.
 
+**As built (2026-12-30):** `features/inbox/*`, route `/inbox?n=<id>`. Decisions: the open row stays listed while it is read, whatever Display says; when it leaves (delete, snooze, another device) the next row takes its place and the focus; `U` on the open row holds until it is shown again; on a narrow screen a row opens the issue page. Added `Enter` (open the issue page), and `list` bindings shadow the Inbox's `J`, `K` and `Enter`. `G` `I` left the reserved keys. The bindings are M4, so they stay inactive until `BUILD_MILESTONE` is raised (the coordinator's step). A document row is not listed until the server can describe it. Unit tests run; not looked at against Postgres beyond the browser check.
+
 ### S7: Subscribe button and the Subscribed tab · M
 The bell and `Shift+S` (issue page, focused row, selection), the ⋯ and context menu entries, `/my-issues/subscribed` with `issue.lookup` for issues the device doesn't hold. Needs: S2, S4.
 Owns: `apps/web/src/features/subscriptions/*` (new), `features/issues/MyIssuesPage.tsx`, `my-issues-tab.ts`, `MY_ISSUES_TABS` in `packages/domain/src/model/view-preference.ts`, the `subscribed` scope in `features/issues/list-model.ts`.
