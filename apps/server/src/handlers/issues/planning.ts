@@ -58,6 +58,8 @@ export interface IssuePlan {
   readonly subIssueSortOrder?: string | null | undefined;
   /** A new sub-issue's priority when none is given (SPEC-030 AC-1). */
   readonly parentPriority?: number | undefined;
+  /** The issue's team must join this project (INV-17): written by `applyIssuePlan`, not before. */
+  readonly join?: { readonly projectId: string; readonly teamId: string } | undefined;
 }
 
 export const NO_PLAN: IssuePlan = { input: {} };
@@ -150,8 +152,27 @@ async function lastChildKey(ctx: HandlerContext, parentId: string, seed: string)
   return keyBetween(last?.key ?? null, null, jitterFromId(seed));
 }
 
-/** Locks the project row and makes sure the issue's team takes part (INV-17). */
-async function joinProject(ctx: HandlerContext, projectId: string, teamId: string): Promise<void> {
+/**
+ * The checks and the sort key of putting `issueId` under `parentId`. Reads only: the bulk handler
+ * calls it again just before each write, so earlier writes of the same call are seen (INV-09).
+ */
+export async function planParent(
+  ctx: HandlerContext,
+  teamId: string,
+  issueId: string | undefined,
+  parentId: string,
+  seed: string,
+) {
+  const parent = await checkParent(ctx, teamId, issueId, parentId);
+  return { parent, subIssueSortOrder: await lastChildKey(ctx, parent.id, seed || parent.id) };
+}
+
+/** Locks the project row and says whether the issue's team must be added to it (INV-17). */
+async function joinProject(
+  ctx: HandlerContext,
+  projectId: string,
+  teamId: string,
+): Promise<boolean> {
   const [project] = await ctx.tx
     .select({ id: projects.id, leadTeamId: projects.leadTeamId, deletedAt: projects.deletedAt })
     .from(projects)
@@ -175,13 +196,17 @@ async function joinProject(ctx: HandlerContext, projectId: string, teamId: strin
     const owner = taking.find((t) => t.id === project.leadTeamId);
     throw invalid('project', PROJECT_MESSAGES.privateProject(owner?.name ?? 'another team'));
   }
-  if (decision.addTeam) {
-    await ctx.repo.insert('ProjectTeam', {
-      id: projectTeamId(projectId, teamId),
-      projectId,
-      teamId,
-    });
-  }
+  return decision.addTeam;
+}
+
+async function addTeam(ctx: HandlerContext, projectId: string, teamId: string): Promise<void> {
+  const id = projectTeamId(projectId, teamId);
+  // Another element of the same call may have added it.
+  const [held] = await ctx.tx
+    .select({ id: projectTeams.id })
+    .from(projectTeams)
+    .where(eq(projectTeams.id, id));
+  if (held === undefined) await ctx.repo.insert('ProjectTeam', { id, projectId, teamId });
 }
 
 export interface PlanRequest {
@@ -213,8 +238,13 @@ export async function planIssueWrite(
     await lockIssueTree(ctx);
     if (input.parentId === null) subIssueSortOrder = null;
     else {
-      parent = await checkParent(ctx, teamId, issueId, input.parentId);
-      subIssueSortOrder = await lastChildKey(ctx, parent.id, issueId ?? request.newId ?? parent.id);
+      ({ parent, subIssueSortOrder } = await planParent(
+        ctx,
+        teamId,
+        issueId,
+        input.parentId,
+        issueId ?? request.newId ?? '',
+      ));
     }
   }
 
@@ -231,8 +261,11 @@ export async function planIssueWrite(
       .where(and(eq(projectTeams.projectId, parent.projectId), eq(projectTeams.teamId, teamId)));
     if (shared !== undefined) input = { ...input, projectId: parent.projectId };
   }
+  let join: IssuePlan['join'];
   if (input.projectId !== undefined && input.projectId !== null) {
-    await joinProject(ctx, input.projectId, teamId);
+    if (await joinProject(ctx, input.projectId, teamId)) {
+      join = { projectId: input.projectId, teamId };
+    }
   }
   if (input.milestoneId !== undefined && input.milestoneId !== null) {
     const [milestone] = await ctx.tx
@@ -260,7 +293,7 @@ export async function planIssueWrite(
 
   const [team] = await ctx.tx.select().from(teams).where(eq(teams.id, teamId));
   const parentPriority = creating ? parent?.priority : undefined;
-  if (team === undefined) return { input, subIssueSortOrder, parentPriority };
+  if (team === undefined) return { input, subIssueSortOrder, parentPriority, join };
   // A team without cycles takes no cycle locks. With them, they come before the issue row.
   const teamCycles =
     team.cyclesEnabled || typeof input.cycleId === 'string'
@@ -327,7 +360,7 @@ export async function planIssueWrite(
     };
   }
 
-  return { statusId: promoted, input, cycleRule, subIssueSortOrder, parentPriority };
+  return { statusId: promoted, input, cycleRule, subIssueSortOrder, parentPriority, join };
 }
 
 /** Writes the planned properties that differ from `row`, with one history entry. */
@@ -338,6 +371,7 @@ export async function applyIssuePlan(
   options: { readonly created: boolean },
 ): Promise<IssueRow> {
   const { input } = plan;
+  if (plan.join !== undefined) await addTeam(ctx, plan.join.projectId, plan.join.teamId);
   const patch: ModelPatch<'Issue'> = {};
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   const set = (

@@ -387,6 +387,10 @@ export const LENIENT_REF_OPERATIONS: readonly LenientRefEntry[] = [
   { operation: 'issue.bulkUpdate', path: 'updates[].issue', form: 'eachOrSkip' },
   { operation: 'issue.bulkUpdate', path: 'updates[].status', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].assignee', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].cycle', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].project', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].milestone', form: 'elementFail' },
+  { operation: 'issue.bulkUpdate', path: 'updates[].parent', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].addLabels[]', form: 'elementFail' },
   { operation: 'issue.bulkUpdate', path: 'updates[].removeLabels[]', form: 'elementFail' },
   // PLAN-022 S10: the neighbours of a patch's `position` are absent when they do not resolve.

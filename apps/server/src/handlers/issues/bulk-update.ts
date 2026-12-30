@@ -39,6 +39,7 @@ import {
   requireLabels,
   STATUS_GONE,
   writeUpdate,
+  type IssueRow,
   type IssueTeam,
   type IssueWriteContext,
   type StatusFacts,
@@ -46,6 +47,14 @@ import {
   type UpdateIssueInput,
 } from './core.js';
 import { issueWriteContext } from './access.js';
+import { refreshSourceOpen } from '../../issues/relations.js';
+import {
+  applyIssuePlan,
+  planIssueWrite,
+  planParent,
+  type IssuePlan,
+  type PlanningInput,
+} from './planning.js';
 import {
   effectivePlacements,
   lockPlan,
@@ -83,6 +92,16 @@ export interface BulkItem {
   readonly input: UpdateIssueInput;
   /** The neighbours as the caller wrote them: the key of one that did not resolve (part C). */
   readonly positionText?: SentPosition | undefined;
+  /** Cycle, project, milestone and parent (SPEC-030 §4.1, SPEC-032 §4.2, SPEC-033 §4). */
+  readonly planning?: PlanningInput | undefined;
+}
+
+/** What the handler adds around each write; the in-memory tests run without. */
+export interface BulkHooks {
+  /** Just before an element's write. A refusal here skips the element, before any of its writes. */
+  before(item: BulkItem): Promise<void>;
+  /** After its write, with the row as stored. */
+  after(item: BulkItem, row: IssueRow, check: UpdateCheck): Promise<void>;
 }
 
 /** The neighbours of a `position`, as the caller wrote them (absent: not given). */
@@ -156,6 +175,9 @@ export function bulkItems(
       throw new Error(`issue.bulkUpdate: element ${index} has no resolved issue`);
     }
     const statusId = idOf(result.refs['status']);
+    // `null` clears a property; a reference is resolved only when one was given.
+    const planned = (value: unknown, name: string) =>
+      value === null ? null : idOf(result.refs[name]);
     items.push({
       index,
       sent: patch.issue,
@@ -163,6 +185,12 @@ export function bulkItems(
       issueId,
       teamId,
       statusId,
+      planning: {
+        cycleId: planned(patch.cycle, 'cycle'),
+        projectId: planned(patch.project, 'project'),
+        milestoneId: planned(patch.milestone, 'milestone'),
+        parentId: planned(patch.parent, 'parent'),
+      },
       input: {
         issueId,
         teamId,
@@ -191,7 +219,78 @@ export function bulkItems(
 
 export default handler(issueBulkUpdate, async (ctx, input) => {
   const { items, skipped, failed } = bulkItems(input.updates, ctx.elementRefs('updates'));
-  const done = await applyBulkUpdate(issueWriteContext(ctx), items, failed);
+  const wctx = issueWriteContext(ctx);
+  // The order lock is first in the lock order, and planning below takes it shared.
+  const moves =
+    items.some((i) => i.input.position !== undefined) || failed.some((f) => f.hasPosition);
+  if (moves && ctx.order.respace) await wctx.access.lockOrder(true);
+
+  // As `issue.update`: everything planning locks (issue tree, projects, cycles) comes before any
+  // issue row lock. A refusal skips its own element; nothing is written here.
+  const plans = new Map<number, IssuePlan>();
+  const planned: BulkItem[] = [];
+  for (const item of items) {
+    try {
+      const plan = await planIssueWrite(ctx, {
+        teamId: item.teamId,
+        issueId: item.issueId,
+        statusId: item.statusId,
+        input: item.planning ?? {},
+      });
+      plans.set(item.index, plan);
+      // A Backlog issue put in a cycle takes the team's first unstarted status.
+      planned.push(
+        plan.statusId === undefined
+          ? item
+          : {
+              ...item,
+              statusId: plan.statusId,
+              input: { ...item.input, statusId: plan.statusId },
+            },
+      );
+    } catch (error) {
+      if (!(error instanceof SurfaceError) || !SKIPPABLE.has(error.code)) throw error;
+      skipped.push({ index: item.index, error, path: error.details.issues?.[0]?.path });
+    }
+  }
+  // An element refused by planning is left out of the placement chain, like a failed lookup.
+  const passed = new Set(planned.map((i) => i.index));
+  const refused: BulkFailed[] = items
+    .filter((i) => !passed.has(i.index))
+    .map((i) => ({
+      index: i.index,
+      sent: i.sent,
+      issueId: i.issueId,
+      hasPosition: i.input.position !== undefined,
+      afterId: i.input.position?.afterId,
+      beforeId: i.input.position?.beforeId,
+      positionText: i.positionText,
+    }));
+
+  const done = await applyBulkUpdate(wctx, planned, [...failed, ...refused], {
+    async before(item) {
+      const plan = plans.get(item.index);
+      const parentId = item.planning?.parentId;
+      if (plan === undefined || typeof parentId !== 'string') return;
+      // Again, now that earlier elements are written: no loop, and each child its own place.
+      const { subIssueSortOrder } = await planParent(
+        ctx,
+        item.teamId,
+        item.issueId,
+        parentId,
+        item.issueId,
+      );
+      plans.set(item.index, { ...plan, subIssueSortOrder });
+    },
+    async after(item, row, check) {
+      if (check.changes.statusId !== undefined) {
+        await refreshSourceOpen(ctx, item.issueId);
+        await ctx.enqueueIssueAutomation(item.issueId);
+      }
+      const plan = plans.get(item.index);
+      if (plan !== undefined) await applyIssuePlan(ctx, plan, row, { created: false });
+    },
+  });
   skipped.push(...done.skipped);
   // The skips go in last, in input order, after every write has been made.
   for (const { index, error, path } of [...skipped].sort((a, b) => a.index - b.index)) {
@@ -288,6 +387,7 @@ export async function applyBulkUpdate(
   wctx: IssueWriteContext,
   items: readonly BulkItem[],
   failed: readonly BulkFailed[] = [],
+  hooks?: BulkHooks,
 ): Promise<{
   readonly updated: { id: string; identifier: string }[];
   readonly skipped: PendingSkip[];
@@ -460,13 +560,23 @@ export async function applyBulkUpdate(
   // Phase 4: writes, in input order, only for elements that passed. A no-op writes nothing; a
   // position-only change writes the key alone, without `updatedAt`, history or event (§4.3 item 5).
   const updated: { id: string; identifier: string }[] = [];
-  for (const { row, team, status, check } of planned) {
+  for (const { item, row, team, status, check } of planned) {
+    try {
+      await hooks?.before(item);
+    } catch (error) {
+      if (!(error instanceof SurfaceError) || !SKIPPABLE.has(error.code)) throw error;
+      skip(item.index, error);
+      continue;
+    }
     const sortOrder = keysByIssue.get(row.id);
+    let written: IssueRow = row;
     if (Object.keys(check.changes).length > 0) {
-      await writeUpdate(wctx, team, row, status, check, sortOrder);
+      written = await writeUpdate(wctx, team, row, status, check, sortOrder);
     } else if (sortOrder !== undefined) {
       await wctx.repo.updateWhere('Issue', [row.id], { sortOrder }, { touchUpdatedAt: false });
+      written = { ...row, sortOrder };
     }
+    await hooks?.after(item, written, check);
     updated.push({
       id: row.id,
       identifier: row.number === null ? team.key : issueIdentifier(team.key, row.number),
