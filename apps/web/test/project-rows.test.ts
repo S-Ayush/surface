@@ -103,6 +103,11 @@ describe('readProjectList', () => {
     expect(byId('shared')?.percent).toBeNull();
   });
 
+  it('counts the project’s live issues', () => {
+    expect(byId('shown')?.issueCount).toBe(3);
+    expect(byId('shared')?.issueCount).toBe(0);
+  });
+
   it('keeps a deactivated user as one, so a lead group can say so', () => {
     expect(lookups.users).toEqual([
       { id: 'u1', displayName: 'Ada', deactivated: false },

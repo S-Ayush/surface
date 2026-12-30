@@ -1,0 +1,66 @@
+# PLAN-072: Backup, restore, upgrades and the System page
+
+Implements: [SPEC-072](../06-specs/SPEC-072-backup-restore-upgrade.md) · Status: **Draft** · Date: 2026-12-30 · Milestone: **M7**
+
+Prerequisites on main: none beyond M1. The `backup.restored` entry needs PLAN-071 S1; until then, only a log line.
+
+**Shared-file hot spots:** `apps/server/src/config.ts` and `cli/run.ts` (S1 adds both commands to the table, `restore` pointing to S3's file), `db/locks.ts`, `jobs/index.ts`, `migrations/meta/_journal.json`, `packages/operations/src/ops/index.ts` and snapshot, `apps/web/src/app/{settings,router,screens}`.
+
+## Slices
+
+### S1: Configuration, storage and the backup function · L
+Needs: nothing.
+- Config rules, migration (next free number) for `backup_runs` and `system_status`, tar writer and reader, `surface backup`.
+- First check that `pg_dump` works in the image against the compose database, and which tar code to use: a small own writer (ustar with pax for size) or one already in the lockfile. No new dependency without a reason in the summary.
+- Owns: `apps/server/src/backup/{create,tar,manifest,pg-tools,store}.ts`, `cli/backup.ts`, `db/schema/system.ts`, `config.ts`, `db/locks.ts`, `docker/.env.example`.
+
+### S2: Schedule, retention, doctor · M
+Needs: S1. Job, catch-up, overdue rule, prune, `files-cleanup` and `files-sweep` skip, doctor check.
+- Owns: `backup/{schedule,retention}.ts`, `jobs/backup.ts`, `jobs/files.ts`, `cli/doctor/*`.
+
+### S3: Restore · L
+Needs: S1.
+- Owns: `backup/restore.ts`, `cli/restore.ts`.
+
+### S4: System page · M
+Needs: S1's tables. Operations, email result, page.
+- Owns: `packages/operations/src/ops/system.ts`, `handlers/system/*`, `mail/job.ts`, `apps/web/src/features/system/*`.
+
+### S5: Guides · S
+Needs: S2, S3.
+- Owns: `docs/ops/backup-manual.md`, `docs/ops/upgrade.md`, `docs/ops/troubleshooting.md`.
+
+**Parallel:** S2, S3 and S4 after S1.
+
+## Migration and rollback
+
+Two new tables. An older version ignores them. Backups start by themselves after the upgrade: say so in the release notes, with `BACKUP_SCHEDULE=off`.
+
+## Test plan
+
+| Criterion | Test |
+|---|---|
+| AC-1, E-3, E-13 | `backup/schedule.test.ts` (fake clock) |
+| AC-2, E-2, E-11, E-12 | `backup/retention.test.ts`, with a property test over file names |
+| AC-3, E-1, E-7 | `backup/create.test.ts` with fake tools and a temporary folder; `backup/tar.prop.test.ts` round trip |
+| AC-4 | `backup/secrets.test.ts` (arguments, environment, log, dump options) |
+| AC-5, AC-7, AC-9 | ⏸ `restore.int.test.ts`: written, run when the hold is lifted. **Run once by hand on a new compose stack before the release** and record it in S3's note: FR-OPS-06 asks for a tested restore |
+| AC-6, E-4, E-5, E-6 | `backup/restore-checks.test.ts` |
+| AC-8, E-10 | `sync` unit test: any `since` against the reset position gives `too_old`; Postgres version ⏸ |
+| AC-10 | `jobs/files.test.ts` "skips while a backup runs" |
+| AC-11, AC-13 | `handlers/system/get.test.ts`, registry list test |
+| AC-12 | `handlers/system/test-email.test.ts`, `mail/job.test.ts` (fake SMTP) |
+| AC-14 | `handlers/system/no-secrets.prop.test.ts` |
+| AC-15 | `cli/doctor/checks.test.ts` |
+| AC-16 | `config.test.ts` |
+| AC-17 | Test that each `surface …` command in `docs/ops` exists in the CLI table |
+| E-8, E-9, backup time | ⏸ |
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Restore is written but never proved | The manual run above blocks the release |
+| The disk fills with backups | Space check with the 1 GB floor, doctor, System page |
+| A dump on 2 GB of memory slows the app | Custom format streams to disk; the job runs at night; ⏸ perf |
+| `pg_dump` output names a secret | Redaction test with a known password |

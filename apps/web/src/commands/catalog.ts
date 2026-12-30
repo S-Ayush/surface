@@ -12,6 +12,11 @@ export const COMMANDS = {
   'ui:focus-notifications': { title: 'Focus notifications' },
   'nav:open-favorite': { title: 'Open favorite…' },
   'nav:open-team': { title: 'Open team…' },
+  // SPEC-023 §3.2, §3.11.
+  'nav:search': { title: 'Search' },
+  'ui:menu-search': { title: 'Search for the typed text (command menu)' },
+  'nav:open-recent-issue': { title: 'Open issue…' },
+  'nav:open-person': { title: 'Open person…' },
   // SPEC-034 §3.
   'nav:projects': { title: 'Go to projects' },
   'nav:current-cycle': { title: 'Go to current cycle' },

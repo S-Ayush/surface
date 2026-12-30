@@ -72,3 +72,4 @@ export type { ActionRecorder, ContentAccess, RecordedAction } from './store.js';
 // Content prefetch (SPEC-011 §5.4, PLAN-011 S7): how many issues the views ask for.
 export { PREFETCH_ASSIGNED, PREFETCH_LIST_ROWS } from './prefetch.js';
 export type { ContentModelRef } from './storage/types.js';
+export type { RowListener } from './pool.js';

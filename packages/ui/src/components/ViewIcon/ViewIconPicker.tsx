@@ -22,6 +22,8 @@ export type ViewIconPickerProps = {
   color: string | null;
   onIconChange: (icon: string) => void;
   onColorChange: (color: string) => void;
+  /** False leaves only the preset swatches (a project's colour is one of the palette). */
+  customColor?: boolean;
   /** The bundled emoji data (`loadEmoji` from `@surface/editor`); the picker makes no request. */
   loadEmoji: () => Promise<readonly PickerEmoji[]>;
   /** Called after an emoji is picked and on `Esc` in the emoji search. */
@@ -44,6 +46,7 @@ export function ViewIconPicker({
   color,
   onIconChange,
   onColorChange,
+  customColor = true,
   loadEmoji,
   onClose,
   className,
@@ -153,10 +156,14 @@ export function ViewIconPicker({
           hues={VIEW_COLOR_PRESETS}
           value={color !== null && isViewColorPreset(color) ? color : undefined}
           onValueChange={onColorChange}
-          custom={{
-            value: color !== null && VIEW_HEX_COLOR.test(color) ? color : undefined,
-            onChange: onColorChange,
-          }}
+          {...(customColor
+            ? {
+                custom: {
+                  value: color !== null && VIEW_HEX_COLOR.test(color) ? color : undefined,
+                  onChange: onColorChange,
+                },
+              }
+            : {})}
         />
       </div>
     </div>

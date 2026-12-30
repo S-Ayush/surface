@@ -1,0 +1,101 @@
+# PLAN-040: Subscriptions, inbox and notifications
+
+Implements: [SPEC-040](../06-specs/SPEC-040-subscriptions-inbox-notifications.md) · Status: **Draft** · Date: 2026-12-30 · Milestone: **M4**
+
+Prerequisites on main: the M3 storage. The testing hold applies: unit, property and leak tests are written; other integration tests are not.
+
+## Slices
+
+```
+S1 ─┬─ S2 ─┬──────────── S7
+    ├─ S3 ─┼─ S8 ─┐
+    └─ S4 ─┴─ S6 ─┴─ S9
+S5 ────────── S6          (S7 also needs S4)
+```
+
+After S1, up to four builders work at once: S2, S3, S4 and S5. S5 needs nothing and can start with S1.
+
+### S1: Storage, models and rules · M · **migration: notifications**
+Tables `subscriptions`, `notifications` and `notification_email_state`; column `event_outbox.notified_at`; both sync models with their group builders; the purge steps. Pure rules: `subscriptionId`, `isSubscribed`, `addEntry` (§4.4), `notificationState`, `effectiveAt`, the snooze choices and `until` check, the pruning choice, notification settings (read, merge, defaults), event-to-type mapping with recipient categories. Needs: nothing.
+Owns: `packages/domain/src/notification.ts`, `notification-settings.ts`, `snooze.ts`, `subscription.ts` (all new), `packages/domain/src/model/notification-models.ts` (new), `apps/server/src/db/schema/notifications.ts` (new), `db/schema/outbox.ts`, `issues/purge-steps.ts`, the migration, one entry each in `model/workspace-models.ts`, `model/index.ts` and `sync/models.ts`.
+
+### S2: Auto-subscribe, cleanup and `subscription.set` · M
+The post-handler check of SPEC-040 §5.1 (subscribe, then delete what someone lost), wired in `ExecutorDeps.checks`. `subscription.set` with `optimistic` and inverse. `relation.create` emits `changes.statusId`. Project purge deletes notifications. Needs: S1.
+Owns: `apps/server/src/notifications/after-operation.ts` (new), `handlers/subscriptions/set.ts` (new), `packages/operations/src/ops/subscription.ts` (new), the emit in `handlers/relations/index.ts`, one line in the purge of `handlers/projects/index.ts`.
+Note: the check reads memberships with plain reads. It takes no team lock, because it runs after the issue lock (SPEC-011 §4.8).
+
+### S3: Fan-out and pruning · L
+The producer (executor step 11, on the operation's connection), the worker, `notification.fanOut` with its locks and visibility rule, `notification.prune` and its daily job. Needs: S1.
+Owns: `apps/server/src/jobs/notification-queue.ts`, `notification-fanout.ts`, `notification-prune.ts` (new), `handlers/notifications/fan-out.ts`, `recipients.ts`, `prune.ts` (new), `packages/operations/src/ops/notification-system.ts` (new), the enqueue in `executor/execute.ts`.
+Note: follow `automation-queue.ts`. Keep the producer apart from the worker, so the executor doesn't import handlers. `data.mentioned`, `data.triage`, `data.triaged` and `issue.triaged` are read here even though PLAN-041 and PLAN-042 emit them: test with hand-made outbox rows.
+
+### S4: Inbox operations and `issue.lookup` · M
+`notification.list`, `markRead`, `markAllRead`, `snooze`, `delete`, `deleteRead`, `updateSettings`, and `issue.lookup`. All but the queries are optimistic. Needs: S1.
+Owns: `packages/operations/src/ops/notification.ts`, `issue-lookup.ts` (new), `apps/server/src/handlers/notifications/{list,mark-read,mark-all-read,snooze,delete,delete-read,update-settings}.ts`, `handlers/issues/lookup.ts` (new).
+
+### S5: SplitView and the embedded issue page · M
+`SplitView` (list, resizable divider, detail, one column under 768 px, width kept per device), and `embedded` on `IssuePage`: no header, no page title, no `J`/`K`, optional scroll to a comment. With stories. Needs: nothing. **PLAN-042 S5 uses it too.**
+Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/features/issues/IssuePage.tsx`.
+
+### S6: Inbox page · L
+`/inbox`, rows and wording, server data for rows the replica lacks, read on show, actions and shortcuts, snooze menu, display menu, the sidebar item with its count, `G` `I`, commands and context menu. Reading the full issue page for 1 s marks its row read. Needs: S4, S5.
+Owns: `apps/web/src/features/inbox/*` (new), the `/inbox` route, the Inbox lines in `shell/Sidebar.tsx`, the `inbox` bindings.
+Note: `SnoozeMenu.tsx` takes the choices and a callback only. PLAN-042 S5 reuses it.
+
+### S7: Subscribe button and the Subscribed tab · M
+The bell and `Shift+S` (issue page, focused row, selection), the ⋯ and context menu entries, `/my-issues/subscribed` with `issue.lookup` for issues the device doesn't hold. Needs: S2, S4.
+Owns: `apps/web/src/features/subscriptions/*` (new), `features/issues/MyIssuesPage.tsx`, `my-issues-tab.ts`, `MY_ISSUES_TABS` in `packages/domain/src/model/view-preference.ts`, the `subscribed` scope in `features/issues/list-model.ts`.
+
+### S8: Notification settings and the email digest · M
+The settings screen; `notification.sendDigest`, its job every 5 minutes and the `digest` template. Needs: S3 (jobs wiring), S4.
+Owns: `apps/web/src/features/notifications/*` (new), the section in `app/settings.ts`, `screens.ts` and the route, `apps/server/src/jobs/notification-digest.ts`, `handlers/notifications/send-digest.ts` (new), `mail/templates.ts`, `mail/job.ts`.
+Note: `renderEmail` has one layout with one button; the digest needs a list, so give it its own layout function. Escape every title and name.
+
+### S9: Leak and property sweep, close-out · M
+`notification-leak.int.test.ts`, the visibility property, `Subscription` and `Notification` in the sync simulation's generators, the docs edits of SPEC-040 §12 and the queue ADR, "As built" notes. Needs: S2, S3, S4, S8.
+
+## Shared-file hot spots
+
+| File | Slices | Rule |
+|---|---|---|
+| `packages/operations/src/ops/index.ts`, `catalog.snapshot.json`, `apps/server/src/handlers/index.ts` | S2, S3, S4, S8, all M4 plans | Append only; regenerate the snapshot after a rebase |
+| `apps/server/migrations/` | S1, PLAN-042 S1, PLAN-043 S1, PLAN-044 S1 | Take the next free number at merge; after a rebase delete and generate again |
+| `model/workspace-models.ts`, `model/index.ts`, `sync/models.ts`, `purge-steps.ts` | S1, other M4 plans | One entry each |
+| `apps/server/src/jobs/index.ts` | S3, S8, PLAN-044 | One block per queue |
+| `apps/server/src/executor/execute.ts`, `app.ts` | S2, S3 | S2 only passes a check; S3 only adds the enqueue |
+| `features/issues/list-model.ts` | S7, PLAN-042 S4 | S7 adds a scope, PLAN-042 a filter. Second to merge rebases |
+| `IssuePage.tsx` | S5, S7, PLAN-042 S5, PLAN-045 S6 | S5 first; the others add one line |
+| `app/router.tsx`, `shell/Sidebar.tsx`, `shortcuts/registry.ts`, `commands/catalog.ts` | S6, S7, S8, PLAN-042 to PLAN-044 | One block each. `BUILD_MILESTONE` is raised to `M4` once, by the coordinator |
+
+## Migration & rollback
+
+Three new tables and one nullable column. No backfill (SPEC-040 §4.2). The schema hash changes, so clients reload once. Rolling back leaves unused tables.
+
+## Test plan
+
+| AC / E | Test |
+|---|---|
+| AC-1, E-5 | `subscription-rules.test.ts` (domain), `auto-subscribe.test.ts` (server) |
+| AC-2 | `subscription-op.test.ts`, `subscribe-command.test.tsx` |
+| AC-3, E-3, E-4 | `notification-recipients.test.ts` |
+| AC-4, E-6 | `notification-entries.prop.test.ts` |
+| AC-5, E-9 | `notification-ops.test.ts`, `inbox-page.test.tsx` |
+| AC-6 | `notification-state.test.ts` (fake clock) |
+| AC-7 | `notification-visibility.prop.test.ts` |
+| AC-8, AC-9, AC-10, E-1, E-11, E-12, E-14 | `notification-leak.int.test.ts` |
+| E-2 | `notification-fanout.test.ts` |
+| AC-11 | `notification-settings.test.ts` |
+| AC-12, AC-13, E-10 | `notification-digest.test.ts`, `digest-template.test.ts` (canary comment text) |
+| AC-14, E-13 | `subscribed-tab.test.tsx`, `inbox-rows.test.tsx` |
+| AC-15 | `notification-prune.test.ts` |
+| AC-16 | `issue-lookup.test.ts`; the invisible case in `notification-leak.int.test.ts` |
+| E-7 | `notification-queue.test.ts` (chunks of 100, ids only) |
+| E-8 | `notification-cleanup.test.ts` |
+
+## Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Fan-out races with a membership or team change | Locks of SPEC-040 §5.2; the leak test runs both commit orders |
+| Bulk edits flood the queue | One small transaction per event; at most one row per user and issue |
+| A new event forgets a cleanup | §5.1's table lives in one file, with a test that lists every operation that can shrink an issue's audience |

@@ -1,0 +1,228 @@
+/* The Search page (SPEC-023 §3.2). Linear's layout: the field is the header row, the result types
+   are pills under it. */
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  height: var(--header-height);
+  padding: 0 var(--space-16);
+  border-bottom: var(--hairline) solid var(--border-hairline);
+}
+
+.glass {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-tertiary);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-md);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+}
+
+/* The caret is the cue, as in the command menu. */
+.field:focus-visible {
+  outline: none;
+}
+
+.field::placeholder {
+  color: var(--text-tertiary);
+}
+
+.field::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8);
+}
+
+.tabs {
+  display: flex;
+  overflow-x: auto;
+  gap: var(--space-8);
+}
+
+.pill {
+  height: var(--control-md);
+  padding: 0 var(--space-12);
+  border: var(--hairline) solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.pill:hover {
+  background: var(--bg-hover);
+}
+
+.pill[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.pill:focus-visible,
+.row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--row-inset) var(--space-16);
+}
+
+.label {
+  margin: 0;
+  padding: var(--space-12) var(--space-8) var(--space-4);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  font-weight: var(--text-xs-weight);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--row-height);
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--bg-hover);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.line > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.identifier {
+  flex: none;
+  min-width: var(--row-id-width);
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-md);
+}
+
+.icon > svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: none;
+  padding: 0 var(--space-6);
+  border: var(--hairline) solid var(--border-default);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  font-size: var(--text-xs-size);
+}
+
+.meta {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+}
+
+.avatar {
+  display: inline-flex;
+  flex: none;
+  width: var(--avatar-xs);
+}
+
+.snippet {
+  overflow: hidden;
+  padding-bottom: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-8);
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+.note {
+  padding: var(--space-12) var(--space-8);
+  color: var(--text-secondary);
+}

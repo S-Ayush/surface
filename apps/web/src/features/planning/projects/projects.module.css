@@ -1,0 +1,503 @@
+/* Projects list and project page (SPEC-033 §7, SPEC-034 §7). Tokens only. */
+
+.muted {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm-size);
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+}
+
+.barActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-inline-start: auto;
+}
+
+.chips {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.round {
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-full);
+}
+
+/* The list */
+
+.listPage {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.table {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0 var(--space-12) var(--space-24);
+  overflow-x: auto;
+}
+
+/* Focused only so that the list's keys work; it is no tab stop, so it draws no ring. */
+.content:focus,
+.content:focus-visible {
+  outline: none;
+}
+
+.headRow,
+.row,
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding-inline: var(--space-12);
+}
+
+.headRow {
+  min-height: var(--space-32);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.row {
+  position: relative;
+  min-height: var(--space-48);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  border-radius: var(--radius-md);
+}
+
+.row:hover {
+  background: var(--bg-hover);
+}
+
+/* Keyboard focus, as an issue row draws it (IssueRow.module.css). */
+.row:has(.rowLink:focus-visible) {
+  background: var(--bg-active);
+  box-shadow:
+    inset var(--focus-bar-width) 0 0 var(--accent),
+    inset 0 0 0 var(--border-width) var(--focus-ring);
+}
+
+.groupRow {
+  gap: var(--space-8);
+  min-height: var(--group-header-height);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+  background: var(--bg-group);
+  border-radius: var(--radius-md);
+}
+
+.groupRow span span {
+  margin-inline-start: var(--space-8);
+}
+
+.nameCell {
+  display: flex;
+  min-width: var(--picker-width);
+  flex: 1;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.rowLink {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--text-base-size);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The whole row opens the project. */
+.rowLink::after {
+  position: absolute;
+  border-radius: var(--radius-md);
+  content: '';
+  inset: 0;
+}
+
+.rowLink:focus-visible {
+  outline: none;
+}
+
+.col_priority,
+.col_lead,
+.col_issues,
+.col_teams,
+.col_progress,
+.col_targetDate,
+.col_status {
+  display: flex;
+  align-items: center;
+}
+
+.col_priority,
+.col_lead,
+.col_issues,
+.col_teams,
+.col_progress {
+  width: var(--space-64);
+  flex: none;
+}
+
+.col_targetDate,
+.col_status {
+  width: calc(var(--space-64) + var(--space-32));
+  flex: none;
+}
+
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.cube {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex: none;
+}
+
+/* Dialog and popover forms */
+
+.dialogForm,
+.popoverForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  padding-top: var(--space-12);
+  border-top: var(--border-width) solid var(--border-subtle);
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.titleInput,
+.summaryInput,
+.milestoneName,
+.milestoneDescription {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  color: var(--text-primary);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+}
+
+.titleInput {
+  font-size: var(--text-2xl-size);
+  font-weight: var(--text-2xl-weight);
+  line-height: var(--text-2xl-line);
+}
+
+.summaryInput {
+  color: var(--text-secondary);
+  font-size: var(--text-md-size);
+}
+
+/* The caret is the cue, as in the issue composer. */
+.titleInput:focus-visible,
+.summaryInput:focus-visible,
+.milestoneName:focus-visible,
+.milestoneDescription:focus-visible {
+  outline: none;
+}
+
+/* The project page */
+
+.tabs {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.tab {
+  padding: var(--space-4) var(--space-12);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-full);
+}
+
+.tab:hover {
+  background: var(--bg-hover);
+}
+
+.tab[aria-current='page'] {
+  color: var(--text-primary);
+  background: var(--bg-active);
+}
+
+.tab:focus-visible,
+.iconTile:focus-visible,
+.addButton:focus-visible,
+.milestone:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.split {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.mainColumn {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.document {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--content-max-width);
+  flex-direction: column;
+  gap: var(--space-12);
+  margin-inline: auto;
+  padding: var(--space-32) var(--space-32) var(--space-64);
+}
+
+.iconTile {
+  display: inline-flex;
+  width: var(--space-40);
+  height: var(--space-40);
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  padding: 0;
+  cursor: pointer;
+  background: var(--bg-hover);
+  border: 0;
+  border-radius: var(--radius-md);
+}
+
+.iconTile svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-24);
+}
+
+.blockTitle,
+.cardTitle {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  font-weight: var(--weight-medium);
+}
+
+.conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+}
+
+.milestones,
+.cardList {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  gap: var(--space-8);
+  list-style: none;
+}
+
+.milestone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.grip {
+  display: inline-flex;
+  padding-block: var(--space-4);
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.grip svg,
+.addButton svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.milestoneText {
+  display: flex;
+  min-width: var(--picker-width);
+  flex: 1;
+  flex-direction: column;
+}
+
+.milestoneName {
+  font-size: var(--text-base-size);
+  font-weight: var(--weight-medium);
+}
+
+.milestoneDescription {
+  field-sizing: content;
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  resize: none;
+}
+
+.milestoneProgress {
+  display: flex;
+  width: var(--space-64);
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.addForm {
+  padding: var(--space-4) var(--space-8);
+}
+
+.addButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  align-self: flex-start;
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.addButton:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.sidebar {
+  display: flex;
+  box-sizing: border-box;
+  width: var(--properties-width);
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-8) var(--space-24) 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  background: var(--bg-elevated);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.property {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.propertyLabel {
+  width: var(--space-64);
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.propertyValue {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.cardMilestone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4) var(--space-8);
+  color: var(--text-primary);
+  font-size: var(--text-sm-size);
+}
+
+.cardMilestone > :last-child {
+  grid-column: 1 / -1;
+}
+
+/* The shared progress panel, fitted to a card. */
+.progress table {
+  width: 100%;
+  font-size: var(--text-sm-size);
+  text-align: start;
+}
+
+.progress svg {
+  width: 100%;
+  height: var(--space-64);
+}
+
+@media (width < 1024px) {
+  .split {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sidebar {
+    width: 100%;
+    padding-inline: var(--space-12);
+  }
+}

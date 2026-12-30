@@ -76,3 +76,11 @@ Built on branch `m3-build`, 2026-12-16.
 - **Also done:** the overview on the project page (Markdown, online only), the project purge step and auto-archive in `trash-purge`, `project` and `milestone` filters by id (not in the filter menu).
 - **Not built:** `/sync/content` for a project parent, teams and members editing in the UI, undo inverses.
 - **Deviations:** `MilestoneRef` takes an id only. Project pages use plain form controls, not Linear-style pickers.
+
+## As built (2026-12-30): project page in Linear's layout (S7, S8)
+
+- **Built:** `/project/:id` (Overview) and `/project/:id/issues` (Issues) as pill tabs; icon and colour picker, inline name and summary, property pills, the description in the issue editor (saved on blur and on leaving; a stale save keeps the text and offers a reload), milestones (add, rename, describe, date, reorder by drag, row menu or `Alt+↑`/`Alt+↓`, delete, progress), a column with Properties, Milestones and Progress cards that can be hidden (remembered per browser), members and teams with the make-public confirmation, delete in the "…" menu with Restore in the toast and on the deleted project's address (30 days).
+- **Issues tab:** the team lists' filter bar and display options. The display is not saved and there is no board layout here.
+- **Not built:** Recently deleted does not list projects; the description has no attachments and does not update live while open (AC-9's live part).
+- **`packages/ui`:** `ViewIconPicker` gained `customColor` (a project's colour is a palette hue).
+- **Run:** unit tests of the files touched; web and ui typecheck, ESLint, Stylelint, dependency-cruiser; a manual pass in Chrome, dark and light. **Not run:** `pnpm check`, integration and e2e tests.

@@ -35,6 +35,7 @@ import {
 } from '../features/planning/ProjectsList.js';
 import { DraftsPage } from '../features/issues/DraftsPage.js';
 import { MyIssuesPage } from '../features/issues/MyIssuesPage.js';
+import { SearchPage } from '../features/search/SearchPage.js';
 import { PrefillRoute } from '../features/issues/PrefillRoute.js';
 import { NotFoundPage, StandaloneNotFoundPage } from '../pages/NotFoundPage.js';
 import { LoginPage } from '../pages/LoginPage.js';
@@ -241,6 +242,13 @@ const myIssuesCreatedRoute = createRoute({
   },
 });
 
+// Search (SPEC-023 §3.2; PLAN-023 S16). The page reads `?q=` from the address itself.
+const searchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'search',
+  component: SearchPage,
+});
+
 // The Drafts page (SPEC-012 §3.2, PLAN-012 S5).
 const draftsRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -395,6 +403,14 @@ const projectRoute = createRoute({
   },
 });
 
+const projectIssuesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'project/$id/issues',
+  component: function ProjectIssuesAddress() {
+    return <ProjectPage projectId={useRouteParams().id ?? ''} tab="issues" />;
+  },
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'team/$key',
@@ -491,6 +507,7 @@ const routeTree = rootRoute.addChildren([
     homeRoute,
     myIssuesRoute,
     myIssuesCreatedRoute,
+    searchRoute,
     draftsRoute,
     teamRoute,
     teamIssuesRoute,
@@ -510,6 +527,7 @@ const routeTree = rootRoute.addChildren([
     projectViewRoute,
     teamProjectsRoute,
     projectRoute,
+    projectIssuesRoute,
     issueRoute,
     issueSlugRoute,
     membersRoute,
