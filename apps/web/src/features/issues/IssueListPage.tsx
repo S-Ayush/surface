@@ -141,6 +141,7 @@ function TeamIssueList({
     me: app.session?.userId ?? null,
     // A saved view opens with its own chips; a link's filter replaces them (SPEC-021 §3.3).
     initial: linked ?? savedView?.filters,
+    saved: savedView?.filters,
     lookups,
     teamIds,
   });
@@ -254,6 +255,7 @@ function TeamIssueList({
       <CreateViewDialog
         key={saving ?? 'closed'}
         open={saving !== null}
+        sourceViewId={saving === 'duplicate' ? savedView?.id : undefined}
         {...(saving === 'duplicate' && savedView !== null
           ? { initialName: `${savedView.name} copy` }
           : {})}

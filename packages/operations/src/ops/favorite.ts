@@ -1,7 +1,7 @@
 /**
  * `favorite.add`, `.remove`, `.reorder` and `.list` (SPEC-021 §3.7, §4.5, §6; PLAN-021 S6): the
- * actor's own favorites. The rows are synced only in `user:<id>`. No `ui` entries yet: they need
- * PLAN-022's contexts and come with PLAN-021 S19.
+ * actor's own favorites. The rows are synced only in `user:<id>`. `ui` entries (PLAN-021 S19): the
+ * issue and team contexts have their own commands in the web app.
  */
 import {
   CycleRef,
@@ -21,6 +21,7 @@ import {
   FAVORITE_LIMIT_MESSAGE,
   FAVORITE_TARGETS,
   favoriteColumns,
+  Favorite,
   favoriteKeyBetween,
   VIEW_TABS,
   type FavoriteKey,
@@ -29,6 +30,7 @@ import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { connectionOf, listInput } from '../list.js';
 import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
+import type { UiTarget } from '../ui.js';
 import { IssueSummarySchema } from './issue.js';
 
 /** One object with optional fields, not a union: references resolve only in object properties. */
@@ -120,6 +122,30 @@ function keyOf(store: OptimisticStore, target: Target): FavoriteKey | undefined 
   return targetUserId === undefined ? undefined : { target: 'user', targetUserId };
 }
 
+interface FavoritePool {
+  readonly pool: { all(model: typeof Favorite): readonly Readonly<Record<string, unknown>>[] };
+}
+
+const hasPool = (store: unknown): store is FavoritePool =>
+  typeof store === 'object' && store !== null && 'pool' in store;
+
+const COLUMN_OF: Partial<Record<UiTarget['kind'], string>> = {
+  view: 'viewId',
+  label: 'labelId',
+  member: 'targetUserId',
+  favorite: 'id',
+};
+
+/**
+ * Whether the command's target is already a favorite. The replica holds only the user's own rows.
+ * Undefined when there is no replica to read.
+ */
+function isFavorite(target: UiTarget, store: unknown): boolean | undefined {
+  const column = COLUMN_OF[target.kind];
+  if (column === undefined || !hasPool(store)) return undefined;
+  return store.pool.all(Favorite).some((row) => row[column] === target.ids[0]);
+}
+
 function ownRows(store: OptimisticStore, me: string) {
   return store.find('Favorite', { userId: me }).flatMap((row) => {
     const id = text(row, 'id');
@@ -145,6 +171,13 @@ export const favoriteAdd = defineOperation({
   permission: (p) => p.any(),
   destructive: false,
   examples: [{ target: { team: 'ENG' } }],
+  ui: {
+    title: 'Add to favorites',
+    icon: 'star',
+    contexts: ['view', 'label', 'member'],
+    shortcut: null,
+    available: (target, store) => isFavorite(target, store) !== true,
+  },
   optimistic: (store, input) => {
     const me = text(store.get('User', 'me'), 'id');
     // Without an id the server decides it; nothing to predict.
@@ -192,6 +225,13 @@ export const favoriteRemove = defineOperation({
   permission: (p) => p.any(),
   destructive: true,
   examples: [{ target: { team: 'ENG' } }],
+  ui: {
+    title: 'Remove favorite',
+    icon: 'star',
+    contexts: ['view', 'label', 'member', 'favorite'],
+    shortcut: null,
+    available: (target, store) => isFavorite(target, store) !== false,
+  },
   optimistic: (store, input) => {
     const me = text(store.get('User', 'me'), 'id');
     if (me === undefined) return;

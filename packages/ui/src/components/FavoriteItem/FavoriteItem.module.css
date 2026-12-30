@@ -1,0 +1,44 @@
+.root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.root > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Over the row's end, so the row's own highlight runs the full width like every sidebar row. */
+.root > .remove {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  opacity: 0;
+}
+
+.root:hover > :first-child,
+.root:focus-within > :first-child {
+  padding-inline-end: var(--control-sm);
+}
+
+.root:hover > .remove,
+.root:focus-within > .remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .root > :first-child {
+    padding-inline-end: var(--control-sm);
+  }
+
+  .root > .remove {
+    opacity: 1;
+  }
+}
+
+/* The row's context menu covers the ×: half of it showing over the menu's edge reads as a chevron. */
+.root:has([data-state='open']) > .remove {
+  opacity: 0;
+}

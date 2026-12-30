@@ -12,6 +12,7 @@ import {
   User,
 } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
+import type { IssueSummaries } from './favorite-source.js';
 import { profilePath } from '../directory/profile-path.js';
 import { labelPath } from '../labels/label-page-model.js';
 import { teamTabPath, viewPath } from '../views/team-tab-paths.js';
@@ -27,7 +28,12 @@ export interface FavoriteItem {
 
 const TAB_NAMES = { all: 'All issues', active: 'Active', backlog: 'Backlog' } as const;
 
-export function favoriteItems(pool: SyncStore['pool'], me: string): FavoriteItem[] {
+export function favoriteItems(
+  pool: SyncStore['pool'],
+  me: string,
+  /** Answers for issues the replica doesn't hold (`favorite-source.ts`). */
+  summaries: IssueSummaries = null,
+): FavoriteItem[] {
   const rows = pool
     .all(Favorite)
     .filter((favorite) => favorite.userId === me)
@@ -66,13 +72,15 @@ export function favoriteItems(pool: SyncStore['pool'], me: string): FavoriteItem
       const label = pool.get(Label, row.labelId);
       const owner =
         label === undefined || label.teamId === null ? undefined : pool.get(Team, label.teamId);
-      // A workspace label has no page yet, so it is not drawn.
-      if (label !== undefined && owner !== undefined) {
+      // A team label whose team left the replica is hidden with it.
+      if (label !== undefined && (label.teamId === null || owner !== undefined)) {
+        const group = label.parentId === null ? undefined : pool.get(Label, label.parentId);
         items.push({
           ...plain,
           kind: 'label',
-          name: label.name,
-          href: labelPath(label.id, owner.key),
+          name: group === undefined ? label.name : `${group.name}/${label.name}`,
+          href: labelPath(label.id, owner?.key ?? null),
+          color: label.color,
         });
       }
     } else if (row.target === 'user' && row.targetUserId !== null) {
@@ -110,7 +118,24 @@ export function favoriteItems(pool: SyncStore['pool'], me: string): FavoriteItem
       }
     } else if (row.target === 'issue' && row.issueId !== null) {
       const issue = pool.get(Issue, row.issueId);
-      if (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null) continue;
+      if (issue === undefined) {
+        const summary = summaries?.get(row.id);
+        // A title goes as soon as its team does (the viewer left a private team), without waiting
+        // for the next answer.
+        const key = summary?.identifier.slice(0, summary.identifier.lastIndexOf('-'));
+        if (summary !== undefined && pool.all(Team).some((t) => t.key === key)) {
+          items.push({
+            ...plain,
+            kind: 'issue',
+            name: `${summary.identifier} ${summary.title}`,
+            href: issuePath(summary.identifier, summary.title),
+          });
+        } else if (summaries === null && navigator.onLine === false) {
+          items.push({ ...plain, kind: 'issue', name: 'Issue not loaded', href: '' });
+        }
+        continue;
+      }
+      if (issue.archivedAt !== null || issue.deletedAt !== null) continue;
       const owner = pool.get(Team, issue.teamId);
       if (owner === undefined || issue.number === null) continue;
       const identifier = issueIdentifier(owner.key, issue.number);

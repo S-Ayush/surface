@@ -3,12 +3,12 @@
 import { uuidv7, type BuiltInTab } from '@surface/domain';
 import { Favorite } from '@surface/domain/model';
 import { favoriteAdd, favoriteRemove } from '@surface/operations';
-import { useSyncStore } from '@surface/sync-react';
 import { IconButton, Tooltip, toast } from '@surface/ui';
 import { Star } from 'lucide-react';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { favoriteAdded, favoriteRefused } from './favorite-cap.js';
 
 export type FavoritePageTarget =
   | { readonly view: string }
@@ -29,8 +29,8 @@ export function IssueFavoriteCommand({ issueId }: { issueId: string }) {
 }
 
 export function useFavorite(target: FavoritePageTarget) {
+  // The app's store, not the provider's: the sidebar is outside the sync provider.
   const app = useApp();
-  const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
   const labelId = 'label' in target ? target.label : null;
   const userId = 'user' in target ? target.user : null;
@@ -73,15 +73,20 @@ export function useFavorite(target: FavoritePageTarget) {
     const failed = () => {
       toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
     };
+    const store = app.readyStore;
+    if (store === null) {
+      failed();
+      return;
+    }
     try {
-      const sent =
-        id === null
-          ? store.dispatch(favoriteAdd, { id: uuidv7(), target })
-          : store.dispatch(favoriteRemove, { favorite: id });
-      sent.then(undefined, failed);
+      if (id === null) {
+        const added = uuidv7();
+        store.dispatch(favoriteAdd, { id: added, target }).then(undefined, failed);
+        favoriteAdded(store.pool, app.session?.userId, added);
+      } else store.dispatch(favoriteRemove, { favorite: id }).then(undefined, failed);
     } catch (error) {
       // The cap is refused before anything is sent, with the server's own message.
-      if (error instanceof Error) toast({ message: error.message });
+      if (error instanceof Error) favoriteRefused(store, app.session?.userId, error.message);
       else failed();
     }
   };
