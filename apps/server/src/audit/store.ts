@@ -9,8 +9,9 @@
  * An entry holds ids and our own words only: never an email, password, token, key name, title or
  * any other text a person typed.
  */
-import { isIP } from 'node:net';
+import { isIP, isIPv6 } from 'node:net';
 import type { Actor, AuditActorKind, AuditTargetType } from '@surface/domain';
+import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { z } from 'zod';
 import { audit, type AuditFields, type AuditLine } from '../auth/audit.js';
@@ -110,6 +111,18 @@ function dataOf(
   return parsed.success ? parsed.data : {};
 }
 
+/**
+ * The address as `inet` stores it and a filter finds it: no IPv6 zone (`%en0`), and an
+ * IPv4-mapped address as plain IPv4. `null` for anything else.
+ */
+export function normalizeIp(ip: string): string | null {
+  const [address = ''] = ip.split('%');
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address)?.[1];
+  const plain = mapped ?? address;
+  if (isIP(plain) === 0) return null;
+  return isIPv6(plain) ? plain.toLowerCase() : plain;
+}
+
 function entry(
   source: AuditSource,
   rest: Pick<AuditEntry, 'action' | 'targetType' | 'targetId' | 'teamIds' | 'data'>,
@@ -121,7 +134,7 @@ function entry(
     actorId: idOrNull(source.actorId),
     apiKeyId: idOrNull(source.apiKeyId),
     // `inet` refuses anything else, and a bad address must not fail the operation.
-    ip: source.ip !== undefined && isIP(source.ip) !== 0 ? source.ip : null,
+    ip: source.ip === undefined ? null : normalizeIp(source.ip),
     ...rest,
   };
 }
@@ -223,6 +236,63 @@ export function operationEntries(
   if (own.length > 0 || (source.actorKind !== 'api' && source.actorKind !== 'mcp')) return own;
   const changed = changes();
   return changed.length === 0 ? [] : [executedEntry(operation, changed, source)];
+}
+
+/** Fields of a changed row that name a team's content, and the table that knows its team. */
+const CONTENT_REFS = [
+  ['issueId', 'issue'],
+  ['projectId', 'project'],
+  ['cycleId', 'cycle'],
+  ['viewId', 'view'],
+  ['labelId', 'label'],
+  ['milestoneId', 'milestone'],
+] as const;
+
+type RefKind = (typeof CONTENT_REFS)[number][1];
+
+function contentRefs(changes: readonly RowChange[]): Map<RefKind, Set<string>> {
+  const refs = new Map<RefKind, Set<string>>();
+  for (const change of changes) {
+    // A draft keeps its project, cycle and milestone one level down, in `data`.
+    for (const row of [change.row, change.row?.['data']]) {
+      if (typeof row !== 'object' || row === null) continue;
+      for (const [name, kind] of CONTENT_REFS) {
+        const id = idOrNull(Reflect.get(row, name));
+        if (id !== null) refs.set(kind, (refs.get(kind) ?? new Set()).add(id));
+      }
+    }
+  }
+  return refs;
+}
+
+/**
+ * Adds the teams of the content the changed rows point at (§5): a favorite or a recent is in its
+ * owner's sync group only, so its groups name no team, and once the issue or project is purged
+ * nothing else would. Only `operation.executed` needs it, so nothing else runs a query.
+ */
+export async function withContentTeams(
+  db: NodePgDatabase,
+  entries: AuditEntry[],
+  changes: () => readonly RowChange[],
+): Promise<AuditEntry[]> {
+  if (!entries.some((e) => e.action === 'operation.executed')) return entries;
+  const refs = contentRefs(changes());
+  if (refs.size === 0) return entries;
+  const ids = (kind: RefKind) => sql`${sql.param([...(refs.get(kind) ?? [])])}::uuid[]`;
+  const { rows } = await db.execute(sql`
+    SELECT team_id::text AS id FROM issues WHERE id = ANY(${ids('issue')})
+    UNION SELECT lead_team_id::text FROM projects WHERE id = ANY(${ids('project')})
+    UNION SELECT team_id::text FROM cycles WHERE id = ANY(${ids('cycle')})
+    UNION SELECT team_id::text FROM custom_views WHERE id = ANY(${ids('view')})
+    UNION SELECT team_id::text FROM labels WHERE id = ANY(${ids('label')})
+    UNION SELECT p.lead_team_id::text FROM project_milestones m
+      JOIN projects p ON p.id = m.project_id WHERE m.id = ANY(${ids('milestone')})`);
+  const found = rows.flatMap((row) => idOrNull(row['id']) ?? []);
+  return entries.map((e) =>
+    e.action === 'operation.executed'
+      ? { ...e, teamIds: [...new Set([...(e.teamIds ?? []), ...found])] }
+      : e,
+  );
 }
 
 export async function insertAuditEntries(

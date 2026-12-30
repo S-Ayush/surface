@@ -7,6 +7,7 @@ import { AUDIT_ACTOR_KINDS, AUDIT_TARGET_TYPES } from '@surface/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { CONTENT_ACTIONS } from '../../audit/schemas.js';
+import { normalizeIp } from '../../audit/store.js';
 import { handler } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 
@@ -72,6 +73,16 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
              WHERE i.id = a.target_id AND ${closed}))
     OR (a.target_type = 'project' AND EXISTS (SELECT 1 FROM projects p
              JOIN teams t ON t.id = p.lead_team_id WHERE p.id = a.target_id AND ${closed}))
+    -- No team stored and the record gone: nothing says it was public. Documents have no table yet.
+    OR (cardinality(a.team_ids) = 0 AND CASE a.target_type
+          WHEN 'issue' THEN NOT EXISTS (SELECT 1 FROM issues WHERE id = a.target_id)
+          WHEN 'project' THEN NOT EXISTS (SELECT 1 FROM projects WHERE id = a.target_id)
+          WHEN 'document' THEN true
+          ELSE false END)
+    -- Another entry on the same record names a private team: it moved there before it was purged.
+    OR (a.target_type IN ('issue', 'project', 'document') AND EXISTS (SELECT 1 FROM audit_log s
+             CROSS JOIN LATERAL unnest(s.team_ids) AS y(id) JOIN teams t ON t.id = y.id
+             WHERE s.target_type = a.target_type AND s.target_id = a.target_id AND ${closed}))
   ))`;
 
   const where: SQL[] = [];
@@ -81,7 +92,8 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
   if (actorKind !== undefined) where.push(sql`a.actor_kind = ${actorKind}`);
   if (from !== undefined) where.push(sql`a.occurred_at >= ${from}::timestamptz`);
   if (to !== undefined) where.push(sql`a.occurred_at < ${to}::timestamptz`);
-  if (ip !== undefined) where.push(sql`a.ip = ${ip}::inet`);
+  // As stored: without a zone, and IPv4 for a mapped address.
+  if (ip !== undefined) where.push(sql`a.ip = ${normalizeIp(ip) ?? ip}::inet`);
   if (target !== undefined) {
     // A hidden entry never matches: the answer would say what it is about (§5).
     where.push(

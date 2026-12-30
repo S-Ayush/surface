@@ -90,6 +90,7 @@ import { audit, type AuditLine } from '../auth/audit.js';
 import {
   entryOfLine,
   insertAuditEntries,
+  withContentTeams,
   operationEntries,
   poolAuditWriter,
   sourceOfActor,
@@ -220,7 +221,7 @@ export interface ExecutorDeps {
    */
   readonly writeAudit?: (tx: NodePgDatabase, entries: readonly AuditEntry[]) => Promise<void>;
   /** Stores refusals after their transaction has ended. Default: the pool. */
-  readonly writeRefusals?: AuditWriter;
+  readonly writeAlone?: AuditWriter;
 }
 
 interface TransactionOutcome {
@@ -411,7 +412,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     (defaultModels ??= serverSyncRegistry({}).models.map((model) => model.name));
 
   const writeAudit = deps.writeAudit ?? insertAuditEntries;
-  const writeRefusals = deps.writeRefusals ?? poolAuditWriter(deps.pool);
+  const writeAlone = deps.writeRefusals ?? poolAuditWriter(deps.pool);
 
   /** After the transaction, committed or not. A failure is logged and changes nothing. */
   async function storeRefusals(origin: CallOrigin, actor: Actor, log: Logger): Promise<void> {
@@ -419,7 +420,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     try {
       const source = sourceOfActor(actor, { ip: origin.ip, now: clock(), log });
       const entries = origin.refusals.flatMap((line) => entryOfLine(line, source) ?? []);
-      if (entries.length > 0) await writeRefusals(entries);
+      if (entries.length > 0) await writeAlone(entries);
     } catch (error) {
       log.error({ err: loggableError(error) }, 'could not store audit entries');
     }
@@ -604,7 +605,9 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       { operation: def.name, lines: audits, changes: () => repo.changes() },
       sourceOfActor(actor, { ip: origin.ip, now, log }),
     );
-    if (entries.length > 0) await writeAudit(tx, entries);
+    if (entries.length > 0) {
+      await writeAudit(tx, await withContentTeams(tx, entries, () => repo.changes()));
+    }
     const flushed = await repo.flush({
       ...(origin.clientId !== undefined ? { clientId: origin.clientId } : {}),
       ...(origin.seq !== undefined ? { seq: origin.seq } : {}),
@@ -729,6 +732,14 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         return { result: applied.output, lastSyncId: applied.lastSyncId, ...postCommit(applied) };
       },
     ).finally(() => storeRefusals(origin, actor, log));
+    // SPEC-071 §4.4: a query's transaction is read-only, so its entries are a write of their own,
+    // after it succeeded. If that write fails the query is refused: an export must not go
+    // unrecorded.
+    if (def.kind === 'query' && outcome.audits !== undefined) {
+      const source = sourceOfActor(actor, { ip: origin.ip, now: clock(), log });
+      const entries = outcome.audits.flatMap((line) => entryOfLine(line, source) ?? []);
+      if (entries.length > 0) await writeAlone(entries);
+    }
     afterCommit(outcome, def.name, log);
 
     // 13. Result

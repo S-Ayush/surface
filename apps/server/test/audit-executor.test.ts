@@ -25,6 +25,23 @@ const act = defineOperation({
   examples: [{}],
 });
 
+const read = defineOperation({
+  name: 'debug.read',
+  kind: 'query',
+  domain: 'debug',
+  summary: 'Read (test only)',
+  description: 'Test fixture: a query that runs a handler written by the test.',
+  keywords: ['test', 'audit'],
+  input: z.object({}),
+  output: z.object({}),
+  permission: (p) => p.any(),
+  destructive: false,
+  examples: [{}],
+});
+
+const exporting = (ctx: HandlerContext) =>
+  ctx.audit('issues.exported', { count: 3, kind: 'csv' }, 'issues exported');
+
 const ID = '01930000-0000-7000-8000-000000000001';
 const ADA = '01930000-0000-7000-8000-000000000002';
 const KEY = {
@@ -44,7 +61,12 @@ const CHANGE: RowChange = { action: 'U', model: 'Issue', id: ID, groups: [], row
 
 function setup(
   run: (ctx: HandlerContext) => void,
-  { changes = [] as RowChange[], failWrite = false } = {},
+  {
+    changes = [] as RowChange[],
+    failWrite = false,
+    failAlone = false,
+    kind = 'mutation' as 'mutation' | 'query',
+  } = {},
 ) {
   const statements: string[] = [];
   const written: AuditEntry[] = [];
@@ -64,9 +86,9 @@ function setup(
   } as unknown as TransactionRepo;
   const executor = createExecutor({
     pool: { connect: () => Promise.resolve(client) } as unknown as Pool,
-    registry: createRegistry([act]),
+    registry: createRegistry([act, read]),
     handlers: [
-      handler(act, (ctx) => {
+      handler(kind === 'query' ? read : act, (ctx) => {
         run(ctx);
         return Promise.resolve({});
       }),
@@ -82,6 +104,7 @@ function setup(
     },
     writeRefusals: (entries) => {
       statements.push('REFUSAL');
+      if (failAlone) return Promise.reject(new Error('relation does not exist'));
       refused.push(...entries);
       return Promise.resolve();
     },
@@ -158,5 +181,21 @@ describe('operation.executed through the executor (AC-2)', () => {
       },
     ]);
     expect(mcp.statements).toEqual(['BEGIN', 'AUDIT', 'COMMIT']);
+  });
+});
+
+describe('a query that audits (SPEC-062 §6.1)', () => {
+  it('stores its entry after the query’s own transaction', async () => {
+    const { executor, statements, refused } = setup(exporting, { kind: 'query' });
+    const result = await executor.execute('debug.read', {}, PERSON, { ip: '127.0.0.1' });
+    expect(result.ok).toBe(true);
+    expect(refused).toMatchObject([{ action: 'issues.exported', actorId: ADA, ip: '127.0.0.1' }]);
+    expect(statements.indexOf('REFUSAL')).toBeGreaterThan(statements.indexOf('COMMIT'));
+  });
+
+  it('refuses the query when the entry can’t be stored', async () => {
+    const { executor } = setup(exporting, { kind: 'query', failAlone: true });
+    const result = await executor.execute('debug.read', {}, PERSON);
+    expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
   });
 });

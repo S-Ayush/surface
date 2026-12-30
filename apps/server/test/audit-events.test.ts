@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   auditRecorder,
   entryOfLine,
+  normalizeIp,
   operationEntries,
   sourceOfActor,
+  withContentTeams,
   type AuditEntry,
 } from '../src/audit/store.js';
 import type { AuditEvent, AuditFields } from '../src/auth/audit.js';
@@ -259,5 +261,63 @@ describe('team.create', () => {
     const open = creating(false);
     await open.run();
     expect(open.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe('the teams of referenced content (§5)', () => {
+  const ISSUE = '01930000-0000-7000-8000-000000000101';
+  const PROJECT = '01930000-0000-7000-8000-000000000102';
+  const source = sourceOfActor(
+    userActor({
+      userId: ID,
+      role: 'admin',
+      memberships: [],
+      via: { kind: 'api', apiKey: { id: KEY, permissions: null, teamIds: null, allowDestructive: false } },
+    }),
+    { ip: undefined, now: NOW, log: { error: vi.fn() } },
+  );
+  // A favorite and a recent are in their owner's group only: no team in sight.
+  const rows: [string, string, Record<string, unknown>][] = [
+    ['favorite.add', 'Favorite', { issueId: ISSUE }],
+    ['favorite.add', 'Favorite', { projectId: PROJECT }],
+    ['recent.record', 'Recent', { issueId: ISSUE }],
+    ['draft.save', 'Draft', { teamId: null, data: { projectId: PROJECT } }],
+  ];
+
+  it.each(rows)('are stored for %s of a %s', async (operation, model, row) => {
+    const changes = (): RowChange[] => [
+      { action: 'I', model: model as RowChange['model'], id: OTHER, groups: [`user:${ID}`], row },
+    ];
+    const execute = vi.fn(() => Promise.resolve({ rows: [{ id: TEAM }] }));
+    const entries = await withContentTeams(
+      { execute } as never,
+      operationEntries({ operation, lines: [], changes }, source),
+      changes,
+    );
+    expect(entries[0]?.teamIds).toEqual([TEAM]);
+  });
+
+  it('asks nothing when no row points at content, or the event is the operation’s own', async () => {
+    const execute = vi.fn();
+    const changes = (): RowChange[] => [
+      { action: 'I', model: 'Label', id: OTHER, groups: ['workspace'], row: { teamId: null } },
+    ];
+    const entries = operationEntries({ operation: 'label.create', lines: [], changes }, source);
+    expect(await withContentTeams({ execute } as never, entries, changes)).toEqual(entries);
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('the address (§4.4)', () => {
+  it.each([
+    ['fe80::1%en0', 'fe80::1'],
+    ['::ffff:192.0.2.7', '192.0.2.7'],
+    ['::FFFF:192.0.2.7', '192.0.2.7'],
+    ['2001:DB8::1', '2001:db8::1'],
+    ['192.0.2.7', '192.0.2.7'],
+    ['unknown', null],
+    ['%en0', null],
+  ])('stores %s as %s', (ip, stored) => {
+    expect(normalizeIp(ip)).toBe(stored);
   });
 });

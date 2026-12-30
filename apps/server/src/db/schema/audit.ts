@@ -34,5 +34,7 @@ export const auditLog = pgTable(
     index('audit_log_occurred_idx').on(t.occurredAt.desc(), t.id.desc()),
     index('audit_log_action_idx').on(t.action, t.occurredAt.desc()),
     index('audit_log_actor_idx').on(t.actorId, t.occurredAt.desc()),
+    // The target filter, and the private-team check across one record's entries (§5).
+    index('audit_log_target_idx').on(t.targetType, t.targetId),
   ],
 );
