@@ -288,7 +288,7 @@ export async function registerJobs(
       clock,
       log: jobLog,
     }),
-    { clock, log: jobLog, pollingIntervalSeconds },
+    { clock, log: jobLog, pollingIntervalSeconds, restoredAt },
   );
 
   // SPEC-015 §6.3: the daily issue jobs, one run at a time across replicas, caught up on start.
