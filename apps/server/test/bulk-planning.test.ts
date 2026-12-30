@@ -37,7 +37,7 @@ async function run(count: number) {
       input: { issueId, teamId: TEAM, statusId: DONE, addLabelIds: [], removeLabelIds: [] },
     };
   });
-  const hooks = await bulkPlanning(ctx);
+  const hooks = bulkPlanning(ctx);
   await hooks.lock(items);
   await hooks.load(items);
   for (const item of items) {
@@ -93,7 +93,7 @@ async function planned(planning: BulkItem['planning'], answers: Record<string, u
     planning,
     input: { issueId: ISSUE, teamId: TEAM, addLabelIds: [], removeLabelIds: [] },
   };
-  const hooks = await bulkPlanning(ctx);
+  const hooks = bulkPlanning(ctx);
   await hooks.lock([item]);
   await hooks.load([item]);
   const row = { id: ISSUE, statusId: DONE, projectId: null } as LockedIssue;

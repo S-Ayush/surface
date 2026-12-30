@@ -6,7 +6,6 @@
  * are then kept in memory, so each element sees the elements before it.
  */
 import {
-  cycleAcceptsIssues,
   isSourceOpen,
   isStatusCategory,
   jitterFromId,
@@ -27,8 +26,7 @@ import {
 } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
-import { cycleFacts } from '../cycles/core.js';
-import type { BulkHooks, BulkItem } from './bulk-update.js';
+import type { BulkHooks, BulkItem } from './bulk-hooks.js';
 import {
   applyIssuePlan,
   assertMilestone,
@@ -83,7 +81,7 @@ function issueTree() {
   return { set, chain, height };
 }
 
-export async function bulkPlanning(ctx: HandlerContext): Promise<BulkHooks> {
+export function bulkPlanning(ctx: HandlerContext): BulkHooks {
   const { tx } = ctx;
   const teamRows = new Map<string, typeof teams.$inferSelect>();
   const cycleRows = new Map<string, (typeof cycles.$inferSelect)[]>();
