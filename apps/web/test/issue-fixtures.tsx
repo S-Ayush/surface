@@ -14,9 +14,10 @@ import {
   useParams,
   type AnyRouter,
 } from '@tanstack/react-router';
+import { SyncStoreProvider } from '@surface/sync-react';
 import { TooltipProvider } from '@surface/ui';
 import { observable, runInAction, type IObservableArray } from 'mobx';
-import { act, useEffect } from 'react';
+import { act, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -295,6 +296,20 @@ export function installDomShims(): void {
   }
 }
 
+/**
+ * The sync store the shell provides around every page (`ShellRoute`): parts of the issue page
+ * read it through the sync hooks. Every mount of the page in a test goes through this.
+ */
+export function AppProviders({ app, children }: { app: AppModel; children: ReactNode }) {
+  const store = app.readyStore;
+  if (store === null) throw new Error('the test app has no ready store');
+  return (
+    <AppContext value={app}>
+      <SyncStoreProvider store={store}>{children}</SyncStoreProvider>
+    </AppContext>
+  );
+}
+
 function IssueRoute() {
   const ref: unknown = useParams({
     strict: false,
@@ -374,7 +389,7 @@ export async function mountIssuePage(options: {
   };
   await act(async () => {
     root.render(
-      <AppContext value={options.app}>
+      <AppProviders app={options.app}>
         <IssueApiContext value={api}>
           <ShellContext value={new ShellStore(null)}>
             <TargetContext value={new TargetStore()}>
@@ -388,7 +403,7 @@ export async function mountIssuePage(options: {
             </TargetContext>
           </ShellContext>
         </IssueApiContext>
-      </AppContext>,
+      </AppProviders>,
     );
     await Promise.resolve();
   });
