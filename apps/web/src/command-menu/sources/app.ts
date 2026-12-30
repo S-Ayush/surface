@@ -100,6 +100,8 @@ const MENU_COMMANDS: readonly {
     keywords: ['clipboard', 'description'],
     manyOnly: true,
   },
+  // The one "Create related" command with no property command (link-commands.ts has the others).
+  { id: 'issue:add-sub-issue', section: 'settings', keywords: ['child'], issue: true },
   // The comment context (SPEC-013 §7, PLAN-013 S5). Their handlers come from the comment timeline.
   { id: 'comment:copy-link', section: 'settings', keywords: ['url', 'clipboard'], comment: true },
   {

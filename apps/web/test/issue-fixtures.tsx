@@ -236,6 +236,7 @@ export class FakeApp extends AppModel {
       // The team of an issue a restore brought back is a member team here: loaded already.
       whenTeamLoaded: () => Promise.resolve('ready'),
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => byModel.get(model) ?? [],
         get: (model: unknown, id: string) =>
           (byModel.get(model) ?? []).find((row) => row['id'] === id),

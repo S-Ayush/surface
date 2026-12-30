@@ -4,6 +4,7 @@
 import { userActor, type Actor } from '@surface/domain';
 import {
   Cycle,
+  Favorite,
   CustomView,
   Issue,
   Label,
@@ -115,12 +116,16 @@ export class IssueApp extends AppModel {
   refuseNext: { code: string; message: string } | undefined;
   /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
   readonly displayChoices: unknown[] = [];
+  /** The viewer's favorites; set before mounting. */
+  readonly favorites: unknown[] = [];
   /** The teams' cycles; set before mounting. */
   readonly cycles: unknown[] = [];
   /** The user's subscription rows (SPEC-040); set before mounting. */
   readonly subscriptions: unknown[] = [];
   /** `issue.lookup` for the Subscribed tab; it gives nothing unless a test sets it. */
   lookup: LookupApi = { lookup: () => Promise.resolve({ ok: true, result: { issues: [] } }) };
+  /** More users than Ada and Bob; set before mounting. */
+  readonly extraUsers: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -146,6 +151,7 @@ export class IssueApp extends AppModel {
         () => [
           { id: ME, name: 'Ada', displayName: 'ada', email: 'a@example.com', active: true },
           { id: 'u-bob', name: 'Bob', displayName: 'bob', email: 'b@example.com', active: true },
+          ...this.extraUsers,
         ],
       ],
       [
@@ -178,6 +184,7 @@ export class IssueApp extends AppModel {
       [ViewPreference, () => this.displayChoices],
       [Cycle, () => this.cycles],
       [Subscription, () => this.subscriptions],
+      [Favorite, () => this.favorites],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;
@@ -213,6 +220,7 @@ export class IssueApp extends AppModel {
         );
       },
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => byModel.get(model)?.() ?? [],
         get: (model: unknown, id: string) =>
           (byModel.get(model)?.() ?? []).find((row) => (row as { id?: string }).id === id),

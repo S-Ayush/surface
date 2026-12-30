@@ -36,6 +36,10 @@ import {
 } from '../issues/focus-model.js';
 import { readIssueFacts } from '../issues/issue-pickers.js';
 import type { ListScope } from '../issues/list-model.js';
+import { groupActions } from '../context-menu/group-menu.js';
+import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
+import { RowTarget, setRowTarget } from '../context-menu/row-commands.js';
+import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
 import styles from '../issues/IssueList.module.css';
 import { useIssueCommands, type IssueSubject } from '../issues/useIssueCommands.js';
 import {
@@ -203,19 +207,40 @@ export function BoardView(props: BoardViewProps) {
     });
   };
 
-  const subject = (): IssueSubject | undefined => {
-    if (focusedRow === undefined) return undefined;
+  const cardRow = (issueId: string) => [...rowByKey.values()].find((r) => r.issueId === issueId);
+  // The right-click menu of a card (SPEC-022 §3.5).
+  useIssueMenuSource({
+    row: (issueId) => {
+      const row = cardRow(issueId);
+      return row === undefined
+        ? undefined
+        : { identifier: row.pending ? null : row.identifier, title: row.title };
+    },
+    subject: (issueId) => {
+      const row = cardRow(issueId);
+      return row === undefined ? undefined : subjectOf(row);
+    },
+    anchor: () => cardElement(focusedKey),
+    refocus: () => cardElement(focusedKey)?.focus({ preventScroll: true }),
+    rename: (issueId) => {
+      const row = cardRow(issueId);
+      if (row !== undefined) open(row, true);
+    },
+  });
+
+  const subjectOf = (row: BoardCardRow): IssueSubject => {
     const facts =
-      app.readyStore === null ? undefined : readIssueFacts(app.readyStore.pool, focusedRow.issueId);
+      app.readyStore === null ? undefined : readIssueFacts(app.readyStore.pool, row.issueId);
     return {
-      id: focusedRow.issueId,
-      identifier: focusedRow.pending ? null : focusedRow.identifier,
-      title: focusedRow.title,
-      teamKey: focusedRow.identifier.slice(0, focusedRow.identifier.lastIndexOf('-')),
+      id: row.issueId,
+      identifier: row.pending ? null : row.identifier,
+      title: row.title,
+      teamKey: row.identifier.slice(0, row.identifier.lastIndexOf('-')),
       lifecycle: facts?.lifecycle ?? 'live',
       editable: facts?.lifecycle === 'live',
     };
   };
+  const subject = () => (focusedRow === undefined ? undefined : subjectOf(focusedRow));
   useIssueCommands(subject, {
     anchor: () => cardElement(focusedKey),
     onOverlayClosed: () => {
@@ -315,42 +340,55 @@ export function BoardView(props: BoardViewProps) {
       ref.type === 'status' || ref.type === 'namedStatus'
         ? data.statuses.get(ref.status.id)
         : undefined;
+    const hide =
+      viewState.grouping === 'none'
+        ? undefined
+        : () => {
+            setHidden([...hiddenKeys, column.key]);
+          };
+    // A status column of a team view starts the issue in that status.
+    const add =
+      addAvailable && status !== undefined && scope.kind === 'team'
+        ? () => {
+            openComposerWith(
+              {
+                kind: 'group',
+                add: {
+                  teamId: scope.teamId,
+                  statusId: status.id,
+                  statusName: status.name,
+                  assignToMe: false,
+                },
+              },
+              (id) => commands.run(id),
+            );
+          }
+        : undefined;
+    const name = viewState.grouping === 'none' ? props.ariaLabel : column.name;
+    // Right-click offers what the header's buttons do (SPEC-022 §3.11).
     return (
-      <BoardColumnHeader
-        name={viewState.grouping === 'none' ? props.ariaLabel : column.name}
-        count={viewState.groupCount === 'estimate' ? column.estimateSum : column.count}
-        icon={
-          status === undefined ? null : (
-            <StatusIcon category={status.category} color={status.color} />
-          )
-        }
-        {...(viewState.grouping === 'none'
-          ? {}
-          : {
-              onHide: () => {
-                setHidden([...hiddenKeys, column.key]);
-              },
-            })}
-        // A status column of a team view starts the issue in that status.
-        {...(addAvailable && status !== undefined && scope.kind === 'team'
-          ? {
-              onAdd: () => {
-                openComposerWith(
-                  {
-                    kind: 'group',
-                    add: {
-                      teamId: scope.teamId,
-                      statusId: status.id,
-                      statusName: status.name,
-                      assignToMe: false,
-                    },
-                  },
-                  (id) => commands.run(id),
-                );
-              },
-            }
-          : {})}
-      />
+      <RowTarget
+        kind="group"
+        id={`column:${column.key}`}
+        label={name}
+        actions={groupActions({ create: add, hide })}
+      >
+        {(target) => (
+          <div role="none" className={styles.menuTarget} {...target}>
+            <BoardColumnHeader
+              name={name}
+              count={viewState.groupCount === 'estimate' ? column.estimateSum : column.count}
+              icon={
+                status === undefined ? null : (
+                  <StatusIcon category={status.category} color={status.color} />
+                )
+              }
+              {...(hide === undefined ? {} : { onHide: hide })}
+              {...(add === undefined ? {} : { onAdd: add })}
+            />
+          </div>
+        )}
+      </RowTarget>
     );
   };
 
@@ -364,6 +402,7 @@ export function BoardView(props: BoardViewProps) {
         role="presentation"
         data-card-key={key}
         data-shortcut-scope="issue"
+        {...issueMenuProps(row.issueId)}
         onPointerDown={(event) => {
           drag.start(event, row, cellAt(card.lane, card.column));
         }}
@@ -405,6 +444,7 @@ export function BoardView(props: BoardViewProps) {
         if (!event.currentTarget.contains(next) && !intoOverlay) hasFocus.current = false;
       }}
     >
+      <IssueFavoriteCommand issueId={focusedRow?.issueId} />
       {focusedRow !== undefined && (
         <CardTarget id={focusedRow.issueId} label={focusedRow.identifier} />
       )}
@@ -420,15 +460,27 @@ export function BoardView(props: BoardViewProps) {
           const lane = board.lanes[index];
           if (lane === undefined || lane.key === null) return null;
           const key = lane.key;
+          const toggle = () => {
+            toggleLane(key);
+          };
           return (
-            <SwimlaneHeader
-              name={lane.name}
-              count={lane.count}
-              collapsed={collapsed.has(key)}
-              onToggle={() => {
-                toggleLane(key);
-              }}
-            />
+            <RowTarget
+              kind="group"
+              id={`lane:${key}`}
+              label={lane.name}
+              actions={groupActions({ collapsed: collapsed.has(key), toggle })}
+            >
+              {(target) => (
+                <div role="none" className={styles.menuTarget} {...target}>
+                  <SwimlaneHeader
+                    name={lane.name}
+                    count={lane.count}
+                    collapsed={collapsed.has(key)}
+                    onToggle={toggle}
+                  />
+                </div>
+              )}
+            </RowTarget>
           );
         }}
         renderCard={renderCard}
@@ -439,7 +491,24 @@ export function BoardView(props: BoardViewProps) {
           const issues = `${String(count)} ${count === 1 ? 'issue' : 'issues'}`;
           return laneName === '' ? `${name}, ${issues}` : `${name}, ${laneName}, ${issues}`;
         }}
-        trailing={<HiddenColumns columns={board.hidden} onShow={showColumn} />}
+        trailing={
+          <HiddenColumns
+            columns={board.hidden}
+            onShow={showColumn}
+            itemProps={(column) =>
+              setRowTarget(
+                'group',
+                `hidden:${column.key}`,
+                column.name,
+                groupActions({
+                  show: () => {
+                    showColumn(column.key);
+                  },
+                }),
+              )
+            }
+          />
+        }
       />
     </div>
   );

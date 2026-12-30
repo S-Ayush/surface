@@ -17,6 +17,12 @@ import {
 
 export const MUTATE_PATH = '/sync/mutate';
 
+/**
+ * The request header in which the web app says which `DOC_SCHEMA_VERSION` it writes, on
+ * `POST /api/ops/*` (SPEC-041 §4.5). `/sync/mutate` says it per mutation, as `docVersion`.
+ */
+export const DOC_VERSION_HEADER = 'x-surface-doc-version';
+
 /** sync-protocol.md §9. The byte limit is enforced by the server's body limit. */
 export const MAX_MUTATIONS_PER_BATCH = 100;
 export const MAX_MUTATION_BATCH_BYTES = 1_048_576;
@@ -52,6 +58,11 @@ export const mutationSchema = z.object({
   op: operationNameSchema,
   input: z.json(),
   at: z.iso.datetime({ offset: true }).optional(),
+  /**
+   * The `DOC_SCHEMA_VERSION` of the app that made this change, which a queue may send long after
+   * (SPEC-041 §4.5). Missing from a change queued before the field existed.
+   */
+  docVersion: z.int().positive().optional(),
 });
 export type Mutation = z.infer<typeof mutationSchema>;
 

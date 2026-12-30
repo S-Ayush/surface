@@ -1261,6 +1261,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     whileTyping: true,
   }),
   shortcut({
+    id: 'editor.openMention',
+    keys: 'Alt+Enter',
+    scope: 'editor',
+    command: 'editor:open-mention',
+    group: 'Editor',
+    milestone: 'M4',
+    native: true,
+    whileTyping: true,
+  }),
+  shortcut({
     id: 'editor.undo',
     keys: 'Mod+Z',
     scope: 'editor',

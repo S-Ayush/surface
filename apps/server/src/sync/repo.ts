@@ -540,6 +540,24 @@ export async function pruneSyncLog(db: NodePgDatabase, before: Date): Promise<nu
   return result.rowCount ?? 0;
 }
 
+/** How far a restore moves the sync position on (SPEC-072 §4.6 step 10). */
+const RESTORE_JUMP = 1_000_000;
+
+/** Past every position handed out by the backup's database and by the one it replaces. */
+export const positionAfterRestore = (backup: number, replaced: number) =>
+  Math.max(backup, replaced) + RESTORE_JUMP;
+
+/**
+ * SPEC-072 §4.6 step 10, AC-8, inside the load's transaction (ADR-0041): an empty log and a
+ * position past every one handed out, so each client is told `resync(too_old)` and loads
+ * everything again. Never less than the loaded position plus the jump, whatever a manifest says.
+ */
+export function resetSyncSql(position: number): string {
+  if (!Number.isSafeInteger(position)) throw new Error('The sync position is not a number.');
+  return `TRUNCATE public.sync_log;
+UPDATE public.sync_state SET last_sync_id = GREATEST(last_sync_id + ${RESTORE_JUMP}, ${position});`;
+}
+
 /** Columns every synced row may carry besides its model's fields (SPEC-002 §4.1). */
 const BOOKKEEPING = ['id', 'syncGroups', 'archivedAt'] as const;
 

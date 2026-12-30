@@ -355,6 +355,7 @@ function world(step: () => Promise<void>) {
       return updateIssue(
         {
           access: issueAccess(tx),
+          assertOverwrite: () => undefined,
           repo,
           emit: () => undefined,
           now: NOW,
@@ -624,6 +625,7 @@ function statusWorld(step: () => Promise<void>) {
       return updateIssue(
         {
           access,
+          assertOverwrite: () => undefined,
           repo,
           emit: () => undefined,
           now: NOW,

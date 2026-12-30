@@ -3,7 +3,19 @@
  * wrong, report each item as ok / warning / problem / skipped, and exit 1 if
  * there is any problem. It runs next to a live server without disturbing it.
  */
+import path from 'node:path';
 import { pino } from 'pino';
+import { isOverdue, type BackupHistory } from '../../backup/schedule.js';
+import { SPACE_FLOOR_BYTES, spaceNeeded } from '../../backup/create.js';
+import { readManifest } from '../../backup/manifest-file.js';
+import {
+  backupHistory,
+  backupsDir,
+  listBackups,
+  pgBackupDb,
+  stampTime,
+  withFiles,
+} from '../../backup/store.js';
 import { buildInfo, type BuildInfo } from '../../build-info.js';
 import { ConfigError, loadConfig, type Config } from '../../config.js';
 import { REQUIRED_COLLATIONS } from '../../db/checks.js';
@@ -14,6 +26,7 @@ import { REDACTED } from '../../logger.js';
 import { EXIT, type CliIo } from '../io.js';
 import {
   CHECKS,
+  backupsCheck,
   collationsCheck,
   encodingCheck,
   configCheck,
@@ -200,6 +213,52 @@ function publicUrlChecks(config: Config, timeoutMs: number): Promise<CheckResult
   });
 }
 
+/** From the database when it answers, and from the newest file in the folder. */
+async function databaseFacts(config: Config, dir: string, now: Date) {
+  const pool = createPool(config.databaseUrl, pino({ level: 'silent' }), { max: 1 });
+  let history: BackupHistory = {
+    readable: false,
+    lastSuccess: undefined,
+    lastSkipped: 0,
+    workspaceCreatedAt: undefined,
+  };
+  let neededBytes: number | undefined;
+  try {
+    history = await backupHistory(pool);
+    neededBytes = spaceNeeded(await pgBackupDb(pool).sizes());
+  } catch {
+    // The database check says what is wrong.
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+  return { history: await withFiles(history, dir, now), neededBytes };
+}
+
+function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<CheckResult[]> {
+  return group(['backups'], async (report) => {
+    const dir = await dataDirFacts(backupsDir(config.dataDir));
+    const readable = dir.state === 'writable';
+    const { history, neededBytes } = await databaseFacts(config, dir.path, now);
+    const files = readable ? await listBackups(dir.path) : [];
+    const last = files.at(-1);
+    // The newest file says what it left out, also where no run could be recorded.
+    const newest = files.filter((file) => stampTime(file.stamp) <= now).at(-1);
+    const manifest = newest && (await readManifest(path.join(dir.path, newest.name)));
+    report(
+      backupsCheck({
+        times: config.backup.schedule,
+        dir,
+        freeBytes: readable ? (await disk(dir.path)).freeBytes : undefined,
+        neededBytes: neededBytes ?? (last && last.bytes + SPACE_FLOOR_BYTES),
+        lastSkipped: manifest?.skipped ?? history.lastSkipped,
+        skippedKeys: manifest?.skippedKeys ?? [],
+        lastSuccess: history.lastSuccess,
+        overdue: isOverdue(config.backup.schedule, history, now),
+      }),
+    );
+  });
+}
+
 /** The result of loading the configuration: a valid config, or its problems. */
 export type DoctorInput = { config: Config } | { problems: readonly string[] };
 
@@ -222,6 +281,7 @@ export async function runDoctor(
     storageChecks(config, options.disk ?? diskFacts),
     smtpChecks(config, timeoutMs),
     publicUrlChecks(config, timeoutMs),
+    backupChecks(config, options.disk ?? diskFacts, new Date()),
   ]);
   return [configCheck([]), ...groups.flat()];
 }

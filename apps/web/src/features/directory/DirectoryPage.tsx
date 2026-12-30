@@ -26,12 +26,14 @@ import {
   useState,
   useSyncExternalStore,
   type FocusEvent,
+  type ReactNode,
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { keyShowsFocus, resolveFocus } from '../issues/focus-model.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './directory.module.css';
 import {
   directoryItems,
@@ -305,32 +307,46 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
     }
     const { member } = item;
     return (
-      <MemberRow
+      <DirectoryRowMenu
         key={item.id}
-        rowIndex={index + 1}
-        name={member.name}
-        displayName={member.displayName}
-        email={member.email}
-        avatarUrl={member.avatarUrl}
-        admin={member.admin}
-        deactivated={!member.active}
-        teams={member.teams}
-        // The heading is level 1: members above it are level 1 too, those under it level 2.
-        level={headingIndex >= 0 && index > headingIndex ? 2 : 1}
-        compact={compact}
-        focused={item.id === focus}
-        showFocus={showFocus}
-        tabIndex={tabIndex}
-        style={style}
+        member={member}
         {...(onOpen === undefined
           ? {}
           : {
               onOpen: () => {
-                setFocusedId(item.id);
                 onOpen(member);
               },
             })}
-      />
+      >
+        {(contextMenu) => (
+          <MemberRow
+            {...contextMenu}
+            rowIndex={index + 1}
+            name={member.name}
+            displayName={member.displayName}
+            email={member.email}
+            avatarUrl={member.avatarUrl}
+            admin={member.admin}
+            deactivated={!member.active}
+            teams={member.teams}
+            // The heading is level 1: members above it are level 1 too, those under it level 2.
+            level={headingIndex >= 0 && index > headingIndex ? 2 : 1}
+            compact={compact}
+            focused={item.id === focus}
+            showFocus={showFocus}
+            tabIndex={tabIndex}
+            style={style}
+            {...(onOpen === undefined
+              ? {}
+              : {
+                  onOpen: () => {
+                    setFocusedId(item.id);
+                    onOpen(member);
+                  },
+                })}
+          />
+        )}
+      </DirectoryRowMenu>
     );
   };
 
@@ -409,5 +425,27 @@ export function DirectoryPage({ onOpen }: DirectoryPageProps) {
         )}
       </div>
     </>
+  );
+}
+
+/** A member's right-click menu (SPEC-023 §3.7): Admin actions stay in Settings. */
+function DirectoryRowMenu({
+  member,
+  onOpen,
+  children,
+}: {
+  member: DirectoryMember;
+  onOpen?: () => void;
+  children: (attributes: ReturnType<typeof useRowTarget>) => ReactNode;
+}) {
+  return children(
+    useRowTarget(
+      'member',
+      member.name,
+      onOpen === undefined
+        ? []
+        : [{ id: 'member:open-profile', title: 'Open profile', run: onOpen }],
+      member.id,
+    ),
   );
 }

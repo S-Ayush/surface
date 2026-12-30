@@ -161,7 +161,7 @@ A user can never act on something they cannot see.
 *Updated 2026-11-24 (M1 docs catch-up):* items covered by a named test are ticked, with the test files (all in `apps/server/test/`, integration tests that the testing hold exempts). Unticked items belong to features that are not built yet, or have no named test.
 
 - [x] Non-member bootstrap contains zero rows from private team X. *Covered: `sync-groups.int.test.ts`, `issue-leak.int.test.ts`, `content-leak.int.test.ts`, `attachment-leak.int.test.ts`, `draft-groups.int.test.ts`.*
-- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "inaccessible issue" chip for non-members.
+- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "Inaccessible issue" chip for non-members. *Written 2026-12-30, not yet run (PLAN-041 S2): `mention-leak.int.test.ts` covers Markdown outputs, stored documents, events and Markdown input.*
 - [ ] A relation between a public issue and a private issue is not synced to non-members.
 - [x] `issue.count` / `issue.groupBy` through the API exclude invisible issues. *Covered: `issue-leak.int.test.ts`, `lifecycle-leak.int.test.ts`.*
 - [ ] A notification is never generated for a user who cannot see the record.

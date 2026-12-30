@@ -3,10 +3,10 @@
 // Saved as the issue's description is: after 2 s without typing, on blur, and when the page is
 // hidden or closed. Unsaved text outlives the page (`overview-draft.ts`); a stale save keeps it.
 import { isDocJson, type DocNodeJSON } from '@surface/domain';
-import { docToMarkdown } from '@surface/editor/schema';
 import { projectGet, projectUpdateOverview } from '@surface/operations';
 import { Button, Skeleton, toast } from '@surface/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import { useApp } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { CommentEditor } from '../comments/editor-host.js';
@@ -37,7 +37,7 @@ const send = () =>
   );
 
 function copy(doc: DocNodeJSON): void {
-  void copyText(docToMarkdown(doc), navigator.clipboard).then((ok) => {
+  void copyText(markdownWithMentions(doc), navigator.clipboard).then((ok) => {
     toast(
       ok
         ? { message: 'Your text was copied' }
@@ -198,6 +198,7 @@ function OverviewEditor({ projectId, draft }: { projectId: string; draft: Overvi
       )}
       <CommentEditor
         mode="description"
+        mentionScope={{ projectId }}
         value={state.doc}
         onChange={(doc) => {
           saver.edit(doc);
