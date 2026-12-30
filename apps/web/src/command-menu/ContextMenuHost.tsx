@@ -179,6 +179,19 @@ export function returnFocus(
   return false;
 }
 
+const NOT_OFFERED = 'That action is no longer available for this item.';
+const OFF_SCREEN = 'This item is no longer in view. Scroll to it and try again.';
+const FOCUS_BOUND = /^(board|issue):move-/;
+
+function focusAgain(targets: ContextTargetRegistry, request: OpenMenu['request']): boolean {
+  const entry = targets.get(request.type);
+  const element = targets.find(request.type, request.id);
+  const focus = entry === undefined || element === null ? null : focusTargetOf(entry, element);
+  if (focus === null) return false;
+  focus.focus({ preventScroll: true });
+  return document.activeElement === focus;
+}
+
 export function ContextMenuHost({
   sources,
   context,
@@ -429,14 +442,23 @@ export function ContextMenuHost({
       // Read again now: the target may have gone, or the command stopped being offered, since the
       // menu was drawn. The id of the target is what is used, never a row or an element.
       const fresh = read(open.request);
-      // Focus goes back first. A command may act on the focused item, so it runs only if the same
-      // item is still there and has focus again; otherwise nothing runs and nothing is said.
-      const onItem = closeMenu(open);
-      if (fresh === null || !onItem) return;
+      // Focus goes back first, to the item wherever the list draws it now. Commands act on the
+      // target's id (`withTarget`), so one whose item is off screen still runs for that item.
+      let onItem = closeMenu(open);
+      if (fresh === null) return;
+      if (!onItem) onItem = focusAgain(targets, open.request);
       const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
         (candidate) => candidate.id === command.id,
       );
-      if (again === undefined || !isOffered(again, fresh.ctx)) return;
+      if (again === undefined || !isOffered(again, fresh.ctx)) {
+        toast({ message: NOT_OFFERED });
+        return;
+      }
+      // A move is relative to the focused card: without it, it would move another one.
+      if (!onItem && FOCUS_BOUND.test(again.id)) {
+        toast({ message: OFF_SCREEN });
+        return;
+      }
       const row: Row = {
         kind: 'command',
         id: again.id,
@@ -447,7 +469,7 @@ export function ContextMenuHost({
       else if (execution.kind === 'run') runSafely(execution.effect);
       else if (execution.kind === 'failed') toast({ tone: 'danger', message: COMMAND_ERROR });
     },
-    [open, read, closeMenu, onOpenPage],
+    [open, read, closeMenu, onOpenPage, targets],
   );
 
   const presentIn = (current: OpenMenu, target: CommandTarget) => (command: Command) =>

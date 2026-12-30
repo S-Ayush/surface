@@ -389,7 +389,14 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
     order: ISSUE_MENU_ORDER,
     describe: (id, { store }) => {
       if (store === null) return null;
-      const ids = issueTargetIds(id);
+      // A selection keeps an issue that was purged until the list prunes it: leave those out.
+      const ids = issueTargetIds(id).filter(
+        (one) =>
+          one === id ||
+          store.pool.get(Issue, one) !== undefined ||
+          // Archived rows are not in the replica; the list says what they are.
+          menuSource().lifecycle?.(one) !== undefined,
+      );
       if (ids.length > 1) {
         return { kind: 'issues', ids, label: `${String(ids.length)} issues` };
       }

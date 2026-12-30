@@ -148,6 +148,16 @@ export class ContextTargetRegistry {
     return null;
   }
 
+  /** The element that shows the item now: a list that moved under a menu draws it anew. */
+  find(type: string, id: string): Element | null {
+    const entry = this.#types.get(type);
+    if (entry === undefined) return null;
+    for (const element of document.querySelectorAll(selectorOf(entry))) {
+      if (idFrom(entry, element) === id) return element;
+    }
+    return null;
+  }
+
   /** The id of a located element; `null` when it has none. */
   idOf(located: LocatedTarget): string | null {
     const id = idFrom(located.entry, located.element);

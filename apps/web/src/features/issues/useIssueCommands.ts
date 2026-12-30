@@ -84,7 +84,24 @@ export function useIssueCommands(
     const ids = targetedIds('issue', 'issues');
     const own = focused();
     const id = ids?.[0];
-    return id === undefined || own?.id === id ? own : menuSource().subject?.(id);
+    if (id === undefined || own?.id === id) return own;
+    return menuSource().subject?.(id) ?? fromReplica(id);
+  };
+  /** An issue no list shows any more, e.g. moved out of it while its menu was open. */
+  const fromReplica = (id: string): IssueSubject | undefined => {
+    const store = app.readyStore;
+    const facts = store === null ? undefined : readIssueFacts(store.pool, id);
+    if (store === null || facts === undefined) return undefined;
+    const teamKey = store.pool.get(Team, facts.teamId)?.key;
+    if (teamKey === undefined) return undefined;
+    return {
+      id,
+      identifier: facts.number === null ? null : `${teamKey}-${String(facts.number)}`,
+      title: facts.title,
+      teamKey,
+      lifecycle: facts.lifecycle,
+      editable: facts.lifecycle === 'live',
+    };
   };
   const anchorFor = (kind: PickerKind): Element | null => {
     const id = targetedIds('issue', 'issues')?.[0];
@@ -290,7 +307,8 @@ export function useIssueCommands(
       else {
         const id = targetedIds('issue')?.[0];
         if (id === undefined || focused()?.id === id) options.rename();
-        else menuSource().rename?.(id);
+        else if (menuSource().subject?.(id) !== undefined) menuSource().rename?.(id);
+        else toast({ message: 'This issue is no longer in this list. Open it to rename it.' });
       }
     },
     editing,
