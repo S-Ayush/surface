@@ -19,6 +19,7 @@ import { viewCreate, viewUpdate } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
 import { SurfaceError } from '../src/executor/errors.js';
+import { refNotFound } from '../src/executor/refs/sources.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import { KEY_HIDDEN_SETTINGS_MESSAGE, VIEW_CHANGED_MESSAGE } from '../src/handlers/views/write.js';
 import { HIDDEN_SETTINGS } from '../src/handlers/views/hidden-settings.js';
@@ -523,7 +524,8 @@ describe('view.update by a key limited to some teams (SPEC-021 §5.2, 2026-12-01
 // (the limited key case).
 describe('a caller who left a private team before the lock (S7a review item 1)', () => {
   const sec = { id: SEC, key: 'SEC', private: true };
-  const asks = ['SEC', 'Security', SEC];
+  // Each way a `TeamRef` can be sent: the key, the key as typed, and the id.
+  const asks = ['SEC', 'sec', SEC];
 
   it.each(asks)(
     'refuses view.create into the team named %s as one that never existed',
@@ -540,8 +542,10 @@ describe('a caller who left a private team before the lock (S7a review item 1)',
         refs: { 'scope.team': { id: randomUUID(), key: 'SEC', private: true } },
         members: [],
       });
+      const unknown = refNotFound('TeamRef', sent, ['scope', 'team']);
       expect(left.error?.code).toBe('NOT_FOUND');
-      expect(left.error?.message).toContain(sent);
+      expect(left.error?.message).toBe(unknown.message);
+      expect(left.error?.details).toEqual(unknown.details);
       expect(left.error?.message).toBe(never.error?.message);
       expect(left.writes).toEqual([]);
     },
@@ -553,6 +557,8 @@ describe('a caller who left a private team before the lock (S7a review item 1)',
       input: { name: 'x', scope: { team: 'SEC' }, filters: FILTER },
       refs: { 'scope.team': sec },
       members: [ME],
+      // The answer's team lookup sees what a member sees.
+      visibleTeams: [SEC],
     });
     expect(error).toBeUndefined();
     expect(writes).toHaveLength(1);
@@ -565,8 +571,10 @@ describe('a caller who left a private team before the lock (S7a review item 1)',
       refs: { 'scope.team': sec },
       members: [],
     });
+    const unknown = refNotFound('TeamRef', sent, ['scope', 'team']);
     expect(error?.code).toBe('NOT_FOUND');
-    expect(error?.message).toContain(sent);
+    expect(error?.message).toBe(unknown.message);
+    expect(error?.details).toEqual(unknown.details);
     expect(writes).toEqual([]);
   });
 
@@ -739,7 +747,9 @@ describe('label group ids are always checked (ADR-0034)', () => {
         const a = await call(name, displayWith(field, group));
         const b = await call(name, displayWith(field, other));
         expect(a.error?.code).toBe('NOT_FOUND');
-        expect(JSON.stringify(a.error?.details)).toContain(`display.${field}.labelGroup`);
+        expect(a.error?.details).toMatchObject({
+          issues: [{ path: ['display', field, 'labelGroup'] }],
+        });
         expect(shape(a.error, group)).toBe(shape(b.error, other));
         expect(JSON.stringify([a.error?.message, a.error?.details])).not.toContain(group);
         expect(a.writes).toEqual([]);
@@ -773,6 +783,8 @@ describe('label group ids are always checked (ADR-0034)', () => {
       refs: { view: { id: VIEW, scope: 'workspace', teamId: null, ownerId: ME } },
     });
     expect(error?.code).toBe('NOT_FOUND');
-    expect(JSON.stringify(error?.details)).toContain('display.subGrouping.labelGroup');
+    expect(error?.details).toMatchObject({
+      issues: [{ path: ['display', 'subGrouping', 'labelGroup'] }],
+    });
   });
 });

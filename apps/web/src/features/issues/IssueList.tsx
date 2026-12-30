@@ -2,11 +2,26 @@
 // treegrid of group headers and rows, one roving focus, the `list` scope keys, the row menu frame
 // and focus memory. The page decides which groups it shows (`useIssueRows`) and what surrounds it.
 import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
-import { PeekHost } from './Peek.js';
-import { issuePath } from '@surface/domain';
-import { User } from '@surface/domain/model';
+import { PeekHost, usePointerPlace } from './Peek.js';
+import { DragPreview } from '../views/DragPreview.js';
 import {
-  ContextMenu,
+  isManual,
+  runMove,
+  say,
+  selectionItems,
+  tooMany,
+  useMoveCommands,
+  type MoveCells,
+  type MoveItem,
+} from '../views/move-commands.js';
+import type { BoardCell } from '../views/drop-resolve.js';
+import { useIssueDrag, type DropHit } from '../views/useBoardDrag.js';
+import type { ListScope } from './list-model.js';
+import type { ViewState } from '@surface/domain';
+import { useSyncStore } from '@surface/sync-react';
+import { issuePath } from '@surface/domain';
+import {
+  Checkbox,
   GROUP_HEADER_HEIGHT,
   GroupHeader,
   IssueRow,
@@ -14,25 +29,12 @@ import {
   ROW_HEIGHT_COMPACT,
   StatusIcon,
   VirtualList,
-  toast,
   type IssueRowColumn,
-  type MenuEntry,
   type VirtualItemProps,
   type VirtualListHandle,
 } from '@surface/ui';
 import { usePrefetchContent, usePrefetchOnHover } from '@surface/sync-react';
 import { useNavigate } from '@tanstack/react-router';
-import {
-  ArchiveRestore,
-  Calendar,
-  Copy,
-  Gauge,
-  SignalHigh,
-  Tag,
-  Trash2,
-  User as UserIcon,
-  CircleDot,
-} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -41,25 +43,16 @@ import {
   useState,
   useSyncExternalStore,
   type FocusEvent,
-  type ReactNode,
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { BulkBar } from './BulkBar.js';
-import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
-import type { CommandId } from '../../commands/catalog.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand, useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
-import { RESTORE_NEEDS_NETWORK, restoreIssue } from '../archive/restore-flow.js';
-import {
-  restorable,
-  useLifecycleCommands,
-  type LifecycleSubject,
-} from '../archive/useLifecycleCommands.js';
+import { useLifecycleCommands } from '../archive/useLifecycleCommands.js';
+import type { LifecycleSubject } from './subjects.js';
 import { announce } from './announcer.js';
 import { browserStorage, readCollapse, writeCollapse } from './collapse-state.js';
-import { COPY_ITEMS, planCopy, runCopy } from './copy-actions.js';
-import { askDelete } from './delete-flow.js';
 import {
   EDIT_TITLE_STATE_KEY,
   INITIAL_MODALITY,
@@ -88,8 +81,13 @@ import {
 } from './selection.js';
 import { readIssueFacts, type PickerKind } from './issue-pickers.js';
 import { openPicker } from './pickers/picker-request.js';
-import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
+import { useIssueCommands } from './useIssueCommands.js';
+import type { IssueSubject } from './subjects.js';
 import styles from './IssueList.module.css';
+import { ArchiveBulkBar } from '../archive/ArchiveBulkBar.js';
+import { groupActions } from '../context-menu/group-menu.js';
+import { RowTarget as ContextRow } from '../context-menu/row-commands.js';
+import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import {
   allGroups,
   flattenGroups,
@@ -111,6 +109,8 @@ export type IssueListProps = {
   groups: readonly ListGroup[];
   /** The properties rows show (SPEC-020 §3.8). Absent: the M1 set. */
   columns?: readonly IssueRowColumn[];
+  /** Set where rows can be dragged and moved by key (SPEC-020 §3.6, §3.7). */
+  move?: { readonly scope: ListScope; readonly viewState: ViewState };
   /**
    * The archive page (SPEC-015 §3.3; PLAN-015 S4): a flat list of rows read from the server, whose
    * menu has Copy › and Restore and nothing else.
@@ -125,6 +125,8 @@ export type IssueListProps = {
 export type ArchiveListOptions = {
   /** What the server said about a row: its lifecycle, and when it was deleted. */
   readonly subjectOf: (issueId: string) => LifecycleSubject | undefined;
+  /** The server holds more rows than the list has loaded. */
+  readonly hasMore?: boolean;
   /** The list scrolled near its last row: the next page (pages of 50, §3.3 item 4). */
   readonly onEndReached?: () => void;
 };
@@ -137,11 +139,13 @@ const NOTHING: readonly string[] = [];
 function ArchiveRowCommands({
   subject,
   onOverlayClosed,
+  selection,
 }: {
   subject: () => LifecycleSubject | undefined;
   onOverlayClosed: () => void;
+  selection: () => readonly string[];
 }) {
-  useLifecycleCommands(subject, { onOverlayClosed, needsNetwork: true });
+  useLifecycleCommands(subject, { onOverlayClosed, needsNetwork: true, selection });
   return null;
 }
 
@@ -191,18 +195,54 @@ function SelectionTarget({ ids }: { ids: readonly string[] }) {
   return null;
 }
 
+/**
+ * The new line of a focused row whose issue moved to another group; focus follows it. Under Label
+ * grouping the copy that wasn't there before is the one that moved.
+ */
+function movedRow(
+  id: string | null,
+  ids: readonly string[],
+  before: readonly string[],
+): string | undefined {
+  if (id === null || id.startsWith('group:') || ids.includes(id)) return undefined;
+  const issueId = id.slice(id.lastIndexOf('#') + 1);
+  const copies = ids.filter((key) => key === issueId || key.endsWith(`#${issueId}`));
+  return copies.find((key) => !before.includes(key)) ?? copies[0];
+}
+
+/**
+ * The row to open with. The issue focused in either layout of this page wins (SPEC-020 §3.2), on
+ * the copy this list was left on if that is one of its own.
+ */
+function openingFocus(
+  href: string,
+  listKey: string,
+  items: readonly ListItem[],
+  ids: readonly string[],
+): string | null {
+  const own = focusMemory.restore(listKey, ids);
+  const issueId = focusMemory.recall(`issue:${href}`)?.focusedId;
+  const of = (item: ListItem) => item.kind === 'row' && item.row.issueId === issueId;
+  if (items.some((item) => item.id === own && of(item))) return own;
+  return items.find(of)?.id ?? own;
+}
+
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
 
-export function IssueList({
-  ariaLabel,
-  listKey,
-  href,
-  groups,
-  columns,
-  archive,
-  groupCount,
-  returning = false,
-}: IssueListProps) {
+export function IssueList(props: IssueListProps) {
+  const {
+    ariaLabel,
+    listKey,
+    href,
+    groups,
+    columns,
+    archive,
+    groupCount,
+    returning = false,
+    move: moving,
+  } = props;
+  const store = useSyncStore();
+  const manual = moving !== undefined && isManual(moving.viewState);
   const app = useApp();
   const commands = useCommandRegistry();
   const navigate = useNavigate();
@@ -239,18 +279,32 @@ export function IssueList({
     if (nearEnd) onEndReached?.();
   }, [nearEnd, items.length, onEndReached]);
   const hover = usePrefetchOnHover();
+  const pointerPlace = usePointerPlace();
 
   // Focus is an id, so it follows its issue across live re-sorts (E1) and, when the issue leaves,
   // moves to its neighbour (E2). Derived during render from the previous order, so the pinned row
   // is right on the very render that changes the list.
   const [focus, setFocus] = useState<Focus>(() => ({
-    id: focusMemory.restore(listKey, ids),
+    id: openingFocus(href, listKey, items, ids),
     order: ids,
   }));
   if (focus.order !== ids) {
-    setFocus({ id: resolveFocus(focus.order, ids, focus.id), order: ids });
+    setFocus({
+      id: movedRow(focus.id, ids, focus.order) ?? resolveFocus(focus.order, ids, focus.id),
+      order: ids,
+    });
   }
   const focusedId = focus.id;
+  useEffect(() => {
+    const item = items.find((entry) => entry.id === focusedId);
+    if (item?.kind === 'row') {
+      focusMemory.remember(`issue:${href}`, {
+        focusedId: item.row.issueId,
+        order: [],
+        scrollTop: 0,
+      });
+    }
+  }, [items, focusedId, href]);
   // The focus treatment shows only after the first key press (design-system §4, audit row 13).
   const [modality, setModality] = useState<InputModality>(INITIAL_MODALITY);
   useEffect(() => {
@@ -353,6 +407,8 @@ export function IssueList({
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusedIndex < 0 || !hasFocus.current) return;
+    // Never take focus out of an open menu: it would close it (a delta, a Labels toggle).
+    if (document.activeElement?.closest('[role="menu"]') != null) return;
     listRef.current?.scrollToIndex(focusedIndex);
     const element = grid.current?.querySelector<HTMLElement>(
       `[role="row"][aria-rowindex="${String(focusedIndex + 1)}"]`,
@@ -464,7 +520,8 @@ export function IssueList({
     focusedItem?.kind === 'row'
       ? { rowKey: focusedItem.id, issueId: focusedItem.row.issueId }
       : undefined;
-  const selectable = !flat;
+  // The archive pages select too, for Restore and Delete (SPEC-022 §3.7).
+  const selectable = true;
   useCommand(
     'list:select',
     () => {
@@ -611,6 +668,140 @@ export function IssueList({
     }
   });
 
+  // ---- Moving rows (SPEC-020 §3.6, §3.7; SPEC-022 §3.4). ----
+  /** The group a list item belongs to: its column, and its lane when sub-grouped. */
+  const cellAt = (index: number): { cell: BoardCell; rows: string[]; name: string } | null => {
+    let at = index;
+    while (at >= 0 && items[at]?.kind !== 'header') at -= 1;
+    const header = items[at];
+    if (header?.kind !== 'header') return null;
+    const leaf = header.group;
+    const top = header.level === 2 ? groups.find((g) => g.subGroups?.includes(leaf)) : leaf;
+    // A header that only holds sub-groups takes no drop of its own.
+    if (top?.dropKey === undefined || leaf.dropKey === undefined || leaf.subGroups !== undefined) {
+      return null;
+    }
+    return {
+      cell: { columnKey: top.dropKey, laneKey: header.level === 2 ? leaf.dropKey : null },
+      rows: leaf.rows.map((row) => row.issueId),
+      name: leaf.name,
+    };
+  };
+  const moveItem = (index: number): MoveItem | undefined => {
+    const item = items[index];
+    const found = cellAt(index);
+    return item?.kind !== 'row' || found === null
+      ? undefined
+      : { id: item.row.issueId, identifier: item.row.identifier, from: found.cell };
+  };
+  // From the groups, not from the lines shown: collapsed groups hold selected issues too.
+  function* itemCells() {
+    for (const top of groups) {
+      for (const leaf of top.subGroups ?? [top]) {
+        if (top.dropKey === undefined || leaf.dropKey === undefined) continue;
+        yield {
+          cell: { columnKey: top.dropKey, laneKey: leaf === top ? null : leaf.dropKey },
+          rows: leaf.rows.map((row) => ({ id: row.issueId, identifier: row.identifier })),
+        };
+      }
+    }
+  }
+  /** `lead` is the grabbed or focused line: under Label grouping that copy is the one that moves. */
+  const selectedItems = (lead = focusedIndex): MoveItem[] =>
+    selected.ids.length === 0 ? [] : selectionItems(itemCells(), selectedIds, moveItem(lead));
+  const cells: MoveCells = {
+    columns: groups.flatMap((g) =>
+      g.dropKey === undefined ? [] : [{ key: g.dropKey, name: g.name }],
+    ),
+    rows: (cell) => {
+      const top = groups.find((g) => g.dropKey === cell.columnKey);
+      const leaf =
+        cell.laneKey === null ? top : top?.subGroups?.find((g) => g.dropKey === cell.laneKey);
+      return leaf?.rows.map((row) => row.issueId) ?? [];
+    },
+  };
+  const send = (request: Parameters<typeof runMove>[1]) => {
+    const ready = app.readyStore;
+    if (moving === undefined || ready === null) return;
+    hasFocus.current = true;
+    runMove({ ready, store, scope: moving.scope, state: moving.viewState }, request);
+  };
+  useMoveCommands({
+    enabled: moving !== undefined,
+    manual,
+    focused: () => (focusedItem?.kind === 'row' ? moveItem(focusedIndex) : undefined),
+    selected: () => selectedItems(),
+    selectionSize: selected.ids.length,
+    cells: () => cells,
+    run: send,
+  });
+
+  interface ListHit extends DropHit {
+    /** Where the drop line (manual) or the target group's tint is drawn. */
+    readonly mark: { top: number; left: number; width: number; height: number };
+  }
+  const hitAt = (x: number, y: number): ListHit | null => {
+    const under = document.elementFromPoint(x, y)?.closest<HTMLElement>('[role="row"]');
+    if (under === null || under === undefined || !grid.current?.contains(under)) return null;
+    const index = Number(under.getAttribute('aria-rowindex')) - 1;
+    const found = cellAt(index);
+    if (found === null) return null;
+    const box = under.getBoundingClientRect();
+    const item = items[index];
+    let line: number | null = null;
+    let top = box.top;
+    if (manual) {
+      if (item?.kind === 'row') {
+        const below = y > box.top + box.height / 2;
+        line = found.rows.indexOf(item.row.issueId) + (below ? 1 : 0);
+        top = below ? box.bottom : box.top;
+      } else {
+        line = 0;
+        top = box.bottom;
+      }
+    }
+    return {
+      to: found.cell,
+      rows: found.rows,
+      line,
+      destination: found.name,
+      mark: { top, left: box.left, width: box.width, height: line === null ? box.height : 0 },
+    };
+  };
+  const drag = useIssueDrag<ListHit>({
+    hitAt,
+    itemsFor: (subject) => {
+      // The grabbed row, or where the issue is now if the grabbed one has gone.
+      let at = items.findIndex((item) => item.id === subject.rowKey);
+      if (at < 0) {
+        at = items.findIndex((item) => item.kind === 'row' && item.row.issueId === subject.issueId);
+      }
+      if (selectedIds.has(subject.issueId)) {
+        return tooMany(selected.ids.length) ? [] : selectedItems(at);
+      }
+      const found = moveItem(at);
+      return found === undefined ? [] : [found];
+    },
+    onDrop: (moved, hit, subject) => {
+      if (moved.length === 0) {
+        if (!tooMany(selected.ids.length)) {
+          say(`${subject.identifier} is no longer here. Nothing was moved.`);
+        }
+        return;
+      }
+      send({ ...hit, items: moved });
+    },
+    scroller: () => grid.current?.querySelector('[role="treegrid"]')?.parentElement ?? null,
+  });
+  const selectedCount = (group: ListGroup): number =>
+    selectedIds.size === 0
+      ? 0
+      : new Set(
+          allGroups([group])
+            .flatMap((g) => g.rows.map((row) => row.issueId))
+            .filter((id) => selectedIds.has(id)),
+        ).size;
+
   const itemHeight = useCallback(
     (index: number) => {
       const item = items[index];
@@ -621,133 +812,32 @@ export function IssueList({
   );
   const isHeader = useCallback((index: number) => items[index]?.kind === 'header', [items]);
 
-  const displayName = (): string => {
-    const store = app.readyStore;
-    const userId = app.session?.userId;
-    if (store === null || userId === undefined) return '';
-    return store.pool.get(User, userId)?.displayName ?? '';
-  };
-
-  /** The key hint of a command, only once the build binds it (a hint never names a dead key). */
-  const keyHint = (command: CommandId): { shortcut: string | readonly string[] } | undefined => {
-    const keys = shortcutsFor(command)[0];
-    return keys === undefined ? undefined : { shortcut: keys };
-  };
-
-  const restoreFromRow = (server: LifecycleSubject) => {
-    const store = app.readyStore;
-    if (store === null || server.identifier === null) return;
-    if (store.connection !== 'online') {
-      // §3.3 item 7: the archive page's restore never queues.
-      toast({ message: RESTORE_NEEDS_NETWORK });
-      return;
+  const rowFor = (issueId: string): ListRow | undefined => {
+    for (const item of items) {
+      if (item.kind === 'row' && item.row.issueId === issueId) return item.row;
     }
-    const identifier = server.identifier;
-    return restoreIssue(
-      store,
-      { id: server.id, identifier },
-      {
-        open: () => {
-          void navigate({ href: issuePath(identifier, '') });
-        },
-      },
-    );
+    return undefined;
   };
-
-  const rowMenu = (row: ListRow): MenuEntry[] => {
-    const subject = subjectOf(row);
-    const copy: MenuEntry = {
-      type: 'submenu',
-      label: 'Copy',
-      icon: <Copy aria-hidden="true" />,
-      items: COPY_ITEMS.map((item) => ({
-        type: 'item',
-        label: item.label,
-        onSelect: () => {
-          void runCopy(
-            planCopy(item.kind, subject, window.location.origin, displayName()),
-            typeof navigator === 'undefined' ? undefined : navigator.clipboard,
-          );
-        },
-      })),
-    };
-    // SPEC-015 §3.3 item 2: an archive row has Copy › and Restore (`#`), nothing else.
-    const server = archive?.subjectOf(row.issueId);
-    if (server !== undefined) {
-      const restoreKeys = keyHint('issue:restore');
-      return restorable(server)
-        ? [
-            copy,
-            { type: 'separator' },
-            {
-              type: 'item',
-              label: 'Restore',
-              icon: <ArchiveRestore aria-hidden="true" />,
-              ...restoreKeys,
-              onSelect: () => {
-                void restoreFromRow(server);
-              },
-            },
-          ]
-        : [copy];
-    }
-    // An issue the replica doesn't hold, or an archived or deleted one, only copies (§3.8).
-    if (!subject.editable) return [copy];
-    const picker = (
-      label: string,
-      kind: PickerKind,
-      command: CommandId,
-      icon: ReactNode,
-    ): MenuEntry => ({
-      type: 'item',
-      label,
-      icon,
-      ...keyHint(command),
-      // After the menu has closed, so its focus return doesn't take focus from the picker.
-      onSelect: () => {
-        window.setTimeout(() => {
-          openPicker({
-            kind,
-            issueId: row.issueId,
-            anchor: rowElement(row.issueId),
-            onClosed: refocusRow,
-          });
-        }, 0);
-      },
-    });
-    return [
-      picker('Status', 'status', 'issue:status', <CircleDot aria-hidden="true" />),
-      picker('Priority', 'priority', 'issue:priority', <SignalHigh aria-hidden="true" />),
-      picker('Assignee', 'assignee', 'issue:assignee', <UserIcon aria-hidden="true" />),
-      picker('Labels', 'labels', 'issue:labels', <Tag aria-hidden="true" />),
-      // Hidden while the team doesn't use estimates: the row has no estimate cell either.
-      ...(row.estimate === undefined
-        ? []
-        : [picker('Estimate', 'estimate', 'issue:estimate', <Gauge aria-hidden="true" />)]),
-      picker('Due date', 'dueDate', 'issue:due-date', <Calendar aria-hidden="true" />),
-      { type: 'separator' },
-      copy,
-      ...(subject.identifier === null
-        ? []
-        : ([
-            { type: 'separator' },
-            {
-              type: 'item',
-              label: 'Delete',
-              icon: <Trash2 aria-hidden="true" />,
-              ...keyHint('issue:delete'),
-              onSelect: () => {
-                askDelete({
-                  issueId: row.issueId,
-                  identifier: subject.identifier ?? '',
-                  title: row.title,
-                  onClosed: refocusRow,
-                });
-              },
-            },
-          ] satisfies MenuEntry[])),
-    ];
-  };
+  useIssueMenuSource({
+    selection: () => selected.ids,
+    row: (issueId) => {
+      const found = rowFor(issueId);
+      return found === undefined
+        ? undefined
+        : { identifier: found.pending ? null : found.identifier, title: found.title };
+    },
+    anchor: rowElement,
+    refocus: refocusRow,
+    rename: (issueId) => {
+      const found = rowFor(issueId);
+      if (found !== undefined) open(found, true);
+    },
+    subject: (issueId) => {
+      const found = rowFor(issueId);
+      return found === undefined ? undefined : subjectOf(found);
+    },
+    lifecycle: (issueId) => archive?.subjectOf(issueId),
+  });
 
   // The `+` shows once PLAN-012 S5's composer registers `issue:create` (no dead button before).
   const addAvailable = useObserved(
@@ -760,120 +850,190 @@ export function IssueList({
     const focused = item.id === focusedId;
     if (item.kind === 'header') {
       const { group } = item;
+      // The composer opens with the group's status (and the user, on Assigned).
+      const add =
+        addAvailable && group.noAdd !== true
+          ? () => {
+              openComposerWith({ kind: 'group', add: group.add }, (id) => commands.run(id));
+            }
+          : undefined;
+      const actions = groupActions({
+        create: add,
+        selectAll: selectable
+          ? () => {
+              select(selectGroup(selected, allRows, rowsOf([group])));
+            }
+          : undefined,
+        collapsed: isCollapsed(collapse, group),
+        toggle: () => {
+          toggleGroup(group);
+        },
+        anyOpen: allGroups(groups).some((other) => !isCollapsed(collapse, other)),
+        toggleAll: () => {
+          void commands.invoke('list:toggle-all-groups');
+        },
+      });
       return (
-        <GroupHeader
-          key={item.id}
-          name={group.name}
-          count={group.count ?? group.rows.length}
-          {...(groupCount === undefined
-            ? {}
-            : {
-                countMode: groupCount.mode,
-                onToggleCountMode: groupCount.toggle,
-                ...(group.estimateSum === undefined
+        <ContextRow key={item.id} kind="group" id={item.id} label={group.name} actions={actions}>
+          {(contextMenu) => (
+            <div role="none" style={style} {...contextMenu}>
+              <GroupHeader
+                name={group.name}
+                count={group.count ?? group.rows.length}
+                {...(groupCount === undefined
                   ? {}
-                  : { estimateLabel: `${String(group.estimateSum)} pts` }),
-              })}
-          {...(item.level === undefined ? {} : { level: item.level })}
-          icon={
-            group.plain === true ? null : (
-              <StatusIcon category={group.category} color={group.color} />
-            )
-          }
-          collapsed={isCollapsed(collapse, group)}
-          onToggle={() => {
-            setFocus({ id: item.id, order: ids });
-            toggleGroup(group);
-          }}
-          {...(addAvailable && group.noAdd !== true
-            ? {
-                onAdd: () => {
-                  // The composer opens with the group's status (and the user, on Assigned).
-                  openComposerWith({ kind: 'group', add: group.add }, (id) => commands.run(id));
-                },
-              }
-            : {})}
-          rowIndex={index + 1}
-          tabIndex={tabIndex}
-          focused={focused}
-          showFocus={showFocus}
-          style={style}
-        />
+                  : {
+                      countMode: groupCount.mode,
+                      onToggleCountMode: groupCount.toggle,
+                      ...(group.estimateSum === undefined
+                        ? {}
+                        : { estimateLabel: `${String(group.estimateSum)} pts` }),
+                    })}
+                selectedCount={selectedCount(group)}
+                {...(item.level === undefined ? {} : { level: item.level })}
+                icon={
+                  group.plain === true ? null : (
+                    <StatusIcon category={group.category} color={group.color} />
+                  )
+                }
+                collapsed={isCollapsed(collapse, group)}
+                onToggle={() => {
+                  setFocus({ id: item.id, order: ids });
+                  toggleGroup(group);
+                }}
+                {...(add === undefined ? {} : { onAdd: add })}
+                rowIndex={index + 1}
+                tabIndex={tabIndex}
+                focused={focused}
+                showFocus={showFocus}
+                style={{ height: '100%' }}
+              />
+            </div>
+          )}
+        </ContextRow>
       );
     }
     const { row } = item;
     return (
-      <ContextMenu key={item.id} items={rowMenu(row)}>
-        <div
-          role="none"
-          style={style}
-          data-shortcut-scope="issue"
-          onPointerEnter={() => {
-            hover.enter(row.issueId);
+      <div
+        key={item.id}
+        role="none"
+        {...issueMenuProps(row.issueId)}
+        style={style}
+        data-shortcut-scope="issue"
+        className={styles.rowFrame}
+        data-dragging={drag.dragging?.ids.has(row.issueId) === true || undefined}
+        data-selecting={selected.ids.length > 0 || undefined}
+        onPointerDown={(event) => {
+          // A row no drop could move doesn't start a drag.
+          if (moving === undefined || row.pending || moveItem(index) === undefined) return;
+          drag.start(event, {
+            rowKey: item.id,
+            issueId: row.issueId,
+            identifier: row.identifier,
+            title: row.title,
+          });
+        }}
+        onPointerEnter={(event) => {
+          pointerPlace.track(event);
+          hover.enter(row.issueId);
+        }}
+        onPointerMove={pointerPlace.track}
+        onPointerLeave={() => {
+          pointerPlace.leave();
+          hover.leave();
+        }}
+        // Shift-click selects rows, not the text between them (which would also leave the next
+        // right-click to the browser's menu).
+        onMouseDown={(event) => {
+          if (selectable && event.shiftKey) event.preventDefault();
+        }}
+        onClickCapture={(event) => {
+          if (drag.swallowClick()) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          if (!selectable) return;
+          // The gutter checkbox selects by itself.
+          if (event.target instanceof Element && event.target.closest(`.${styles.check ?? ''}`)) {
+            return;
+          }
+          if (event.shiftKey) {
+            // Shift-click selects from the anchor to this row and doesn't open it.
+            event.preventDefault();
+            event.stopPropagation();
+            setFocus({ id: item.id, order: ids });
+            select(extendTo(selected, allRows, visibleRows, item.id, item.id));
+          } else if ((event.metaKey || event.ctrlKey) && !row.pending) {
+            // D6, E31: a new tab; selection and focus stay as they are.
+            event.preventDefault();
+            event.stopPropagation();
+            window.open(issuePath(row.identifier, row.title), '_blank', 'noopener');
+          }
+        }}
+      >
+        {selectable && (
+          <span
+            aria-hidden="true"
+            className={styles.check}
+            data-checked={selectedIds.has(row.issueId) || undefined}
+          >
+            <Checkbox
+              aria-label={`Select ${row.identifier}`}
+              tabIndex={-1}
+              checked={selectedIds.has(row.issueId)}
+              onCheckedChange={() => {
+                select(toggle(selected, allRows, { rowKey: item.id, issueId: row.issueId }));
+              }}
+            />
+          </span>
+        )}
+        <IssueRow
+          rowIndex={index + 1}
+          identifier={row.identifier}
+          title={row.title}
+          priority={row.priority}
+          status={row.status}
+          labels={row.labels}
+          {...(row.estimate === undefined ? {} : { estimate: row.estimate })}
+          dueDate={row.dueDate}
+          project={row.project ?? null}
+          cycle={row.cycle ?? null}
+          milestone={row.milestone ?? null}
+          {...(row.blocked === undefined ? {} : { blocked: row.blocked })}
+          {...(row.subIssues === undefined ? {} : { subIssues: row.subIssues })}
+          assignee={row.assignee}
+          createdLabel={row.createdLabel}
+          {...(row.updated === undefined
+            ? {}
+            : { updatedLabel: row.updated.label, updatedTitle: row.updated.title })}
+          compact={compact}
+          {...(columns === undefined ? {} : { columns })}
+          pending={row.pending}
+          focused={focused}
+          {...(selectable ? { selected: selectedIds.has(row.issueId) } : {})}
+          showFocus={showFocus}
+          tabIndex={tabIndex}
+          style={{ height: '100%' }}
+          onOpen={() => {
+            open(row);
           }}
-          onPointerLeave={hover.leave}
-          onClickCapture={(event) => {
-            if (!selectable) return;
-            if (event.shiftKey) {
-              // Shift-click selects from the anchor to this row and doesn't open it.
-              event.preventDefault();
-              event.stopPropagation();
-              setFocus({ id: item.id, order: ids });
-              select(extendTo(selected, allRows, visibleRows, item.id, item.id));
-            } else if ((event.metaKey || event.ctrlKey) && !row.pending) {
-              // D6, E31: a new tab; selection and focus stay as they are.
-              event.preventDefault();
-              event.stopPropagation();
-              window.open(issuePath(row.identifier, row.title), '_blank', 'noopener');
-            }
-          }}
-        >
-          <IssueRow
-            rowIndex={index + 1}
-            identifier={row.identifier}
-            title={row.title}
-            priority={row.priority}
-            status={row.status}
-            labels={row.labels}
-            {...(row.estimate === undefined ? {} : { estimate: row.estimate })}
-            dueDate={row.dueDate}
-            project={row.project ?? null}
-            cycle={row.cycle ?? null}
-            milestone={row.milestone ?? null}
-            {...(row.blocked === undefined ? {} : { blocked: row.blocked })}
-            {...(row.subIssues === undefined ? {} : { subIssues: row.subIssues })}
-            assignee={row.assignee}
-            createdLabel={row.createdLabel}
-            {...(row.updated === undefined
-              ? {}
-              : { updatedLabel: row.updated.label, updatedTitle: row.updated.title })}
-            compact={compact}
-            {...(columns === undefined ? {} : { columns })}
-            pending={row.pending}
-            focused={focused}
-            {...(selectable ? { selected: selectedIds.has(row.issueId) } : {})}
-            showFocus={showFocus}
-            tabIndex={tabIndex}
-            style={{ height: '100%' }}
-            onOpen={() => {
-              open(row);
-            }}
-            // The pills open their pickers (§3.3 item 5), on an issue the user can edit.
-            {...(subjectOf(row).editable
-              ? {
-                  onPropertyClick: (property: PickerKind, anchor: HTMLElement) => {
-                    openPicker({
-                      kind: property,
-                      issueId: row.issueId,
-                      anchor,
-                      onClosed: refocusRow,
-                    });
-                  },
-                }
-              : {})}
-          />
-        </div>
-      </ContextMenu>
+          // The pills open their pickers (§3.3 item 5), on an issue the user can edit.
+          {...(subjectOf(row).editable
+            ? {
+                onPropertyClick: (property: PickerKind, anchor: HTMLElement) => {
+                  openPicker({
+                    kind: property,
+                    issueId: row.issueId,
+                    anchor,
+                    onClosed: refocusRow,
+                  });
+                },
+              }
+            : {})}
+        />
+      </div>
     );
   };
 
@@ -909,10 +1069,23 @@ export function IssueList({
             focusedRow === undefined ? undefined : archive.subjectOf(focusedRow.issueId)
           }
           onOverlayClosed={refocusRow}
+          selection={() => selected.ids}
         />
       )}
       {archive === undefined && (
         <PeekHost
+          focusHovered={() => {
+            const under = pointerPlace.under('[role="row"]');
+            if (under === null || grid.current?.contains(under) !== true) return false;
+            const item = items[Number(under.getAttribute('aria-rowindex')) - 1];
+            if (item?.kind !== 'row' || item.id === focusedId) return false;
+            hasFocus.current = true;
+            setFocus({ id: item.id, order: ids });
+            return true;
+          }}
+          onOpenPage={() => {
+            if (focusedRow !== undefined) open(focusedRow);
+          }}
           subject={
             focusedRow === undefined
               ? undefined
@@ -920,13 +1093,12 @@ export function IssueList({
                   issueId: focusedRow.issueId,
                   identifier: focusedRow.identifier,
                   title: focusedRow.title,
+                  row: focusedRow,
                 }
           }
         />
       )}
-      {archive === undefined && focusedRow !== undefined && (
-        <IssueFavoriteCommand issueId={focusedRow.issueId} />
-      )}
+      {archive === undefined && <IssueFavoriteCommand issueId={focusedRow?.issueId} />}
       {focusedRow !== undefined && (
         <RowTarget id={focusedRow.issueId} label={focusedRow.identifier} />
       )}
@@ -945,6 +1117,29 @@ export function IssueList({
         }}
         onRangeChange={onRangeChange}
       />
+      {drag.dragging !== null && <DragPreview dragging={drag.dragging} />}
+      {drag.over !== null && (
+        <div
+          aria-hidden="true"
+          className={drag.over.line === null ? styles.dropGroup : styles.dropLine}
+          style={drag.over.mark}
+        />
+      )}
+      {selected.ids.length > 0 && archive !== undefined && (
+        <div className={styles.bar}>
+          <ArchiveBulkBar
+            subjects={selected.ids.flatMap((id) => {
+              const subject = archive.subjectOf(id);
+              return subject === undefined ? [] : [subject];
+            })}
+            hasMore={archive.hasMore === true}
+            onClear={() => {
+              select(clearSelection());
+            }}
+            onOverlayClosed={refocusRow}
+          />
+        </div>
+      )}
       {selected.ids.length > 0 && archive === undefined && (
         <div className={styles.bar}>
           <BulkBar

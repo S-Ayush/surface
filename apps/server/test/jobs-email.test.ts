@@ -73,6 +73,7 @@ const PRUNES = [
   QUEUES.autoArchive.name,
   QUEUES.autoClose.name,
   QUEUES.cyclesTick.name,
+  QUEUES.auditPrune.name,
   QUEUES.notificationPrune.name,
 ];
 

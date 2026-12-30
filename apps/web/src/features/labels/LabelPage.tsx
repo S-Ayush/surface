@@ -24,6 +24,7 @@ import {
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
+import { LabelPageTitle } from './LabelPageTitle.js';
 import styles from '../issues/IssueList.module.css';
 import { ListSkeleton } from '../issues/ListParts.js';
 import { issueCount, type ListScope } from '../issues/list-model.js';
@@ -209,6 +210,7 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
         listKey={`label:${id}`}
         href={address}
         groups={rows.groups}
+        move={{ scope, viewState }}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
       />
     );
@@ -226,7 +228,17 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
               style={{ backgroundColor: `var(--label-${color})` }}
               aria-hidden="true"
             />
-            {name}
+            <LabelPageTitle
+              id={id}
+              name={name}
+              onReset={
+                resolved.personal
+                  ? () => {
+                      void sender.resetViewState(target);
+                    }
+                  : undefined
+              }
+            />
           </span>,
         ]}
         title={name}

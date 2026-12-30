@@ -1,6 +1,7 @@
 // SPEC-001 §6.1 (CSRF) and E14 (401 → login), for the web app's own requests. The sync client
 // does its own CSRF retry for /sync/* (session D), so the web app only watches those for a 401.
-import { CSRF_HEADER, SESSION_PATH } from '@surface/sync-protocol';
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
+import { CSRF_HEADER, DOC_VERSION_HEADER, SESSION_PATH } from '@surface/sync-protocol';
 import { describe, expect, it } from 'vitest';
 import { cookieValue, csrfFetch, watchSession, type FetchLike } from '../src/app/http.js';
 
@@ -40,6 +41,19 @@ describe('reading the CSRF cookie', () => {
 });
 
 describe("csrfFetch: the token on the web app's writes", () => {
+  it('says which document version this app writes, on writes (SPEC-041 §4.5)', async () => {
+    const sent: (string | null)[] = [];
+    const send = csrfFetch(
+      (_url, init) => {
+        sent.push(new Headers(init?.headers).get(DOC_VERSION_HEADER));
+        return Promise.resolve(json(200, { ok: true, result: {} }));
+      },
+      () => '',
+    );
+    await send('/api/ops/project.updateOverview', { method: 'POST', body: '{}' });
+    expect(sent).toEqual([String(DOC_SCHEMA_VERSION)]);
+  });
+
   it("sends the cookie's token on a POST and not on a GET", async () => {
     const { calls, fetchFn } = server(() => json(200, { ok: true, result: {} }));
     const send = csrfFetch(fetchFn, () => 'surface_csrf=t1');

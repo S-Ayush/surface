@@ -39,13 +39,15 @@ import {
   triageSideEffects,
   type Actor,
   type DocNodeJSON,
+  isDocJson,
   type IssueChangeSet,
   type IssueLabelFacts,
   type StatusCategory,
 } from '@surface/domain';
-import { docFileIds, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { docHasContent, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import { SurfaceError } from '../../executor/errors.js';
 import { refNotFound } from '../../executor/refs/sources.js';
+import { mentionFacts } from '../../mentions/text.js';
 import {
   writeCreatedHistory,
   writeUpdatedHistory,
@@ -221,7 +223,9 @@ function checkInv20(
  * validated and measured against `DOC_MAX_BYTES.description` (Q9). An empty description is valid.
  */
 export function descriptionDoc(input: string | object): DocNodeJSON {
-  const result = validateDoc(typeof input === 'string' ? markdownToDoc(input) : input);
+  const result = validateDoc(
+    typeof input === 'string' ? markdownToDoc(input, { literalMark: true }) : input,
+  );
   if (!result.ok) {
     const [first] = result.problems;
     throw new SurfaceError('INVALID_INPUT', first?.message ?? 'Description is not a document.', {
@@ -239,7 +243,7 @@ export function descriptionDoc(input: string | object): DocNodeJSON {
 
 /** True for a description with no text and no file: the creator fold's default (§4.4). */
 export function isEmptyDescription(doc: DocNodeJSON): boolean {
-  return docToText(doc).trim() === '' && docFileIds(doc).length === 0;
+  return !docHasContent(doc);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,7 +344,8 @@ export async function createIssue(
     description,
     version: 1,
   });
-  await access.setSearchText(row.id, docToText(description));
+  const mentions = await mentionFacts(access, description);
+  await access.setSearchText(row.id, mentions.searchText);
   await writeCreatedHistory(historyContext(ctx), row, {
     defaultStatusId: team.defaultStatusId,
     descriptionEmpty: isEmptyDescription(description),
@@ -353,6 +358,7 @@ export async function createIssue(
       number: row.number,
       assigneeId: row.assigneeId,
       ...(status.category === 'triage' && { triage: true }),
+      ...mentions.data,
     },
   });
   return row;
@@ -678,6 +684,8 @@ export async function updateDescription(
       `Issue ${issue.id} has no IssueContent row (created before PLAN-011 S6). Recreate the development database.`,
     );
   }
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  ctx.assertOverwrite(content.description);
   if (content.version !== input.baseVersion) {
     throw new SurfaceError('CONFLICT', DESCRIPTION_MESSAGES.stale);
   }
@@ -687,7 +695,12 @@ export async function updateDescription(
   let row: IssueRow = issue;
   if (changed) row = await repo.update('Issue', issue.id, {});
   await repo.update('IssueContent', issue.id, { description, version });
-  await access.setSearchText(issue.id, docToText(description));
+  const mentions = await mentionFacts(
+    access,
+    description,
+    isDocJson(content.description) ? content.description : undefined,
+  );
+  await access.setSearchText(issue.id, mentions.searchText);
   if (changed) {
     await writeUpdatedHistory(
       historyContext(ctx),
@@ -698,7 +711,7 @@ export async function updateDescription(
     ctx.emit({
       type: 'issue.updated',
       subject: { type: 'issue', id: issue.id },
-      data: { description: true, version },
+      data: { description: true, version, ...mentions.data },
     });
   }
   return { row, version };

@@ -23,6 +23,7 @@ export const CHECKS = {
   disk: 'Disk space',
   smtp: 'Email (SMTP)',
   publicUrl: 'Public URL',
+  backups: 'Backups',
 } as const;
 
 export type CheckId = keyof typeof CHECKS;
@@ -207,6 +208,70 @@ export function diskCheck(path: string, freeBytes: number, totalBytes: number): 
     return warn('disk', `Only ${free}. Free up space or grow the volume soon.`);
   }
   return ok('disk', free);
+}
+
+// ---------------------------------------------------------------------------
+// Backups (SPEC-072 §4.7, AC-15)
+// ---------------------------------------------------------------------------
+
+export interface BackupFacts {
+  /** `BACKUP_SCHEDULE`'s times; `null` when off. */
+  readonly times: readonly string[] | null;
+  /** The backups folder; `missing` is fine, as the first backup makes it. */
+  readonly dir: DataDirFacts;
+  readonly freeBytes: number | undefined;
+  /** What the next backup needs free; `undefined` if it can't be told. */
+  readonly neededBytes: number | undefined;
+  /** Uploads the last backup left out. */
+  readonly lastSkipped: number;
+  /** Their storage keys, as far as the newest backup file names them. */
+  readonly skippedKeys: readonly string[];
+  readonly lastSuccess: Date | undefined;
+  readonly overdue: boolean;
+}
+
+export function backupsCheck(facts: BackupFacts): CheckResult {
+  const { dir, times, lastSuccess } = facts;
+  const problem = dir.state === 'missing' ? undefined : dataDirProblem(dir);
+  if (problem !== undefined) return fail('backups', `Backups can't be written. ${problem}`);
+  const last = lastSuccess
+    ? `last backup ${lastSuccess.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : 'no backup yet';
+  if (facts.overdue) {
+    return fail(
+      'backups',
+      `Backups are overdue (${last}). Check the server log for "backup", then run: surface backup`,
+    );
+  }
+  if (facts.lastSkipped > 0) {
+    const listed = facts.skippedKeys.slice(0, 10);
+    const more = facts.lastSkipped - listed.length;
+    const names =
+      listed.length > 0
+        ? ` Left out: ${listed.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
+        : '';
+    return fail(
+      'backups',
+      `The last backup left out ${facts.lastSkipped} uploaded file(s) that are missing or damaged on disk (${last}). Check the uploads volume: the last complete backup is kept.${names}`,
+    );
+  }
+  if (times === null) {
+    return warn(
+      'backups',
+      `Automatic backups are off (${last}). Set BACKUP_SCHEDULE=02:00 to back up daily.`,
+    );
+  }
+  if (
+    facts.freeBytes !== undefined &&
+    facts.neededBytes !== undefined &&
+    facts.freeBytes < facts.neededBytes
+  ) {
+    return warn(
+      'backups',
+      `Only ${formatBytes(facts.freeBytes)} free, and the next backup needs ${formatBytes(facts.neededBytes)}. Free up space, lower BACKUP_RETENTION or grow the volume.`,
+    );
+  }
+  return ok('backups', `daily at ${times.join(', ')} UTC, ${last}`);
 }
 
 // ---------------------------------------------------------------------------

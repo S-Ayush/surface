@@ -3,7 +3,7 @@
  * whose `optimistic()` moves, archives, removes, inserts and reads neighbours, so a test can drive
  * the overlay engine and look at what `store.neighbour` answered inside a mutation.
  */
-import { PRODUCTION_MODELS } from '@surface/domain/model';
+import { Issue, PRODUCTION_MODELS } from '@surface/domain/model';
 import type { ModelRow } from '@surface/domain/model';
 import { defineOperation } from '@surface/operations';
 import { z } from 'zod';
@@ -41,6 +41,12 @@ export function issueRow(n: number, sortOrder: string, extra: Partial<ModelRow> 
     archivedAt: null,
     deletedAt: null,
     deletedById: null,
+    parentId: null,
+    subIssueSortOrder: null,
+    deletedWithId: null,
+    cycleId: null,
+    projectId: null,
+    projectMilestoneId: null,
     groups: ['workspace'],
     createdAt: AT,
     updatedAt: AT,
@@ -143,14 +149,25 @@ export const insertIssue = defineOperation({
   },
 });
 
-/** A pool of the production models holding these base issues, and an engine over it. */
+/**
+ * A pool of the production models holding these base issues, and an engine over it. A fixture row
+ * the model refuses, or an `optimistic()` that throws, fails the test: the engine would otherwise
+ * drop the layer quietly, and a test could pass with nothing applied.
+ */
 export function orderScene(base: readonly ModelRow[]) {
   const pool = new ObjectPool(PRODUCTION_MODELS);
+  for (const row of base) Issue.rowSchema.parse(row);
   pool.loadBase(
     'Issue',
     base.map((row) => ({ row, archived: row['archivedAt'] !== null })),
   );
-  const engine = new OverlayEngine(pool, () => undefined);
+  const engine = new OverlayEngine(
+    pool,
+    () => undefined,
+    (_mutation, error) => {
+      throw error;
+    },
+  );
   let seq = 0;
   const mutation = (op: OverlayMutation['op'], input: unknown): OverlayMutation => ({
     key: `c:${++seq}`,

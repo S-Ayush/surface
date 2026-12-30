@@ -129,3 +129,75 @@
   color: var(--text-secondary);
   font-size: var(--text-sm-size);
 }
+
+/* A press on a row drags the issue, never its text. */
+.rowFrame,
+.cardFrame {
+  user-select: none;
+}
+
+/* The row under the drag keeps its place, faded (SPEC-020 §3.6). */
+.rowFrame[data-dragging] {
+  opacity: 0.4;
+}
+
+/* The gutter checkbox: on hover, and on every row once something is selected (SPEC-022 §3.1). */
+.check {
+  position: absolute;
+  top: 50%;
+  left: var(--space-8);
+  z-index: 1;
+  display: flex;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.rowFrame:hover .check,
+.rowFrame[data-selecting] .check,
+.check[data-checked] {
+  opacity: 1;
+}
+
+.rowFrame > [role='row'] {
+  padding-inline-start: var(--space-32);
+}
+
+.dropLine {
+  position: fixed;
+  z-index: var(--z-toast);
+  border-top: var(--focus-ring-width) solid var(--focus-ring);
+  pointer-events: none;
+}
+
+.dropGroup {
+  position: fixed;
+  z-index: var(--z-toast);
+  border-radius: var(--radius-md);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+  pointer-events: none;
+}
+
+/* Board cards: the source of a drag fades, and a checkbox shows on hover. */
+.cardFrame[data-dragging] > [role='option'] {
+  opacity: 0.4;
+}
+
+.cardCheck {
+  position: absolute;
+  right: var(--space-8);
+  z-index: 1;
+  display: flex;
+  margin-top: var(--space-8);
+  opacity: 0;
+}
+
+.cardFrame:hover .cardCheck,
+.cardCheck[data-checked] {
+  opacity: 1;
+}
+
+/* A wrapper that only marks a context-menu target; its child keeps the layout. */
+.menuTarget {
+  display: contents;
+}

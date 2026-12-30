@@ -12,8 +12,9 @@ import { buildInfo, type BuildInfo } from './build-info.js';
 import { checkDataDir, uploadsDir } from './data-dir.js';
 import type { Config } from './config.js';
 import { loadMigrations, migrationStatus, type Migration } from './db/migrate.js';
-import { createPool, waitForDatabase, type Pool } from './db/pool.js';
+import { createPool, waitForDatabase, withoutApplicationName, type Pool } from './db/pool.js';
 import { prepareDatabase } from './db/prepare.js';
+import { auditRecorder, poolAuditWriter } from './audit/store.js';
 import { createExecutor, missingHandlers, type Executor } from './executor/execute.js';
 import { tokenBucket } from './executor/rate-limit.js';
 import { transactionRunner } from './executor/transaction.js';
@@ -31,6 +32,7 @@ import { automationOutbox } from './jobs/automation-queue.js';
 import { notificationOutbox } from './jobs/notification-queue.js';
 import { previewOutbox } from './jobs/preview-queue.js';
 import { startJobs, type Jobs } from './jobs/index.js';
+import { backupDeps } from './backup/deps.js';
 import { Lifecycle, startUnlessDraining } from './lifecycle.js';
 import { createLogger } from './logger.js';
 import { installProcessHandlers } from './shutdown.js';
@@ -116,6 +118,8 @@ export async function startServer(
     throw new StartupError(`No handler is registered for: ${unhandled.join(', ')}.`);
   }
   const withTransaction = transactionRunner(pool);
+  // The routes' audit entries, each on its own connection (SPEC-071 §4.4).
+  const record = auditRecorder(poolAuditWriter(pool));
   const authStore = pgAuthStore(pool, withTransaction);
   const sessions = new SessionAuth(authStore, { log: logger });
   const credentials = new CredentialAuth(sessions, pgApiKeyStore(pool), { log: logger });
@@ -132,7 +136,7 @@ export async function startServer(
             pool,
             listenClient: () =>
               new pg.Client({
-                connectionString: config.databaseUrl,
+                connectionString: withoutApplicationName(config.databaseUrl),
                 application_name: 'surface-sync-hub',
                 // An idle LISTEN connection only notices a dead peer through TCP keepalive; the
                 // hub's ping-round poll covers the time until it does.
@@ -183,7 +187,7 @@ export async function startServer(
       teamAccess,
       ...(hub ? { hub } : {}),
     },
-    setup: { store: setupStore, gate: setupGate },
+    setup: { store: setupStore, gate: setupGate, record },
     fileStats: () => fileStorageStats(pool),
     mcp: {
       // One indexed read of the singleton row on every request, so a switch applies at once.
@@ -202,6 +206,7 @@ export async function startServer(
       closeSessions,
       email,
       withTransaction,
+      record,
     },
     ops: {
       registry,
@@ -282,6 +287,10 @@ export async function startServer(
         ...(appMetrics ? { metrics: appMetrics } : {}),
         log: logger,
         work: config.role !== 'web',
+        backup: {
+          ...backupDeps(config, pool, logger.child({ component: 'backup' })),
+          schedule: config.backup.schedule,
+        },
         ...(config.smtp === null
           ? {}
           : { mail: { smtp: config.smtp, sessionSecret: config.sessionSecret } }),

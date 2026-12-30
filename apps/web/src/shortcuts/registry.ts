@@ -34,7 +34,7 @@ export type ShortcutDefinition = {
   /** Ids of bindings in a less specific scope that this one deliberately overrides (E1). */
   shadows?: readonly string[];
   /** Nothing to say when the command is unavailable (Esc is pressed all the time). */
-  quiet?: boolean;
+  quiet?: boolean | 'unlessReason';
   /**
    * A component handles the key itself (F8: the Radix toast region). The binding is listed in help
    * and checked for conflicts, but the engine does not dispatch it.
@@ -524,6 +524,62 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M2',
     quiet: true,
+  }),
+  shortcut({
+    id: 'list.moveUp',
+    keys: 'Alt+ArrowUp',
+    scope: 'list',
+    command: 'issue:move-up',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveDown',
+    keys: 'Alt+ArrowDown',
+    scope: 'list',
+    command: 'issue:move-down',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveTop',
+    keys: 'Alt+Shift+ArrowUp',
+    scope: 'list',
+    command: 'issue:move-top',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'list.moveBottom',
+    keys: 'Alt+Shift+ArrowDown',
+    scope: 'list',
+    command: 'issue:move-bottom',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+  }),
+  shortcut({
+    id: 'board.moveLeft',
+    keys: 'Alt+ArrowLeft',
+    scope: 'list',
+    command: 'board:move-left',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+    quiet: 'unlessReason',
+  }),
+  shortcut({
+    id: 'board.moveRight',
+    keys: 'Alt+ArrowRight',
+    scope: 'list',
+    command: 'board:move-right',
+    group: 'Issue list',
+    milestone: 'M2',
+    whileTyping: false,
+    quiet: 'unlessReason',
   }),
   shortcut({
     id: 'list.open',
@@ -1158,6 +1214,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     native: true,
     whileTyping: true,
+    shadows: ['list.moveUp'],
   }),
   shortcut({
     id: 'editor.moveDown',
@@ -1166,6 +1223,17 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'editor:move-block-down',
     group: 'Editor',
     milestone: 'M1',
+    native: true,
+    whileTyping: true,
+    shadows: ['list.moveDown'],
+  }),
+  shortcut({
+    id: 'editor.openMention',
+    keys: 'Alt+Enter',
+    scope: 'editor',
+    command: 'editor:open-mention',
+    group: 'Editor',
+    milestone: 'M4',
     native: true,
     whileTyping: true,
   }),

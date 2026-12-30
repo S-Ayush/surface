@@ -8,6 +8,7 @@ import type { InstanceOf, ReadonlyPool, SyncStore } from '@surface/sync-client';
 import type { CommandContext, CommandPage, PageItem } from '../../command-menu/model.js';
 import type { PropertyCommand } from '../../command-menu/sources/properties.js';
 import { readIssueFacts, type IssueFacts } from '../issues/issue-pickers.js';
+import { sendBulk } from '../issues/bulk-send.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { descendantsOf, issueLink } from './planning-data.js';
 import { planningRequests } from './planning-request.js';
@@ -81,6 +82,67 @@ const common = {
 const setParent = (store: SyncStore, issue: string, parent: string | null) =>
   submitMutation(store, issueUpdate, { issue, parent }).then(toastIfFailed);
 
+/**
+ * "Set parent…" for a selection (SPEC-030 §3, E-8): an issue any of them can take. The server
+ * leaves out, with its reason, the ones that can't, in one change that undoes as one.
+ */
+function bulkParentPage(store: SyncStore, ids: readonly string[]): CommandPage {
+  const { pool } = store;
+  const factsNow = () =>
+    ids.flatMap((id) => {
+      const facts = readIssueFacts(pool, id);
+      return facts === undefined ? [] : [facts];
+    });
+  const chosen = factsNow();
+  const publicTeams = new Set(
+    pool
+      .all(Team)
+      .filter((team) => !team.private)
+      .map((team) => team.id),
+  );
+  const choices = () => {
+    const under = chosen.map((facts) => ({ facts, skip: descendantsOf(pool, facts.id) }));
+    return issueChoices(
+      pool,
+      new Set(),
+      (parent) =>
+        under.some(
+          ({ facts, skip }) =>
+            !skip.has(parent.id) &&
+            (parent.teamId === facts.teamId || publicTeams.has(parent.teamId)),
+        ),
+      send,
+    );
+  };
+  function send(parent: string | null) {
+    sendBulk(
+      store,
+      factsNow()
+        .filter((f) => f.id !== parent && (f.parentId ?? null) !== parent)
+        .map((f) => ({ issue: f.id, parent })),
+    );
+  }
+  const remove: PageItem[] = chosen.some((f) => (f.parentId ?? null) !== null)
+    ? [
+        {
+          id: 'none',
+          title: 'Remove parent',
+          keywords: ['clear', 'no parent'],
+          run: () => {
+            send(null);
+          },
+        },
+      ]
+    : [];
+  return {
+    title: `Set parent of ${String(ids.length)} ${ids.length === 1 ? 'issue' : 'issues'}`,
+    placeholder: 'Set parent to…',
+    chip: `${String(ids.length)} selected ${ids.length === 1 ? 'issue' : 'issues'}`,
+    searchOnly: true,
+    items: () => [...remove, ...choices()],
+  };
+}
+
 function relationPage(
   title: string,
   type: 'blocks' | 'blocked_by' | 'related' | 'duplicate',
@@ -90,6 +152,7 @@ function relationPage(
     return {
       title,
       placeholder: `${title}…`,
+      searchOnly: true,
       ...(found === undefined ? {} : { chip: chipOf(found) }),
       items: () =>
         found === undefined
@@ -116,11 +179,19 @@ export const LINK_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     title: 'Set parent…',
     keywords: ['parent', 'sub-issue', 'remove parent', 'move under'],
     shortcut: 'issue:set-parent',
+    appliesTo: ['issue', 'issues'],
+    available: (target, store) =>
+      isStore(store) &&
+      target.ids.every((id) => readIssueFacts(store.pool, id)?.lifecycle === 'live'),
     picker: (ctx): CommandPage => {
+      if (ctx.target.kind === 'issues' && ctx.store !== null) {
+        return bulkParentPage(ctx.store, ctx.target.ids);
+      }
       const found = current(ctx);
       return {
         title: 'Set parent',
         placeholder: 'Set parent to…',
+        searchOnly: true,
         ...(found === undefined ? {} : { chip: chipOf(found) }),
         items: (): readonly PageItem[] => {
           if (found === undefined) return [];

@@ -85,7 +85,11 @@ export default handler(inviteCreate, async (ctx, input) => {
     subject: { type: 'invite', id: row.id },
     data: { role: row.role, teamIds: row.teamIds },
   });
-  ctx.audit('user.invited', { actorId: inviterId }, 'invite created');
+  ctx.audit(
+    'user.invited',
+    { actorId: inviterId, inviteId: row.id, role: row.role },
+    'invite created',
+  );
   // The teams were resolved with the actor's visibility, so the actor sees every one.
   return { invite: inviteOutput(row, now, new Set(row.teamIds)), url: link.url, emailed };
 });

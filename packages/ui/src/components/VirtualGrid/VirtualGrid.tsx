@@ -14,11 +14,13 @@ import {
   type Ref,
 } from 'react';
 import { cx } from '../../internal/cx.js';
+import { DropIndicator } from '../BoardColumn/BoardColumn.js';
 import styles from './VirtualGrid.module.css';
 import {
   COLUMN_WIDTH,
   GRID_GAP,
   LANE_HEADER_HEIGHT,
+  anchoredScrollTop,
   buildGridLayout,
   gridWindow,
   scrollToCard,
@@ -27,10 +29,19 @@ import {
   type GridViewport,
 } from './grid-window.js';
 
+export interface DropPlace {
+  readonly lane: number;
+  readonly column: number;
+  readonly line: number;
+}
+
 export interface VirtualGridHandle {
+  /** The scrolling element, for drag autoscroll and scroll memory. */
+  scroller(): HTMLElement | null;
   scrollToCard(card: CardPosition): void;
   /** The lane and column under a viewport point, or null outside the cards' area. */
-  cellAt(clientX: number, clientY: number): { lane: number; column: number } | null;
+  /** `line` is the number of cards above the point: where a drop line would go. */
+  cellAt(clientX: number, clientY: number): DropPlace | null;
 }
 
 export interface VirtualCardProps extends CardPosition {
@@ -49,6 +60,8 @@ export type VirtualGridProps = {
   /** One header per column, in order. */
   renderColumnHeader: (column: number) => ReactNode;
   renderLaneHeader?: (lane: number) => ReactNode;
+  /** A control in a lane's header row, over one column (the lane's `+` for it). */
+  renderLaneCell?: (lane: number, column: number) => ReactNode;
   renderCard: (card: VirtualCardProps) => ReactNode;
   /** The accessible name of a lane's part of a column: "Todo, 12 issues". */
   partLabel: (lane: number, column: number, count: number) => string;
@@ -57,6 +70,13 @@ export type VirtualGridProps = {
   pinned?: CardPosition | null;
   /** The cell to mark as the target of a drag. */
   dropTarget?: { readonly lane: number; readonly column: number } | null;
+  /** Where a drag would land: a line above that card. Only on a manually ordered board. */
+  dropLine?: DropPlace | null;
+  /** The scroll position to open with. */
+  initialScroll?: { readonly top: number; readonly left: number } | undefined;
+  onScrollChange?: (scroll: { top: number; left: number }) => void;
+  /** The card `pinned` names: it stays where it is on screen when heights above it change (E25). */
+  anchorKey?: string | null;
   /** After the last column: the hidden columns list. */
   trailing?: ReactNode;
   /** Names the region ("Active board"). */
@@ -72,11 +92,16 @@ export function VirtualGrid({
   lanes,
   renderColumnHeader,
   renderLaneHeader,
+  renderLaneCell,
   renderCard,
   partLabel,
   renderEmpty,
   pinned = null,
   dropTarget = null,
+  dropLine = null,
+  initialScroll,
+  onScrollChange,
+  anchorKey = null,
   trailing,
   'aria-label': ariaLabel,
   className,
@@ -109,9 +134,38 @@ export function VirtualGrid({
     };
   }, [read]);
 
+  const first = useRef(initialScroll);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || first.current === undefined) return;
+    element.scrollTop = first.current.top;
+    element.scrollLeft = first.current.left;
+    read();
+  }, [read]);
+
+  const previous = useRef({ layout, pinned, anchorKey });
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = { layout, pinned, anchorKey };
+    const element = scroller.current;
+    if (!element || before.layout === layout || anchorKey === null) return;
+    if (before.anchorKey !== anchorKey || before.pinned === null || pinned === null) return;
+    // A card that moved to another column is followed by the focus, not held in place.
+    // Only heights above changed (E25): a card that was itself moved is not followed.
+    const { column, index } = before.pinned;
+    if (column !== pinned.column || index !== pinned.index || element.scrollTop === 0) return;
+    element.scrollTop = anchoredScrollTop(
+      before.layout,
+      layout,
+      { before: before.pinned, after: pinned },
+      element.scrollTop,
+    );
+  }, [layout, pinned, anchorKey]);
+
   useImperativeHandle(
     ref,
     () => ({
+      scroller: () => scroller.current,
       scrollToCard(card: CardPosition) {
         const element = scroller.current;
         if (!element) return;
@@ -124,7 +178,7 @@ export function VirtualGrid({
             width: element.clientWidth,
             height: element.clientHeight,
           },
-          LANE_HEADER_HEIGHT,
+          LANE_HEADER_HEIGHT + GRID_GAP,
         );
         element.scrollTop = next.scrollTop;
         element.scrollLeft = next.scrollLeft;
@@ -141,17 +195,29 @@ export function VirtualGrid({
         ) {
           return null;
         }
-        const x = clientX - box.left + element.scrollLeft;
+        // The board is inset by one gap on the sides and under the headers.
+        const x = Math.max(0, clientX - box.left + element.scrollLeft - GRID_GAP);
         // The column headers are above the body, inside the same scroller.
-        const y = Math.max(0, clientY - box.top + element.scrollTop - LANE_HEADER_HEIGHT);
+        const y = Math.max(
+          0,
+          clientY - box.top + element.scrollTop - LANE_HEADER_HEIGHT - GRID_GAP,
+        );
         const column = Math.floor(x / (COLUMN_WIDTH + GRID_GAP));
-        if (column < 0 || column >= layout.columns) return null;
-        const lane = layout.lanes.findIndex((candidate) => y < candidate.top + candidate.height);
-        if (lane < 0) {
-          // Below the last card of the board still drops into the last lane.
-          return layout.lanes.length === 0 ? null : { lane: layout.lanes.length - 1, column };
+        if (column >= layout.columns) return null;
+        const found = layout.lanes.findIndex((candidate) => y < candidate.top + candidate.height);
+        // Below the last card of the board still drops into the last lane.
+        const lane = found < 0 ? layout.lanes.length - 1 : found;
+        const at = layout.lanes[lane];
+        const offsets = at?.offsets[column];
+        if (at === undefined || offsets === undefined) return null;
+        let line = 0;
+        while (
+          line < offsets.length - 1 &&
+          y - at.bodyTop > ((offsets[line] ?? 0) + (offsets[line + 1] ?? 0)) / 2
+        ) {
+          line += 1;
         }
-        return { lane, column };
+        return { lane, column, line };
       },
     }),
     [layout],
@@ -175,7 +241,13 @@ export function VirtualGrid({
       role="region"
       aria-label={ariaLabel}
       className={cx(styles.scroller, className)}
-      onScroll={read}
+      onScroll={(event) => {
+        read();
+        onScrollChange?.({
+          top: event.currentTarget.scrollTop,
+          left: event.currentTarget.scrollLeft,
+        });
+      }}
     >
       <div className={styles.headers}>
         {Array.from({ length: columns }, (_, column) => (
@@ -190,6 +262,16 @@ export function VirtualGrid({
           lane.key === null ? null : (
             <div key={`lane:${lane.key}`} className={styles.lane} style={{ top: lane.top }}>
               {renderLaneHeader?.(index)}
+              {renderLaneCell !== undefined &&
+                Array.from({ length: columns }, (_, column) => (
+                  <div
+                    key={column}
+                    className={styles.laneCell}
+                    style={{ left: column * (COLUMN_WIDTH + GRID_GAP) + COLUMN_WIDTH }}
+                  >
+                    {renderLaneCell(index, column)}
+                  </div>
+                ))}
             </div>
           ),
         )}
@@ -207,6 +289,22 @@ export function VirtualGrid({
               ),
             }}
           />
+        )}
+        {dropLine !== null && layout.lanes[dropLine.lane] !== undefined && (
+          <div
+            className={styles.dropLine}
+            style={{
+              left: dropLine.column * (COLUMN_WIDTH + GRID_GAP),
+              top: Math.max(
+                (layout.lanes[dropLine.lane]?.bodyTop ?? 0) +
+                  (layout.lanes[dropLine.lane]?.offsets[dropLine.column]?.[dropLine.line] ?? 0) -
+                  GRID_GAP / 2,
+                0,
+              ),
+            }}
+          >
+            <DropIndicator />
+          </div>
         )}
         {parts.map((part) => {
           const offsets = layout.lanes[part.lane]?.offsets[part.column];

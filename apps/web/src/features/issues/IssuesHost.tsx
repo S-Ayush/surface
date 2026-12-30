@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { reaction } from 'mobx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { targetedIds } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { announce } from './announcer.js';
 import { Composer, TITLE_REQUIRED } from './Composer.js';
@@ -247,7 +248,9 @@ export function IssuesHost() {
         return;
       }
       const adapter = draftAdapterFor(store);
-      const routeKey = routeTeamKey(pathname);
+      // A team's own menu creates in that team (SPEC-022 §3.11).
+      const menuTeam = targetedIds('team')?.[0];
+      const routeKey = w.teams.find((team) => team.id === menuTeam)?.key ?? routeTeamKey(pathname);
       if (request?.kind === 'comment') {
         // SPEC-013 §3.3: the route's team (the comment's issue), the body as the description, the
         // title focused. Not the team's draft: the user asked for this text.

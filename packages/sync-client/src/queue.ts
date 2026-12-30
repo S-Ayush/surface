@@ -35,6 +35,7 @@
  *   between a withdrawal and the renumbering of a call dispatched during it leaves a gap, which
  *   `SEQ_GAP` repairs like any other.
  */
+import { DOC_SCHEMA_VERSION } from '@surface/domain';
 import { uuidv7 } from '@surface/domain';
 import type { AnyOperation, InputOf, OperationRegistry } from '@surface/operations';
 import type {
@@ -451,6 +452,7 @@ export class MutationQueue {
       op: op.name,
       input: structuredClone(input),
       at,
+      docVersion: DOC_SCHEMA_VERSION,
       localKey: uuidv7(),
     };
     // The server's body limit refuses anything larger, however it is batched (review M2).
@@ -597,7 +599,8 @@ export class MutationQueue {
     const wire = mutationSchema.safeParse({ seq, op, input, at });
     if (!wire.success || wireBytes(wire.data) > MAX_SEND_BYTES) return undefined;
     return {
-      record: { ...entry.record, input: structuredClone(input) },
+      // The new input is this app's writing, whoever queued the call.
+      record: { ...entry.record, input: structuredClone(input), docVersion: DOC_SCHEMA_VERSION },
       parsed: { value: parsed.data },
     };
   }
@@ -919,6 +922,7 @@ export class MutationQueue {
         op: record.op,
         input: record.input,
         at: record.at,
+        ...(record.docVersion === undefined ? {} : { docVersion: record.docVersion }),
       });
       if (!wire.success) {
         this.#apply([

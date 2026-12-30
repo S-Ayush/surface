@@ -243,6 +243,11 @@ export interface PendingRecord {
   readonly input: unknown;
   /** Dispatch time (ISO). `optimistic()` sees it as `now`, so a replay is deterministic. */
   readonly at: string;
+  /**
+   * The `DOC_SCHEMA_VERSION` of the app that dispatched it, which may not be the one that sends it
+   * (SPEC-041 §4.5). Missing from records queued by an older app.
+   */
+  readonly docVersion?: number;
   /** Set once the server committed it: confirmed when the replica reaches this id. */
   readonly lastSyncId?: number;
   /**

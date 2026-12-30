@@ -1,6 +1,6 @@
 # SPEC-041: Mentions and references
 
-Status: **Draft** · Milestone: **M4** · Date: 2026-12-30 · Covers: FR-COL-03 · Plan: [PLAN-041](../07-plans/PLAN-041-mentions.md) · Related: [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md), [SPEC-013](SPEC-013-comments-reactions-editor.md)
+Status: **Review** · Milestone: **M4** · Date: 2026-12-30 · Covers: FR-COL-03 · Plan: [PLAN-041](../07-plans/PLAN-041-mentions.md) · Related: [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md), [SPEC-013](SPEC-013-comments-reactions-editor.md)
 
 ## 1. Problem & goal
 
@@ -32,7 +32,7 @@ One new inline atom in the document schema:
 - **It stores no label.** A label would copy a private issue's identifier or title into a public comment. Every reader resolves the id with their own access.
 - `validateDoc` checks the kind and the uuid shape, and nothing else. The server does not check that the id exists or that the author can see it: it stores whatever id was sent, and each viewer resolves it. So saving can't be used to test whether something exists.
 - `DOC_SCHEMA_VERSION` becomes 2. Every version 1 document is valid in version 2, so the release rewrites no rows (ADR-0023 applies to the version bump only).
-- Marks don't apply to a mention. It can't be in a code block.
+- Marks don't apply to a mention. It can't be in a code block: *(added 2026-12-30)* turning a block with chips into a code block first writes each chip as the label its viewer sees.
 
 ### 4.2 Text
 
@@ -45,7 +45,10 @@ One new inline atom in the document schema:
 - **Out:** `[@ana](surface:user/<uuid>)`, `[ENG-42](surface:issue/<uuid>)`, `[Apollo](surface:project/<uuid>)`, `[Launch plan](surface:document/<uuid>)`. The label is what the reader of the output may see, else "Unknown user", "Inaccessible issue", "Inaccessible project" or "Inaccessible document".
 - **In:** that link form becomes a mention and its label is dropped. A `surface:` address of any other shape stays text.
 - **In, plain:** when an operation's input is Markdown (not editor JSON), text `@handle` that equals an active user's display name, ignoring case, becomes a mention, and text like `ENG-42` that names an issue the actor can see becomes one too. Both only at a word boundary, and never inside code or a link. Anything else stays as typed, with no message.
-- `markdownToDoc(docToMarkdown(doc))` equals `doc` for any document with mentions.
+- `markdownToDoc(docToMarkdown(doc))` equals `doc` for any document with mentions. This is the converter alone; through an operation, the linking below also runs, with the one difference said under **Identifiers are written as typed**.
+- *Added 2026-12-30:* **Escapes.** `\@ana` and `\ENG-42` in Markdown input are text: the backslash is removed and nothing is linked. Markdown output puts a backslash before a plain `@handle` that would otherwise be read as a mention, because a false mention notifies someone; it does so whether or not the name exists. Where it couldn't link anyway (an e-mail address, a path, an address, code, link text) the text is written as it is.
+- *Added 2026-12-30:* **Identifiers are written as typed.** `UTF-8`, `SHA-256` and an unlinked `ENG-42` get no backslash: one before a letter is not a Markdown escape, so every other tool would show it. No keys are looked up on output. The accepted cost: a plain `ENG-42` that is written out and read back becomes a mention if it names an issue that person can see. That notifies nobody and creates no relation.
+- *Added 2026-12-30:* **Bounds.** A run after `@` longer than a display name (32 characters, plus three of punctuation) is not a handle. One document looks up at most 500 distinct names and 500 distinct identifiers, in document order; what is past that stays text, with no message.
 
 ### 4.4 Newly mentioned people
 
@@ -61,6 +64,28 @@ One new inline atom in the document schema:
 | `document.create`, `document.updateBody` | `document.created`, `document.updated` | nothing; the stored body |
 
 SPEC-040 does the rest: subscribing (§4.2) and notifying (§4.3).
+
+### 4.5 Apps older than the stored text
+
+*Added 2026-12-30.* A tab loaded before an upgrade runs the old editor. To it, a document holding a node it doesn't know is invalid, and it shows an empty editor: typing there and saving would replace the whole text.
+
+How such a tab can write rich text (descriptions, comments, drafts, project overviews):
+
+| Path | Stopped by the `schemaHash` check? |
+|---|---|
+| `POST /sync/mutate` from the open old tab | Yes, `CLIENT_OUTDATED`. The queue keeps the changes. |
+| Socket | It carries no writes. |
+| The queue kept by the old tab, sent after the reload by the new app | No: the batch has the new hash. New issues and comments write new records. A queued description or comment edit also has `baseVersion`. `draft.save` has none. |
+| `POST /api/ops/*` with a session cookie (project overview) | No. |
+
+The rule:
+
+- A signed-in app sends the document schema version it can show: the `x-surface-doc-version` header on operation requests, and `docVersion` on each queued mutation, set when the change is made. No version means 1.
+- The server refuses a signed-in user's write over a stored description, comment, draft or overview that holds something newer than that version (`CONFLICT`, checked before the version conflict). Text the old app could read is saved as before.
+- API keys and MCP send Markdown and are not checked.
+- The refusal says to copy what was typed and reload. The text stays on screen or in the draft, and when the app would otherwise lose it, the notice offers **Copy text**. Apps from before this rule show the message only.
+- An app that can't read a stored document shows it read-only and says so, with a placeholder for the part it doesn't know. It never shows an empty editor.
+- A change that adds a node type adds it to the version table (`docVersionNeeded`), and a new rich-text write calls the guard.
 
 ## 5. Sync & permissions
 
@@ -81,12 +106,14 @@ Label lookup for outputs is one query per kind and response, never one per menti
   - People: active users, by display name, then name; for a private team's issue, project or document, only its members. "Me" is listed too, and mentioning yourself notifies nobody.
   - Issues: the replica's issues by identifier or title, ranked as in `Mod+K`. Projects by name, documents by title.
   - At most 5 per section with a query, and 5 people alone without one. An empty result closes the list.
+  - *Added 2026-12-30:* the query may hold spaces (a full name, a title), not as its first character, up to 64 characters. The list stays while something matches.
 - **Typed identifiers:** `ENG-42` followed by a space or punctuation becomes a chip when the replica holds that issue. Undo brings the text back. Not in code.
 - **Pasted addresses:** a lone `https://<this Surface>/issue/ENG-42…` or `/project/<id>…` becomes a chip when it resolves in the replica. With text selected it stays a link, as today.
 - **Chips:** a person as `@ana` in the accent colour, with a stronger background when it is you; an issue as status icon, identifier and title (struck through when closed); a project as icon and name; a document as icon and title. Title cut at 40 characters, full title in the tooltip.
 - **Resolving:** people, projects and documents from the replica, which holds every one the viewer may see. Issues from the replica, else one batched `issue.lookup` per 50 ms, cached in memory for the session and asked again on window focus. While loading, the chip shows "Issue" as a skeleton; offline it reads "Issue (offline)".
 - **Copy:** HTML and text on the clipboard carry the visible label; the HTML also carries kind and id, so pasting into another Surface editor keeps the mention.
 - **Keyboard:** a chip is one step for the arrow keys; `Backspace` after it deletes it. In read mode chips are links in the tab order; an inaccessible chip is plain text.
+- **Opening from an editor** *(added 2026-12-30, as Linear does)*: in a description or an overview, a plain click on a chip opens what it names and `Cmd` or `Ctrl` click opens it in a new tab; `Alt+Enter` with the cursor beside a chip does the same as a plain click, and `Tab` stays the editor's. A drag or `Shift`+click only selects. In a comment being written a chip does nothing, so the comment isn't left behind. In the New issue composer a plain click and `Alt+Enter` do nothing either, so the page under the dialog stays; `Cmd` or `Ctrl` click opens a new tab.
 - **Shortcut:** `@` in the `editor` scope (already in shortcuts.md §3.7).
 
 ## 8. Edge cases
@@ -101,6 +128,7 @@ Label lookup for outputs is one query per kind and response, never one per menti
 - **E-8** An issue moves team after being mentioned: the chip follows the id and shows the new identifier.
 - **E-9** Over 50 people are newly mentioned in one save: the first 50 are notified; all chips are kept.
 - **E-10** A private team's issue moves to a public team with mentions inside: nobody is notified by the move.
+- **E-11** A tab from before the upgrade types over text holding a mention: the save is refused and the stored text stays (§4.5).
 
 ## 9. Acceptance criteria
 
@@ -126,11 +154,11 @@ None that need the user.
 
 ## 12. Changes to other docs
 
-Not applied yet.
+Applied 2026-12-30, except the tick in permissions §5, which waits for `mention-leak.int.test.ts` to pass.
 
 | Doc | Change |
 |---|---|
-| SPEC-013 §4.4 | The `mention` node, `DOC_SCHEMA_VERSION` 2, `docHasContent`, the Markdown form. |
+| SPEC-013 §4.4 | The `mention` node, the rule of §4.5, `DOC_SCHEMA_VERSION` 2, `docHasContent`, the Markdown form. |
 | SPEC-011 §6, SPEC-013 §6 | Plain `@handle` and `ENG-42` in Markdown input. |
 | events.md | `data.mentioned` on the events of §4.4. |
 | permissions §5 | Tick "A private-team issue, mentioned as `X-12`…" when `mention-leak.int.test.ts` passes. Reword: "renders as a plain 'Inaccessible issue' chip". |

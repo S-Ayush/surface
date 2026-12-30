@@ -28,6 +28,7 @@ import { triageAccept, triageDecline, triageList, triageSnooze } from './triage.
 import { userCreateResetLink } from './account.js';
 import { userGet, userList, userSetRole } from './member.js';
 import { workspaceGet, workspaceUpdate } from './workspace.js';
+import { auditList } from './audit.js';
 import { inviteCreate, inviteList, inviteRevoke } from './invite.js';
 import { userChangePassword, userMe, userUpdateProfile } from './profile.js';
 import { sessionList, sessionRevoke, sessionRevokeOthers } from './session.js';
@@ -149,6 +150,7 @@ export * from './triage.js';
 export * from './account.js';
 export * from './member.js';
 export * from './workspace.js';
+export * from './audit.js';
 export * from './invite.js';
 export * from './profile.js';
 export * from './session.js';
@@ -357,6 +359,7 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   triageAccept,
   triageDecline,
   triageSnooze,
+  auditList,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

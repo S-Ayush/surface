@@ -10,12 +10,7 @@ export const Default: Story = {
   render: () => (
     <div style={{ width: 'calc(var(--space-16) * 15)' }}>
       {['Open bugs', 'A favorite with a name far too long to fit in the sidebar'].map((name) => (
-        <FavoriteItem
-          key={name}
-          name={name}
-          menu={[{ type: 'item', label: 'Copy URL', onSelect: () => undefined }]}
-          onRemove={() => undefined}
-        >
+        <FavoriteItem key={name} name={name} onRemove={() => undefined}>
           <a href="#favorite">
             <Layers aria-hidden="true" width="16" height="16" /> {name}
           </a>

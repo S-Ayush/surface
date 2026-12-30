@@ -1,4 +1,5 @@
 // `draft.save` (SPEC-012 §4.3, PLAN-012 S5): upserts the actor's draft by its key.
+import { overwriteGuard } from '../overwrite-guard.js';
 import { draftKeyOf, draftSave } from '@surface/operations';
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler } from '../../executor/context.js';
@@ -14,6 +15,7 @@ export default handler(draftSave, async (ctx, input) => {
     key,
     data: input.data,
     newId: input.id ?? uuidv7(),
+    assertOverwrite: overwriteGuard(ctx),
   });
   return draftOutput(row);
 });

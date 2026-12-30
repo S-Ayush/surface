@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useObserved } from '../../app/context.js';
 import { commentFromDescription } from '../issues/description-savers.js';
 import { draftAdapterFor } from '../issues/draft-adapter.js';
+import { targetsAnother } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import type { CommentActions } from './actions.js';
 import { ComposerBox } from './ComposerBox.js';
@@ -64,7 +65,7 @@ export function CommentBox({
         editor.current?.focus();
       });
     },
-    { level: 'page' },
+    { level: 'page', when: () => !targetsAnother('issue', issueId) },
   );
 
   const send = () => {

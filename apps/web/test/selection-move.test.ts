@@ -68,14 +68,18 @@ describe('planSelectionMove', () => {
     });
   });
 
-  it('refuses a project or cycle drop, which a bulk change cannot carry', () => {
+  it.each(['project', 'cycle'] as const)('carries a %s drop, to no value too', (grouping) => {
     const plan = planSelectionMove({
-      items: items(1),
-      state: { grouping: 'project', subGrouping: 'none' },
+      items: items(1).map((item) => ({
+        ...item,
+        issue: { ...item.issue, projectId: 'p1', cycleId: 'c1' },
+        from: { columnKey: grouping === 'project' ? 'id:p1' : 'id:c1', laneKey: null },
+      })),
+      state: { grouping, subGrouping: 'none' },
       to: { columnKey: 'none', laneKey: null },
       lookups,
     });
-    expect(plan.kind).toBe('nothing');
+    expect(plan.kind === 'send' && plan.chunks.flat()).toEqual([{ issue: 'i1', [grouping]: null }]);
   });
 
   describe('block placement in the manual order', () => {

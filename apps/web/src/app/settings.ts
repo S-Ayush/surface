@@ -14,6 +14,8 @@ export type SettingsSection = {
   readonly nav?: string;
   /** The nav heading the link sits under. */
   readonly group?: 'Account' | 'Workspace';
+  /** A table needs more than the 640 px column. */
+  readonly wide?: true;
   /** Active only on exactly this path: another section's URL starts with it. */
   readonly exact?: true;
 };
@@ -60,6 +62,15 @@ export const SETTINGS = {
     admin: true,
     nav: '/settings/workspace/api',
     group: 'Workspace',
+  },
+  auditLog: {
+    screen: 'settings/workspace/audit-log',
+    title: 'Audit log',
+    description: 'Security events from the last year, newest first.',
+    admin: true,
+    nav: '/settings/workspace/audit-log',
+    group: 'Workspace',
+    wide: true,
   },
   members: {
     screen: 'settings/members',
@@ -136,6 +147,7 @@ const NAV = [
   SETTINGS.security,
   SETTINGS.workspace,
   SETTINGS.api,
+  SETTINGS.auditLog,
   SETTINGS.members,
   SETTINGS.labels,
   SETTINGS.teams,

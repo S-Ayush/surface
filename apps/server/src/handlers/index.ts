@@ -44,6 +44,7 @@ import userSetRole from './members/set-role.js';
 import workspaceGet from './workspace/get.js';
 import workspaceUpdate from './workspace/update.js';
 import inviteCreate from './invites/create.js';
+import auditList from './audit/list.js';
 import inviteList from './invites/list.js';
 import inviteRevoke from './invites/revoke.js';
 import userMe from './users/me.js';
@@ -233,6 +234,7 @@ export const HANDLERS: readonly Handler[] = [
   cycleTick,
   ...PROJECT_HANDLERS,
   ...RELATION_HANDLERS,
+  auditList,
   favoriteAdd,
   favoriteRemove,
   favoriteReorder,

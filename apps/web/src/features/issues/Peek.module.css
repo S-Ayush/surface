@@ -1,19 +1,39 @@
+/* Linear's floating card, top right of the content card (design-system D-g). */
 .card {
   position: fixed;
-  z-index: 10;
-  top: calc(var(--space-8) * 2);
-  right: var(--space-4);
+  z-index: var(--z-overlay);
+  top: calc(var(--shell-inset, var(--space-0)) + var(--space-8));
+  right: calc(var(--shell-inset, var(--space-0)) + var(--space-8));
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  width: min(26rem, calc(100vw - var(--space-8)));
-  max-height: 60vh;
-  padding: var(--space-4);
+  gap: var(--space-12);
+  width: min(26rem, calc(100vw - var(--space-32)));
+  max-height: 70vh;
+  padding: var(--space-16);
   overflow-y: auto;
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-e2);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.doc {
+  color: var(--text-primary);
 }
 
 .head {

@@ -197,6 +197,20 @@
       "when": 1798617040462,
       "tag": "0027_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798622935471,
+      "tag": "0028_backup_runs_system_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798624136066,
+      "tag": "0029_audit_log",
+      "breakpoints": true
     }
   ]
 }

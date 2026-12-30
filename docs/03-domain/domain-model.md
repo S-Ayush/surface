@@ -48,7 +48,7 @@ Status: **Draft v0.1** · Date: 2026-11-06 · Implements: PRD §5 · Related: [g
 | Knowledge | Document, Template | Synced (inherits the scope it belongs to) |
 | Personal | CustomView (workspace or team scope), ViewDefault | Synced, eager. A workspace view is in `workspace`; a team view and a team's ViewDefault are in the team's groups (`workspace` for a public team, `team:<id>` for a private one). M2: SPEC-021 §5.1. |
 | | CustomView (personal), ViewPreference, Favorite, **Recent**, Subscription, Notification, Draft | User-scoped (`user:<id>`). Recent: M2, SPEC-023 §4.5. |
-| Platform | Webhook, WebhookDelivery, AuditLogEntry | Server-only (Admin queries) |
+| Platform | Webhook, WebhookDelivery, AuditEntry | Server-only (Admin queries) |
 
 ---
 
@@ -316,7 +316,7 @@ The other project entities:
 | ApiSettings (server-only) | One row: `memberKeysEnabled` (default `true`). *Added 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet).* MCP's workspace switch is not stored here: it stays in `Workspace.mcpEnabled`. |
 | Webhook | url, secret 🔒, events[], enabled, createdById |
 | WebhookDelivery | webhookId, event, payload, attempt, status, responseCode, nextAttemptAt |
-| AuditLogEntry | actorId?, actorKind, action, targetType, targetId, ip, data, createdAt |
+| AuditEntry (server-only, table `audit_log`) | id (UUIDv7), occurredAt, action, actorKind, actorId?, apiKeyId?, ip?, targetType?, targetId?, teamIds[], data (only the keys allowed per action). No foreign keys, never updated, pruned after 365 days ([SPEC-071](../06-specs/SPEC-071-audit-log.md) §4). |
 
 ---
 
@@ -402,5 +402,5 @@ The domain is changed **only** through operations. This first-pass list will be 
 | template | `template.list` | `template.create`, `template.update`, `template.delete` |
 | view | `view.list`, `view.get` | `view.create`, `view.update`, `view.delete`, `view.setDefaultDisplay` (SPEC-021 §6) |
 | personal | `notification.list`, `favorite.list` | `notification.markRead`, `notification.markAllRead`, `notification.snooze`, `notification.delete`, `notification.deleteRead`, `notification.updateSettings`, ⚙️ `notification.fanOut`, ⚙️ `notification.prune`, `subscription.set`, `favorite.add`, `favorite.remove`, `favorite.reorder`, `viewPreference.set`, `viewPreference.reset` (M2, SPEC-021), `recent.record`, `recent.remove` (M2, SPEC-023) |
-| platform | `apiKey.list`, `webhook.list`, `audit.list` | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete`. *Changed 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet):* the platform domain also has `apiKey.listWorkspace` (Admin), `apiSettings.get` and `apiSettings.update` (Admin). |
+| platform | `apiKey.list`, `webhook.list`, `audit.list` (Admins only, SPEC-071 §6) | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete`. *Changed 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet):* the platform domain also has `apiKey.listWorkspace` (Admin), `apiSettings.get` and `apiSettings.update` (Admin). |
 | io | — | `import.csv`, `export.csv`, `export.workspace` |
