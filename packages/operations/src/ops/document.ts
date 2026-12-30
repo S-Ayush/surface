@@ -369,7 +369,7 @@ export const documentExpire = defineOperation({
   summary: 'Purge a document that is due (the trash-purge job)',
   description:
     'Deletes a document for good 30 days after it was deleted, with its body, files and favorites. Only the trash-purge job calls it. outcome is none when the document is not due.',
-  keywords: ['purge document'],
+  keywords: ['purge document', 'delete a document for good'],
   input: z.object({ document: DocumentRef }),
   output: z.object({ outcome: z.enum(['purged', 'none']) }),
   systemOnly: true,
