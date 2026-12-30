@@ -4,6 +4,7 @@ import type { Actor } from '@surface/domain';
 import { ALL_OPERATIONS, issueBulkUpdate } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import type { Queryable } from '../src/db/pool.js';
+import type { ResolvedRef } from '@surface/operations';
 import { refPlan, resolveElementRefs } from '../src/executor/refs/resolve.js';
 
 const uid = (n: number): string => `0192f0c1-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -14,7 +15,12 @@ const actor: Actor = {
   role: 'admin',
   groups: [],
   publicTeams: [],
+  memberOf: [],
 };
+
+/** The id of a single resolved reference. */
+const idOf = (ref: ResolvedRef | null | undefined): unknown =>
+  ref !== null && ref !== undefined && 'id' in ref ? ref.id : undefined;
 
 const issue = (number: number) => ({
   id: uid(100 + number),
@@ -60,9 +66,9 @@ describe('element references for bulk planning fields', () => {
       db,
     );
     const [first, second] = refs['updates'] ?? [];
-    expect(first?.ok && first.refs['cycle']?.id).toBe(uid(3));
-    expect(first?.ok && first.refs['parent']?.id).toBe(uid(103));
-    expect(second?.ok && second.refs['cycle']?.id).toBe(uid(3));
+    expect(first?.ok && idOf(first.refs['cycle'])).toBe(uid(3));
+    expect(first?.ok && idOf(first.refs['parent'])).toBe(uid(103));
+    expect(second?.ok && idOf(second.refs['cycle'])).toBe(uid(3));
     expect(queries.filter((q) => q.includes('FROM cycles'))).toHaveLength(1);
   });
 
