@@ -395,6 +395,14 @@ const projectRoute = createRoute({
   },
 });
 
+const projectIssuesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'project/$id/issues',
+  component: function ProjectIssuesAddress() {
+    return <ProjectPage projectId={useRouteParams().id ?? ''} tab="issues" />;
+  },
+});
+
 const teamRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'team/$key',
@@ -510,6 +518,7 @@ const routeTree = rootRoute.addChildren([
     projectViewRoute,
     teamProjectsRoute,
     projectRoute,
+    projectIssuesRoute,
     issueRoute,
     issueSlugRoute,
     membersRoute,

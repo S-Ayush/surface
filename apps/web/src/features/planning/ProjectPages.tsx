@@ -1,39 +1,45 @@
-// The projects list and one project's page (SPEC-033 §7).
-import { Issue, Project, ProjectMilestone, Team, User } from '@surface/domain/model';
-import { PROJECT_STATUSES, uuidv7, type ProjectStatus } from '@surface/domain';
+// One project's page (SPEC-033 §7): Overview and Issues tabs, the properties column, and the
+// actions menu with delete. A deleted project's address offers to restore it (AC-10).
 import {
-  milestoneCreate,
-  milestoneDelete,
+  Issue,
+  Project,
+  ProjectMember,
+  ProjectMilestone,
+  ProjectTeam,
+  Team,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
+import { completionRatio, issuePoints, progressTotals, type ProgressIssue } from '@surface/domain';
+import {
+  projectAddMember,
+  projectAddTeam,
   projectDelete,
   projectProgress,
+  projectRemoveMember,
+  projectRemoveTeam,
+  projectRestore,
   projectUpdate,
-  type InputOf,
 } from '@surface/operations';
-import { Button, Dialog, EmptyState, IconButton } from '@surface/ui';
-import { useNavigate } from '@tanstack/react-router';
-import { FolderKanban, X } from 'lucide-react';
-import { useCallback, useState, type FormEvent } from 'react';
+import type { ReadonlyPool } from '@surface/sync-client';
+import { Button, Dialog, EmptyState, IconButton, Menu, toast } from '@surface/ui';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { FolderKanban, MoreHorizontal, PanelRight } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
-import { IssueList } from '../issues/IssueList.js';
+import { copyText } from '../members/reset-link.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { compareFractional } from './planning-helpers.js';
-import { usePlanningRows } from './planning-rows.js';
-import { ProgressPanel, useProgress, type Progress } from './ProgressPanel.js';
-import { ProjectOverview } from './ProjectOverview.js';
-import styles from './planning.module.css';
+import { useProgress, type Progress } from './ProgressPanel.js';
+import { ProjectIssues } from './projects/ProjectIssues.js';
+import { ProjectMain } from './projects/ProjectMain.js';
+import { ProjectSidebar } from './projects/ProjectSidebar.js';
+import type { ProjectActions, ProjectFacts } from './projects/types.js';
+import styles from './projects/projects.module.css';
 
-const STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
-  backlog: 'Backlog',
-  planned: 'Planned',
-  in_progress: 'In progress',
-  paused: 'Paused',
-  completed: 'Completed',
-  canceled: 'Canceled',
-};
-
-type Change = Omit<InputOf<typeof projectUpdate>, 'project'>;
+export type ProjectTab = 'overview' | 'issues';
 
 const readProgress = (result: {
   overall: Progress['totals'];
@@ -43,115 +49,253 @@ const readProgress = (result: {
   series: result.series,
 });
 
-export function ProjectPage({ projectId }: { projectId: string }) {
+function readProject(pool: ReadonlyPool, projectId: string) {
+  const project = pool.get(Project, projectId);
+  if (project === undefined) return { kind: 'missing' as const };
+  if (project.deletedAt !== null) return { kind: 'deleted' as const, name: project.name };
+
+  const teams = pool.all(Team);
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+  const categoryOf = new Map(pool.all(WorkflowStatus).map((s) => [s.id, s.category]));
+  const issues = pool.all(Issue).filter((i) => i.projectId === projectId);
+  const byMilestone = new Map<string, ProgressIssue[]>();
+  for (const issue of issues) {
+    const category = categoryOf.get(issue.statusId);
+    const team = teamById.get(issue.teamId);
+    if (issue.deletedAt !== null || issue.projectMilestoneId === null) continue;
+    if (category === undefined || team === undefined) continue;
+    const list = byMilestone.get(issue.projectMilestoneId) ?? [];
+    list.push({ category, points: issuePoints(issue.estimate, team) });
+    byMilestone.set(issue.projectMilestoneId, list);
+  }
+  const teamIds = [
+    ...new Set([
+      project.leadTeamId,
+      ...pool
+        .all(ProjectTeam)
+        .filter((l) => l.projectId === projectId)
+        .map((l) => l.teamId),
+    ]),
+  ];
+  const memberIds = pool
+    .all(ProjectMember)
+    .filter((m) => m.projectId === projectId)
+    .map((m) => m.userId);
+  const facts: ProjectFacts = {
+    id: projectId,
+    name: project.name,
+    icon: project.icon,
+    color: project.color,
+    summary: project.summary,
+    status: project.status,
+    priority: project.priority,
+    leadId: project.leadId,
+    startDate: project.startDate,
+    targetDate: project.targetDate,
+    teamIds,
+    memberIds,
+    // Private only while every team in it is (SPEC-033 §5.1).
+    isPrivate: teamIds.every((id) => teamById.get(id)?.private === true),
+    users: pool
+      .all(User)
+      .filter((u) => u.active || u.id === project.leadId || memberIds.includes(u.id))
+      .map((u) => ({ id: u.id, name: u.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    teams: teams
+      .map((t) => ({ id: t.id, name: t.name, isPrivate: t.private }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    milestones: pool
+      .all(ProjectMilestone)
+      .filter((m) => m.projectId === projectId)
+      .sort((a, b) => compareFractional(a.sortOrder, b.sortOrder))
+      .map((m) => {
+        const totals = progressTotals(byMilestone.get(m.id) ?? []);
+        return {
+          id: m.id,
+          name: m.name,
+          description: m.description,
+          targetDate: m.targetDate,
+          issueCount: totals.scope.count,
+          percent: totals.scope.points === 0 ? 0 : Math.round(completionRatio(totals) * 100),
+        };
+      }),
+    version: issues
+      .map((i) => `${i.id}:${i.statusId}:${String(i.estimate)}:${String(i.projectMilestoneId)}`)
+      .join('|'),
+  };
+  return { kind: 'ready' as const, facts };
+}
+
+export function ProjectPage({
+  projectId,
+  tab = 'overview',
+}: {
+  projectId: string;
+  tab?: ProjectTab;
+}) {
   const app = useApp();
-  const data = useObserved(
-    useCallback(() => {
+  const text = useObserved(
+    useCallback((): string | null => {
       const pool = app.readyStore?.pool;
-      if (pool === undefined) return null;
-      const project = pool.get(Project, projectId);
-      if (project === undefined || project.deletedAt !== null) return { project: null };
-      const issues = pool.all(Issue).filter((i) => i.projectId === projectId);
-      return {
-        project: {
-          name: project.name,
-          summary: project.summary,
-          status: project.status,
-          leadId: project.leadId,
-          startDate: project.startDate,
-          targetDate: project.targetDate,
-          team: pool.get(Team, project.leadTeamId)?.name ?? '',
-        },
-        users: pool
-          .all(User)
-          .filter((u) => u.active || u.id === project.leadId)
-          .map((u) => ({ id: u.id, name: u.name }))
-          .sort((a, b) => a.name.localeCompare(b.name)),
-        milestones: pool
-          .all(ProjectMilestone)
-          .filter((m) => m.projectId === projectId)
-          .sort((a, b) => compareFractional(a.sortOrder, b.sortOrder))
-          .map((m) => ({ id: m.id, name: m.name, targetDate: m.targetDate })),
-        version: issues
-          .map((i) => `${i.id}:${i.statusId}:${String(i.estimate)}:${String(i.projectMilestoneId)}`)
-          .join('|'),
-      };
+      return pool === undefined ? null : JSON.stringify(readProject(pool, projectId));
     }, [app, projectId]),
   );
-  if (data === null) return null;
-  if (data.project === null || data.users === undefined || data.milestones === undefined) {
-    return (
-      <>
-        <PageHeader crumbs={['Projects']} title="Project not found" />
+  if (text === null) return null;
+  const read = JSON.parse(text) as ReturnType<typeof readProject>;
+  if (read.kind === 'ready') {
+    return <ProjectBody key={projectId} project={read.facts} tab={tab} />;
+  }
+  const restore = () => {
+    const store = app.store;
+    if (store === null) return;
+    void submitMutation(store, projectRestore, { project: projectId }).then(toastIfFailed);
+  };
+  return (
+    <>
+      <PageHeader crumbs={['Projects']} title="Project not found" />
+      {read.kind === 'deleted' ? (
+        <EmptyState
+          icon={<FolderKanban />}
+          title={`“${read.name}” was deleted`}
+          description="It can be restored for 30 days, with its issues and milestones."
+          action={<Button onClick={restore}>Restore project</Button>}
+        />
+      ) : (
         <EmptyState
           icon={<FolderKanban />}
           title="Project not found"
           description="It may have been deleted, or it belongs to a team you’re not in."
         />
-      </>
-    );
-  }
-  return (
-    <ProjectBody
-      key={projectId}
-      projectId={projectId}
-      project={data.project}
-      users={data.users}
-      milestones={data.milestones}
-      version={data.version}
-    />
+      )}
+    </>
   );
 }
 
-function ProjectBody({
-  projectId,
-  project,
-  users,
-  milestones,
-  version,
-}: {
-  projectId: string;
-  project: {
-    name: string;
-    summary: string;
-    status: ProjectStatus;
-    leadId: string | null;
-    startDate: string | null;
-    targetDate: string | null;
-    team: string;
-  };
-  users: readonly { id: string; name: string }[];
-  milestones: readonly { id: string; name: string; targetDate: string | null }[];
-  version: string;
-}) {
+const SIDEBAR_KEY = 'surface.project.sidebar';
+
+function ProjectBody({ project, tab }: { project: ProjectFacts; tab: ProjectTab }) {
   const app = useApp();
   const navigate = useNavigate();
-  const groups = usePlanningRows('projectId', projectId);
-  const progress = useProgress(projectProgress, { project: projectId }, readProgress, version);
-  const [milestone, setMilestone] = useState('');
+  const projectId = project.id;
+  const progress = useProgress(
+    projectProgress,
+    { project: projectId },
+    readProgress,
+    project.version,
+  );
   const [deleting, setDeleting] = useState(false);
+  /** The public team waiting for "make this project public" (SPEC-033 §5.2, AC-5). */
+  const [publishing, setPublishing] = useState<readonly { id: string; name: string }[]>([]);
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'hidden');
 
-  const update = async (change: Change) => {
+  const actions: ProjectActions = {
+    update: (change) => {
+      const store = app.store;
+      if (store === null) return;
+      void submitMutation(store, projectUpdate, { project: projectId, ...change }).then(
+        toastIfFailed,
+      );
+    },
+    setMembers: (ids) => {
+      const store = app.store;
+      if (store === null) return;
+      for (const user of ids.filter((id) => !project.memberIds.includes(id))) {
+        void submitMutation(store, projectAddMember, { project: projectId, user }).then(
+          toastIfFailed,
+        );
+      }
+      for (const user of project.memberIds.filter((id) => !ids.includes(id))) {
+        void submitMutation(store, projectRemoveMember, { project: projectId, user }).then(
+          toastIfFailed,
+        );
+      }
+    },
+    setTeams: (ids) => {
+      const store = app.store;
+      if (store === null) return;
+      const added = project.teams.filter(
+        (t) => ids.includes(t.id) && !project.teamIds.includes(t.id),
+      );
+      const needsConfirm = project.isPrivate ? added.filter((t) => !t.isPrivate) : [];
+      if (needsConfirm.length > 0) setPublishing(needsConfirm);
+      for (const team of added.filter((t) => !needsConfirm.includes(t))) {
+        void submitMutation(store, projectAddTeam, { project: projectId, team: team.id }).then(
+          toastIfFailed,
+        );
+      }
+      for (const team of project.teamIds.filter((id) => !ids.includes(id))) {
+        void submitMutation(store, projectRemoveTeam, { project: projectId, team }).then(
+          toastIfFailed,
+        );
+      }
+    },
+  };
+
+  const makePublic = () => {
     const store = app.store;
     if (store === null) return;
-    toastIfFailed(await submitMutation(store, projectUpdate, { project: projectId, ...change }));
-  };
-  const addMilestone = (event: FormEvent) => {
-    event.preventDefault();
-    const store = app.store;
-    const name = milestone.trim();
-    if (store === null || name === '') return;
-    setMilestone('');
-    void submitMutation(store, milestoneCreate, { id: uuidv7(), project: projectId, name }).then(
-      toastIfFailed,
-    );
+    for (const team of publishing) {
+      void submitMutation(store, projectAddTeam, {
+        project: projectId,
+        team: team.id,
+        confirmPublic: true,
+      }).then(toastIfFailed);
+    }
+    setPublishing([]);
   };
   const remove = () => {
     const store = app.store;
     if (store === null) return;
-    void submitMutation(store, projectDelete, { project: projectId }).then(toastIfFailed);
+    void submitMutation(store, projectDelete, { project: projectId }).then((result) => {
+      toastIfFailed(result);
+      if (result.kind !== 'confirmed' && result.kind !== 'queued') return;
+      toast({
+        message: `“${project.name}” was deleted`,
+        action: {
+          label: 'Restore',
+          onAction: () => {
+            void submitMutation(store, projectRestore, { project: projectId }).then(toastIfFailed);
+          },
+        },
+      });
+    });
     void navigate({ to: '/projects' });
   };
+  const toggleSidebar = () => {
+    localStorage.setItem(SIDEBAR_KEY, sidebar ? 'hidden' : 'shown');
+    setSidebar(!sidebar);
+  };
+
+  const tabs = (
+    <nav aria-label="Project tabs" className={styles.tabs}>
+      <Link
+        to="/project/$id"
+        params={{ id: projectId }}
+        className={styles.tab}
+        aria-current={tab === 'overview' ? 'page' : undefined}
+      >
+        Overview
+      </Link>
+      <Link
+        to="/project/$id/issues"
+        params={{ id: projectId }}
+        className={styles.tab}
+        aria-current={tab === 'issues' ? 'page' : undefined}
+      >
+        Issues
+      </Link>
+    </nav>
+  );
+  const sidebarToggle = (
+    <IconButton
+      size="sm"
+      className={styles.round}
+      aria-label={sidebar ? 'Hide properties' : 'Show properties'}
+      aria-pressed={sidebar}
+      icon={<PanelRight />}
+      onClick={toggleSidebar}
+    />
+  );
 
   return (
     <>
@@ -161,181 +305,114 @@ function ProjectBody({
         actions={
           <>
             <FavoriteButton target={{ project: projectId }} />
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setDeleting(true);
-              }}
-            >
-              Delete project
-            </Button>
+            <Menu
+              align="end"
+              trigger={
+                <IconButton size="sm" aria-label="Project actions" icon={<MoreHorizontal />} />
+              }
+              items={[
+                {
+                  type: 'item',
+                  label: 'Copy link',
+                  onSelect: () => {
+                    void copyText(
+                      `${window.location.origin}/project/${projectId}`,
+                      navigator.clipboard,
+                    ).then((ok) => {
+                      toast({ message: ok ? 'Link copied' : "Couldn't copy the link" });
+                    });
+                  },
+                },
+                { type: 'separator' },
+                {
+                  type: 'item',
+                  label: 'Delete project…',
+                  onSelect: () => {
+                    setDeleting(true);
+                  },
+                },
+              ]}
+            />
           </>
         }
       />
       {deleting && (
         <Dialog
           open
+          size="sm"
           onOpenChange={(open) => {
             if (!open) setDeleting(false);
           }}
           title={`Delete “${project.name}”?`}
-        >
-          <p className={styles.muted}>Its issues are kept and leave the project.</p>
-          <div className={styles.row}>
-            <Button onClick={remove}>Delete project</Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setDeleting(false);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </Dialog>
+          description="Its issues are kept and leave the project. You can restore it for 30 days."
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setDeleting(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={remove}>
+                Delete project
+              </Button>
+            </>
+          }
+        />
       )}
-      <div className={styles.page}>
-        <div className={styles.fields}>
-          <label className={styles.field}>
-            Name
-            <input
-              className={styles.control}
-              defaultValue={project.name}
-              key={project.name}
-              onBlur={(event) => {
-                const value = event.target.value.trim();
-                if (value !== '' && value !== project.name) void update({ name: value });
-              }}
+      {publishing.length > 0 && (
+        <Dialog
+          open
+          size="sm"
+          onOpenChange={(open) => {
+            if (!open) setPublishing([]);
+          }}
+          title="Make this project public?"
+          description={`Adding ${publishing.map((t) => t.name).join(', ')} makes the project's name, overview and milestones visible to everyone. It can't be made private again.`}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setPublishing([]);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={makePublic}>
+                Make public
+              </Button>
+            </>
+          }
+        />
+      )}
+      {tab === 'issues' ? (
+        <div className={styles.split}>
+          <div className={styles.mainColumn}>
+            <ProjectIssues
+              projectId={projectId}
+              projectName={project.name}
+              teamIds={project.teamIds}
+              tabs={tabs}
+              trailing={sidebarToggle}
             />
-          </label>
-          <label className={styles.field}>
-            Summary
-            <input
-              className={styles.control}
-              defaultValue={project.summary}
-              key={project.summary}
-              maxLength={255}
-              onBlur={(event) => {
-                const value = event.target.value.trim();
-                if (value !== project.summary) void update({ summary: value });
-              }}
-            />
-          </label>
-          <label className={styles.field}>
-            Status
-            <select
-              className={styles.control}
-              value={project.status}
-              onChange={(event) => {
-                const status = PROJECT_STATUSES.find((s) => s === event.target.value);
-                if (status !== undefined) void update({ status });
-              }}
-            >
-              {PROJECT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            Lead
-            <select
-              className={styles.control}
-              value={project.leadId ?? ''}
-              onChange={(event) =>
-                void update({ lead: event.target.value === '' ? null : event.target.value })
-              }
-            >
-              <option value="">No lead</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            Start date
-            <input
-              type="date"
-              className={styles.control}
-              value={project.startDate ?? ''}
-              onChange={(event) =>
-                void update({ startDate: event.target.value === '' ? null : event.target.value })
-              }
-            />
-          </label>
-          <label className={styles.field}>
-            Target date
-            <input
-              type="date"
-              className={styles.control}
-              value={project.targetDate ?? ''}
-              onChange={(event) =>
-                void update({ targetDate: event.target.value === '' ? null : event.target.value })
-              }
-            />
-          </label>
+          </div>
+          {sidebar && <ProjectSidebar project={project} actions={actions} progress={progress} />}
         </div>
-        <ProjectOverview projectId={projectId} />
-        <ProgressPanel state={progress} />
-        <section className={styles.section} aria-labelledby="project-milestones">
-          <h2 className={styles.heading} id="project-milestones">
-            Milestones
-          </h2>
-          {milestones.length > 0 && (
-            <ul className={styles.list}>
-              {milestones.map((m) => (
-                <li key={m.id} className={styles.item}>
-                  <span className={`${styles.name} ${styles.grow}`}>{m.name}</span>
-                  {m.targetDate !== null && <span className={styles.muted}>{m.targetDate}</span>}
-                  <IconButton
-                    aria-label={`Delete milestone ${m.name}`}
-                    size="sm"
-                    icon={<X />}
-                    onClick={() => {
-                      const store = app.store;
-                      if (store === null) return;
-                      void submitMutation(store, milestoneDelete, { milestone: m.id }).then(
-                        toastIfFailed,
-                      );
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          <form className={styles.row} onSubmit={addMilestone}>
-            <input
-              className={`${styles.control} ${styles.grow}`}
-              value={milestone}
-              aria-label="New milestone name"
-              placeholder="New milestone"
-              onChange={(event) => {
-                setMilestone(event.target.value);
-              }}
-            />
-            <Button type="submit" size="sm">
-              Add milestone
-            </Button>
-          </form>
-        </section>
-        {groups.length === 0 ? (
-          <EmptyState
-            icon={<FolderKanban />}
-            title="No issues in this project"
-            description="Set an issue’s project to see it here."
-          />
-        ) : (
-          <IssueList
-            ariaLabel={`Issues in ${project.name}`}
-            listKey={`project:${projectId}`}
-            href={`/project/${projectId}`}
-            groups={groups}
-          />
-        )}
-      </div>
+      ) : (
+        <div className={styles.split}>
+          <div className={styles.mainColumn}>
+            <div className={styles.bar}>
+              {tabs}
+              <div className={styles.barActions}>{sidebarToggle}</div>
+            </div>
+            <ProjectMain project={project} actions={actions} />
+          </div>
+          {sidebar && <ProjectSidebar project={project} actions={actions} progress={progress} />}
+        </div>
+      )}
     </>
   );
 }
