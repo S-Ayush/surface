@@ -21,6 +21,8 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowRightLeft,
+  Bell,
+  BellOff,
   ArrowUp,
   Copy,
   CornerLeftUp,
@@ -97,6 +99,7 @@ import {
 import { useIssueCommands } from './useIssueCommands.js';
 import { ISSUE_PAGE_SLOTS } from './slots.js';
 import { ActivityHeader } from '../subscriptions/ActivityHeader.js';
+import { useFollows } from '../subscriptions/use-follows.js';
 import { teamListPath, stepInfo, stepTarget, type Direction } from './source-list.js';
 import pageStyles from './issue-page.module.css';
 
@@ -722,7 +725,20 @@ function IssueBody({
           : []),
       ]
     : [];
+  const { follows, toggle: toggleFollow } = useFollows(view.id);
+  const subscribeKeys = shortcutsFor('issue:subscribe')[0];
   const menu: MenuEntry[] = [
+    ...(follows === undefined
+      ? []
+      : ([
+          {
+            type: 'item',
+            label: follows ? 'Unsubscribe' : 'Subscribe',
+            icon: follows ? <BellOff /> : <Bell />,
+            ...(subscribeKeys === undefined ? {} : { shortcut: subscribeKeys }),
+            onSelect: toggleFollow,
+          },
+        ] satisfies MenuEntry[])),
     {
       type: 'submenu',
       label: 'Copy',

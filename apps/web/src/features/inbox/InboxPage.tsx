@@ -60,11 +60,9 @@ export function InboxPage() {
   const app = useApp();
   const navigate = useNavigate();
   const narrow = useSplitNarrow();
+  // Read from the text: the app's router never parses a query (app/router.tsx).
   const inAddress = useLocation({
-    select: (location) => {
-      const n = (location.search as Record<string, unknown>)['n'];
-      return typeof n === 'string' ? n : undefined;
-    },
+    select: (location) => new URLSearchParams(location.searchStr).get('n') ?? undefined,
   });
   const selected = narrow ? undefined : inAddress;
   const { rows, now } = useInbox();
@@ -114,7 +112,8 @@ export function InboxPage() {
 
   const select = useCallback(
     (id: string | undefined) => {
-      void navigate({ to: '/inbox', search: id === undefined ? {} : { n: id }, replace: true });
+      const query = id === undefined ? '' : `?n=${encodeURIComponent(id)}`;
+      void navigate({ href: `/inbox${query}`, replace: true });
     },
     [navigate],
   );

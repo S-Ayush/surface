@@ -149,8 +149,6 @@ async function mount(app: InboxApp, api: InboxApi) {
   const inbox = createRoute({
     getParentRoute: () => root,
     path: 'inbox',
-    validateSearch: (search: Record<string, unknown>): { n?: string } =>
-      typeof search['n'] === 'string' ? { n: search['n'] } : {},
     component: () => (
       <>
         <InboxHost />
@@ -160,6 +158,12 @@ async function mount(app: InboxApp, api: InboxApi) {
   });
   const router = createRouter({
     routeTree: root.addChildren([inbox]),
+    // As the app's router: the query is kept as text, and a `search` object is dropped.
+    parseSearch: (query) => ({ raw: query.replace(/^\?/, '') }),
+    stringifySearch: (search) => {
+      const raw: unknown = search['raw'];
+      return typeof raw === 'string' && raw !== '' ? `?${raw}` : '';
+    },
     history: createMemoryHistory({ initialEntries: ['/inbox'] }),
     origin: 'http://localhost',
     isServer: false,

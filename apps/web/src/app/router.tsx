@@ -262,8 +262,6 @@ const searchRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'inbox',
-  validateSearch: (search: Record<string, unknown>): { n?: string } =>
-    typeof search['n'] === 'string' ? { n: search['n'] } : {},
   component: InboxPage,
 });
 

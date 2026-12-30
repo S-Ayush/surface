@@ -201,3 +201,10 @@
   flex: 1;
   flex-direction: column;
 }
+
+/* The picker fills the command frame, as the issue pickers do. */
+.choices {
+  --picker-width: 100%;
+
+  padding: var(--space-8);
+}

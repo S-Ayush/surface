@@ -141,30 +141,32 @@ function Choices({
           </Button>
         </form>
       ) : (
-        <PropertyPicker
-          mode="single"
-          value={null}
-          label="Snooze until"
-          placeholder="Snooze until…"
-          options={[
-            ...(snoozed ? [{ id: END, label: 'Unsnooze' }] : []),
-            ...SNOOZE_CHOICES.map((choice) => ({
-              id: choice,
-              label: `${LABELS[choice]}, ${when(snoozeUntil(choice, now))}`,
-            })),
-            { id: CUSTOM, label: 'Custom date and time…' },
-          ]}
-          onSelect={(id) => {
-            if (id === CUSTOM) {
-              stay.current = true;
-              onCustom(true);
-            } else if (id === END) pick(null);
-            else pick(snoozeUntil(id as SnoozeChoice, new Date()));
-          }}
-          onClose={() => {
-            if (!stay.current) onClose();
-          }}
-        />
+        <div className={styles.choices}>
+          <PropertyPicker
+            mode="single"
+            value={null}
+            label="Snooze until"
+            placeholder="Snooze until…"
+            options={[
+              ...(snoozed ? [{ id: END, label: 'Unsnooze' }] : []),
+              ...SNOOZE_CHOICES.map((choice) => ({
+                id: choice,
+                label: `${LABELS[choice]}, ${when(snoozeUntil(choice, now))}`,
+              })),
+              { id: CUSTOM, label: 'Custom date and time…' },
+            ]}
+            onSelect={(id) => {
+              if (id === CUSTOM) {
+                stay.current = true;
+                onCustom(true);
+              } else if (id === END) pick(null);
+              else pick(snoozeUntil(id as SnoozeChoice, new Date()));
+            }}
+            onClose={() => {
+              if (!stay.current) onClose();
+            }}
+          />
+        </div>
       )}
     </>
   );
