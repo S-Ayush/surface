@@ -71,6 +71,7 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | `api_settings.updated` | *Added 2026-11-30 (SPEC-060 §6.2, SPEC-061 §3.3, M6 gate; `memberKeysEnabled` built in PLAN-060 S3b, the MCP fields follow in PLAN-061 S2):* `apiSettings.update` changes a value (Member API keys, or the MCP switch). Audit only. The payload holds the old and new values. No change emits nothing. | — | — | — | — | ✓ |
 | `webhook.created` / `webhook.updated` / `webhook.disabled` | Webhook change | — | — | Admins (on auto-disable) | — | ✓ |
 | `workspace.updated` | Settings change | — | — | — | — | ✓ |
+| `template.created` / `.updated` / `.deleted` | member or Admin changes a team’s issue template (SPEC-044) | — | — | — | — | — |
 
 **Rules**
 - **Actor suppression:** the actor is never notified of their own event.
