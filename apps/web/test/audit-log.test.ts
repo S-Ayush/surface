@@ -124,13 +124,33 @@ describe('filters', () => {
 });
 
 describe('a typed day', () => {
-  it('is the last one with that name, unless a year is given', () => {
-    const today = '2026-12-30';
-    expect(parsePastDay('nov 1', today)).toBe('2026-11-01');
-    expect(parsePastDay('2027-01-01', today)).toBe('2027-01-01');
-    expect(parsePastDay('today', today)).toBe(today);
-    expect(parsePastDay('nonsense', today)).toBeNull();
+  // 2026-12-30 is a Wednesday, 2027-01-02 a Saturday.
+  it.each([
+    ['today', '2026-12-30', '2026-12-30'],
+    ['yesterday', '2027-01-01', '2026-12-31'],
+    ['wednesday', '2026-12-30', '2026-12-30'],
+    ['fri', '2026-12-30', '2026-12-25'],
+    ['thursday', '2027-01-02', '2026-12-31'],
+    ['last wednesday', '2026-12-30', '2026-12-23'],
+    ['last friday', '2027-01-02', '2027-01-01'],
+    ['nov 1', '2026-12-30', '2026-11-01'],
+    ['dec 30', '2027-01-02', '2026-12-30'],
+    ['30 dec', '2026-12-30', '2026-12-30'],
+    ['jan 5', '2026-12-30', '2026-01-05'],
+    ['jan 1', '2027-01-02', '2027-01-01'],
+    ['feb 29', '2027-03-01', '2024-02-29'],
+    ['nov 1 2025', '2026-12-30', '2025-11-01'],
+    ['2026-11-01', '2026-12-30', '2026-11-01'],
+  ])('reads %s on %s as %s', (text, today, day) => {
+    expect(parsePastDay(text, today)).toBe(day);
   });
+
+  it.each(['tomorrow', 'next friday', 'in 3 days', 'end of week', 'end of month', 'nonsense'])(
+    'refuses %s',
+    (text) => {
+      expect(parsePastDay(text, '2026-12-30')).toBeNull();
+    },
+  );
 });
 
 describe('the list', () => {

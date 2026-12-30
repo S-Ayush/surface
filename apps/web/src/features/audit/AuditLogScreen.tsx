@@ -114,7 +114,8 @@ function DayPill({
           value={value}
           today={today}
           parse={(text) => parsePastDay(text, today)}
-          placeholder="Try nov 1 or 2026-11-01"
+          placeholder="Try yesterday or nov 1"
+          problemText="Not a past date. Try yesterday, last friday, nov 1 or 2026-11-01."
           label={property}
           clearable={false}
           onChange={onChange}

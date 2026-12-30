@@ -23,6 +23,8 @@ export type DatePickerProps = {
   label?: string;
   /** A BCP 47 tag for month and weekday names. Defaults to the browser's language. */
   locale?: string;
+  /** What to try when the typed text isn't a date. */
+  problemText?: string;
   /** The typed-date field's hint ("Mixed" for a selection whose dates differ). */
   placeholder?: string;
   className?: string;
@@ -47,6 +49,7 @@ export function DatePicker({
   onClose,
   clearable = true,
   label = 'Due date',
+  problemText = 'Not a date. Try tomorrow, next friday or 2026-12-03.',
   locale,
   placeholder = 'Try tomorrow or next friday',
   className,
@@ -129,7 +132,7 @@ export function DatePicker({
         className={cx(styles.status, problem && styles.problem)}
       >
         {problem
-          ? 'Not a date. Try tomorrow, next friday or 2026-12-03.'
+          ? problemText
           : parsed !== null
             ? fullDate(parsed, locale)
             : ''}

@@ -19,14 +19,41 @@ export const AUDIT_SOURCES: readonly AuditSource[] = AUDIT_ACTOR_KINDS.filter(
 export const AUDIT_RANGES = ['today', '7d', '30d', 'custom'] as const;
 export type AuditRange = (typeof AUDIT_RANGES)[number];
 
+const WEEKDAY = /^(last )?([a-z]+)$/;
+const MONTH_DAY = /^(?:[a-z]+\.? \d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)? [a-z]+\.?)$/;
+const WITH_YEAR = /\d{4}/;
+
 /**
- * A typed day for the range. The log is about the past, so a day given without a year ("nov 1") is
- * the last one, not the next one a due date would mean.
+ * A typed day for the range. The log is about the past: `today`, `yesterday`, a weekday (the last
+ * one, today included), `last friday` (before today), a month and day (the last one) or a full
+ * date. Words about the future (`tomorrow`, `next friday`, `in 3 days`) are refused.
  */
 export function parsePastDay(text: string, today: string): string | null {
-  const day = parseDueDate(text, today);
-  if (day === null || day <= today || /\d{4}/.test(text)) return day;
-  return parseDueDate(`${String(Number(day.slice(0, 4)) - 1)}${day.slice(4)}`, today);
+  const input = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (input === 'today') return today;
+  if (input === 'yesterday') return shift(today, -1);
+  if (WITH_YEAR.test(input)) return parseDueDate(input, today);
+  if (MONTH_DAY.test(input)) {
+    // Year by year, back to the last 29 February.
+    for (let back = 0; back <= 4; back += 1) {
+      const day = parseDueDate(`${input} ${Number(today.slice(0, 4)) - back}`, today);
+      if (day !== null && day <= today) return day;
+    }
+    return null;
+  }
+  const [, last, name = ''] = WEEKDAY.exec(input) ?? [];
+  if (name === '' || name === 'tomorrow' || name === 'today') return null;
+  // `parseDueDate` gives the next one, 1 to 7 days ahead.
+  const next = parseDueDate(name, today);
+  if (next === null) return null;
+  const latest = shift(next, -7);
+  return last !== undefined && latest === today ? shift(latest, -7) : latest;
+}
+
+/** `YYYY-MM-DD`, `days` later. */
+function shift(date: string, days: number): string {
+  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
 export type AuditFilters = {
