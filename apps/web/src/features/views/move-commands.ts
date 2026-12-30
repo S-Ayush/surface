@@ -11,6 +11,8 @@ import {
   type GroupRef,
   type MovePosition,
   type ViewState,
+  namedStatusKey,
+  type StatusCategory,
 } from '@surface/domain';
 import { Issue, Team } from '@surface/domain/model';
 import { issueUpdate, type InputOf } from '@surface/operations';
@@ -256,9 +258,17 @@ export function runMove(env: MoveEnv, request: MoveRequest): boolean {
     return true;
   }
 
+  const deleted: { identifier: string; message: string }[] = [];
   const items = request.items.flatMap((item) => {
     const issue = dropIssue(env, item);
-    return issue === null ? [] : [{ id: item.id, issue, from: item.from, to: targetOf(item) }];
+    if (issue === null) {
+      deleted.push({
+        identifier: item.identifier,
+        message: `${item.identifier} was deleted.`,
+      });
+      return [];
+    }
+    return [{ id: item.id, issue, from: item.from, to: targetOf(item) }];
   });
   const plan = planSelectionMove({
     items,
@@ -272,7 +282,9 @@ export function runMove(env: MoveEnv, request: MoveRequest): boolean {
     return false;
   }
   if (plan.kind === 'nothing') {
-    const reasons = [...new Set(plan.refused.map((entry) => entry.message))].join(' ');
+    const reasons = [...new Set([...plan.refused, ...deleted].map((entry) => entry.message))].join(
+      ' ',
+    );
     if (reasons !== '') say(reasons);
     return false;
   }
@@ -284,7 +296,9 @@ export function runMove(env: MoveEnv, request: MoveRequest): boolean {
         identifier: line.issue,
         message: line.message,
       }));
-      say(movedMessage(outcome.changed, plan.total, [...plan.refused, ...skipped]));
+      const left = [...plan.refused, ...deleted];
+      // An issue already where it was sent is not one that "wasn't moved".
+      say(movedMessage(outcome.changed, plan.moved + left.length, [...left, ...skipped]));
     },
   });
   if ('refused' in sent) {
@@ -339,12 +353,9 @@ export function useMoveCommands(options: MoveCommandOptions): void {
 
 /** `Alt+←`/`→`, on a board only: with no list handler the keys stay the browser's. */
 export function useColumnMoveCommands(options: MoveCommandOptions & { grouped: boolean }): void {
-  const across = (direction: MoveDirection) => () => {
-    if (options.grouped) moveBy(options, direction);
-    else say(GROUP_THE_BOARD);
-  };
-  useCommand('board:move-left', across('left'));
-  useCommand('board:move-right', across('right'));
+  const within = { when: () => options.grouped, reason: () => GROUP_THE_BOARD };
+  useCommand('board:move-left', () => moveBy(options, 'left'), within);
+  useCommand('board:move-right', () => moveBy(options, 'right'), within);
 }
 
 /**
@@ -385,7 +396,9 @@ export interface TopColumn {
 export interface TopContext {
   readonly grouping: ViewState['grouping'];
   readonly columns: readonly TopColumn[];
-  readonly categoryOf: (statusId: string) => string | undefined;
+  readonly statusOf: (
+    statusId: string,
+  ) => { readonly name: string; readonly category: StatusCategory } | undefined;
 }
 
 type GroupedChange = Pick<
@@ -399,11 +412,19 @@ export function columnOfChange(change: GroupedChange, top: TopContext): TopColum
   return top.columns.find(({ ref }) => {
     switch (ref.type) {
       case 'status':
-      case 'namedStatus':
         return status === ref.status.id;
+      case 'namedStatus': {
+        // The combined column holds every team's status of this name and category.
+        const own = status === undefined ? undefined : top.statusOf(status);
+        return (
+          own !== undefined &&
+          namedStatusKey(own.category, own.name) ===
+            namedStatusKey(ref.status.category, ref.status.name)
+        );
+      }
       case 'statusType':
         // Every status of the category is in the column, not only its first.
-        return status !== undefined && top.categoryOf(status) === ref.category;
+        return status !== undefined && top.statusOf(status)?.category === ref.category;
       case 'priority':
         return priority === ref.priority;
       case 'assignee':
@@ -441,6 +462,8 @@ export function topBlock(
   const byIssue = new Map(patches.map((patch) => [patch.issue, patch]));
   if (column === undefined || selected.length < 2) return null;
   if (patches.some((patch) => !selected.includes(patch.issue))) return null;
+  // Every issue already has the value: nothing moves (SPEC-020 §3.7).
+  if (selected.every((id) => column.ids.includes(id))) return null;
   const { down } = positionFor(column.ids, 0, selected);
   return blockPositions(selected, { up: null, down }, BULK_CHUNK_SIZE)
     .map((chunk) =>

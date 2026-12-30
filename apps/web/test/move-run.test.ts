@@ -8,6 +8,7 @@ import {
   type MoveCells,
   type MoveEnv,
 } from '../src/features/views/move-commands.js';
+import { announcer } from '../src/features/issues/announcer.js';
 
 const TEAM = '0192f0c1-7e5a-7b3c-9d4e-000000000001';
 const TODO = '0192f0c1-7e5a-7b3c-9d4e-000000000002';
@@ -57,8 +58,13 @@ function fakeEnv(state: ViewState, issues = [issue('a', ADA), issue('b', BOB)]) 
       [{ teamId: TEAM, userId: ADA } as never, { teamId: TEAM, userId: BOB } as never],
     ],
   ]);
-  const dispatch = (_op: unknown, input: unknown) => {
+  const dispatch = (
+    _op: unknown,
+    input: unknown,
+    options?: { onResult?: (result: unknown) => void },
+  ) => {
     sent.push(input);
+    void Promise.resolve().then(() => options?.onResult?.({ status: 'confirmed', skipped: [] }));
     return Promise.resolve({ status: 'confirmed' });
   };
   const ready = {
@@ -151,5 +157,24 @@ describe('the block a selection lands as (AC-36)', () => {
         expect(own.has(position?.after ?? '')).toBe(true);
       }
     }
+  });
+});
+
+describe('a move that takes only part of a selection', () => {
+  it('says why the others were not moved, and counts none that were already there', async () => {
+    const { env } = fakeEnv(flat, [issue('a', ADA), issue('c', ADA)]);
+    runMove(env, {
+      to,
+      rows: [],
+      line: 0,
+      destination: 'Done',
+      items: [
+        { id: 'a', identifier: 'ENG-1', from },
+        { id: 'gone', identifier: 'ENG-2', from },
+        { id: 'c', identifier: 'ENG-3', from },
+      ],
+    });
+    await Promise.resolve();
+    expect(announcer.snapshot().text).toContain('ENG-2 was deleted');
   });
 });

@@ -34,7 +34,7 @@ export type ShortcutDefinition = {
   /** Ids of bindings in a less specific scope that this one deliberately overrides (E1). */
   shadows?: readonly string[];
   /** Nothing to say when the command is unavailable (Esc is pressed all the time). */
-  quiet?: boolean;
+  quiet?: boolean | 'unlessReason';
   /**
    * A component handles the key itself (F8: the Radix toast region). The binding is listed in help
    * and checked for conflicts, but the engine does not dispatch it.
@@ -561,7 +561,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M2',
     whileTyping: false,
-    quiet: true,
+    quiet: 'unlessReason',
   }),
   shortcut({
     id: 'board.moveRight',
@@ -571,7 +571,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue list',
     milestone: 'M2',
     whileTyping: false,
-    quiet: true,
+    quiet: 'unlessReason',
   }),
   shortcut({
     id: 'list.open',

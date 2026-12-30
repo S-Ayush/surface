@@ -13,7 +13,17 @@ import {
   StatusIcon,
 } from '@surface/ui';
 import { X } from 'lucide-react';
-import { Component, Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
+import {
+  Component,
+  Suspense,
+  lazy,
+  useCallback,
+  useRef,
+  useState,
+  type ReactNode,
+  useEffect,
+  useMemo,
+} from 'react';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import type { ListRow } from './list-model.js';
@@ -44,6 +54,63 @@ class DocBoundary extends Component<
 /** The breakpoint of the compact list (NFR-20): no room for a card beside it. */
 const NARROW_QUERY = '(max-width: 767.98px)';
 
+/** A `Space` held longer than this shows peek only while it is down (§3.8 item 1). */
+const HOLD_MS = 300;
+
+/**
+ * Where the pointer rests over a list or board. What is under it is asked when `Space` is pressed:
+ * the rows may have scrolled since it last moved.
+ */
+export function usePointerPlace() {
+  const at = useRef<{ x: number; y: number } | null>(null);
+  return useMemo(
+    () => ({
+      track: (event: { clientX: number; clientY: number }) => {
+        at.current = { x: event.clientX, y: event.clientY };
+      },
+      leave: () => {
+        at.current = null;
+      },
+      under: (selector: string): HTMLElement | null =>
+        at.current === null
+          ? null
+          : (document
+              .elementFromPoint(at.current.x, at.current.y)
+              ?.closest<HTMLElement>(selector) ?? null),
+    }),
+    [],
+  );
+}
+
+/**
+ * Watches the `Space` that opened peek: released after `HOLD_MS` with no other key, it closes it.
+ * Returns the way to stop watching.
+ */
+function watchHold(close: () => void): () => void {
+  const since = performance.now();
+  const stop = () => {
+    window.removeEventListener('keydown', down, true);
+    window.removeEventListener('keyup', up, true);
+    window.removeEventListener('blur', released);
+  };
+  const released = () => {
+    stop();
+    if (performance.now() - since > HOLD_MS) close();
+  };
+  const down = (event: KeyboardEvent) => {
+    // The held key repeating must not scroll the list; any other key makes it a toggle.
+    if (event.key === ' ') event.preventDefault();
+    else stop();
+  };
+  const up = (event: KeyboardEvent) => {
+    if (event.key === ' ') released();
+  };
+  window.addEventListener('keydown', down, true);
+  window.addEventListener('keyup', up, true);
+  window.addEventListener('blur', released);
+  return stop;
+}
+
 export interface PeekSubject {
   readonly issueId: string;
   readonly identifier: string;
@@ -64,6 +131,8 @@ export function PeekHost({
   focusHovered?: () => boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const hold = useRef<(() => void) | null>(null);
+  useEffect(() => () => hold.current?.(), []);
   useCommand(
     'list:peek',
     () => {
@@ -77,7 +146,14 @@ export function PeekHost({
         onOpenPage();
         return;
       }
-      setOpen(moved || !open);
+      const opening = moved || !open;
+      setOpen(opening);
+      hold.current?.();
+      hold.current = opening
+        ? watchHold(() => {
+            setOpen(false);
+          })
+        : null;
     },
     // Space on a button inside a row presses the button (E20).
     { when: () => subject !== undefined && !(document.activeElement instanceof HTMLButtonElement) },

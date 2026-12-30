@@ -52,9 +52,6 @@ export type SelectionMovePlan =
       readonly refused: readonly RefusedMove[];
     };
 
-// `issue.bulkUpdate` has no project or cycle field, so a selection can't be dropped on those.
-const NO_BULK_GROUPING = "Moving several issues to a project or cycle isn't available yet.";
-
 type Fields = Omit<BulkPatch, 'issue' | 'position'>;
 
 function fieldsOf(input: {
@@ -63,14 +60,18 @@ function fieldsOf(input: {
   readonly priority?: number;
   readonly addLabels?: readonly string[];
   readonly removeLabels?: readonly string[];
+  readonly project?: string | null;
+  readonly cycle?: string | null;
 }): Fields {
-  const { status, assignee, priority, addLabels, removeLabels } = input;
+  const { status, assignee, priority, addLabels, removeLabels, project, cycle } = input;
   return {
     ...(status === undefined ? {} : { status }),
     ...(assignee === undefined ? {} : { assignee }),
     ...(priority !== undefined && isPriority(priority) ? { priority } : {}),
     ...(addLabels === undefined ? {} : { addLabels: [...addLabels] }),
     ...(removeLabels === undefined ? {} : { removeLabels: [...removeLabels] }),
+    ...(project === undefined ? {} : { project }),
+    ...(cycle === undefined ? {} : { cycle }),
   };
 }
 
@@ -83,8 +84,6 @@ export function planSelectionMove(request: SelectionMoveRequest): SelectionMoveP
     const result = resolveDropFields(item.issue, state, item.from, item.to ?? to, lookups);
     if (!result.ok) {
       refused.push({ identifier: item.issue.identifier, message: result.message });
-    } else if (result.input.project !== undefined || result.input.cycle !== undefined) {
-      refused.push({ identifier: item.issue.identifier, message: NO_BULK_GROUPING });
     } else {
       accepted.push({ id: item.id, fields: fieldsOf(result.input) });
     }

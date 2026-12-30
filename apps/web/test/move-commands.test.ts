@@ -125,7 +125,10 @@ describe('a picker change on a manually ordered board (D16, AC-10)', () => {
         ids: ['x', 'y'],
       },
     ],
-    categoryOf: (id) => (id === 'doing' || id === 'review' ? 'started' : 'unstarted'),
+    statusOf: (id) => ({
+      name: id,
+      category: id === 'doing' || id === 'review' ? 'started' : 'unstarted',
+    }),
   };
 
   it('goes to the top for any status of the new category', () => {

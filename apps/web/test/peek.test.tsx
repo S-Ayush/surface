@@ -22,9 +22,14 @@ HTMLElement.prototype.scrollTo = () => undefined;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 2000 });
 
 let mounted: Mounted | undefined;
+/** What `document.elementFromPoint` answers: jsdom lays nothing out. */
+let under: Element | null = null;
+document.elementFromPoint = () => under;
 afterEach(async () => {
   await mounted?.unmount();
   mounted = undefined;
+  under = null;
+  vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -71,15 +76,60 @@ describe('peek on a list', () => {
     expect(card()).toBeNull();
   });
 
-  it('moves focus to the hovered row first', async () => {
+  const rest = async (identifier: string) => {
+    await settle(() => {
+      rowOf(identifier).dispatchEvent(
+        new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10 }),
+      );
+    });
+  };
+  const space = (type: 'keydown' | 'keyup', repeat = false) =>
+    settle(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: ' ',
+          code: 'Space',
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+  it('moves focus to the row under the pointer first', async () => {
     await list([row(1), row(2)]);
     await settle(() => rowOf('ENG-1').focus());
-    await settle(() => {
-      rowOf('ENG-2').dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
-    });
+    await rest('ENG-2');
+    under = rowOf('ENG-2');
     await command('list:peek');
     expect(card()?.getAttribute('aria-label')).toContain('ENG-2');
     expect(rowOf('ENG-2').contains(document.activeElement)).toBe(true);
+  });
+
+  it('asks what is under the pointer now, not what was when it last moved', async () => {
+    await list([row(1), row(2)]);
+    await settle(() => rowOf('ENG-1').focus());
+    await rest('ENG-2');
+    // The list scrolled: the focused row is under the resting pointer.
+    under = rowOf('ENG-1');
+    await command('list:peek');
+    expect(card()?.getAttribute('aria-label')).toContain('ENG-1');
+  });
+
+  it.each([
+    ['a tap keeps it open', 100, true],
+    ['a hold shows it until release', 500, false],
+  ])('on Space, %s', async (_name, held, open) => {
+    await list([row(1)]);
+    await settle(() => rowOf('ENG-1').focus());
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    await space('keydown');
+    expect(card()).not.toBeNull();
+    now += held;
+    await space('keydown', true);
+    await space('keyup');
+    expect(card() !== null).toBe(open);
   });
 
   it('gives focus back to the row when its close button is used', async () => {

@@ -2,7 +2,7 @@
 // treegrid of group headers and rows, one roving focus, the `list` scope keys, the row menu frame
 // and focus memory. The page decides which groups it shows (`useIssueRows`) and what surrounds it.
 import { IssueFavoriteCommand } from '../favorites/FavoriteButton.js';
-import { PeekHost } from './Peek.js';
+import { PeekHost, usePointerPlace } from './Peek.js';
 import { DragPreview } from '../views/DragPreview.js';
 import {
   isManual,
@@ -210,17 +210,36 @@ function SelectionTarget({ ids }: { ids: readonly string[] }) {
   return null;
 }
 
-/** The new line of a focused row whose issue moved to another group; focus follows it. */
-function movedRow(id: string | null, ids: readonly string[]): string | undefined {
+/**
+ * The new line of a focused row whose issue moved to another group; focus follows it. Under Label
+ * grouping the copy that wasn't there before is the one that moved.
+ */
+function movedRow(
+  id: string | null,
+  ids: readonly string[],
+  before: readonly string[],
+): string | undefined {
   if (id === null || id.startsWith('group:') || ids.includes(id)) return undefined;
   const issueId = id.slice(id.lastIndexOf('#') + 1);
-  return ids.find((key) => key === issueId || key.endsWith(`#${issueId}`));
+  const copies = ids.filter((key) => key === issueId || key.endsWith(`#${issueId}`));
+  return copies.find((key) => !before.includes(key)) ?? copies[0];
 }
 
-/** The row of the issue last focused in either layout of this page. */
-function sharedFocus(href: string, items: readonly ListItem[]): string | undefined {
+/**
+ * The row to open with. The issue focused in either layout of this page wins (SPEC-020 §3.2), on
+ * the copy this list was left on if that is one of its own.
+ */
+function openingFocus(
+  href: string,
+  listKey: string,
+  items: readonly ListItem[],
+  ids: readonly string[],
+): string | null {
+  const own = focusMemory.restore(listKey, ids);
   const issueId = focusMemory.recall(`issue:${href}`)?.focusedId;
-  return items.find((item) => item.kind === 'row' && item.row.issueId === issueId)?.id;
+  const of = (item: ListItem) => item.kind === 'row' && item.row.issueId === issueId;
+  if (items.some((item) => item.id === own && of(item))) return own;
+  return items.find(of)?.id ?? own;
 }
 
 type Focus = { readonly id: string | null; readonly order: readonly string[] };
@@ -275,19 +294,18 @@ export function IssueList(props: IssueListProps) {
     if (nearEnd) onEndReached?.();
   }, [nearEnd, items.length, onEndReached]);
   const hover = usePrefetchOnHover();
-  const hoveredLine = useRef<string | null>(null);
+  const pointerPlace = usePointerPlace();
 
   // Focus is an id, so it follows its issue across live re-sorts (E1) and, when the issue leaves,
   // moves to its neighbour (E2). Derived during render from the previous order, so the pinned row
   // is right on the very render that changes the list.
   const [focus, setFocus] = useState<Focus>(() => ({
-    // The issue focused in the other layout wins (SPEC-020 §3.2).
-    id: sharedFocus(href, items) ?? focusMemory.restore(listKey, ids),
+    id: openingFocus(href, listKey, items, ids),
     order: ids,
   }));
   if (focus.order !== ids) {
     setFocus({
-      id: movedRow(focus.id, ids) ?? resolveFocus(focus.order, ids, focus.id),
+      id: movedRow(focus.id, ids, focus.order) ?? resolveFocus(focus.order, ids, focus.id),
       order: ids,
     });
   }
@@ -998,7 +1016,8 @@ export function IssueList(props: IssueListProps) {
           data-dragging={drag.dragging?.ids.has(row.issueId) === true || undefined}
           data-selecting={selected.ids.length > 0 || undefined}
           onPointerDown={(event) => {
-            if (moving === undefined || row.pending) return;
+            // A row no drop could move doesn't start a drag.
+            if (moving === undefined || row.pending || moveItem(index) === undefined) return;
             drag.start(event, {
               rowKey: item.id,
               issueId: row.issueId,
@@ -1006,12 +1025,13 @@ export function IssueList(props: IssueListProps) {
               title: row.title,
             });
           }}
-          onPointerEnter={() => {
-            hoveredLine.current = item.id;
+          onPointerEnter={(event) => {
+            pointerPlace.track(event);
             hover.enter(row.issueId);
           }}
+          onPointerMove={pointerPlace.track}
           onPointerLeave={() => {
-            hoveredLine.current = null;
+            pointerPlace.leave();
             hover.leave();
           }}
           onClickCapture={(event) => {
@@ -1141,10 +1161,12 @@ export function IssueList(props: IssueListProps) {
       {archive === undefined && (
         <PeekHost
           focusHovered={() => {
-            const id = hoveredLine.current;
-            if (id === null || id === focusedId || !ids.includes(id)) return false;
+            const under = pointerPlace.under('[role="row"]');
+            if (under === null || grid.current?.contains(under) !== true) return false;
+            const item = items[Number(under.getAttribute('aria-rowindex')) - 1];
+            if (item?.kind !== 'row' || item.id === focusedId) return false;
             hasFocus.current = true;
-            setFocus({ id, order: ids });
+            setFocus({ id: item.id, order: ids });
             return true;
           }}
           onOpenPage={() => {

@@ -20,6 +20,7 @@ import {
   type IssueGroup,
   type Priority,
   type StatusCategory,
+  namedStatusKey,
 } from '@surface/domain';
 import { forListVariant, type ListVariant } from './lifecycle-filter.js';
 
@@ -348,7 +349,10 @@ export function buildGroups(
       {
         key: group.key,
         name: group.name,
-        ...(scope.kind === 'team' ? { dropKey: `id:${group.status.id}` } : {}),
+        dropKey:
+          scope.kind === 'team'
+            ? `id:${group.status.id}`
+            : namedStatusKey(group.category, group.name),
         category: group.category,
         color,
         add: {
