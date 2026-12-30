@@ -93,6 +93,14 @@ export interface IssueContent {
 }
 
 /**
+ * The content of an issue, project or document (SPEC-045 §5.1), by its id; as `useIssueContent`.
+ * The store takes the parent's kind from the pool.
+ */
+export function useContent(parentId: string): IssueContent {
+  return useIssueContent(parentId);
+}
+
+/**
  * An issue's content (SPEC-011 §5.3, §5.4; PLAN-011 S5b), opened while the component is mounted:
  * paged in from the replica, or fetched, and kept live until it unmounts. Opening it subscribes
  * the issue's team if needed (§5.7). `offline` means "Available when online" (E11).

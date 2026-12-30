@@ -152,6 +152,10 @@ export function actionLabel(op: string, input: unknown, read: InverseRead): stri
       const verb = op === 'template.delete' ? 'delete' : 'edit';
       return `${verb} the template${name === undefined ? '' : ` ${name}`}`;
     }
+    case 'subscription.set': {
+      const issue = issueName(read, fields['issue']);
+      return fields['subscribed'] === false ? `unsubscribe from ${issue}` : `subscribe to ${issue}`;
+    }
     default:
       return 'the last change';
   }

@@ -53,6 +53,8 @@ export const SYNCED_TABLES = [
   { identifier: 'projectContent', name: 'project_content' },
   { identifier: 'recents', name: 'recents' },
   { identifier: 'templates', name: 'templates' },
+  { identifier: 'subscriptions', name: 'subscriptions' },
+  { identifier: 'notifications', name: 'notifications' },
   { identifier: 'syncLog', name: 'sync_log' },
   { identifier: 'syncState', name: 'sync_state' },
 ];

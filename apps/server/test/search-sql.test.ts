@@ -54,9 +54,20 @@ describe('the issue.search SQL', () => {
     expect(build('utf 8').sql).not.toContain("'-' || $");
   });
 
-  it('binds only the parsed prefix to to_tsquery', () => {
-    const { params } = build('a&b|c!d:e');
+  it('binds user text to to_tsquery only as a parsed run or a quoted, escaped whole', () => {
+    const { sql: text, params } = build('a&b|c!d:e');
     expect(params).toContain('e');
-    expect(params).not.toContain('a&b|c!d:e');
+    expect(text).toContain("'''' || replace(replace($");
+    expect(text).not.toContain('a&b');
+  });
+
+  it('matches a joined last token by its parts or whole, in every branch', () => {
+    const plain = build('open index ts').sql;
+    expect(plain).not.toContain("''':*'");
+    const { sql: text, params } = build('open index.ts');
+    expect(params).toContain('index.ts');
+    expect(text).toContain("|| to_tsquery('english'::regconfig,");
+    const identifier = build('ENG-1 index.ts').sql;
+    expect(identifier).toContain('AND NOT (term.term_token = $');
   });
 });

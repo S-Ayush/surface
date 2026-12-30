@@ -69,7 +69,7 @@ describe('the content query', () => {
       },
       /at most 50 parents/,
     ],
-    ['a parent of another kind', { parents: `project:${ID}` }, /issue:<uuid>/],
+    ['a parent of another kind', { parents: `team:${ID}` }, /issue:<uuid>/],
     ['a parent that is not a uuid', { parents: 'issue:ENG-12' }, /issue:<uuid>/],
     ['an empty item', { parents: `issue:${ID},` }, /issue:<uuid>/],
     ['a repeated parent', { parents: `issue:${ID},issue:${OTHER},issue:${ID}` }, /twice/],
@@ -172,5 +172,25 @@ describe('ContentStreamReader', () => {
     expect(read([meta(0), end(0)], asked).meta.parents).toEqual(asked);
     expect(() => read([meta(0, [`issue:${OTHER}`]), end(0)], asked)).toThrow('not requested');
     expect(() => read([meta(0, [`issue:${ID}`, `issue:${ID}`]), end(0)])).toThrow('twice');
+  });
+});
+
+describe('content parent kinds (SPEC-045 §5.1)', () => {
+  const ID2 = '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b';
+
+  it('reads the three kinds, mixed, lower-cased', () => {
+    const list = `issue:${ID2},project:${ID2.toUpperCase()},document:${ID2}`;
+    const query = decodeContentQuery({
+      parents: list,
+      userId: ID2,
+      schemaHash: 'a'.repeat(64),
+    });
+    expect(query.parents).toEqual([`issue:${ID2}`, `project:${ID2}`, `document:${ID2}`]);
+  });
+
+  it('refuses another kind', () => {
+    expect(() =>
+      decodeContentQuery({ parents: `team:${ID2}`, userId: ID2, schemaHash: 'a'.repeat(64) }),
+    ).toThrow();
   });
 });

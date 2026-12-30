@@ -1,6 +1,6 @@
 /**
- * `GET /sync/content` (SPEC-011 §5.2, sync-protocol §4.2, PLAN-011 S5a): the content rows of up to
- * 50 issues. Everything is read in one `REPEATABLE READ READ ONLY` snapshot that includes
+ * `GET /sync/content` (SPEC-011 §5.2, SPEC-045 §5.1, sync-protocol §4.2): the content rows of up
+ * to 50 parents (issues, projects, documents, mixed). Everything is read in one `REPEATABLE READ READ ONLY` snapshot that includes
  * `lastSyncId` (`C`), so the answer is exactly the state at `C`: the client stores the rows at
  * version `C` and replays its buffered packets above it (§5.3).
  *
@@ -20,10 +20,13 @@
  */
 import { visibleGroups, type Actor } from '@surface/domain';
 import {
-  parentIssueId,
+  CONTENT_PARENT_MODELS,
+  contentParent,
+  splitParent,
   syncGroupSchema,
   type ContentFrame,
   type ContentParent,
+  type ContentParentKind,
 } from '@surface/sync-protocol';
 import {
   GROUPS_ALIAS,
@@ -33,9 +36,6 @@ import {
   type BootstrapPool,
 } from './bootstrap.js';
 import { clientRow, type SyncModel, type SyncRegistry } from './registry.js';
-
-/** The one parent model of v0.7 (`issue:<id>`). */
-const PARENT_MODEL = 'Issue';
 
 /**
  * At most this many bytes of content rows per answer (SPEC-011 §5.2, D16), measured in SQL as the
@@ -75,9 +75,17 @@ export async function contentFrames({
   parents,
   budgetBytes = CONTENT_ANSWER_BUDGET_BYTES,
 }: ContentOptions): Promise<ContentFrame[]> {
-  const parentModel = registry.models.find((m) => m.name === PARENT_MODEL);
-  if (parentModel === undefined) throw new Error(`${PARENT_MODEL} is not a synced model`);
-  const models = registry.content.filter((m) => m.def.parent?.model === PARENT_MODEL);
+  // Per requested kind, in the order first asked: its parent model and content models. A kind
+  // whose model isn't registered has none, so its parents answer as unknown (SPEC-045 §5.1).
+  const requested = parents.map(splitParent);
+  const kinds = [...new Set(requested.map((parent) => parent.kind))].flatMap((kind) => {
+    const name = CONTENT_PARENT_MODELS[kind];
+    const parentModel = registry.models.find((m) => m.name === name);
+    if (parentModel === undefined) return [];
+    const models = registry.content.filter((m) => m.def.parent?.model === name);
+    const ids = requested.filter((parent) => parent.kind === kind).map((parent) => parent.id);
+    return [{ kind, parentModel, models, ids }];
+  });
   const client = await pool.connect();
   let healthy = false;
   try {
@@ -90,26 +98,32 @@ export async function contentFrames({
     const lastSyncId = Number(head.rows[0]?.last ?? 0);
     // Only well-formed groups reach SQL (and `clientRow`), like bootstrap's `meta.groups`.
     const groups = syncGroupSchema.array().parse(contentGroups(actor));
-    const found = await client.query<{ id: string }>(
-      `SELECT id::text AS id FROM ${quote(parentModel.table)}
+    const visibleKeys = new Set<ContentParent>();
+    for (const { kind, parentModel, ids } of kinds) {
+      const found = await client.query<{ id: string }>(
+        `SELECT id::text AS id FROM ${quote(parentModel.table)}
         WHERE id = ANY($1::uuid[]) AND sync_groups && $2::text[]
         ORDER BY array_position($1::uuid[], id)`,
-      [parents.map(parentIssueId), groups],
-    );
-    const visibleIds = await withinBudget(
+        [ids, groups],
+      );
+      for (const row of found.rows) visibleKeys.add(contentParent(kind, row.id));
+    }
+    const taken = await withinBudget(
       client,
-      models,
+      kinds,
       groups,
-      found.rows.map((row) => row.id),
+      parents.filter((parent) => visibleKeys.has(parent)),
       budgetBytes,
     );
     const visible = new Set<string>(groups);
     const rows: ContentFrame[] = [];
-    if (visibleIds.length > 0) {
+    for (const { kind, models } of kinds) {
+      const ids = idsOf(taken, kind);
+      if (ids.length === 0) continue;
       for (const model of models) {
         const selected = await client.query<Record<string, unknown>>(
           `${selectRows(model)} AND ${quote(parentColumn(model))} = ANY($2::uuid[]) ORDER BY id`,
-          [groups, visibleIds],
+          [groups, ids],
         );
         for (const row of selected.rows) {
           rows.push({
@@ -126,7 +140,7 @@ export async function contentFrames({
       {
         t: 'meta',
         lastSyncId,
-        parents: visibleIds.map((id): ContentParent => `issue:${id}`),
+        parents: [...taken],
         rows: rows.length,
       },
       ...rows,
@@ -143,39 +157,49 @@ export async function contentFrames({
   }
 }
 
+/** The row ids of one kind among `parents`. */
+function idsOf(parents: readonly ContentParent[], kind: ContentParentKind): string[] {
+  return parents.map(splitParent).flatMap((parent) => (parent.kind === kind ? [parent.id] : []));
+}
+
 /**
- * The parents of `ids` (in request order) whose rows fit `budget` together, taken whole, in that
- * order, while they fit (D16); the first always fits. Sizes are each parent's rows as text, summed per model in
- * the snapshot, with the same group filter as the rows read after.
+ * The parents (in request order) whose rows fit `budget` together, taken whole, in that order,
+ * while they fit (D16), across kinds; the first always fits. Sizes are each parent's rows as
+ * text, summed per model in the snapshot, with the same group filter as the rows read after.
  */
 async function withinBudget(
   client: BootstrapClient,
-  models: readonly SyncModel[],
+  kinds: readonly { kind: ContentParentKind; models: readonly SyncModel[] }[],
   groups: readonly string[],
-  ids: readonly string[],
+  parents: readonly ContentParent[],
   budget: number,
-): Promise<string[]> {
-  if (ids.length <= 1) return [...ids];
-  const sizes = new Map<string, number>();
-  for (const model of models) {
-    const parent = quote(parentColumn(model));
-    const measured = await client.query<{ parent: string; bytes: string }>(
-      `SELECT t.${parent}::text AS parent, sum(octet_length(t::text))::bigint AS bytes
+): Promise<readonly ContentParent[]> {
+  if (parents.length <= 1) return parents;
+  const sizes = new Map<ContentParent, number>();
+  for (const { kind, models } of kinds) {
+    const ids = idsOf(parents, kind);
+    if (ids.length === 0) continue;
+    for (const model of models) {
+      const column = quote(parentColumn(model));
+      const measured = await client.query<{ parent: string; bytes: string }>(
+        `SELECT t.${column}::text AS parent, sum(octet_length(t::text))::bigint AS bytes
          FROM ${quote(model.table)} t
-        WHERE t.sync_groups && $1::text[] AND t.${parent} = ANY($2::uuid[])
-        GROUP BY t.${parent}`,
-      [groups, ids],
-    );
-    for (const row of measured.rows) {
-      sizes.set(row.parent, (sizes.get(row.parent) ?? 0) + Number(row.bytes));
+        WHERE t.sync_groups && $1::text[] AND t.${column} = ANY($2::uuid[])
+        GROUP BY t.${column}`,
+        [groups, ids],
+      );
+      for (const row of measured.rows) {
+        const key = contentParent(kind, row.parent);
+        sizes.set(key, (sizes.get(key) ?? 0) + Number(row.bytes));
+      }
     }
   }
-  const taken: string[] = [];
+  const taken: ContentParent[] = [];
   let total = 0;
-  for (const id of ids) {
-    const size = sizes.get(id) ?? 0;
+  for (const parent of parents) {
+    const size = sizes.get(parent) ?? 0;
     if (taken.length > 0 && total + size > budget) break;
-    taken.push(id);
+    taken.push(parent);
     total += size;
   }
   return taken;

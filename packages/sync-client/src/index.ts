@@ -33,6 +33,7 @@ export type {
   InspectorSnapshot,
   StorageEstimator,
 } from './inspect.js';
+export type { PresenceHandle, PresenceState, PresenceSubject, PresenceUser } from './presence.js';
 export { InvalidInputError } from './queue.js';
 export { STATUS_GONE_MESSAGE, statusGoneMessage } from './status-gone.js';
 export type { SeenDeletes } from './status-gone.js';

@@ -153,7 +153,9 @@ All configuration is through environment variables, validated at startup with a 
 | `LOG_LEVEL` | | info | |
 | `METRICS_ENABLED` | | false | Exposes `/metrics` |
 | `TRUST_PROXY` | | true | Trust the one reverse proxy in front, if it connects from a loopback, private or link-local address: the client address is the last `X-Forwarded-For` entry (the one that proxy added), and the scheme and host are the last `X-Forwarded-Proto`/`-Host` entries. Set `false` when Surface is reachable without a proxy (D6). |
-| `BACKUP_SCHEDULE`, `BACKUP_RETENTION` | | — | Effective in M7 |
+| `BACKUP_SCHEDULE` | | `02:00` | `off`, or 1–4 different `HH:MM` times in UTC, separated by commas ([SPEC-072](SPEC-072-backup-restore-upgrade.md) §4.1) |
+| `BACKUP_RETENTION` | | 14 | Whole number, 1–365: how many automatic backups to keep (SPEC-072 §4.1) |
+| `PATH` | | `/usr/local/bin:/usr/bin:/bin` | Set by the operating system, not by the operator: where `pg_dump`, `pg_restore` and `psql` are found. The tools get only this and the connection settings from the server's environment |
 | `PORT`, `HOST` | | 3000, 0.0.0.0 | Listen address *inside* the container. The host-side binding is `SURFACE_BIND`/`SURFACE_PORT` in compose. |
 | `SURFACE_WEB_DIR` | | `apps/web/dist` | Location of the built web app. Set by the image; rarely changed. |
 | `DATA_DIR` | | `/data` | Writable volume for uploads and backups. Set by the image. A relative path is resolved against the working directory. Startup (E5, §8) and `surface doctor` (E5, E6) check it and its `uploads` folder. |
@@ -197,7 +199,10 @@ All configuration is through environment variables, validated at startup with a 
 | `reset-password <email>` | ✓ | Print a one-time reset link (the recovery path when no Admin can log in). Valid 1 hour and single-use; the user's earlier reset links stop working, and using it logs them out everywhere (SPEC-001 §3.3). Exits 1 for an email without an active user. Implemented in PLAN-001 S4. |
 | `doctor` | ✓ | Check config, DB connectivity and version, ICU collations, extensions, disk space on `/data`, SMTP connectivity, and `SURFACE_URL` reachability (local only) |
 | `version` | ✓ | Print the version, commit, and schema level (`--json` for scripts). The schema level is the newest migration in the build; the sync `schemaHash` is added with PLAN-002. |
-| `backup`, `restore <file>` | M7 | FR-OPS-05/06 |
+| `backup [--json]` | M7 | A manual backup into `DATA_DIR/backups`, while Surface runs ([SPEC-072](SPEC-072-backup-restore-upgrade.md) §4.7) |
+| `restore <file> [--replace] [--json]` | M7 | Restores a backup with Surface stopped (SPEC-072 §4.6). Exit `2` here means it failed after the database was replaced |
+
+A leading `surface` argument is ignored, so `docker compose run --rm app surface backup` works.
 
 Usage: `docker compose exec app surface doctor`. Exit codes: `0` success, `1` the command failed, `2` wrong usage.
 

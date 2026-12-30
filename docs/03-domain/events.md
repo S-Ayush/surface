@@ -74,6 +74,7 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 | `template.created` / `.updated` / `.deleted` | member or Admin changes a team’s issue template (SPEC-044) | — | — | — | — | — |
 
 **Rules**
+- **Notification recipients (M4):** [SPEC-040](../06-specs/SPEC-040-subscriptions-inbox-notifications.md) §4.3 is the rule, over the N column above. No notification in M4 for `issue.moved_team`, `issue.archived`, `relation.created`, `team.member_added`, `user.joined`, `user.role_changed`, or `project.*` except mentions. Auto-subscribe runs as an executor check in the change's transaction.
 - **Actor suppression:** the actor is never notified of their own event.
 - **Visibility:** notifications and webhook payloads are filtered by the recipient's visibility ([permissions](permissions.md) §2).
 - **MCP / API mutations** are always audit-logged (`actorKind = mcp | api`) as well as written to history.

@@ -98,7 +98,7 @@ Rules, in order:
 1. The actor is never a recipient (for an API key, its owner).
 2. Only active users **who can see the record when the notification is written** (§5.2).
 3. The category is on in the user's settings.
-4. One event adds at most one entry per user: the first matching row of the table wins.
+4. One event adds at most one entry per user: the first matching row of the table that rule 3 allows wins. A category that is off doesn't silence a later match.
 5. Mention, assignment and triage don't need a subscription. Someone who unsubscribed still gets them.
 
 ### 4.4 One row per issue
@@ -107,6 +107,7 @@ A new event for a (user, group) with a row updates that row, read or not:
 - **Unread row:** append the entry (drop the oldest past 10), `eventCount + 1`.
 - **Read row:** `entries` becomes the new entry alone, `eventCount` 1, `readAt` null.
 - Both: `type`, `actorId`, `commentId` and `lastEventAt` follow the new entry. `snoozedUntil` is unchanged: a snoozed row stays hidden until its time, as in Linear.
+- Events can be handled out of order (a retry). An older event than the row's `lastEventAt` joins the entries in time order, and `type`, `actorId`, `commentId` and `lastEventAt` stay.
 - An unread row that already holds a `mentioned` entry with the same `commentId` (null for a description) and the same actor is not changed by another one, so removing and re-adding a mention doesn't notify twice.
 
 ### 4.5 Snooze
@@ -142,14 +143,14 @@ One post-handler check (executor step 10) reads the buffered events and, through
 
 Issue purge gets two purge steps, Notification and Subscription, each `D` logged only to its owner. Project and document purge delete any notifications left.
 
-Every Subscription write happens under its issue's row lock. `subscription.set` takes it with `lockIssueForWrite` in `cascade` mode, so an archived issue can be unsubscribed.
+Every Subscription write happens under its issue's row lock. `subscription.set` takes it with `lockIssueForWrite` in `cascade` mode, so an archived issue can be unsubscribed. `subscribed: true` on a deleted issue is `CONFLICT`.
 
 ### 5.2 Fan-out
 
 At step 11 the executor queues the ids of events that §4.3 can match on `notification-fanout`, on the operation's own connection, at most 100 ids per job. The payload is ids only. The worker runs `notification.fanOut {event}` as the system actor, one transaction per event:
 
 1. Lock the outbox row `FOR UPDATE`. Stop if it is gone or `notified_at` is set.
-2. Lock the issue's team row `FOR SHARE`, then the issue `FOR SHARE`. If the issue's team is not the one just locked, answer `CONFLICT` and the job retries. For a project: its lead team, then the project. For a document: its team, or its project's lead team and project, then the document.
+2. Lock the issue's team row `FOR SHARE`, then the issue `FOR NO KEY UPDATE`, so one issue's events run one at a time. If the issue's team is not the one just locked, answer `CONFLICT` and the job retries. For a project: its lead team, then the project. For a document: its team, or its project's lead team and project, then the document.
 3. Stop if the issue, project or document is deleted or gone, or the event's comment is deleted or gone.
 4. Compute recipients (§4.3). **Visibility:** every active user for a public team; the current TeamMembership rows for a private one. For a project or document, the same rule on its sync groups (`workspace`: everyone; `team:<id>`: its members).
 5. Write the rows through the repo in ascending user id, and set `notified_at`.
@@ -158,7 +159,7 @@ At step 11 the executor queues the ids of events that §4.3 can match on `notifi
 
 `notified_at` makes retries harmless. `processed_at` stays for webhooks.
 
-Queue: 5 retries with backoff, polled every second. `notification-prune` runs daily and calls `notification.prune {user}` per user: it deletes read rows older than 90 days, then keeps at most 2,000 rows, removing the oldest read ones first and the oldest unread ones next.
+Queue: 5 retries with backoff, polled every second, 20 jobs at a time and on again while a poll is full. `notification-prune` runs daily and calls `notification.prune {user}` per user: it deletes read rows older than 90 days, then keeps at most 2,000 rows, removing the oldest read ones first and the oldest unread ones next.
 
 ### 5.3 Permissions
 
@@ -263,7 +264,7 @@ A notification is written within 3 s of its event at normal load (p95). The post
 
 ## 12. Changes to other docs
 
-Not applied yet.
+Applied with PLAN-040 S1–S4 (2026-12-30): domain-model, state-machines, events, permissions, sync-protocol, SPEC-011 §4.8, SPEC-015 §4.5 and the queue ADR ([ADR-0040](../04-architecture/adr/0040-m4-job-queues.md)). The rows about pages and shortcuts are not applied yet.
 
 | Doc | Change |
 |---|---|

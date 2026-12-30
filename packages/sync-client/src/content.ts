@@ -34,14 +34,16 @@ import { isUuid, issueIdentifier, type RefType } from '@surface/domain';
 import type { ModelDef, ModelRow } from '@surface/domain/model';
 import type { ContentParentRef } from '@surface/operations';
 import {
+  CONTENT_PARENT_MODELS,
   CONTENT_PATH,
   ContentStreamReader,
   MAX_CONTENT_PARENTS,
   NdjsonDecoder,
   ProtocolError,
+  contentParent,
   encodeContentQuery,
-  issueParent,
   parentIssueId,
+  type ContentParentKind,
 } from '@surface/sync-protocol';
 import type { IObservableValue, ObservableSet } from 'mobx';
 import { observable, reaction, runInAction, untracked, when } from 'mobx';
@@ -187,7 +189,25 @@ interface LoadedRow {
 const rowKey = (model: string, id: string) => `${model}\u0000${id}`;
 
 /** The models a reference type resolves (`refs.ts` `REF_MODELS`), for content parents. */
-const REF_TYPE_OF_MODEL: ReadonlyMap<string, RefType> = new Map([['Issue', 'IssueRef']]);
+const REF_TYPE_OF_MODEL: ReadonlyMap<string, RefType> = new Map([
+  ['Issue', 'IssueRef'],
+  ['Project', 'ProjectRef'],
+]);
+
+const PARENT_KINDS: readonly ContentParentKind[] = ['issue', 'project', 'document'];
+
+/** The kind of the pool row that holds `id`; an issue when none does (an archived one peeked). */
+function parentKind(
+  pool: ObjectPool,
+  models: readonly ContentModelRef[],
+  id: string,
+): ContentParentKind {
+  const parents = new Set(models.map((ref) => ref.parent));
+  const holds = (model: string) =>
+    parents.has(model) &&
+    untracked(() => pool.baseOf(model, id) !== undefined || pool.get(model, id) !== undefined);
+  return PARENT_KINDS.find((kind) => holds(CONTENT_PARENT_MODELS[kind])) ?? 'issue';
+}
 
 export class ContentHydration {
   readonly #host: ContentHost;
@@ -382,11 +402,18 @@ export class ContentHydration {
     return { state: 'ready', rows };
   }
 
-  /** How a refusal names `ref`'s parent: its identifier (`ENG-42`) when the pool shows it. */
+  /**
+   * How a refusal names `ref`'s parent: an issue's identifier (`ENG-42`) when the pool shows it,
+   * else "this issue", "this project" or "this document".
+   */
   describe(ref: ContentParentRef): string {
     const parent = this.#resolve(ref);
     const rules = this.#host.rules;
-    if (parent === undefined || rules === undefined) return 'this issue';
+    const named = this.#byModel.get(ref.model)?.parent ?? ref.model;
+    const model = (parent === undefined ? undefined : this.#baseRow(parent)?.model) ?? named;
+    const kind = model === 'Project' || model === 'Document' ? model.toLowerCase() : 'issue';
+    const fallback = `this ${kind}`;
+    if (parent === undefined || rules === undefined || model !== rules.issue) return fallback;
     return untracked(() => {
       const issue = this.#host.pool.get(rules.issue, parent);
       const row = issue === undefined ? undefined : rowOf(issue);
@@ -396,7 +423,7 @@ export class ContentHydration {
       const number = row?.['number'];
       return typeof key === 'string' && typeof number === 'number'
         ? issueIdentifier(key, number)
-        : 'this issue';
+        : fallback;
     });
   }
 
@@ -1322,7 +1349,9 @@ export class ContentFailedError extends Error {
  * parent isn't in the answer's `parents` is dropped (E15).
  */
 export async function fetchContent(options: ContentRequest): Promise<ContentAnswer> {
-  const parents = options.parents.map((id) => issueParent(id));
+  const parents = options.parents.map((id) =>
+    contentParent(parentKind(options.pool, options.models, id), id),
+  );
   const response = await requestNdjson(
     options,
     `${CONTENT_PATH}?${encodeContentQuery({
@@ -1338,7 +1367,7 @@ export async function fetchContent(options: ContentRequest): Promise<ContentAnsw
   if (!response.ok || response.body === null) {
     await response.body?.cancel();
     throw new ContentFailedError(
-      `Could not load the issue's content (HTTP ${response.status})`,
+      `Could not load the content (HTTP ${response.status})`,
       response.status,
     );
   }

@@ -199,7 +199,7 @@ Purging an issue runs in **one transaction**, through the repo layer:
    1. Reactions, then comments (SPEC-013).
    2. Attachments (SPEC-014).
    3. IssueHistory and IssueContent (SPEC-011).
-   4. When they exist: relations (M3), subscriptions and notifications pointing at it (M4). Sub-issues follow §4.7 (M3).
+   4. When they exist: relations (M3), subscriptions and notifications pointing at it (M4: the Notification and Subscription steps of [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md) §5.1, each `D` only to its owner). Sub-issues follow §4.7 (M3).
    5. *Added 2026-11-30 (SPEC-021 §4.5, SPEC-023 §4.5, M2 gate; not built yet):* the issue's **Favorite** rows and **every user's `Recent` rows** of it, through the repo (`repo.deleteWhere`), **each `D` sent only to its owner's `user:<id>` group**, never to the team's. They are user-scoped rows with no foreign key to `issues` (their target ids are resolved when written), so the registry test above can't catch a missing step: these two steps are registered by hand, and a unit test names them.
 3. Delete **every `files` row the issue owns**: attachment files, inline files (images and file chips in the description and comments) and previews, as SPEC-014 §4.7 defines. This follows SPEC-014 §4.5's byte protocol: take the per-key advisory lock for each storage key (in key order), delete the rows, and record each key in the server-only `blob_release` table. No bytes are removed in the transaction.
 4. Delete the Issue row.

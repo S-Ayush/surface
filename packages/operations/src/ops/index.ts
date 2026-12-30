@@ -72,6 +72,18 @@ import {
 import { issueMoveTeam, issueMoveTeamPreview } from './issue-move.js';
 import { issueBulkUpdate } from './issue-bulk.js';
 import { issueSearch } from './search.js';
+import { issueLookup } from './issue-lookup.js';
+import {
+  notificationDelete,
+  notificationDeleteRead,
+  notificationList,
+  notificationMarkAllRead,
+  notificationMarkRead,
+  notificationSnooze,
+  notificationUpdateSettings,
+} from './notification.js';
+import { notificationFanOut, notificationPrune } from './notification-system.js';
+import { subscriptionSet } from './subscription.js';
 import { draftDiscard, draftSave } from './draft.js';
 import {
   commentCreate,
@@ -161,6 +173,10 @@ export * from './cycle.js';
 export * from './relation.js';
 export * from './project.js';
 export * from './template.js';
+export * from './issue-lookup.js';
+export * from './notification.js';
+export * from './notification-system.js';
+export * from './subscription.js';
 
 /**
  * Every operation, listed explicitly (no filesystem globbing) so the client bundle can
@@ -335,6 +351,18 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   templateCreate,
   templateUpdate,
   templateDelete,
+  issueLookup,
+  // The Inbox (SPEC-040 §6): read, snooze on the seed's row, then delete it.
+  notificationList,
+  notificationMarkRead,
+  notificationSnooze,
+  notificationMarkAllRead,
+  notificationDelete,
+  notificationDeleteRead,
+  notificationUpdateSettings,
+  notificationFanOut,
+  notificationPrune,
+  subscriptionSet,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */
