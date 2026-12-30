@@ -1,0 +1,97 @@
+/**
+ * The web editor's side of the mention node (SPEC-041 §7): the chip's text, typed identifiers,
+ * `Backspace`, and no marks on a chip. It changes nothing of the schema.
+ */
+import { Extension, type AnyExtension } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Mention } from '../schema/extensions.js';
+import { mentionFallback, mentionRefOf } from '../schema/mentions.js';
+import { replaceWithMention } from './insert.js';
+import type { MentionSource } from './provider.js';
+
+/** An identifier, then the space or punctuation that ends it. */
+// A backtick before it is inline code being typed.
+const TYPED = /(?<![\p{L}\p{N}_@./\\`-])([A-Za-z][A-Za-z0-9]{0,9}-\d{1,10})$/u;
+const ENDS = /^[\s.,;:!?)\]]$/;
+
+/** The mention node, labelled with what the provider says of it, on screen and on the clipboard. */
+export function webMention(source: MentionSource): AnyExtension {
+  const label = (attrs: Readonly<Record<string, unknown>>): string => {
+    const mention = mentionRefOf(attrs);
+    const shown = mention === null ? null : source()?.resolve(mention);
+    return shown?.label ?? mentionFallback(attrs);
+  };
+  return Mention.extend({
+    renderHTML: ({ node }) => [
+      'span',
+      {
+        'data-type': 'mention',
+        'data-kind': String(node.attrs['kind']),
+        'data-id': String(node.attrs['id']),
+      },
+      label(node.attrs),
+    ],
+    renderText: ({ node }) => label(node.attrs),
+  });
+}
+
+export function mentionBehaviour(source: MentionSource): Extension {
+  return Extension.create({
+    name: 'surfaceMention',
+    // Above the input rules and the core keymap.
+    priority: 1050,
+    addKeyboardShortcuts() {
+      return {
+        Backspace: () => {
+          const { selection } = this.editor.state;
+          const before = selection.empty ? selection.$from.nodeBefore : null;
+          if (before?.type.name !== 'mention') return false;
+          return this.editor.commands.deleteRange({
+            from: selection.from - before.nodeSize,
+            to: selection.from,
+          });
+        },
+      };
+    },
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: new PluginKey('surfaceMention'),
+          props: {
+            handleTextInput: (view, from, to, text) => {
+              const provider = source();
+              const $from = view.state.doc.resolve(from);
+              if (
+                provider === undefined ||
+                from !== to ||
+                !ENDS.test(text) ||
+                $from.parent.type.spec.code === true ||
+                $from.marks().some((m) => m.type.name === 'code' || m.type.name === 'link')
+              ) {
+                return false;
+              }
+              const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
+              const identifier = TYPED.exec(before)?.[1];
+              if (identifier === undefined) return false;
+              const id = provider.findIssue(identifier.toUpperCase());
+              if (id === null) return false;
+              view.dispatch(view.state.tr.insertText(text, from, to));
+              replaceWithMention(view, from - identifier.length, from, { kind: 'issue', id });
+              return true;
+            },
+          },
+          // Marks don't apply to a mention (§4.1): bold or a link over a selection skips it.
+          appendTransaction: (transactions, _old, state) => {
+            if (!transactions.some((tr) => tr.docChanged)) return null;
+            const marked: number[] = [];
+            state.doc.descendants((node, pos) => {
+              if (node.type.name === 'mention' && node.marks.length > 0) marked.push(pos);
+            });
+            if (marked.length === 0) return null;
+            return marked.reduce((tr, pos) => tr.removeMark(pos, pos + 1), state.tr);
+          },
+        }),
+      ];
+    },
+  });
+}

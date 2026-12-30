@@ -13,6 +13,9 @@ import { applyEmoji } from './emoji/autocomplete.js';
 import type { Emoji } from './emoji/data.js';
 import { webEditorOptions, webExtensions } from './extensions.web.js';
 import type { EditorMode, KeyHandlers } from './keymap.js';
+import { applyMention } from './mention/insert.js';
+import { MentionList } from './mention/MentionList.js';
+import type { MentionCandidate, MentionProvider } from './mention/provider.js';
 import { nodeJSON } from './schema/schema.js';
 import { validateDoc } from './schema/validate.js';
 import { applySlash, type SlashItem } from './slash.js';
@@ -46,6 +49,11 @@ export interface RichTextEditorProps {
   readonly checklistEditable?: boolean;
   /** Uploads a file and returns its `/files/<uuid>` source. Defaults to a refusal until PLAN-014 S5. */
   readonly onUploadFile?: (file: File) => Promise<UploadedFile>;
+  /**
+   * Who and what can be mentioned here (SPEC-041 §7). Without it there is no `@` list, nothing
+   * typed or pasted becomes a chip, and chips read as their fallback.
+   */
+  readonly mentions?: MentionProvider;
   /** Shows a sentence about a failed upload or paste (the host owns toasts). */
   readonly onError?: (message: string) => void;
   /** Focus on mount: at the start by default, or at `end`. */
@@ -57,6 +65,7 @@ export interface RichTextEditorProps {
 
 const SLASH_ID = 'surface-editor-slash';
 const EMOJI_ID = 'surface-editor-emoji';
+const MENTION_ID = 'surface-editor-mention';
 
 /**
  * An instance the effects may use. TipTap destroys the instance of an editor that is hidden or not
@@ -111,6 +120,7 @@ class Bridge implements HandlerRef {
     return { ...this.keys, mode: this.props.mode };
   }
 
+  mentions = (): MentionProvider | undefined => this.props.mentions;
   upload = (): UploadFile => this.props.onUploadFile ?? uploadNotAvailable;
   onError = (): ((message: string) => void) => this.props.onError ?? (() => undefined);
 }
@@ -121,6 +131,7 @@ export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
   const [linking, setLinking] = useState(false);
   const [slash, setSlash] = useState<SuggestionState<SlashItem> | null>(null);
   const [emoji, setEmoji] = useState<SuggestionState<Emoji> | null>(null);
+  const [mention, setMention] = useState<SuggestionState<MentionCandidate> | null>(null);
 
   // The extensions are built once per editor; the host's callbacks reach them through the bridge.
   const [bridge] = useState(
@@ -142,6 +153,8 @@ export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
       canToggle: (editable) => editable || bridge.props.checklistEditable === true,
       onSlash: setSlash,
       onEmoji: setEmoji,
+      onMention: setMention,
+      mentions: bridge.mentions,
       chooseFile: (kind) => {
         bridge.chooseFile(kind);
       },
@@ -209,8 +222,17 @@ export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
     slash !== null && slash.items.length > 0 ? optionId(SLASH_ID, slash.index) : null;
   const activeEmoji =
     emoji !== null && emoji.items.length > 0 ? optionId(EMOJI_ID, emoji.index) : null;
-  const active = activeSlash ?? activeEmoji;
-  const listId = activeSlash !== null ? SLASH_ID : activeEmoji !== null ? EMOJI_ID : null;
+  const activeMention =
+    mention !== null && mention.items.length > 0 ? optionId(MENTION_ID, mention.index) : null;
+  const active = activeSlash ?? activeEmoji ?? activeMention;
+  const listId =
+    activeSlash !== null
+      ? SLASH_ID
+      : activeEmoji !== null
+        ? EMOJI_ID
+        : activeMention !== null
+          ? MENTION_ID
+          : null;
   useEffect(() => {
     if (!live(editor)) return;
     const dom = editor.view.dom;
@@ -253,6 +275,13 @@ export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
         )}
         onPick={(item, match) => {
           applyEmoji(editor, match, item);
+        }}
+      />
+      <MentionList
+        id={MENTION_ID}
+        state={mention}
+        onPick={(item, match) => {
+          applyMention(editor, match, { kind: item.kind, id: item.id });
         }}
       />
     </div>

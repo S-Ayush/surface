@@ -324,3 +324,46 @@
 .surface-editor-suggest-item[aria-selected='true'] {
   background: var(--bg-selected);
 }
+
+/* The `@` list: sections of one-line rows. */
+.surface-editor-mentions {
+  max-width: var(--popover-max-width);
+}
+
+.surface-editor-suggest-heading {
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs-size);
+  line-height: var(--text-xs-line);
+}
+
+.surface-editor-mention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+
+.surface-editor-mention-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.surface-editor-mention-detail {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+}
+
+.surface-editor-mention-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-16);
+  height: var(--space-16);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-xs-size);
+}
