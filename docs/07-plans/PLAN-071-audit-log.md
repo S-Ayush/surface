@@ -8,13 +8,13 @@ Prerequisites on main: PLAN-060 (API keys), PLAN-061 (MCP) for the MCP entries. 
 
 ## Slices
 
-### S1: Storage and writer · L · ✅ Done 2026-12-30 (migration pending)
+### S1: Storage and writer · L · ✅ Done 2026-12-30
 Needs: nothing.
 - Migration (next free number) for `audit_log`; per-action data schemas; insert in the executor's transaction and from routes; `ip` in the origin; `operation.executed`; `audit-prune` job.
 - Owns: `apps/server/src/audit/{store,schemas,prune}.ts`, `db/schema/audit.ts`, `auth/audit.ts`, `executor/execute.ts`, the entry points that build the origin.
 
 **As built (2026-12-30).**
-- **The migration is not written** (another branch holds the migration turn). `db/schema/audit.ts` is the source. Generate it before merging: without the table, every audited operation fails (D4), route audit inserts log errors and `audit-prune` fails.
+- The migration was written after the first review, as `0029_audit_log`. Without the table, every audited operation fails (D4).
 - `executeOperation` takes `writeAudit` and `writeRefusals`; `ctx.storeRefusal` is optional. Entries are inserted before the flush, only when there are any, so an operation that isn't audited runs no extra query.
 - A refusal during a lockout writes no row. `operation.executed` is for API and MCP callers with changes and no event of their own.
 - AC-10 is covered in `audit-events.test.ts`, not `auth/routes.test.ts`.
@@ -35,7 +35,7 @@ Needs: S1. Operation, handler, hidden details, leak tests.
 **As built (2026-12-30).**
 - [ADR-0042](../04-architecture/adr/0042-audit-list-registry-exceptions.md): the registry lint exceptions `audit.list` needs.
 - A hidden entry also has no IP and no API key id, and the target filter never matches it.
-- `audit-leak.int.test.ts` is written and **not run**. The operations snapshot is not rewritten (that is a release step).
+- The operations snapshot is not rewritten (that is a release step).
 
 ### S4: Page · M · ✅ Done 2026-12-30
 Needs: S3's operation definition; can start against its types.
@@ -56,6 +56,12 @@ Needs: S3's operation definition; can start against its types.
 - Dead links are limited per address under `ip:links:`, and a live link still works for others behind that address.
 - New action `auth.reset_link_created`, recorded by `user.createResetLink` and the CLI.
 - The migration must include `audit_log_target_idx`.
+
+**Second review and merge (2026-12-30).**
+- Migration `0029_audit_log` is generated, after backup's `0028`.
+- `audit.list` asks about a record's other entries only once the record is gone, once per record. It has a 5 s statement timeout and runs with JIT off. On 1,000,000 rows with 100,000 on one record, each case measured (first page, a page inside a live, purged or moved record, target filters) took under 300 ms.
+- `surface restore` writes `backup.restored`, and `audit-prune` waits for its schedule after a restore.
+- `audit-leak.int.test.ts` has been run.
 
 ## Migration and rollback
 

@@ -62,7 +62,14 @@ const CHANGE: RowChange = { action: 'U', model: 'Issue', id: ID, groups: [], row
 
 function setup(
   run: (ctx: HandlerContext) => void | Promise<void>,
-  { changes = [] as RowChange[], failWrite = false, failAlone = false, kind = 'mutation' } = {},
+  {
+    changes = [] as RowChange[],
+    failWrite = false,
+    failAlone = false,
+    kind = 'mutation',
+    /** What the transaction answers when asked which teams the changed content belongs to. */
+    found = [] as object[],
+  } = {},
 ) {
   const statements: string[] = [];
   const written: AuditEntry[] = [];
@@ -71,7 +78,7 @@ function setup(
     query: (query: string | { text: string }) => {
       const text = typeof query === 'string' ? query : query.text;
       statements.push(text.split(' ')[0] ?? '');
-      return Promise.resolve({ rows: [], rowCount: 0 });
+      return Promise.resolve({ rows: text.includes('UNION') ? found : [], rowCount: 0 });
     },
     release: () => undefined,
   };
@@ -177,6 +184,22 @@ describe('operation.executed through the executor (AC-2)', () => {
       },
     ]);
     expect(mcp.statements).toEqual(['BEGIN', 'AUDIT', 'COMMIT']);
+  });
+});
+
+describe('the teams of an entry (§5)', () => {
+  it('stores the team of the content a changed row points at, though the row has none', async () => {
+    const favorite: RowChange = {
+      action: 'I',
+      model: 'Favorite',
+      id: ID,
+      groups: [`user:${ADA}`],
+      row: { issueId: ID },
+    };
+    const team = '01930000-0000-7000-8000-0000000000e1';
+    const t = setup(() => undefined, { changes: [favorite], found: [{ id: team }] });
+    await t.executor.execute('debug.act', {}, MCP);
+    expect(t.written).toMatchObject([{ action: 'operation.executed', teamIds: [team] }]);
   });
 });
 

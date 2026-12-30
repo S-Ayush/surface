@@ -4,11 +4,13 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { auditList } from '@surface/operations';
 import { describe, expect, it } from 'vitest';
 import {
+  AUDIT_TIMEOUT_MESSAGE,
   auditQuery,
   decodeCursor,
   encodeCursor,
   entryOfRow,
   type AuditRow,
+  withAuditTimeout,
 } from '../src/handlers/audit/list.js';
 
 const ID = '01930000-0000-7000-8000-000000000001';
@@ -38,7 +40,7 @@ describe('audit.list’s statement', () => {
     const query = render({ limit: 50 });
     expect(flat(query.sql)).not.toContain('WHERE a.action = ANY');
     expect(flat(query.sql)).toContain('ORDER BY a.occurred_at DESC, a.id DESC LIMIT');
-    expect(query.params.at(-1)).toBe(51);
+    expect(query.params).toContain(51);
   });
 
   it('applies every filter together', () => {
@@ -76,6 +78,17 @@ describe('audit.list’s statement', () => {
 
   it('gives the viewer’s teams to the private-team check', () => {
     expect(render({ limit: 1 }).params).toContainEqual([TEAM]);
+  });
+});
+
+describe('the statement timeout', () => {
+  it('answers a cancelled query with what to do, and nothing else differently', async () => {
+    const cancelled = new Error('query failed', { cause: { code: '57014' } });
+    await expect(withAuditTimeout(() => Promise.reject(cancelled))).rejects.toThrow(
+      AUDIT_TIMEOUT_MESSAGE,
+    );
+    const other = new Error('boom');
+    await expect(withAuditTimeout(() => Promise.reject(other))).rejects.toBe(other);
   });
 });
 

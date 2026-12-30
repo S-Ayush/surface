@@ -1,5 +1,4 @@
-// SPEC-071 AC-6, AC-7, E-6, leak rules L1–L4, against Postgres. **Not run**: it needs the
-// `audit_log` migration (pending, PLAN-071) and new Postgres tests are held.
+// SPEC-071 AC-6, AC-7, E-6, leak rules L1–L4, against Postgres.
 import { randomUUID } from 'node:crypto';
 import { userActor, type Actor } from '@surface/domain';
 import { registry, type AuditEntryOutput } from '@surface/operations';
@@ -54,6 +53,7 @@ beforeAll(async () => {
     handlers: HANDLERS,
     log: pino({ level: 'silent' }),
     allowInternal: false,
+    publicUrl: 'http://localhost:3000',
   });
   admin = actor('admin');
   insider = actor('admin', [{ teamId: h.teams.sec, private: true }]);
@@ -70,6 +70,31 @@ async function put(entry: Partial<AuditEntry> & { action: string }): Promise<str
   await insertAuditEntries(drizzle({ client: h.pool, casing: 'snake_case' }), [
     { id, occurredAt: new Date(), actorKind: 'user', ...entry },
   ]);
+  return id;
+}
+
+/** A user with a row and a team, so operations can run as them. */
+async function newUser(name: string, teamId: string): Promise<string> {
+  const id = uuidv7();
+  const client = await h.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
+    const email = `${name}@example.com`;
+    await repo.insert('User', {
+      id,
+      email,
+      name,
+      displayName: name,
+      role: 'member',
+      syncGroups: [],
+    });
+    await repo.insert('TeamMembership', { id: uuidv7(), teamId, userId: id, syncGroups: [] });
+    await repo.flush({});
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
   return id;
 }
 
@@ -115,46 +140,59 @@ describe('private teams in the audit log', () => {
   );
 
   it('stores the team of an issue a personal operation points at', async () => {
-    const sam = randomUUID();
-    const client = await h.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const repo = syncRepo(drizzle({ client, casing: 'snake_case' }), new Date());
-      await repo.insert('User', {
-        id: sam,
-        email: 'sam@example.com',
-        name: 'sam',
-        displayName: 'sam',
-        role: 'member',
-        syncGroups: [],
-      });
-      await repo.insert('TeamMembership', {
-        id: randomUUID(),
-        teamId: h.teams.sec,
-        userId: sam,
-        syncGroups: [],
-      });
-      await repo.flush({});
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
-    const key = { id: randomUUID(), permissions: null, teamIds: null, allowDestructive: false };
+    const sam = await newUser('sam', h.teams.sec);
+    const key = { id: uuidv7(), permissions: null, teamIds: null, allowDestructive: false };
+    await h.pool.query(
+      `INSERT INTO api_keys (id, user_id, name, prefix, key_hash) VALUES ($1, $2, 'script', 'sfc_scrp', $3)`,
+      [key.id, sam, key.id],
+    );
     const script = userActor({
       userId: sam,
       role: 'member',
       memberships: [{ teamId: h.teams.sec, private: true }],
       via: { kind: 'api', apiKey: key },
     });
-    const issue = randomUUID();
-    await executor.execute('issue.create', { id: issue, team: 'SEC', title: 'Rotate it' }, script);
-    await executor.execute('favorite.add', { target: { issue } }, script);
+    const issue = uuidv7();
+    for (const [operation, input] of [
+      ['issue.create', { id: issue, team: 'SEC', title: 'Rotate it' }],
+      ['favorite.add', { target: { issue } }],
+    ] as const) {
+      expect(await executor.execute(operation, input, script)).toMatchObject({ ok: true });
+    }
     const { rows } = await h.pool.query<{ team_ids: string }>(
       `SELECT team_ids::text AS team_ids FROM audit_log
         WHERE data->>'operation' = 'favorite.add'`,
     );
     expect(rows).toEqual([{ team_ids: `{${h.teams.sec}}` }]);
     expect((await list(admin, { actor: sam })).every((e) => e.detailHidden)).toBe(true);
+  });
+
+  it('shows a live issue’s older public entries after it moves from private to public', async () => {
+    const insider = userActor({
+      userId: uuidv7(),
+      role: 'admin',
+      memberships: [{ teamId: h.teams.sec, private: true }],
+    });
+    const id = uuidv7();
+    const created = await executor.execute(
+      'issue.create',
+      { id, team: 'ENG', title: 'Ship it' },
+      userActor({
+        userId: await newUser('ann', h.teams.eng),
+        role: 'member',
+        memberships: [{ teamId: h.teams.eng, private: false }],
+      }),
+    );
+    expect(created).toMatchObject({ ok: true });
+    const on = { targetType: 'issue' as const, targetId: id };
+    const then = await put({ ...on, action: 'operation.executed', teamIds: [h.teams.sec] });
+    const now = await put({ ...on, action: 'operation.executed', teamIds: [h.teams.eng] });
+    const seen = await list(admin, { target: { type: 'issue', id } });
+    expect(seen.map((e) => e.id)).toEqual([now]);
+    expect((await list(insider, { target: { type: 'issue', id } })).map((e) => e.id)).toEqual([
+      now,
+      then,
+    ]);
   });
 
   it('L3: older entries are hidden once a team becomes private', async () => {

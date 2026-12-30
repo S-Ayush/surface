@@ -12,10 +12,10 @@ Security events are only lines in the server log. An Admin can't see them in Sur
 
 ### 2.1 Already built: don't rebuild
 
-| Done | Where |
-|---|---|
-| `audit()` with typed events and safe fields | `apps/server/src/auth/audit.ts` |
-| `ctx.audit(…)`, logged after commit | `apps/server/src/executor/execute.ts` |
+| Done                                                                                                                                      | Where                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `audit()` with typed events and safe fields                                                                                               | `apps/server/src/auth/audit.ts`                                                                                                                                                |
+| `ctx.audit(…)`, logged after commit                                                                                                       | `apps/server/src/executor/execute.ts`                                                                                                                                          |
 | Lines for login, failed login, password change and reset, invite, join, role change, issue purge, API key create and revoke, API settings | `auth/routes.ts`, `setup/routes.ts`, `handlers/account/routes.ts`, `handlers/invites/routes.ts`, `handlers/users/password-check.ts`, `handlers/members/set-role.ts` and others |
 
 Missing: storage, a query, a page, retention, client IP in operations, and the events marked "new" in §4.2.
@@ -38,19 +38,19 @@ Webhook change events: outgoing webhooks are held, and they add their own events
 
 ### 4.1 Table `audit_log` (server-only, never synced)
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | uuid | v7, primary key |
-| `occurred_at` | timestamptz | not null |
-| `action` | text | not null, one of §4.2 |
-| `actor_kind` | text | `user`, `api`, `mcp`, `system`, `anonymous` |
-| `actor_id` | uuid null | no foreign key |
-| `api_key_id` | uuid null | no foreign key |
-| `ip` | inet null | from the same trusted-proxy rule as the login limits |
-| `target_type` | text null | `user`, `team`, `issue`, `project`, `document`, `api_key`, `invite`, `workspace` |
-| `target_id` | uuid null | |
-| `team_ids` | uuid[] | not null, default `{}`; teams the event touches |
-| `data` | jsonb | not null, default `{}`; only the keys allowed per action |
+| Column        | Type        | Notes                                                                            |
+| ------------- | ----------- | -------------------------------------------------------------------------------- |
+| `id`          | uuid        | v7, primary key                                                                  |
+| `occurred_at` | timestamptz | not null                                                                         |
+| `action`      | text        | not null, one of §4.2                                                            |
+| `actor_kind`  | text        | `user`, `api`, `mcp`, `system`, `anonymous`                                      |
+| `actor_id`    | uuid null   | no foreign key                                                                   |
+| `api_key_id`  | uuid null   | no foreign key                                                                   |
+| `ip`          | inet null   | from the same trusted-proxy rule as the login limits                             |
+| `target_type` | text null   | `user`, `team`, `issue`, `project`, `document`, `api_key`, `invite`, `workspace` |
+| `target_id`   | uuid null   |                                                                                  |
+| `team_ids`    | uuid[]      | not null, default `{}`; teams the event touches                                  |
+| `data`        | jsonb       | not null, default `{}`; only the keys allowed per action                         |
 
 Indexes: `(occurred_at desc, id desc)`, `(action, occurred_at desc)`, `(actor_id, occurred_at desc)`, `(target_type, target_id)`.
 
@@ -60,27 +60,27 @@ Rows are only inserted, and deleted by the prune job. No operation updates or de
 
 Names are `AuditEvent` in `auth/audit.ts`. "Data" is the complete list of allowed keys.
 
-| Action | Target | Data | |
-|---|---|---|---|
-| `auth.login` | user | `method` | exists |
-| `auth.login_failed` | user, if the account exists | `reason` | exists |
-| `auth.password_changed`, `auth.password_reset`, `auth.password_reset_failed` | user | `reason` | exists |
-| `auth.reset_link_created` | user | | new; `user.createResetLink` (the Admin, with `via`) and `surface reset-password` (actor `system`). Never the link or token |
-| `user.invited` | invite | `role` | add the invite id |
-| `invite.revoked` | invite | `reason` | new |
-| `user.joined` | user | `via` (`invite`, `signup`, `setup`) | add `via` |
-| `user.role_changed` | user | `from`, `to` | exists |
-| `user.deactivated`, `user.reactivated` | user | | new, SPEC-070 |
-| `team.privacy_changed` | team | `private` | new, SPEC-070 |
-| `team.member_added`, `team.member_removed` | team | `userId`, `byAdmin` | new; private teams only |
-| `workspace.updated` | workspace | `changes` (field names only) | new |
-| `workspace.signup_policy_changed` | workspace | `from`, `to` | new, SPEC-070 |
-| `api_key.created`, `api_key.revoked` | api_key | `reason` | exists |
-| `api_settings.updated` | workspace | `changes` | exists |
-| `issue.purged`, `project.purged`, `document.purged` | same | | first exists |
-| `issues.exported`, `workspace.exported`, `issues.imported` | workspace or team | `kind`, `count` | new, SPEC-062 |
-| `backup.restored` | workspace | `backupAt` | new, SPEC-072 |
-| `operation.executed` | the changed record, if there is one | `operation`, `count` | new |
+| Action                                                                       | Target                              | Data                                |                                                                                                                            |
+| ---------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `auth.login`                                                                 | user                                | `method`                            | exists                                                                                                                     |
+| `auth.login_failed`                                                          | user, if the account exists         | `reason`                            | exists                                                                                                                     |
+| `auth.password_changed`, `auth.password_reset`, `auth.password_reset_failed` | user                                | `reason`                            | exists                                                                                                                     |
+| `auth.reset_link_created`                                                    | user                                |                                     | new; `user.createResetLink` (the Admin, with `via`) and `surface reset-password` (actor `system`). Never the link or token |
+| `user.invited`                                                               | invite                              | `role`                              | add the invite id                                                                                                          |
+| `invite.revoked`                                                             | invite                              | `reason`                            | new                                                                                                                        |
+| `user.joined`                                                                | user                                | `via` (`invite`, `signup`, `setup`) | add `via`                                                                                                                  |
+| `user.role_changed`                                                          | user                                | `from`, `to`                        | exists                                                                                                                     |
+| `user.deactivated`, `user.reactivated`                                       | user                                |                                     | new, SPEC-070                                                                                                              |
+| `team.privacy_changed`                                                       | team                                | `private`                           | new, SPEC-070                                                                                                              |
+| `team.member_added`, `team.member_removed`                                   | team                                | `userId`, `byAdmin`                 | new; private teams only                                                                                                    |
+| `workspace.updated`                                                          | workspace                           | `changes` (field names only)        | new                                                                                                                        |
+| `workspace.signup_policy_changed`                                            | workspace                           | `from`, `to`                        | new, SPEC-070                                                                                                              |
+| `api_key.created`, `api_key.revoked`                                         | api_key                             | `reason`                            | exists                                                                                                                     |
+| `api_settings.updated`                                                       | workspace                           | `changes`                           | exists                                                                                                                     |
+| `issue.purged`, `project.purged`, `document.purged`                          | same                                |                                     | first exists                                                                                                               |
+| `issues.exported`, `workspace.exported`, `issues.imported`                   | workspace or team                   | `kind`, `count`                     | new, SPEC-062                                                                                                              |
+| `backup.restored`                                                            | workspace                           | `backupAt`                          | new, SPEC-072                                                                                                              |
+| `operation.executed`                                                         | the changed record, if there is one | `operation`, `count`                | new                                                                                                                        |
 
 `operation.executed` is written for each committed mutation by an MCP or API key actor that wrote at least one change. This covers "MCP mutations". If the operation also has its own event, only that event is written, with the actor kind and key id.
 
@@ -114,7 +114,11 @@ Only Admins read it. The role is checked per request. With an API key, the owner
 
 **Private teams.** An Admin may see a private team's name, key and members, so entries about membership, privacy and people are shown in full. Entries about content (`issue.purged`, `project.purged`, `document.purged`, `operation.executed`, `issues.exported`, `issues.imported`) that touch a team that is private **now** and that the viewer isn't in are shown with `detailHidden: true`: time, person, source and event only. No target, data or team. The check uses `team_ids` at read time. An entry with content but unknown teams (a team row can't be found) is hidden the same way.
 
-**Teams of an entry.** When an entry is written, the teams of every issue, project, cycle, view, label or milestone its changed rows point at are stored too, since a personal row (a favorite, a recent) is in no team's group. Two more cases are hidden at read time: an entry on an issue, project or document with no stored team whose record is gone, and any entry on a record for which another entry names a private team (it moved there before it was purged).
+**Teams of an entry.** When an entry is written, the teams of every issue, project, cycle, view, label or milestone its changed rows point at are stored too, since a personal row (a favorite, a recent) is in no team's group.
+
+**Live and purged records.** While the record exists, the teams stored on the entry and the team the record is in now decide, so an entry written when an issue was public stays visible after the issue moves in and out of a private team, unless it is private now. Once the record is gone (documents have no table yet, so always), two more entries are hidden: one with no stored team, and every entry of a record for which another entry names a private team (it moved there before it was purged). That is worked out once per record in the statement, not once per row.
+
+**Time limit.** The statement is cancelled after 5 seconds, and the answer says to filter by date, person or event. It runs with JIT off, which cost more than it saved on a busy record.
 
 The `target` filter never matches a hidden entry. A filter by person, event, date or IP does, because it shows nothing about the content.
 
@@ -192,10 +196,10 @@ None that need the user.
 
 ## Decisions
 
-| # | Decision | Why |
-|---|---|---|
-| D1 | Store API key mutations as well as MCP | Same actor type, same risk; one rule |
-| D2 | Ids only, names at read time | A rename or purge can't leave names behind |
-| D3 | Privacy is checked at read time | A team made private later is covered |
-| D4 | Insert in the operation's transaction | An unrecorded privileged change isn't acceptable |
-| D5 | Public-team membership changes aren't recorded | FR-ADM-02 doesn't ask for it; they give no new access |
+| #   | Decision                                       | Why                                                   |
+| --- | ---------------------------------------------- | ----------------------------------------------------- |
+| D1  | Store API key mutations as well as MCP         | Same actor type, same risk; one rule                  |
+| D2  | Ids only, names at read time                   | A rename or purge can't leave names behind            |
+| D3  | Privacy is checked at read time                | A team made private later is covered                  |
+| D4  | Insert in the operation's transaction          | An unrecorded privileged change isn't acceptable      |
+| D5  | Public-team membership changes aren't recorded | FR-ADM-02 doesn't ask for it; they give no new access |

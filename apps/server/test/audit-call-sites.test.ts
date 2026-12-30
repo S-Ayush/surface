@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { userActor } from '@surface/domain';
 import { getTableName, type Table } from 'drizzle-orm';
+import type { PoolClient } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandlerContext } from '../src/executor/context.js';
 import { PROJECT_HANDLERS } from '../src/handlers/projects/index.js';
@@ -11,8 +12,10 @@ import removeMember from '../src/handlers/teams/remove-member.js';
 import updateWorkspace from '../src/handlers/workspace/update.js';
 import { buildApp } from '../src/app.js';
 import { SessionAuth } from '../src/auth/sessions.js';
+import type { WithTransaction } from '../src/executor/transaction.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
+import type { EmailOutbox } from '../src/jobs/email.js';
 import { FakeAttempts, FakeAuthStore } from './auth-fakes.js';
 import { captureLogs, fakeWebDir, testConfig } from './helpers.js';
 import { keyApp, type KeyApp } from './key-app.js';
@@ -176,6 +179,45 @@ describe('buildApp', () => {
       expect.anything(),
       'auth.login_failed',
       expect.objectContaining({ ip: '192.0.2.11' }),
+      expect.any(String),
+    );
+  });
+});
+
+describe('buildApp and the account routes', () => {
+  it('hands the recorder to the magic and reset link routes', async () => {
+    const config = testConfig({ webDir: fakeWebDir() });
+    const lifecycle = new Lifecycle();
+    const record = vi.fn(() => Promise.resolve());
+    const store = new FakeAuthStore();
+    const client = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) };
+    const app = await buildApp({
+      config,
+      lifecycle,
+      logger: createLogger(config, captureLogs().stream),
+      auth: {
+        auth: new SessionAuth(store),
+        store,
+        attempts: new FakeAttempts(),
+        record,
+        // A link that matches nothing sends no email.
+        email: {} as EmailOutbox,
+        withTransaction: (run) => run(client as unknown as PoolClient),
+      },
+    });
+    lifecycle.markReady();
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/auth/magic',
+      headers: { origin: new URL(config.publicUrl).origin },
+      payload: { token: 'a-link-that-is-not-there' },
+    });
+    await app.close();
+    expect(answer.statusCode).toBeLessThan(500);
+    expect(record).toHaveBeenCalledWith(
+      expect.anything(),
+      'auth.login_failed',
+      expect.objectContaining({ method: 'magic_link', reason: 'invalid_link' }),
       expect.any(String),
     );
   });
