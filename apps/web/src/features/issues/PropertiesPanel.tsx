@@ -1,13 +1,15 @@
-// The issue page's properties panel (SPEC-012 §3.4 item 5): one PropertyPill per property, then
+// The issue page's sidebar (SPEC-012 §3.4 item 5): Properties, Labels, Project and the relation
+// sections, as Linear groups them; one PropertyPill per property, then
 // "Created by" and "Updated". The pills open the bound pickers (PLAN-012 S6) unless the issue is
 // read-only (archived, deleted, or not in the replica).
 import { formatDueDate, formatEstimate, priorityLabel } from '@surface/domain';
-import { CalendarDays, Gauge } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { Box, CalendarDays, Diamond, Gauge, Plus, RefreshCw } from 'lucide-react';
+import type { MouseEvent, ReactNode } from 'react';
 import {
   Avatar,
   LabelChip,
   PriorityIcon,
+  PropertyPicker,
   PropertyPill,
   StatusIcon,
   VisuallyHidden,
@@ -15,6 +17,9 @@ import {
 import type { PickerKind } from './issue-pickers.js';
 import { agoText, estimateRow, shortDate, type IssueView } from './issue-view.js';
 import { ProfileLink } from '../directory/ProfileLink.js';
+import { NONE } from './picker-options.js';
+import { PickerPill } from './PickerPill.js';
+import type { PlanningFacts } from '../planning/issue-side.js';
 import styles from './issue-page.module.css';
 
 function todayYmd(now: Date): string {
@@ -29,7 +34,16 @@ export function PropertiesPanel({
   onPick,
   stacked = false,
   creatorHandle,
+  planning,
+  onMilestone,
+  children,
 }: {
+  /** Cycle, project and milestone as the replica holds them; absent for a read-only view. */
+  planning?: PlanningFacts | null | undefined;
+  /** Sets the milestone. Absent: read-only. */
+  onMilestone?: (id: string | null) => void;
+  /** The relation sections. */
+  children?: ReactNode;
   /** The creator's handle, when the replica holds them: the name then opens their profile. */
   creatorHandle?: string | undefined;
   view: IssueView;
@@ -56,7 +70,6 @@ export function PropertiesPanel({
         ? String(estimate.value)
         : formatEstimate(view.estimateConfig, estimate.value)
       : null;
-  const labelNames = view.labels.map((label) => label.name);
   return (
     <section
       className={stacked ? `${styles.panel} ${styles.stacked}` : styles.panel}
@@ -110,26 +123,6 @@ export function PropertiesPanel({
             />
           </dd>
         </div>
-        <div className={styles.property}>
-          <VisuallyHidden asChild>
-            <dt>Labels</dt>
-          </VisuallyHidden>
-          <dd>
-            <PropertyPill
-              variant="panel"
-              {...pill('labels')}
-              property="Labels"
-              value={labelNames.length === 0 ? null : labelNames.join(', ')}
-              valueContent={
-                <span className={styles.labelChips}>
-                  {view.labels.map((label) => (
-                    <LabelChip key={label.id} name={label.name} color={label.color} />
-                  ))}
-                </span>
-              }
-            />
-          </dd>
-        </div>
         {estimate.shown && (
           <div className={styles.property}>
             <VisuallyHidden asChild>
@@ -161,22 +154,130 @@ export function PropertiesPanel({
             />
           </dd>
         </div>
-      </dl>
-      <p className={styles.meta}>
-        Created
-        {view.creatorName === null ? null : (
-          <>
-            {' by '}
-            {creatorHandle === undefined ? (
-              view.creatorName
-            ) : (
-              <ProfileLink displayName={creatorHandle}>{view.creatorName}</ProfileLink>
-            )}
-          </>
+        {planning?.cycleShown === true && (
+          <div className={styles.property}>
+            <VisuallyHidden asChild>
+              <dt>Cycle</dt>
+            </VisuallyHidden>
+            <dd>
+              <PropertyPill
+                variant="panel"
+                {...pill('cycle')}
+                property="Cycle"
+                placeholder="Add to cycle"
+                value={planning.cycleName}
+                icon={<RefreshCw size={16} aria-hidden="true" />}
+              />
+            </dd>
+          </div>
         )}
-        {` · ${shortDate(new Date(view.createdAt), now)}`}
-      </p>
-      <p className={styles.meta}>{`Updated ${agoText(view.updatedAt, now)}`}</p>
+      </dl>
+      <div className={styles.group}>
+        <p className={styles.sectionLabel} aria-hidden="true">
+          Labels
+        </p>
+        <Labels view={view} pill={onPick === undefined ? undefined : pill('labels')} />
+      </div>
+      {planning !== undefined && planning !== null && (
+        <div className={styles.group}>
+          <p className={styles.sectionLabel} aria-hidden="true">
+            Project
+          </p>
+          <PropertyPill
+            variant="panel"
+            {...pill('project')}
+            property="Project"
+            placeholder="Add to project"
+            value={planning.projectName}
+            icon={<Box size={16} aria-hidden="true" />}
+          />
+          {(planning.milestones.length > 0 || planning.milestoneId !== null) &&
+            (onMilestone === undefined ? (
+              <PropertyPill
+                variant="panel"
+                readOnly
+                property="Milestone"
+                value={planning.milestoneName}
+                icon={<Diamond size={16} aria-hidden="true" />}
+              />
+            ) : (
+              <PickerPill
+                variant="panel"
+                property="Milestone"
+                label="Set milestone"
+                value={planning.milestoneName}
+                icon={<Diamond size={16} aria-hidden="true" />}
+                picker={(close) => (
+                  <PropertyPicker
+                    mode="single"
+                    label="Set milestone"
+                    value={planning.milestoneId ?? NONE}
+                    options={[{ id: NONE, label: 'No milestone' }, ...planning.milestones]}
+                    onSelect={(id) => {
+                      onMilestone(id === NONE ? null : id);
+                    }}
+                    onClose={close}
+                  />
+                )}
+              />
+            ))}
+        </div>
+      )}
+      {children}
+      <div>
+        <p className={styles.meta}>
+          Created
+          {view.creatorName === null ? null : (
+            <>
+              {' by '}
+              {creatorHandle === undefined ? (
+                view.creatorName
+              ) : (
+                <ProfileLink displayName={creatorHandle}>{view.creatorName}</ProfileLink>
+              )}
+            </>
+          )}
+          {` · ${shortDate(new Date(view.createdAt), now)}`}
+        </p>
+        <p className={styles.meta}>{`Updated ${agoText(view.updatedAt, now)}`}</p>
+      </div>
     </section>
+  );
+}
+
+/** Chips and "+" (the whole row opens the labels picker). */
+function Labels({
+  view,
+  pill,
+}: {
+  view: IssueView;
+  pill:
+    { 'data-property'?: string; onClick?: (e: MouseEvent<HTMLButtonElement>) => void } | undefined;
+}) {
+  const names = view.labels.map((label) => label.name).join(', ');
+  const chips = view.labels.map((label) => (
+    <LabelChip key={label.id} name={label.name} color={label.color} />
+  ));
+  if (pill === undefined) {
+    return (
+      <div className={styles.labelRow}>
+        <VisuallyHidden>{`Labels: ${names || 'none'}`}</VisuallyHidden>
+        <span className={styles.labelChips} aria-hidden="true">
+          {chips}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className={styles.labelRow} {...pill}>
+      <VisuallyHidden>{`Labels: ${names || 'none'}, change`}</VisuallyHidden>
+      <span className={styles.labelChips} aria-hidden="true">
+        {chips}
+        <span className={styles.labelAdd}>
+          <Plus />
+          {view.labels.length === 0 && 'Add label'}
+        </span>
+      </span>
+    </button>
   );
 }

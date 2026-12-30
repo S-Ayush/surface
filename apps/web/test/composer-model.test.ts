@@ -423,3 +423,36 @@ describe('picker options (§3.5, first version)', () => {
     expect(estimateOptions(DES.estimate)).toEqual([]);
   });
 });
+
+describe('project, milestone and cycle (SPEC-033, SPEC-032)', () => {
+  const planned = {
+    teamId: 'eng',
+    title: 'Fix it',
+    description: null,
+    statusId: null,
+    priority: 0,
+    assigneeId: null,
+    labelIds: [],
+    estimate: null,
+    dueDate: null,
+    projectId: 'p1',
+    milestoneId: 'm1',
+    cycleId: 'c1',
+  };
+
+  it('creates the issue in them and restores a refused create with them', () => {
+    const payload = createPayload(planned, 'id');
+    expect(payload).toMatchObject({ project: 'p1', milestone: 'm1', cycle: 'c1' });
+    expect(stateFromCreateInput(world(), payload)?.state).toMatchObject({
+      projectId: 'p1',
+      milestoneId: 'm1',
+      cycleId: 'c1',
+    });
+  });
+
+  it('drops the cycle on a team change, since a cycle belongs to one team', () => {
+    const { state: moved } = changeTeam(world(), planned, 'des');
+    expect(moved.cycleId).toBeNull();
+    expect(moved.projectId).toBe('p1');
+  });
+});

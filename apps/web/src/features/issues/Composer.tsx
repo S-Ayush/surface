@@ -26,7 +26,15 @@ import {
   type PropertyPickerOption,
 } from '@surface/ui';
 import { Box, CalendarDays, Diamond, Gauge, RefreshCw, Tag, UserRound } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { CommentEditor as LazyEditor } from '../comments/editor-host.js';
 import {
   changeTeam,
