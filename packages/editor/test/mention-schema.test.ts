@@ -142,7 +142,8 @@ describe('text and emptiness (SPEC-041 §4.2)', () => {
   it('renders a mention as its fallback, with no link', () => {
     const html = renderToStaticMarkup(createElement(DocView, { doc }));
     expect(html).toContain(
-      '<span class="surface-doc-mention" data-kind="issue">Inaccessible issue</span>',
+      '<span class="surface-doc-mention" data-type="mention" data-kind="issue" ' +
+        `data-id="${ISSUE}">Inaccessible issue</span>`,
     );
     expect(html).not.toContain('<a');
   });

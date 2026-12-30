@@ -156,7 +156,14 @@ function render(
     case 'mention': {
       const mention = mentionRefOf(node.attrs);
       return (
-        <span className="surface-doc-mention" data-kind={mention?.kind}>
+        // The attributes the editor's parse rule reads, so a copied chip pastes as the chip and
+        // not as a link carrying the title its copier could see (SPEC-041 §5).
+        <span
+          className="surface-doc-mention"
+          data-type={mention === null ? undefined : 'mention'}
+          data-kind={mention?.kind}
+          data-id={mention?.id}
+        >
           {mention !== null && context.renderMention !== undefined
             ? context.renderMention(mention)
             : mentionFallback(node.attrs)}
