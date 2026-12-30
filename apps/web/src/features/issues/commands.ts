@@ -171,12 +171,6 @@ const common = {
   refs: issueRefs,
 } as const satisfies Pick<PropertyCommand, 'section' | 'appliesTo' | 'refs'>;
 
-/** Project and cycle stay one issue at a time until the bulk pickers grow them. */
-const single = { ...common, appliesTo: ['issue'] } as const satisfies Pick<
-  PropertyCommand,
-  'section' | 'appliesTo' | 'refs'
->;
-
 /** The issues of a selection target as the replica holds them (for the commands that need no picker). */
 function selectionFacts(
   ctx: CommandContext,
@@ -290,22 +284,22 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
     },
   },
   {
-    ...single,
+    ...common,
     id: 'prop:issue.project',
     title: 'Add to project…',
     keywords: ['project', 'move to project', 'remove from project'],
     shortcut: 'issue:project',
     available: editable,
-    picker: pickerPage('project', 'Add to project', 'Add to project…'),
+    picker: pickerPage('project', 'Add to project', 'Add to project…', 'Set project of'),
   },
   {
-    ...single,
+    ...common,
     id: 'prop:issue.cycle',
     title: 'Add to cycle…',
     keywords: ['cycle', 'sprint', 'move to cycle', 'remove from cycle'],
     shortcut: 'issue:cycle',
     available: editable,
-    picker: pickerPage('cycle', 'Add to cycle', 'Add to cycle…'),
+    picker: pickerPage('cycle', 'Add to cycle', 'Add to cycle…', 'Set cycle of'),
   },
   {
     ...common,

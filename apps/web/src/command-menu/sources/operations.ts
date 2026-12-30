@@ -29,6 +29,8 @@ export type OperationCommand = {
   readonly title?: (ctx: CommandContext) => string;
   /** References for the permission pre-check, from the target: `{ team: row }`. */
   readonly refs?: (ctx: CommandContext) => ResolvedRefs;
+  /** What the operation's own `ui.available` can't see (who is signed in): false hides it. */
+  readonly offered?: (ctx: CommandContext) => boolean;
 } & (
   | { readonly run: (ctx: CommandContext, op: AnyOperation) => void | Promise<void> }
   | { readonly page: (ctx: CommandContext, op: AnyOperation) => CommandPage }
@@ -103,6 +105,7 @@ export function operationSource(
           matchesContext(ui.contexts, ctx.target) &&
           isAvailableHere(ui.available, ctx) &&
           permits(op, ctx, impl.refs?.(ctx) ?? {}) &&
+          (impl.offered?.(ctx) ?? true) &&
           ('opens' in impl ? commands.isAvailable(impl.opens) : true),
         // Acts on the target itself: a global command applies only when there is no target.
         appliesTo: (ctx) => ui.contexts.includes(ctx.target.kind),

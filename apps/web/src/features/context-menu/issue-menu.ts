@@ -212,12 +212,11 @@ export function propertyOptions(
     ];
   }
 
-  // Project and cycle on a selection light up when the bulk pickers take them.
   const spec =
     one !== undefined
       ? pickerSpec(kind, world, one, readPlanningChoices(store.pool))
       : isBulkKind(kind)
-        ? bulkPickerSpec(kind, world, facts)
+        ? bulkPickerSpec(kind, world, facts, readPlanningChoices(store.pool))
         : undefined;
   if (spec === undefined || spec.kind === 'unavailable' || spec.mode !== 'single') return [];
   const icon = (id: string): ReactNode => {
@@ -250,7 +249,8 @@ export function propertyOptions(
           if (issue !== undefined) void sendIssueUpdate(store, singleInput(kind, issue, option.id));
         } else if (isBulkKind(kind)) {
           const byName = kind === 'status' && new Set(now.map((f) => f.teamId)).size > 1;
-          sendBulk(store, bulkSingleChoice(kind, now, option.id, { byName }));
+          const planning = readPlanningChoices(store.pool);
+          sendBulk(store, bulkSingleChoice(kind, now, option.id, { byName, planning }));
         }
       },
       {

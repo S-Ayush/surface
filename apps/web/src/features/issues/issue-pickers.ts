@@ -71,9 +71,15 @@ export interface IssueFacts {
 
 /** The projects and cycles a planning picker offers, read once per picker (`planning-choices.ts`). */
 export interface PlanningChoices {
-  readonly projects: readonly PropertyPickerOption[];
+  /** A private team's project takes only that team's issues (SPEC-033 §5.2). */
+  readonly projects: readonly (PropertyPickerOption & { readonly onlyTeamId?: string })[];
   /** Each with its team: a cycle belongs to one team and an issue can only join its own team's. */
-  readonly cycles: readonly { readonly teamId: string; readonly option: PropertyPickerOption }[];
+  readonly cycles: readonly {
+    readonly teamId: string;
+    readonly option: PropertyPickerOption;
+    /** The team's current or next cycle, as a choice across teams names it. */
+    readonly when?: 'current' | 'next';
+  }[];
 }
 
 /** The issue as the replica holds it; undefined for one it doesn't (archived, deleted, unloaded). */
@@ -188,7 +194,12 @@ export function pickerSpec(
         value: facts.projectId ?? NONE,
         options: [
           { id: NONE, label: 'No project', keywords: 'remove clear' },
-          ...(planning?.projects ?? []),
+          ...(planning?.projects ?? []).filter(
+            (p) =>
+              p.onlyTeamId === undefined ||
+              p.onlyTeamId === facts.teamId ||
+              p.id === facts.projectId,
+          ),
         ],
       };
     case 'cycle':

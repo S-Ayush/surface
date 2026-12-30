@@ -142,6 +142,7 @@ export function useIssueCommands(
         kind,
         readComposerWorld(found.store.pool, me, null, []),
         found.facts,
+        readPlanningChoices(found.store.pool),
       );
       // The estimate key with no scale to offer says why instead of opening an empty picker.
       if (kind === 'estimate' && spec.kind === 'unavailable') {
@@ -154,6 +155,19 @@ export function useIssueCommands(
         issueIds: chosen,
         anchor: anchorFor(kind),
         ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
+        ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
+      });
+      return;
+    }
+    // "Set parent…" takes a selection too (SPEC-030 §3); the relations and moves don't.
+    if (first !== undefined && kind === 'parent') {
+      if (selectionFacts() === undefined) return;
+      openPicker({
+        kind,
+        issueId: first,
+        issueIds: chosen,
+        anchor: null,
+        frame: 'menu',
         ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
       });
       return;
@@ -200,9 +214,9 @@ export function useIssueCommands(
   useCommand('issue:labels', () => openFor('labels'), editing);
   useCommand('issue:estimate', () => openFor('estimate'), editing);
   useCommand('issue:due-date', () => openFor('dueDate'), editing);
-  useCommand('issue:project', () => openFor('project'), oneIssue);
-  useCommand('issue:cycle', () => openFor('cycle'), oneIssue);
-  useCommand('issue:set-parent', () => openFor('parent'), oneIssue);
+  useCommand('issue:project', () => openFor('project'), editing);
+  useCommand('issue:cycle', () => openFor('cycle'), editing);
+  useCommand('issue:set-parent', () => openFor('parent'), editing);
   useCommand('issue:mark-blocking', () => openFor('blocking'), oneIssue);
   useCommand('issue:mark-related', () => openFor('related'), oneIssue);
   useCommand('issue:mark-duplicate', () => openFor('duplicate'), oneIssue);

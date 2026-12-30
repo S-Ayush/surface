@@ -69,10 +69,10 @@ describe('issue context menu presentation', () => {
     expect(shown?.group).toMatchObject({ label: 'Copy', atEnd: true });
   });
 
-  it('offers no project or cycle choices for a selection until the bulk pickers have them', () => {
+  it('offers project and cycle choices for a selection, with the “none” choice first', () => {
     const { store } = setup();
-    expect(labels(propertyOptions(store, ME, [a.id, b.id], 'project'))).toEqual([]);
-    expect(labels(propertyOptions(store, ME, [a.id, b.id], 'cycle'))).toEqual([]);
+    expect(labels(propertyOptions(store, ME, [a.id, b.id], 'project'))[0]).toBe('No project');
+    expect(labels(propertyOptions(store, ME, [a.id, b.id], 'cycle'))[0]).toBe('No cycle');
   });
 
   it('ends this week on Friday', () => {

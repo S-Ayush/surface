@@ -27,6 +27,7 @@ export const ROW_COMMANDS = {
     'label:move-to-workspace',
     'label:view-issues',
     'label:favorite',
+    'label:reset-display',
     'label:archive',
     'label:delete',
   ],

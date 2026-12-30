@@ -6,7 +6,7 @@ import { formatEstimate, estimateValues, type EstimateConfig } from '@surface/do
 import type { PropertyPickerOption } from '@surface/ui';
 import type { BulkPatch } from './bulk-dispatch.js';
 import type { ComposerTeam, ComposerWorld } from './composer-model.js';
-import type { IssueFacts } from './issue-pickers.js';
+import type { IssueFacts, PlanningChoices } from './issue-pickers.js';
 import {
   assigneeOptions,
   estimateOptions,
@@ -30,7 +30,7 @@ export const bulkTitle = (verb: string, count: number) =>
 
 export type BulkPickerSpec =
   | {
-      readonly kind: 'status' | 'priority' | 'assignee' | 'estimate';
+      readonly kind: BulkSingleKind;
       readonly mode: 'single';
       readonly label: string;
       /** The value every issue has; null when they differ (no check, "Mixed"). */
@@ -55,7 +55,9 @@ export type BulkPickerSpec =
   /** Nothing to offer, and why (shown in place of the picker). */
   | { readonly kind: 'unavailable'; readonly message: string };
 
-export type BulkPickerKind = 'status' | 'priority' | 'assignee' | 'labels' | 'estimate' | 'dueDate';
+export type BulkSingleKind = 'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle';
+
+export type BulkPickerKind = BulkSingleKind | 'labels' | 'dueDate';
 
 const BULK_KINDS: readonly string[] = [
   'status',
@@ -64,9 +66,11 @@ const BULK_KINDS: readonly string[] = [
   'labels',
   'estimate',
   'dueDate',
+  'project',
+  'cycle',
 ];
 
-/** The property pickers that work on a selection (project, cycle and the relations don't yet). */
+/** The property pickers that work on a selection (parent is a menu page; the relations don't yet). */
 export const isBulkKind = (kind: string): kind is BulkPickerKind => BULK_KINDS.includes(kind);
 
 const sameConfig = (a: EstimateConfig, b: EstimateConfig): boolean =>
@@ -83,6 +87,19 @@ const teamsOf = (world: ComposerWorld, facts: readonly IssueFacts[]): ComposerTe
   const ids = [...new Set(facts.map((f) => f.teamId))];
   return ids.flatMap((id) => world.teams.filter((t) => t.id === id));
 };
+
+/** A cycle of several teams' choice: each issue takes its own team's (SPEC-032 §6). */
+const WHEN = ['current', 'next'] as const;
+const WHEN_LABELS = { current: 'Current cycle', next: 'Next cycle' } as const;
+
+const cycleFor = (planning: PlanningChoices | undefined, teamId: string, when: string) =>
+  planning?.cycles.find((c) => c.teamId === teamId && c.when === when)?.option.id;
+
+/** What an issue's cycle is called in the list for several teams. */
+function relativeCycle(planning: PlanningChoices | undefined, f: IssueFacts): string {
+  if (f.cycleId === null || f.cycleId === undefined) return NONE;
+  return WHEN.find((w) => cycleFor(planning, f.teamId, w) === f.cycleId) ?? f.cycleId;
+}
 
 /**
  * Statuses of one team: that team's. Several teams: the statuses whose **name and category** exist
@@ -121,6 +138,7 @@ export function bulkPickerSpec(
   kind: BulkPickerKind,
   world: ComposerWorld,
   facts: readonly IssueFacts[],
+  planning?: PlanningChoices,
 ): BulkPickerSpec {
   const teams = teamsOf(world, facts);
   if (facts.length === 0 || teams.length === 0) {
@@ -209,6 +227,43 @@ export function bulkPickerSpec(
       const value = common(facts.map((f) => (f.estimate === null ? NONE : String(f.estimate))));
       return { kind, mode: 'single', label: 'Set estimate', value, mixed: value === null, options };
     }
+    case 'project': {
+      const value = common(facts.map((f) => f.projectId ?? NONE));
+      // Only projects every selected issue can join: a private one takes its team's alone.
+      const fits = (planning?.projects ?? []).filter(
+        (p) => p.onlyTeamId === undefined || teams.every((t) => t.id === p.onlyTeamId),
+      );
+      return {
+        kind,
+        mode: 'single',
+        label: 'Add to project',
+        value,
+        mixed: value === null,
+        options: [{ id: NONE, label: 'No project', keywords: 'remove clear' }, ...fits],
+      };
+    }
+    case 'cycle': {
+      const [one, ...more] = teams;
+      // A cycle belongs to one team: one team lists its cycles, several offer only what every
+      // team has, by the name each team's own cycle answers to.
+      const across = more.length > 0;
+      const fits: PropertyPickerOption[] = across
+        ? WHEN.filter((w) => teams.every((t) => cycleFor(planning, t.id, w) !== undefined)).map(
+            (w) => ({ id: w, label: WHEN_LABELS[w] }),
+          )
+        : (planning?.cycles ?? []).filter((c) => c.teamId === one?.id).map((c) => c.option);
+      const value = common(
+        facts.map((f) => (across ? relativeCycle(planning, f) : (f.cycleId ?? NONE))),
+      );
+      return {
+        kind,
+        mode: 'single',
+        label: 'Add to cycle',
+        value,
+        mixed: value === null,
+        options: [{ id: NONE, label: 'No cycle', keywords: 'remove clear' }, ...fits],
+      };
+    }
     case 'dueDate':
       return {
         kind,
@@ -229,10 +284,10 @@ export const checkedOption = (spec: BulkPickerSpec): string | null =>
  * issue that is already mine unchanged). The identifier of an issue is the patch's `issue`.
  */
 export function bulkSingleChoice(
-  kind: 'status' | 'priority' | 'assignee' | 'estimate',
+  kind: BulkSingleKind,
   facts: readonly IssueFacts[],
   id: string,
-  options: { readonly byName?: boolean } = {},
+  options: { readonly byName?: boolean; readonly planning?: PlanningChoices } = {},
 ): BulkPatch[] {
   const patches: BulkPatch[] = [];
   for (const f of facts) {
@@ -257,6 +312,26 @@ export function bulkSingleChoice(
         const estimate = id === NONE ? null : Number(id);
         if (estimate !== null && !Number.isFinite(estimate)) break;
         if (estimate !== f.estimate) patches.push({ issue: f.id, estimate });
+        break;
+      }
+      case 'project': {
+        const project = id === NONE ? null : id;
+        // The server clears the milestone with the project (INV-12).
+        if (project !== (f.projectId ?? null)) patches.push({ issue: f.id, project });
+        break;
+      }
+      case 'cycle': {
+        // `current`/`next` become the issue's own team's cycle here, so the optimistic store and
+        // undo see a real id.
+        const cycle =
+          id === NONE
+            ? null
+            : id === 'current' || id === 'next'
+              ? cycleFor(options.planning, f.teamId, id)
+              : id;
+        if (cycle !== undefined && cycle !== (f.cycleId ?? null)) {
+          patches.push({ issue: f.id, cycle });
+        }
         break;
       }
     }
@@ -291,6 +366,25 @@ export function bulkLabelChoice(
     });
   }
   return patches;
+}
+
+/** The project with its milestone, chosen in one step, as one patch per issue (SPEC-033 §3). */
+export function bulkProjectMilestone(
+  facts: readonly IssueFacts[],
+  project: string,
+  milestone: string | null,
+): BulkPatch[] {
+  return facts.flatMap((f): BulkPatch[] => {
+    const moves = f.projectId !== project;
+    if (!moves && milestone === null) return [];
+    return [
+      {
+        issue: f.id,
+        ...(moves ? { project } : {}),
+        ...(milestone === null ? {} : { milestone }),
+      },
+    ];
+  });
 }
 
 export function bulkDueDate(facts: readonly IssueFacts[], dueDate: string | null): BulkPatch[] {

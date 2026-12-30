@@ -100,7 +100,7 @@ const ONE = [
   'issue:copy-branch',
   'op:issue.delete',
 ];
-const ONE_ONLY = ['issue:rename', 'prop:issue.parent', 'prop:issue.moveTeam', 'prop:issue.project'];
+const ONE_ONLY = ['issue:rename', 'prop:issue.moveTeam', 'prop:issue.related'];
 
 const TABLE: readonly {
   name: string;
@@ -127,7 +127,14 @@ const TABLE: readonly {
     name: 'a selection',
     target: issues(a.id, b.id),
     actor: member,
-    includes: ['prop:issue.status', 'issue:copy-id', 'issue:copy-everything', 'op:issue.delete'],
+    includes: [
+      'prop:issue.status',
+      'prop:issue.project',
+      'prop:issue.parent',
+      'issue:copy-id',
+      'issue:copy-everything',
+      'op:issue.delete',
+    ],
     excludes: ONE_ONLY,
   },
   {
