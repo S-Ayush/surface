@@ -7,7 +7,7 @@
 // run the same handler. `F` is bound in the `list` scope only (registry), the `filter-bar` keys
 // only inside the toolbar, and none of them acts while someone types or an overlay is open: the
 // engine enforces that for every binding.
-import type { Chip } from '@surface/domain';
+import { nodeFromChip, type Chip } from '@surface/domain';
 import {
   Button,
   FilterBar,
@@ -19,6 +19,8 @@ import {
 } from '@surface/ui';
 import { ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useApp } from '../../app/context.js';
+import { cleanForSave } from '../views/view-cleanup.js';
 import { isBound } from '../../command-menu/sources/shortcuts.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { announce } from '../issues/announcer.js';
@@ -67,7 +69,7 @@ type Menu =
   | { readonly kind: 'closed' }
   | { readonly kind: 'add' }
   | { readonly kind: 'edit'; readonly index: number }
-  | { readonly kind: 'builder' };
+  | { readonly kind: 'builder'; readonly focusChip?: number };
 
 export interface FilterControls {
   /** The Filter button, with the menu anchored to it. */
@@ -81,10 +83,10 @@ export interface FilterControls {
 export function useFilterControls(options: FilterControlsOptions): FilterControls {
   const { bar, lookups, teamIds, count, narrow, extras, onClear, trailing } = options;
   const [menu, setMenu] = useState<Menu>({ kind: 'closed' });
-  const openBuilder = useCallback(() => {
+  const openBuilder = useCallback((focusChip?: number) => {
     // After the filter menu has closed itself, which would otherwise close the builder too.
     window.setTimeout(() => {
-      setMenu({ kind: 'builder' });
+      setMenu(focusChip === undefined ? { kind: 'builder' } : { kind: 'builder', focusChip });
     }, 0);
   }, []);
   // §7.3: below 768 px the chips are read-only and the builder isn't offered.
@@ -102,10 +104,34 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
         ...(extras ?? []),
         ...(narrow
           ? []
-          : [{ id: 'advanced', label: 'Advanced filter', keywords: 'adv', onSelect: openBuilder }]),
+          : [
+              {
+                id: 'advanced',
+                label: 'Advanced filter',
+                keywords: 'adv',
+                onSelect: () => {
+                  openBuilder();
+                },
+              },
+            ]),
       ],
     }),
     [lookups, teamIds, extras, narrow, openBuilder],
+  );
+
+  // A condition naming something this replica no longer holds is marked before a save.
+  const app = useApp();
+  const problemOf = useCallback(
+    (chip: Chip): string | undefined => {
+      const pool = app.readyStore?.pool;
+      const node = nodeFromChip(chip);
+      if (pool === undefined || node === undefined) return undefined;
+      const cleaned = cleanForSave(pool, node);
+      return cleaned.note !== undefined || cleaned.blocked
+        ? 'This condition names something that no longer exists. Change or remove it.'
+        : undefined;
+    },
+    [app],
   );
 
   // ---- Commands: one handler each, for the shortcut, Mod+K and the button ----
@@ -202,6 +228,8 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
           <FilterBuilder
             chips={bar.chips}
             ctx={ctx}
+            focusChip={menu.focusChip}
+            problemOf={problemOf}
             onApply={(chips) => {
               bar.setChips(chips);
               closeMenu();
