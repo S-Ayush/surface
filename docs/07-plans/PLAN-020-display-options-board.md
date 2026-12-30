@@ -469,7 +469,9 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 - **Covers:** AC-20.
 - **Docs:** command-menu.md §2 (applied at the gate; check it).
 
-**As built (2026-12-30):** Move up, down, to top, to bottom, and to previous and next column are in `Mod+K` (`command-menu/sources/app.ts`), marked `issue: true`. **Open:** Move to top and Move to bottom are not in the row and card context menus; that waits for the menus branch.
+**As built (2026-12-30):** Move up, down, to top, to bottom, and to previous and next column are in `Mod+K` (`command-menu/sources/app.ts`), marked `issue: true`. Since the menus merge, the card and row menus list them under Move (PLAN-022 S29). A menu opened on one issue moves that issue only, also while others are selected (SPEC-022 D8); a selection's menu has Move to previous and next column.
+
+**Open (2026-12-30):** a board card has room for two rows of property chips. A card whose properties need more hides the rest (seen with six long values: the cycle and the created date were cut off). Not decided: a third row, a `+n` chip, or fewer properties.
 
 ### S23: Accessibility, small screens, announcements, scale proxies · M
 - **Structure and names** (AC-21): the list treegrid levels and header names including the count ("In Progress, 12 issues, collapsed"); the board region, one `listbox` per column (per lane with swimlanes), `option` cards with the setsize and position, named cards ("ENG-42, Fix login, Todo, Urgent, assigned to Ada") and lanes. **Announcements** (`features/issues/announcer.ts`): "Moved ENG-42 to In Progress", "Moved ENG-42 to position 3 of 12", "ENG-42 can't move there: <reason>". **Narrow rows** below 768 px (SPEC-012 §7.3, renamed from "compact rows" so it doesn't clash with the 36 px compact density): priority, identifier, title, status and assignee whatever the display properties; Display options keeps Grouping, Ordering and the toggles. Every new component has stories in both themes that pass axe.
