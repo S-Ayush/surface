@@ -8,7 +8,7 @@ import type { AuditEvent, AuditFields } from '../auth/audit.js';
 import type { Actor, ResolvedRefs } from '@surface/domain';
 import type { AnyOperation, OperationSkips, ParsedInputOf } from '@surface/operations';
 import type { FilterFields } from '@surface/domain';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Logger } from 'pino';
@@ -25,6 +25,7 @@ import {
   groupByQuery,
   listQuery,
   visibleTo,
+  whereQuery,
   type CountArgs,
   type Group,
   type GroupByArgs,
@@ -47,6 +48,15 @@ export interface DomainEvent {
 
 /** Read helpers that apply the actor's visibility in SQL. */
 export interface QueryHelpers {
+  /**
+   * The conditions `list` and `count` apply (visibility first, then deleted, archived and the
+   * filter), for a handler that writes its own query over the model's table (`issue.search`,
+   * SPEC-023 §5.3). The table must not be aliased.
+   */
+  where<T extends PgTable, F extends FilterFields>(
+    model: ListModel<T, F>,
+    args: CountArgs,
+  ): Promise<SQL | undefined>;
   /**
    * The row if it exists and the actor can see it (sync groups, and an API key's teams);
    * otherwise `undefined`, which the handler reports as `NOT_FOUND`.
@@ -223,6 +233,7 @@ export function queryHelpers(
       const [row] = await tx.select().from(table).where(visible).limit(1);
       return row;
     },
+    where: (model, args) => whereQuery(listContext, model, args),
     list: (model, args) => listQuery(listContext, model, args),
     count: (model, args) => countQuery(listContext, model, args),
     groupBy: (model, args) => groupByQuery(listContext, model, args),

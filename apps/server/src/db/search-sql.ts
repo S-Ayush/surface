@@ -26,7 +26,7 @@ export const SEARCH_TEXT_CUT_CHARS = 51_200;
  * drop the marks that follow a letter (the word then ends at its letter). Null in, null out, as
  * before: both columns are NOT NULL.
  */
-function searchableText(column: string): string {
+export function searchableText(column: string): string {
   const nfc = `normalize(${column}, NFC)`;
   return `CASE WHEN octet_length(${nfc}) > ${SEARCH_TEXT_MAX_BYTES} THEN left(${nfc}, ${SEARCH_TEXT_CUT_CHARS}) ELSE ${nfc} END`;
 }

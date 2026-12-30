@@ -5,7 +5,10 @@
 // The measured values are printed at the end (`process.stdout`) and copied into the plan's
 // "As built". A result that differs from the spec's claim fails its test: the slice then stops
 // and reports the value (it never picks a new rule).
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
+import { actorFor } from './helpers.js';
 import { checkServerEncoding } from '../src/db/checks.js';
 import { loadMigrations, migrate } from '../src/db/migrate.js';
 import { prepareDatabase } from '../src/db/prepare.js';
@@ -669,6 +672,101 @@ describe('text over the limit (SPEC-023 §4.2, D37)', () => {
     } else if (error !== undefined) {
       // Elsewhere it may or may not overflow, but never with another error.
       expect(error.code).toBe('54000');
+    }
+  });
+});
+
+// PLAN-023 S7 and S8: the operation itself, through the executor.
+describe('issue.search', () => {
+  let h: ExecutorHarness;
+  let executor: ReturnType<typeof testExecutor>['executor'];
+  let actor: ReturnType<typeof actorFor>;
+
+  async function ok<T = unknown>(operation: string, input: object): Promise<T> {
+    const result = await executor.execute(operation, input, actor);
+    if (!result.ok) throw new Error(`${operation}: ${result.error.message}`);
+    return result.result as T;
+  }
+  interface Answer {
+    nodes: {
+      issue: { identifier: string; title: string };
+      matchedIn: string;
+      snippet: { text: string; highlights: [number, number][] } | null;
+      comment: { author: { name: string } } | null;
+      titleHighlights: [number, number][];
+    }[];
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    totalCount?: number;
+  }
+  const found = async (input: object) => ok<Answer>('issue.search', input);
+  const identifiers = (answer: Answer) => answer.nodes.map((n) => n.issue.identifier);
+
+  beforeAll(async () => {
+    h = await executorHarness();
+    const userId = randomUUID();
+    await h.pool.query(
+      `INSERT INTO users (id, email, name, display_name, role, sync_groups)
+       VALUES ($1, 'ana@example.com', 'Ana', 'ana', 'member', ARRAY['workspace'])`,
+      [userId],
+    );
+    actor = actorFor({
+      id: userId,
+      memberships: [{ teamId: h.teams.eng, private: false }],
+      publicTeams: [h.teams.eng],
+    });
+    executor = testExecutor(h.pool).executor;
+    await ok('issue.create', { team: 'ENG', title: 'Login redirect fails' });
+    await ok('issue.create', {
+      team: 'ENG',
+      title: 'Payments',
+      description: 'The <script> login & checkout crashed',
+    });
+    await ok('issue.create', { team: 'ENG', title: 'Blocks ENG-1' });
+    await ok('comment.create', { issue: 'ENG-3', body: 'Only zebra crossings' });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('matches stems and the last word as a prefix, title hits first', async () => {
+    expect(identifiers(await found({ query: 'logi' }))).toEqual(['ENG-1', 'ENG-2']);
+    expect(identifiers(await found({ query: 'crashes' }))).toEqual(['ENG-2']);
+  });
+
+  it('needs every word in one source', async () => {
+    expect(identifiers(await found({ query: 'payments checkout' }))).toEqual([]);
+  });
+
+  it('puts an identifier hit first and checks the other words against its title', async () => {
+    expect(identifiers(await found({ query: 'eng-1' }))).toEqual(['ENG-1', 'ENG-3']);
+    expect(identifiers(await found({ query: 'ENG-1 redirect' }))).toEqual(['ENG-1']);
+    expect(identifiers(await found({ query: 'ENG-1 zebra' }))).toEqual([]);
+  });
+
+  it('cuts a plain-text snippet with highlights, and names the comment author', async () => {
+    const [description] = (await found({ query: 'checkout' })).nodes;
+    expect(description?.matchedIn).toBe('description');
+    expect(description?.snippet?.text).toContain('<script> login & checkout');
+    const [from, to] = description?.snippet?.highlights[0] ?? [0, 0];
+    expect(description?.snippet?.text.slice(from, to)).toBe('checkout');
+    const [comment] = (await found({ query: 'zebra' })).nodes;
+    expect(comment?.matchedIn).toBe('comment');
+    expect(comment?.comment?.author.name).toBe('Ana');
+    expect(comment?.snippet?.text).toContain('zebra');
+  });
+
+  it('pages without repeating or skipping, and counts every match', async () => {
+    const first = await found({ query: 'login', limit: 1, withTotal: true });
+    const second = await found({ query: 'login', limit: 1, cursor: first.pageInfo.endCursor });
+    expect([...identifiers(first), ...identifiers(second)]).toEqual(['ENG-1', 'ENG-2']);
+    expect(first.totalCount).toBe(2);
+    expect(second.pageInfo.hasNextPage).toBe(false);
+  });
+
+  it('accepts any text without a database error', async () => {
+    for (const query of ['a&b|c!d:e "x y"', "''):*", '\u0000\ud800zz', 'क्ष ʼa İ', '!!']) {
+      const result = await executor.execute('issue.search', { query }, actor);
+      expect(result.ok || result.error.code === 'INVALID_INPUT', query).toBe(true);
     }
   });
 });

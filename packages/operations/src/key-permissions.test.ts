@@ -107,6 +107,7 @@ describe('the permission of every public operation that is not session-only (SPE
     'issue.groupBy': 'read',
     'issue.list': 'read',
     'issue.listDeleted': 'read',
+    'issue.search': 'read',
     'label.list': 'read',
     'label.usage': 'read',
     'status.list': 'read',

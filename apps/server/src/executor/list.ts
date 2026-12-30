@@ -197,6 +197,15 @@ export async function listQuery<T extends PgTable, F extends FilterFields>(
   return { ...page, totalCount: await countWhere(ctx.tx, model.table, where) };
 }
 
+/** `count`'s conditions on their own, for a handler with its own query (`ctx.query.where`). */
+export function whereQuery<T extends PgTable, F extends FilterFields>(
+  ctx: ListContext,
+  model: ListModel<T, F>,
+  args: CountArgs,
+): Promise<SQL | undefined> {
+  return baseWhere(ctx, model, args);
+}
+
 export async function countQuery<T extends PgTable, F extends FilterFields>(
   ctx: ListContext,
   model: ListModel<T, F>,
