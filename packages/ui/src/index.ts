@@ -81,6 +81,10 @@ export type {
 } from './overlays/manager.js';
 export { Banner, BannerRegion } from './components/Banner/Banner.js';
 export type { BannerProps } from './components/Banner/Banner.js';
+export { ConflictBanner } from './components/ConflictBanner/ConflictBanner.js';
+export type { ConflictBannerProps } from './components/ConflictBanner/ConflictBanner.js';
+export { MergeDialog } from './components/MergeDialog/MergeDialog.js';
+export type { MergeDialogProps } from './components/MergeDialog/MergeDialog.js';
 export { Dialog, DialogClose } from './components/Dialog/Dialog.js';
 export type { DialogProps, DialogSize } from './components/Dialog/Dialog.js';
 export { ContextMenu, Menu, PointMenu } from './components/Menu/Menu.js';

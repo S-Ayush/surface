@@ -2,7 +2,8 @@
 // SPEC-012 §3.4 item 3, §3.7, AC-12, AC-21, E5; PLAN-012 S4b: the description on the issue page,
 // wired to the store. The save rules themselves (idle, one in flight, the dropped queued save, no
 // same-text save) are `content-saver.test.ts`; here: blur and `Mod+Enter` send
-// `issue.updateDescription` with the loaded `baseVersion`, the CONFLICT banner and its two buttons,
+// `issue.updateDescription` with the loaded `baseVersion`, the automatic merge, the CONFLICT banner and its
+// buttons,
 // a remote save while typing (E5), the loading and offline states, and "Copy issue as Markdown"
 // carrying the description.
 import { DESCRIPTION_MESSAGES } from '@surface/domain';
@@ -154,7 +155,7 @@ describe('the description on the issue page (AC-12)', () => {
     expect(saves(app)).toHaveLength(1);
   });
 
-  it('keeps the text on CONFLICT, shows the banner, and "Discard and reload" loads the replica’s version', async () => {
+  it('keeps the text on CONFLICT, shows the banner, and "Discard mine" loads the replica’s version', async () => {
     const content = contentWorld();
     const conflict: MutationOutcome = {
       status: 'rejected',
@@ -185,11 +186,38 @@ describe('the description on the issue page (AC-12)', () => {
     expect(saves(app)).toHaveLength(1);
 
     const discard = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Discard and reload',
+      (button) => button.textContent === 'Discard mine',
     );
     await inAct(() => discard?.click());
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(editor()?.value).toBe('Their version');
+  });
+
+  it('merges an edit that doesn’t touch mine, without a banner (SPEC-045 AC-2)', async () => {
+    const content = contentWorld('ready', 'One\nTwo\nThree', 3);
+    const answers: MutationOutcome[] = [
+      { status: 'rejected', error: { code: 'CONFLICT', message: DESCRIPTION_MESSAGES.stale } },
+      { status: 'confirmed' },
+    ];
+    const app = new FakeApp({
+      issues: [issueRow(ISSUE_A, 42)],
+      content: content.api,
+      answer: () => Promise.resolve(answers.shift() as MutationOutcome),
+    });
+    page = await mountIssuePage({ app, ref: 'ENG-42' });
+    await type('One, mine\nTwo\nThree');
+    content.remote('One\nTwo\nThree, theirs', 4);
+    await settle();
+    await blur();
+    await settle();
+    const merged = 'One, mine\nTwo\nThree, theirs';
+    expect(editor()?.value).toBe(merged);
+    expect(saves(app)[1]).toEqual({
+      issue: ISSUE_A,
+      baseVersion: 4,
+      description: docOfText(merged),
+    });
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('takes a remote save when nothing is unsaved (E5)', async () => {

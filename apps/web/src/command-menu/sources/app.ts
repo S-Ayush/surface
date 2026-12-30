@@ -25,6 +25,8 @@ const MENU_COMMANDS: readonly {
   // The undo stack: titled with the entry it would take back (SPEC-022 §3.6 item 1).
   { id: 'undo:undo', section: 'settings', keywords: ['revert', 'take back'] },
   { id: 'undo:redo', section: 'settings', keywords: ['again'] },
+  // While a conflict banner is up (SPEC-045 §7).
+  { id: 'content:review-merge', section: 'settings', keywords: ['conflict', 'resolve'] },
   { id: 'toggle:theme', section: 'settings', keywords: ['dark mode', 'light mode', 'appearance'] },
   { id: 'toggle:sidebar', section: 'settings', keywords: ['hide sidebar', 'show sidebar'] },
   { id: 'help:shortcuts', section: 'help', keywords: ['keyboard', 'keys', 'hotkeys'] },

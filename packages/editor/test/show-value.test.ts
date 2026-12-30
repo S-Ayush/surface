@@ -84,3 +84,63 @@ describe('showValue', () => {
     expect(transactions).not.toHaveBeenCalled();
   });
 });
+
+// SPEC-045 §4.3 item 2, AC-6, E-7: a merged document is applied under the person typing.
+describe('showing a merged document', () => {
+  const list = (...items: string[]): DocNodeJSON => ({
+    type: 'bulletList',
+    content: items.map((text) => ({ type: 'listItem', content: [paragraph(text)] })),
+  });
+  const content = docOf(paragraph('one'), paragraph('two'), list('a', 'b'), paragraph('three'));
+  const merged = docOf(
+    paragraph('one, theirs'),
+    paragraph('two'),
+    list('a', 'b', 'c'),
+    paragraph('three'),
+    paragraph('four'),
+  );
+
+  /** The cursor at the end of "two", where the user is typing. */
+  function typing() {
+    const harness = makeEditor({ mode: 'description', content });
+    harness.editor.commands.setTextSelection(9);
+    type(harness.editor, '!');
+    return harness;
+  }
+  const mine = docOf(
+    paragraph('one, theirs'),
+    paragraph('two!'),
+    ...(merged.content ?? []).slice(2),
+  );
+
+  it('keeps the cursor where the person is typing', () => {
+    const h = typing();
+    showValue(h.editor, mine);
+    type(h.editor, '?');
+    expect(h.editor.state.doc.child(1).textContent).toBe('two!?');
+    expect(h.editor.state.doc.childCount).toBe(5);
+  });
+
+  it('is not undone by Mod+Z: only the person’s own typing is', () => {
+    const h = typing();
+    showValue(h.editor, mine);
+    undo(h.editor.state, (tr) => {
+      h.editor.view.dispatch(tr);
+    });
+    expect(h.json()).toEqual(merged);
+  });
+
+  it('gives exactly the document, whatever differs', () => {
+    const h = typing();
+    for (const next of [
+      docOf(paragraph('aaaa')),
+      docOf(paragraph('aa')),
+      docOf(paragraph('aaaaaa')),
+      docOf(list('x'), list('y')),
+      content,
+    ]) {
+      showValue(h.editor, next);
+      expect(h.json()).toEqual(next);
+    }
+  });
+});

@@ -9,6 +9,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTENT_IDLE_MS,
   ContentSaver,
+  MAX_AUTO_MERGES,
+  MERGE_INVALID_MESSAGE,
+  reviewParts,
+  type ContentAdapter,
   type ContentSendResult,
   type ContentSnapshot,
   type ContentSource,
@@ -21,6 +25,7 @@ import {
   descriptionConflictAfterCloseMessage,
   descriptionNotSavedMessage,
   descriptionSendResult,
+  ISSUE_DESCRIPTION_ADAPTER,
 } from '../src/features/issues/description-adapter.js';
 
 const doc = (text: string): DocNodeJSON => ({
@@ -81,6 +86,7 @@ class FakeSource implements ContentSource {
 function world(
   initial: SavedContent = { doc: doc('First'), version: 3 },
   changes: readonly string[] = [],
+  adapter: ContentAdapter = DESCRIPTION_ADAPTER,
 ) {
   const timers = new Timers();
   const source = new FakeSource(initial, changes);
@@ -92,8 +98,10 @@ function world(
   }[] = [];
   const refused: string[] = [];
   let seq = 0;
+  const away: number[] = [];
   const saver = new ContentSaver(initial, {
-    adapter: DESCRIPTION_ADAPTER,
+    onConflictAway: () => away.push(1),
+    adapter,
     source,
     timers,
     schedule: (run) => {
@@ -115,10 +123,7 @@ function world(
    * Answers the oldest save as the store would: its entry leaves the queue (with `alongside`
    * applied in the same delta), then the dispatch settles and the continuation runs.
    */
-  const answer = async (
-    result: ContentSendResult,
-    alongside: Partial<ContentSnapshot> = {},
-  ) => {
+  const answer = async (result: ContentSendResult, alongside: Partial<ContentSnapshot> = {}) => {
     const next = answers.shift();
     if (next === undefined) throw new Error('nothing in flight');
     source.set({
@@ -138,10 +143,7 @@ function world(
     await Promise.resolve();
   };
   /** A change from elsewhere: someone's save, another tab's, an earlier page's queued save. */
-  const remote = (
-    saved: SavedContent,
-    changes: readonly string[] = source.snapshot.changes,
-  ) => {
+  const remote = (saved: SavedContent, changes: readonly string[] = source.snapshot.changes) => {
     source.set({ saved, changes });
   };
   return {
@@ -153,6 +155,7 @@ function world(
     remote,
     detach,
     refused,
+    away,
     inFlight: () => answers.length,
   };
 }
@@ -767,5 +770,161 @@ describe('taking the ids of the copies the server made', () => {
       { saved: { doc: withImage('Other text', COPY), version: 4 } },
     );
     expect(saver.getState().doc).toEqual(withImage('Pasted, and more', SOURCE));
+  });
+});
+
+// SPEC-045 §4.3, AC-4 to AC-6, E-5, E-6: what an adapter with `valid` does on a stale save.
+describe('merging a conflict', () => {
+  const lines = (...texts: string[]): DocNodeJSON => ({
+    type: 'doc',
+    content: texts.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+  });
+  const base = { doc: lines('a', 'b', 'c'), version: 3 };
+  const merging = (adapter: ContentAdapter = ISSUE_DESCRIPTION_ADAPTER) => world(base, [], adapter);
+  const theirs = { doc: lines('a', 'b', 'C'), version: 4 };
+  const clash = { doc: lines('T', 'b', 'c'), version: 4 };
+  const conflict = { kind: 'conflict' } as const;
+
+  /** Types `mine`, saves, and has it refused with `newer` in the replica. */
+  async function refusedBy(w: ReturnType<typeof world>, newer: SavedContent, mine: DocNodeJSON) {
+    w.saver.edit(mine);
+    w.saver.saveNow();
+    await w.answer(conflict, { saved: newer });
+  }
+
+  it('merges edits that don’t touch, shows the result at once and saves it', async () => {
+    const w = merging();
+    const applied: DocNodeJSON[] = [];
+    w.saver.onApply((doc) => applied.push(doc));
+    await refusedBy(w, theirs, lines('A', 'b', 'c'));
+    expect(applied).toEqual([lines('A', 'b', 'C')]);
+    expect(w.sent[1]).toEqual({ baseVersion: 4, description: lines('A', 'b', 'C') });
+    expect(w.saver.getState().conflict).toBe(false);
+  });
+
+  it('waits for the newer version before it merges', async () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.saver.saveNow();
+    await w.answer(conflict);
+    w.saver.saveNow();
+    expect(w.sent).toHaveLength(1);
+    expect(w.saver.getState().conflict).toBe(false);
+    expect(w.saver.unsent).toBe(true);
+    w.remote(theirs);
+    expect(w.sent[1]).toEqual({ baseVersion: 4, description: lines('A', 'b', 'C') });
+  });
+
+  it(`asks after ${MAX_AUTO_MERGES} merges without a confirmed save`, async () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.saver.saveNow();
+    for (let i = 0; i <= MAX_AUTO_MERGES; i += 1) {
+      await w.answer(conflict, { saved: { doc: lines('a', 'b', `c${i}`), version: 4 + i } });
+    }
+    expect(w.sent).toHaveLength(MAX_AUTO_MERGES + 1);
+    const { conflict: up, mergeBase, doc: held, theirs: newer } = w.saver.getState();
+    expect(up).toBe(true);
+    expect(reviewParts(mergeBase, held, newer?.doc ?? lines()).map((p) => p.kind)).toEqual([
+      'merged',
+    ]);
+  });
+
+  it('asks when both changed one paragraph, and saves nothing until answered (AC-4)', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    w.saver.edit(lines('M2', 'b', 'c'));
+    w.saver.saveNow();
+    expect(w.sent).toHaveLength(1);
+    const state = w.saver.getState();
+    expect([state.conflict, state.theirs, state.mergeBase]).toEqual([true, clash, base.doc]);
+    expect(w.saver.unsent).toBe(true);
+  });
+
+  it('"Overwrite" sends mine over theirs, and asks again if that is refused too', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    expect(w.saver.overwrite()).toEqual(clash.doc);
+    expect(w.sent[1]).toEqual({ baseVersion: 4, description: lines('M', 'b', 'c') });
+    await w.answer(conflict, { saved: { doc: lines('a', 'b', 'N'), version: 5 } });
+    expect(w.saver.getState().conflict).toBe(true);
+    expect(w.sent).toHaveLength(2);
+  });
+
+  it('"Save merged" is refused when a newer version arrived while the dialog was open', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    w.remote({ doc: lines('T2', 'b', 'c'), version: 5 });
+    expect(w.saver.resolve(lines('both'), 4)).toBe(false);
+    expect(w.saver.getState().doc).toEqual(lines('M', 'b', 'c'));
+    expect(w.saver.getState().theirs?.version).toBe(5);
+    expect(w.saver.resolve(lines('both'), 5)).toBe(true);
+    expect(w.sent[1]).toEqual({ baseVersion: 5, description: lines('both') });
+  });
+
+  it('saves a clean merge silently after the page closed (AC-6)', async () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.detach();
+    await w.answer(conflict, { saved: theirs });
+    expect(w.sent[1]).toEqual({ baseVersion: 4, description: lines('A', 'b', 'C') });
+    await w.answer({ kind: 'confirmed' });
+    expect([w.away, w.refused, w.saver.watching]).toEqual([[], [], false]);
+  });
+
+  it('keeps a conflict after the page closed, and says so (§4.3 item 6)', async () => {
+    const w = merging();
+    w.saver.edit(lines('M', 'b', 'c'));
+    w.detach();
+    await w.answer(conflict, { saved: clash });
+    expect(w.away).toEqual([1]);
+    expect(w.saver.watching).toBe(true);
+    expect(w.saver.getState().doc).toEqual(lines('M', 'b', 'c'));
+  });
+
+  it('says so when the page closes with the banner up', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    w.detach();
+    await Promise.resolve();
+    expect(w.away).toEqual([1]);
+    expect(w.saver.watching).toBe(true);
+  });
+
+  it('holds what was typed while a save waits offline', async () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.saver.saveNow();
+    // Offline: the first save sits in the queue, which outlives a reload.
+    expect(w.saver.unsent).toBe(false);
+    w.saver.edit(lines('A', 'B', 'c'));
+    w.saver.saveNow();
+    expect(w.saver.unsent).toBe(true);
+    await w.answer({ kind: 'confirmed' });
+    expect(w.sent[1]).toEqual({ baseVersion: 4, description: lines('A', 'B', 'c') });
+    expect(w.saver.unsent).toBe(false);
+  });
+
+  it('offers the text when the issue leaves the replica, and keeps it (E-6)', async () => {
+    const w = merging();
+    await refusedBy(w, clash, lines('M', 'b', 'c'));
+    // Deleted, archived, or access lost: the row goes.
+    w.source.set({ saved: undefined });
+    w.source.set({ saved: undefined });
+    expect(w.refused).toEqual([descriptionNotSavedMessage('ENG-42')]);
+    expect(w.saver.getState().conflict).toBe(false);
+    w.detach();
+    await Promise.resolve();
+    expect([w.away, w.saver.watching, w.saver.unsent]).toEqual([[], true, true]);
+    w.remote(clash);
+    expect(w.saver.getState().conflict).toBe(true);
+    expect(w.saver.getState().doc).toEqual(lines('M', 'b', 'c'));
+  });
+
+  it('asks when the merged text can’t be saved', async () => {
+    const w = merging({ ...ISSUE_DESCRIPTION_ADAPTER, valid: () => false });
+    await refusedBy(w, theirs, lines('A', 'b', 'c'));
+    expect(w.saver.getState().conflictMessage).toBe(MERGE_INVALID_MESSAGE);
+    expect(w.sent).toHaveLength(1);
   });
 });

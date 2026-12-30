@@ -62,6 +62,9 @@ export function ComposerBox({
       openFileChooser: () => {
         handle.current?.openFileChooser();
       },
+      show: (doc) => {
+        handle.current?.show(doc);
+      },
     }),
     [],
   );

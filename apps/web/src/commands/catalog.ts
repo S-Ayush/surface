@@ -97,6 +97,7 @@ export const COMMANDS = {
   'issue-page:next': { title: 'Next issue in the list' },
   'issue-page:previous': { title: 'Previous issue in the list' },
   'issue-page:save-description': { title: 'Save description now' },
+  'content:review-merge': { title: 'Review and merge' },
   'issue-page:comment': { title: 'Comment on issue' },
   'issue-page:focus-description': { title: 'Focus description' },
   'issue-page:attach-file': { title: 'Attach file' },

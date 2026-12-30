@@ -19,6 +19,27 @@ export function saversOf(store: SyncStore): Map<string, ContentSaver> {
   return savers;
 }
 
+/** Savers holding text, so closing the tab can ask first (SPEC-045 AC-6). */
+const GUARDED = new Set<ContentSaver>();
+
+function beforeUnload(event: BeforeUnloadEvent): void {
+  for (const saver of GUARDED) {
+    // Into the queue first, which survives a reload; what can't go there is asked about.
+    saver.saveNow();
+    if (saver.unsent) event.preventDefault();
+  }
+}
+
+/** Ask before a reload or close would lose what `saver` holds; returns the release. */
+export function guardUnload(saver: ContentSaver): () => void {
+  if (GUARDED.size === 0) window.addEventListener('beforeunload', beforeUnload);
+  GUARDED.add(saver);
+  return () => {
+    GUARDED.delete(saver);
+    if (GUARDED.size === 0) window.removeEventListener('beforeunload', beforeUnload);
+  };
+}
+
 /**
  * `Ctrl+M` / "Comment" (SPEC-012 §3.6): the description is saved first, so the text the user was
  * typing is on its way before focus moves to the comment box. `saveNow` does nothing when the

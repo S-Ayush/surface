@@ -55,6 +55,8 @@ export function CommentEditor({
     openFileChooser: () => {
       editorUploads.chooserOpened.push(ariaLabel ?? '');
     },
+    // The textarea follows `value`.
+    show: () => undefined,
   }));
   return (
     <textarea

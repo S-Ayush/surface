@@ -22,14 +22,22 @@
 //   base could otherwise overwrite the other person's text).
 // - A remote save while the user has unsaved text keeps the text (E5); the next save gets the
 //   conflict. Without unsaved text the editor takes the remote text and version.
+// - **Merging** (SPEC-045 §4.3), for an adapter with `valid`: the `CONFLICT` doesn't raise the
+//   banner at once. The saver waits for the newer version and merges its text into it; a clean,
+//   valid merge is shown (`onApply`) and saved against that version, at most 3 times without a
+//   confirmation. Otherwise the banner: **Review and merge** (`resolve`), **Overwrite** or
+//   **Discard mine** (`discardAndReload`). Nothing held in conflict is ever dropped: the saver stays
+//   until it is answered, and `unsent` tells the page that closing the tab would lose it.
 // - A save that referenced another issue's file is stored pointing at this issue's copy (SPEC-014
 //   §4.3). Once the replica holds that save, the saver takes the copies' ids, in its base and in
 //   the text typed since, so later saves send them and don't copy again (PLAN-014 S4b review).
-import { sameDocJson, type DocNodeJSON } from '@surface/domain';
+import { mergeDocs, sameDocJson, type DocMergePart, type DocNodeJSON } from '@surface/domain';
 import { fileSrcRenames, renameFileSrcs } from '@surface/editor/schema';
 
 /** SPEC-012 §3.4 item 3: the idle time before a save. */
 export const CONTENT_IDLE_MS = 2000;
+/** Automatic merges in a row without a confirmed save before the banner shows (SPEC-045 §4.3). */
+export const MAX_AUTO_MERGES = 3;
 
 /** What differs from one kind of content to another (SPEC-045 §4.1). */
 export interface ContentAdapter {
@@ -40,6 +48,30 @@ export interface ContentAdapter {
   notSaved(subject: string): string;
   conflictAfterClose(subject: string): string;
   abandoned(subject: string): string;
+  /** Whether a merged document may be saved. Without it, a conflict is never merged. */
+  readonly valid?: (doc: DocNodeJSON) => boolean;
+}
+
+/** The banner's message when the merged text can't be saved. */
+export const MERGE_INVALID_MESSAGE = 'Both versions together are too long. Choose what to keep.';
+
+/**
+ * The places of a conflict, for the dialog. `base`: what both started from; without one that can
+ * be trusted, the two documents are one place.
+ */
+export function reviewParts(
+  base: DocNodeJSON | undefined,
+  mine: DocNodeJSON,
+  theirs: DocNodeJSON,
+): readonly DocMergePart[] {
+  const whole = (doc: DocNodeJSON) => doc.content ?? [];
+  if (base === undefined) {
+    return [{ kind: 'conflict', base: [], mine: whole(mine), theirs: whole(theirs) }];
+  }
+  const merged = mergeDocs(base, mine, theirs);
+  return merged.kind === 'conflict'
+    ? merged.parts
+    : [{ kind: 'merged', blocks: whole(merged.doc) }];
 }
 
 /** A description and the version it has on the server. */
@@ -106,6 +138,8 @@ export interface ContentSaveDeps {
   readonly schedule?: (run: () => void) => void;
   /** A refusal that isn't the conflict, or text dropped after the page closed: a toast. */
   onRefused?(message: string): void;
+  /** The banner came up, or stayed up, with no page to show it (SPEC-045 §4.3 item 6). */
+  onConflictAway?(): void;
   /** The issue as the user knows it, for those toasts ("ENG-42"). */
   readonly subject?: string;
   /** The saver stopped watching: the page closed and nothing is held (the registry forgets it). */
@@ -122,6 +156,10 @@ export interface ContentSaveState {
    * reason (too long, the issue deleted), and its message says so.
    */
   readonly conflictMessage: string | undefined;
+  /** The newer version, while the banner is up. */
+  readonly theirs: SavedContent | undefined;
+  /** What the text and `theirs` both started from; undefined when that can't be known. */
+  readonly mergeBase: DocNodeJSON | undefined;
   /** A save is in flight. */
   readonly saving: boolean;
   /** The text differs from what it is based on. */
@@ -148,6 +186,17 @@ export class ContentSaver {
   #queued = false;
   #conflict = false;
   #conflictMessage: string | undefined = undefined;
+  /** The base version of a refused stale save, until the newer version is here to merge with. */
+  #stale: number | undefined = undefined;
+  /** The base the conflicting text was built on can't be trusted. */
+  #blind = false;
+  /** An overwrite is on its way: if it is refused too, ask again rather than merge. */
+  #manual = false;
+  #merges = 0;
+  /** The row left the replica while a conflict held text: nothing can be saved. */
+  #gone = false;
+  #sent: DocNodeJSON | undefined = undefined;
+  readonly #appliers = new Set<(doc: DocNodeJSON) => void>();
   #attached = false;
   #timer: unknown = undefined;
   #stopWatching: (() => void) | undefined = undefined;
@@ -184,6 +233,53 @@ export class ContentSaver {
     };
   };
 
+  /**
+   * Called at once when the saver changes the text itself (a merge, a newer version followed), so
+   * the editor holds it before the next keystroke.
+   */
+  readonly onApply = (apply: (doc: DocNodeJSON) => void): (() => void) => {
+    this.#appliers.add(apply);
+    return () => {
+      this.#appliers.delete(apply);
+    };
+  };
+
+  /** Text that is nowhere but here: closing the tab now would lose it. */
+  get unsent(): boolean {
+    if (this.#dead || !this.#dirty()) return false;
+    if (this.#conflict || this.#stale !== undefined) return true;
+    if (this.#inFlight) return this.#sent !== undefined && !sameDocJson(this.#doc, this.#sent);
+    return this.#queued && this.#blocked();
+  }
+
+  /** **Overwrite**: the text is saved over the newer version, which is returned. */
+  overwrite(): DocNodeJSON | undefined {
+    if (!this.#conflict || this.#gone) return undefined;
+    const theirs = this.#remote;
+    this.#leaveConflict();
+    this.#manual = true;
+    this.#base = theirs;
+    this.saveNow();
+    this.#emit();
+    return theirs.doc;
+  }
+
+  /**
+   * **Save merged**: `doc` is saved over version `against`. False, and nothing changes, when a
+   * newer one arrived since the dialog was drawn.
+   */
+  resolve(doc: DocNodeJSON, against: number): boolean {
+    if (!this.#conflict || this.#gone || this.#remote.version !== against) return false;
+    this.#leaveConflict();
+    this.#manual = false;
+    this.#merges = 0;
+    this.#base = this.#remote;
+    this.#show(doc);
+    this.saveNow();
+    this.#emit();
+    return true;
+  }
+
   /** The user typed. In conflict nothing is saved until the banner is answered. */
   edit(doc: DocNodeJSON): void {
     this.#doc = doc;
@@ -206,7 +302,7 @@ export class ContentSaver {
   /** Blur, `Mod+Enter`, the idle timer, the page hidden or closed. */
   saveNow(): void {
     this.#clearTimer();
-    if (this.#dead || this.#conflict || !this.#dirty()) return;
+    if (this.#dead || this.#conflict || this.#stale !== undefined || !this.#dirty()) return;
     // One in flight; and nothing goes out on a predicted version: it waits for the confirmation.
     if (this.#inFlight || this.#blocked()) {
       this.#queued = true;
@@ -218,13 +314,15 @@ export class ContentSaver {
   /** **Discard and reload**: the replica's current description and version (AC-12). */
   discardAndReload(): void {
     this.#clearTimer();
-    this.#conflict = false;
-    this.#conflictMessage = undefined;
+    this.#leaveConflict();
+    this.#manual = false;
+    this.#merges = 0;
     this.#queued = false;
     this.#base = this.#remote;
     this.#predicted = this.#blocked();
-    this.#doc = this.#remote.doc;
+    this.#show(this.#remote.doc);
     this.#emit();
+    this.#stopWhenIdle();
   }
 
   /**
@@ -250,6 +348,10 @@ export class ContentSaver {
       this.#attached = false;
       this.saveNow();
       this.#stopWhenIdle();
+      // Next turn: React's StrictMode detaches and attaches again at once.
+      queueMicrotask(() => {
+        if (!this.#attached && this.#conflict && !this.#gone) this.#deps.onConflictAway?.();
+      });
     };
   }
 
@@ -285,7 +387,15 @@ export class ContentSaver {
     this.#foreign = snapshot.changes.filter((key) => !this.#own.has(key));
     for (const key of this.#foreign) this.#seen.add(key);
     // No row: the issue left the replica (the page goes read-only); keep what is held.
-    if (snapshot.saved !== undefined) this.#remote = snapshot.saved;
+    const saved = snapshot.saved;
+    if (saved === undefined) this.#rowGone();
+    else {
+      this.#gone = false;
+      // The same row read again stays the same object, so the banner doesn't redraw.
+      if (saved.version !== this.#remote.version || !sameDocJson(saved.doc, this.#remote.doc)) {
+        this.#remote = saved;
+      }
+    }
     this.#settle(false);
   }
 
@@ -293,6 +403,7 @@ export class ContentSaver {
     const sent = this.#doc;
     const baseVersion = this.#base.version;
     this.#inFlight = true;
+    this.#sent = sent;
     this.#emit();
     let result: ContentSendResult;
     let reported: boolean;
@@ -311,8 +422,7 @@ export class ContentSaver {
     } catch (error) {
       result = {
         kind: 'refused',
-        message:
-          error instanceof Error ? error.message : this.#deps.adapter.failedMessage,
+        message: error instanceof Error ? error.message : this.#deps.adapter.failedMessage,
       };
       // It never reached the store, so nothing else will say so.
       reported = true;
@@ -323,6 +433,14 @@ export class ContentSaver {
     // After the page closed, text typed after this save goes with it: the store reports this
     // save's refusal, and the saver says the later text wasn't saved either.
     const laterDropped = !this.#attached && !sameDocJson(this.#doc, sent);
+    if (result.kind === 'conflict' && this.#deps.adapter.valid !== undefined) {
+      // Text typed since stays: the merge takes what is here then.
+      this.#queued = false;
+      this.#clearTimer();
+      this.#stale = baseVersion;
+      this.#settle(false);
+      return;
+    }
     if (result.kind === 'conflict') {
       // D17: never send the queued save; its base is stale too.
       this.#enterConflict(undefined);
@@ -341,6 +459,8 @@ export class ContentSaver {
     // The server raised the version by one from the base this save was sent with.
     this.#base = { doc: sent, version: baseVersion + 1 };
     this.#predicted = false;
+    this.#manual = false;
+    this.#merges = 0;
     this.#settle(true);
   }
 
@@ -353,6 +473,11 @@ export class ContentSaver {
     if (this.#inFlight || this.#conflict) {
       this.#emit();
       this.#stopWhenIdle();
+      return;
+    }
+    if (this.#stale !== undefined) {
+      if (!this.#blocked() && this.#remote.version > this.#stale) this.#merge();
+      else this.#emit();
       return;
     }
     if (this.#blocked()) {
@@ -379,8 +504,10 @@ export class ContentSaver {
         // The text this saver built on was refused, or overwritten since: D17's banner, with the
         // refusal's own reason when it wasn't the stale base. With no page to show it, a toast.
         const reason = this.#refusalReason();
+        // The base was a prediction the server may never have had: never merge against it.
+        this.#blind = true;
         this.#enterConflict(reason);
-        if (!this.#attached) {
+        if (!this.#attached && this.#deps.adapter.valid === undefined) {
           this.#report(
             reason === undefined
               ? this.#deps.adapter.conflictAfterClose(this.#subject())
@@ -448,14 +575,62 @@ export class ContentSaver {
     if (remote.version < this.#base.version) return;
     if (remote.version === this.#base.version && sameDocJson(remote.doc, this.#base.doc)) return;
     this.#base = remote;
-    this.#doc = remote.doc;
+    this.#show(remote.doc);
+  }
+
+  /** The newer version is here: merge into it, or ask (SPEC-045 §4.3 items 2 and 3). */
+  #merge(): void {
+    const theirs = this.#remote;
+    this.#stale = undefined;
+    const merged = mergeDocs(this.#base.doc, this.#doc, theirs.doc);
+    const fits = merged.kind === 'clean' && this.#deps.adapter.valid?.(merged.doc) === true;
+    if (merged.kind === 'clean' && fits && !this.#manual && this.#merges < MAX_AUTO_MERGES) {
+      this.#merges += 1;
+      this.#base = theirs;
+      this.#show(merged.doc);
+      this.saveNow();
+      this.#emit();
+      this.#stopWhenIdle();
+      return;
+    }
+    this.#enterConflict(merged.kind === 'clean' && !fits ? MERGE_INVALID_MESSAGE : undefined);
+    this.#stopWhenIdle();
+  }
+
+  #show(doc: DocNodeJSON): void {
+    if (sameDocJson(doc, this.#doc)) return;
+    this.#doc = doc;
+    for (const apply of this.#appliers) apply(doc);
+  }
+
+  #leaveConflict(): void {
+    this.#conflict = false;
+    this.#conflictMessage = undefined;
+    this.#stale = undefined;
+    this.#blind = false;
+  }
+
+  /**
+   * The issue left the replica (deleted, archived, access lost) with text held back by a conflict:
+   * say so once, with the text to copy, and keep it in case the row returns (SPEC-045 E-6).
+   */
+  #rowGone(): void {
+    const held = this.#conflict || this.#stale !== undefined;
+    if (this.#gone || !held || !this.#dirty()) return;
+    this.#gone = true;
+    this.#report(this.#deps.adapter.notSaved(this.#subject()));
   }
 
   /** Once the page closed and nothing is in flight or waiting to be sent, stop watching. */
   #stopWhenIdle(): void {
     if (this.#attached || this.#stopWatching === undefined) return;
     const waiting = this.#queued && !this.#conflict && this.#dirty();
-    if (this.#inFlight || waiting) return;
+    // Held for a merge or the user's answer: the only copy.
+    const held =
+      this.#deps.adapter.valid !== undefined &&
+      (this.#conflict || this.#stale !== undefined) &&
+      this.#dirty();
+    if (this.#inFlight || waiting || held) return;
     this.#stop();
   }
 
@@ -471,7 +646,8 @@ export class ContentSaver {
    * closed or lost its queue): the save will never be answered. Say so, and stop.
    */
   #abandon(): void {
-    const held = this.#inFlight || (this.#dirty() && !this.#conflict);
+    const kept = this.#deps.adapter.valid === undefined ? !this.#conflict : true;
+    const held = this.#inFlight || (this.#dirty() && kept);
     this.#dead = true;
     this.#inFlight = false;
     this.#queued = false;
@@ -500,6 +676,7 @@ export class ContentSaver {
     this.#queued = false;
     this.#clearTimer();
     this.#emit();
+    if (!this.#attached) this.#deps.onConflictAway?.();
   }
 
   #arm(): void {
@@ -522,8 +699,10 @@ export class ContentSaver {
   #snapshot(): ContentSaveState {
     return {
       doc: this.#doc,
-      conflict: this.#conflict,
+      conflict: this.#conflict && !this.#gone,
       conflictMessage: this.#conflictMessage,
+      theirs: this.#conflict && !this.#gone ? this.#remote : undefined,
+      mergeBase: this.#conflict && !this.#blind ? this.#base.doc : undefined,
       saving: this.#inFlight,
       dirty: this.#dirty(),
     };
@@ -536,6 +715,8 @@ export class ContentSaver {
       next.doc === now.doc &&
       next.conflict === now.conflict &&
       next.conflictMessage === now.conflictMessage &&
+      next.theirs === now.theirs &&
+      next.mergeBase === now.mergeBase &&
       next.saving === now.saving &&
       next.dirty === now.dirty
     ) {

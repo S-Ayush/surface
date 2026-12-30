@@ -1,11 +1,12 @@
 // What the shared save controller (`features/content/content-saver.ts`) needs to know about an
 // issue's description (SPEC-045 §4.1): its sentences, its stale-version refusal and which queued
 // mutations change it.
-import { DESCRIPTION_MESSAGES } from '@surface/domain';
+import { DESCRIPTION_MESSAGES, DOC_MAX_BYTES, docJsonBytes } from '@surface/domain';
+import { validateDoc } from '@surface/editor/schema';
 import type { ContentAdapter, ContentSendResult } from '../content/content-saver.js';
 
 /** The banner's message (§3.4 item 3). */
-export const DESCRIPTION_CONFLICT_MESSAGE = 'Someone changed this description since you opened it.';
+export const DESCRIPTION_CONFLICT_MESSAGE = 'Someone else changed this while you were editing.';
 
 /**
  * After the page closed nothing shows the text any more, so a save the saver can't make is said
@@ -62,4 +63,10 @@ export const DESCRIPTION_ADAPTER: ContentAdapter = {
   notSaved: descriptionNotSavedMessage,
   conflictAfterClose: descriptionConflictAfterCloseMessage,
   abandoned: descriptionAbandonedMessage,
+};
+
+/** The issue page's description: a conflict is merged, or asked about (SPEC-045 §4.3). */
+export const ISSUE_DESCRIPTION_ADAPTER: ContentAdapter = {
+  ...DESCRIPTION_ADAPTER,
+  valid: (doc) => validateDoc(doc).ok && docJsonBytes(doc) <= DOC_MAX_BYTES.description,
 };

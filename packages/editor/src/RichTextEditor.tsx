@@ -30,6 +30,8 @@ export interface RichTextEditorHandle {
   focus(): void;
   /** Opens the file chooser and inserts each file inline at the cursor (`Mod+Shift+U`, SPEC-012 §3.6). */
   openFileChooser(): void;
+  /** Shows `doc` now (a merged one), keeping the selection, outside the undo history. */
+  show(doc: DocNodeJSON): void;
 }
 
 export interface RichTextEditorProps {
@@ -187,6 +189,9 @@ export function RichTextEditor({ ref, ...props }: RichTextEditorProps) {
       },
       openFileChooser: () => {
         bridge.chooseFile('any');
+      },
+      show: (doc) => {
+        if (live(editor)) showValue(editor, contentOf(doc));
       },
     }),
     [bridge, editor],

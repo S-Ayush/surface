@@ -2,8 +2,9 @@
 //
 // - Live: the replica's `IssueContent`, opened (and hydrated) while the page is mounted, in the
 //   lazy editor; `content-saver.ts` decides when `issue.updateDescription` is sent. `Mod+Enter`
-//   saves now and `Ctrl+Shift+I` focuses it (the `issue-page` scope). A `CONFLICT` shows the banner
-//   with **Copy my text** and **Discard and reload**.
+//   saves now and `Ctrl+Shift+I` focuses it (the `issue-page` scope). A `CONFLICT` is merged
+//   without a question when the two edits don't touch; otherwise the banner and the review dialog
+//   (SPEC-045 §4.3).
 // - Read-only (archived, deleted, not in the replica): the document from `issue.get` or the
 //   server-backed answer, shown with `DocView`.
 // Skeleton while loading (the `Skeleton` fades in after 150 ms); "Available when online" offline
@@ -12,7 +13,8 @@ import { issueUpdateDescription } from '@surface/operations';
 import type { DocNodeJSON } from '@surface/domain';
 import type { RichTextEditorHandle } from '@surface/editor';
 import { docToMarkdown } from '@surface/editor/schema';
-import { Button, Skeleton, toast } from '@surface/ui';
+import { ConflictBanner, MergeDialog, Skeleton, toast } from '@surface/ui';
+import { useRouter } from '@tanstack/react-router';
 import type { SyncStore } from '@surface/sync-client';
 import { reaction } from 'mobx';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -26,6 +28,8 @@ import { hasContent } from '../comments/model.js';
 import { copyText } from '../members/reset-link.js';
 import {
   ContentSaver,
+  MERGE_INVALID_MESSAGE,
+  reviewParts,
   type ContentSnapshot,
   type ContentSource,
   type ContentTimers,
@@ -33,11 +37,11 @@ import {
 } from '../content/content-saver.js';
 import {
   changesDescription,
-  DESCRIPTION_ADAPTER,
   DESCRIPTION_CONFLICT_MESSAGE,
   descriptionSendResult,
+  ISSUE_DESCRIPTION_ADAPTER,
 } from './description-adapter.js';
-import { saversOf } from './description-savers.js';
+import { guardUnload, saversOf } from './description-savers.js';
 import { docInput } from './draft-adapter.js';
 import { refusedTextToast } from './locked-refusal.js';
 import { descriptionOf, useIssueContentView, type ContentView } from './server-issue.js';
@@ -113,6 +117,7 @@ function EditableDescription({
   saved: SavedContent;
 }) {
   const app = useApp();
+  const router = useRouter();
   // The saver reads the store itself (SPEC-012 D31): the row and the queue in one read, also
   // after the page closed, until what it holds is sent. A saver still holding this issue's text
   // from an earlier visit is taken back, with that text. `owner`: the store its saves go to, fixed
@@ -121,8 +126,23 @@ function EditableDescription({
     const owner = app.store;
     const held = owner === null ? undefined : saversOf(owner).get(issueId);
     if (held !== undefined) return { saver: held, owner };
+    let release = () => undefined as void;
     const created: ContentSaver = new ContentSaver(saved, {
-      adapter: DESCRIPTION_ADAPTER,
+      adapter: ISSUE_DESCRIPTION_ADAPTER,
+      onConflictAway: () => {
+        toast({
+          id: `description-conflict:${issueId}`,
+          tone: 'danger',
+          message: `Your changes to ${subject} conflict with someone else's.`,
+          duration: Infinity,
+          action: {
+            label: 'Review',
+            onAction: () => {
+              router.history.push(`/issue/${subject}`);
+            },
+          },
+        });
+      },
       source:
         owner === null
           ? { read: () => GONE, watch: () => () => undefined }
@@ -130,6 +150,7 @@ function EditableDescription({
       timers: BROWSER_TIMERS,
       subject,
       onStopped: () => {
+        release();
         if (owner === null) return;
         const savers = saversOf(owner);
         if (savers.get(issueId) === created) savers.delete(issueId);
@@ -165,6 +186,7 @@ function EditableDescription({
         );
       },
     });
+    release = guardUnload(created);
     return { saver: created, owner };
   });
   // Detaching (leaving the page, or stepping to another issue) saves what is unsaved; the saver
@@ -194,6 +216,16 @@ function EditableDescription({
   const editor = useRef<RichTextEditorHandle>(null);
   const section = useRef<HTMLElement>(null);
   const uploadFile = useEditorUpload();
+  const [reviewing, setReviewing] = useState(false);
+  // A merged text goes into the editor at once, so no keystroke lands on the old one.
+  useEffect(() => saver.onApply((doc) => editor.current?.show(doc)), [saver]);
+  useCommand(
+    'content:review-merge',
+    () => {
+      setReviewing(true);
+    },
+    { level: 'page', when: () => saver.getState().conflict },
+  );
 
   // SPEC-012 §3.6, SPEC-014 §3.3: `Mod+Shift+U` with focus in the description inserts the file
   // inline; elsewhere the Attachments section answers it (this one is level `overlay`, so it wins).
@@ -214,36 +246,57 @@ function EditableDescription({
     editor.current?.focus();
   });
 
-  const copyMine = () => {
-    void copyText(docToMarkdown(saver.getState().doc), navigator.clipboard).then((ok) => {
-      toast(
-        ok
-          ? { message: 'Your text was copied' }
-          : { tone: 'danger', message: "Couldn't copy your text. Select it and copy it." },
-      );
+  const offerCopy = (message: string, label: string, doc: DocNodeJSON) => {
+    toast({
+      message,
+      duration: Infinity,
+      action: {
+        label,
+        onAction: () => {
+          void copyText(docToMarkdown(doc), navigator.clipboard).then((ok) => {
+            if (!ok) toast({ tone: 'danger', message: "Couldn't copy the text." });
+          });
+        },
+      },
     });
   };
+  const { theirs } = state;
 
   return (
     <section ref={section} aria-label="Description" className={pageStyles.description}>
       {state.conflict && (
-        <div role="alert" className={pageStyles.conflict}>
-          <p className={pageStyles.conflictMessage}>
-            {state.conflictMessage ?? DESCRIPTION_CONFLICT_MESSAGE}
-          </p>
-          <Button size="sm" onClick={copyMine}>
-            Copy my text
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              saver.discardAndReload();
-            }}
-          >
-            Discard and reload
-          </Button>
-        </div>
+        <ConflictBanner
+          message={state.conflictMessage ?? DESCRIPTION_CONFLICT_MESSAGE}
+          onReview={() => {
+            setReviewing(true);
+          }}
+          onOverwrite={() => {
+            const replaced = saver.overwrite();
+            if (replaced !== undefined) {
+              offerCopy('You replaced the other version', 'Copy their version', replaced);
+            }
+          }}
+          onDiscard={() => {
+            const mine = saver.getState().doc;
+            saver.discardAndReload();
+            offerCopy('Your changes were discarded', 'Copy my text', mine);
+          }}
+        />
+      )}
+      {theirs !== undefined && (
+        <MergeDialog
+          open={reviewing}
+          onOpenChange={setReviewing}
+          parts={reviewParts(state.mergeBase, state.doc, theirs.doc)}
+          renderBlocks={(blocks) => <CommentDoc doc={{ type: 'doc', content: blocks }} />}
+          problem={(doc) =>
+            ISSUE_DESCRIPTION_ADAPTER.valid?.(doc) === false ? MERGE_INVALID_MESSAGE : undefined
+          }
+          onSave={(doc) => {
+            // Refused when a newer version arrived: the dialog is redrawn with it.
+            if (saver.resolve(doc, theirs.version)) setReviewing(false);
+          }}
+        />
       )}
       <CommentEditor
         ref={editor}
