@@ -42,6 +42,7 @@ describe('navigation commands', () => {
     expect(commands.map((command) => command.title)).toEqual([
       // SPEC-021 §3.10, SPEC-034 §3 and SPEC-023: favorites, projects, the cycle and Search.
       'Open favorite…',
+      'Open view…',
       'Open project…',
       'Go to current cycle',
       'Search',

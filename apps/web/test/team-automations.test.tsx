@@ -58,20 +58,48 @@ async function mount(app: EstimateApp, page: () => ReactNode): Promise<void> {
 }
 
 const page = () => <TeamAutomationsScreen params={{ key: 'ENG' }} />;
-const selects = () => [...document.querySelectorAll<HTMLSelectElement>('select')];
-const selectLabelled = (text: string) =>
-  selects().find((s) => s.labels?.[0]?.textContent?.startsWith(text));
+const selects = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].filter((el) =>
+    el.textContent?.includes(', change'),
+  );
 const switches = () => [...document.querySelectorAll<HTMLElement>('[role="switch"]')];
-const optionTexts = (el: HTMLSelectElement | undefined) =>
-  [...(el?.options ?? [])].map((o) => o.textContent);
+const selectLabelled = (text: string) =>
+  selects().find((el) => el.textContent?.startsWith(`${text}: `));
+/** The value a pill shows. */
+const shown = (el: HTMLButtonElement | undefined) =>
+  [...(el?.querySelectorAll('[aria-hidden="true"]') ?? [])].at(-1)?.textContent;
 
-async function choose(el: HTMLSelectElement | undefined, value: string): Promise<void> {
-  if (el === undefined) throw new Error('no select');
+async function open(el: HTMLButtonElement | undefined): Promise<HTMLElement[]> {
+  if (el === undefined) throw new Error('no picker');
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(el, value);
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.click();
     await Promise.resolve();
   });
+  return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+}
+
+/** A closing picker gives focus back on the next tick, which would close one opened before it. */
+const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+
+/** Opens a picker, reads its options and closes it. */
+async function optionTexts(el: HTMLButtonElement | undefined): Promise<(string | null)[]> {
+  const texts = (await open(el)).map((option) => option.textContent);
+  await act(async () => {
+    el?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  return texts;
+}
+
+async function choose(el: HTMLButtonElement | undefined, label: string): Promise<void> {
+  const option = (await open(el)).find((item) => item.textContent === label);
+  if (option === undefined) throw new Error(`no option ${label}`);
+  await act(async () => {
+    option.click();
+    await Promise.resolve();
+  });
+  await settle();
 }
 
 async function toggleAutoClose(): Promise<void> {
@@ -89,13 +117,20 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
   it('offers auto-archive in 1, 3, 6, 9 and 12 months, defaulting to 6, with the spec’s copy and no off switch', async () => {
     await mount(new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses }), page);
     const archive = selectLabelled('Auto-archive closed items after');
-    expect(optionTexts(archive)).toEqual(MONTHS);
-    expect(archive?.value).toBe('6');
+    expect(await optionTexts(archive)).toEqual(MONTHS);
+    expect(shown(archive)).toBe('6 months');
     expect(document.body.textContent).toContain(
       'Automatically archive closed issues (completed, canceled, or duplicate) after the selected period. Changes apply within a day.',
     );
     // Auto-close's switch and the three sub-issue ones: auto-archive has none.
     expect(switches()).toHaveLength(4);
+  });
+
+  it('describes the auto-archive control with its hint', async () => {
+    await mount(new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses }), page);
+    const pill = selectLabelled('Auto-archive closed items after');
+    const hint = document.getElementById(pill?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toContain('Automatically archive closed issues');
   });
 
   it('shows auto-close off by default, with its selects hidden and the sub-issue automations off', async () => {
@@ -129,12 +164,12 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
     );
     expect(switches()[0]?.getAttribute('aria-checked')).toBe('true');
     const months = selectLabelled('Close after being stale for');
-    expect(optionTexts(months)).toEqual(MONTHS);
-    expect(months?.value).toBe('9');
+    expect(await optionTexts(months)).toEqual(MONTHS);
+    expect(shown(months)).toBe('9 months');
     const statuses = selectLabelled('When closing stale issues, set status to');
     // Backlog, Todo, In Progress and Done are not offered.
-    expect(optionTexts(statuses)).toEqual(['Canceled', 'Won’t do']);
-    expect(statuses?.value).toBe(WONT_DO);
+    expect(await optionTexts(statuses)).toEqual(['Canceled', 'Won’t do']);
+    expect(shown(statuses)).toBe('Won’t do');
   });
 
   it('saves each change at once with only its own field', async () => {
@@ -145,9 +180,9 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
       { statuses: canceledStatuses },
     );
     await mount(app, page);
-    await choose(selectLabelled('Auto-archive closed items after'), '3');
-    await choose(selectLabelled('Close after being stale for'), '12');
-    await choose(selectLabelled('When closing stale issues, set status to'), WONT_DO);
+    await choose(selectLabelled('Auto-archive closed items after'), '3 months');
+    await choose(selectLabelled('Close after being stale for'), '12 months');
+    await choose(selectLabelled('When closing stale issues, set status to'), 'Won’t do');
     await toggleAutoClose();
     expect(app.dispatched.map((d) => d.input)).toEqual([
       { team: 'ENG', autoArchiveMonths: 3 },
@@ -161,7 +196,7 @@ describe('Settings → Team → Automations (SPEC-015 §3.2)', () => {
     const app = new EstimateApp([ENG], {}, 'member', { statuses: canceledStatuses });
     app.failure.message = 'That change could not be saved. Try again.';
     await mount(app, page);
-    await choose(selectLabelled('Auto-archive closed items after'), '1');
+    await choose(selectLabelled('Auto-archive closed items after'), '1 month');
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(app.dispatched).toEqual([]);
     expect(toasts()).toContain('That change could not be saved. Try again.');

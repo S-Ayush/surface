@@ -29,9 +29,11 @@ import type {
 import { appSource } from './sources/app.js';
 import { projectsSource } from './sources/projects.js';
 import { displaySource } from './sources/display.js';
+import { filterBuilderSource } from './sources/filter-builder.js';
 import { teamFavoriteSource } from './sources/team-favorites.js';
 import {
   OPEN_FAVORITE,
+  OPEN_VIEW,
   OPEN_PROJECT,
   OPEN_TEAM,
   navigationSource,
@@ -85,7 +87,7 @@ export function CommandMenuProvider({ children, ...props }: CommandMenuProviderP
  */
 type OpenState =
   | {
-      readonly page?: 'teams' | 'favorites' | 'projects';
+      readonly page?: 'teams' | 'favorites' | 'projects' | 'views';
       readonly mode?: Mode;
       readonly request?: undefined;
     }
@@ -149,6 +151,7 @@ function MenuHost({
       projectsSource,
       appSource(commands),
       displaySource,
+      filterBuilderSource,
       teamFavoriteSource,
     ],
     [registry, commands, implementations, properties],
@@ -215,6 +218,7 @@ function MenuHost({
     else finish();
   });
   useCommand('nav:open-favorite', () => show({ page: 'favorites' }));
+  useCommand('nav:open-view', () => show({ page: 'views' }));
   useCommand('nav:open-recent-issue', () => show({ mode: 'issues' }));
   useCommand('nav:open-person', () => show({ mode: 'people' }));
   useCommand('nav:open-project', () => show({ page: 'projects' }), {
@@ -279,7 +283,12 @@ function MenuHost({
                         const page = OPEN_FAVORITE.page?.(ctx);
                         return page === undefined ? undefined : { command: OPEN_FAVORITE, page };
                       }
-                    : undefined
+                    : open?.page === 'views'
+                      ? (ctx) => {
+                          const page = OPEN_VIEW.page?.(ctx);
+                          return page === undefined ? undefined : { command: OPEN_VIEW, page };
+                        }
+                      : undefined
         }
       />
     </>
