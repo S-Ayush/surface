@@ -12,7 +12,6 @@ import removeMember from '../src/handlers/teams/remove-member.js';
 import updateWorkspace from '../src/handlers/workspace/update.js';
 import { buildApp } from '../src/app.js';
 import { SessionAuth } from '../src/auth/sessions.js';
-import type { WithTransaction } from '../src/executor/transaction.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
 import type { EmailOutbox } from '../src/jobs/email.js';
