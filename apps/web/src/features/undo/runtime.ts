@@ -7,7 +7,7 @@ import { UndoController } from './controller.js';
 
 export const undoController = new UndoController({
   operation: (name) => registry.get(name),
-  page: () => window.location.pathname,
+  page: () => (typeof window === 'undefined' ? '' : window.location.pathname),
   say: (message, tone = 'neutral') => {
     toast({ message, tone });
     announce(message);
