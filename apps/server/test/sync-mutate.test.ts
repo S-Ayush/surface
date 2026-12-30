@@ -20,7 +20,7 @@ import { buildApp } from '../src/app.js';
 import type { Pool } from '../src/db/pool.js';
 import { handler } from '../src/executor/context.js';
 import { SurfaceError } from '../src/executor/errors.js';
-import { createExecutor } from '../src/executor/execute.js';
+import { createExecutor, type ExecutorDeps } from '../src/executor/execute.js';
 import type { RateLimiter } from '../src/executor/rate-limit.js';
 import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
@@ -38,7 +38,17 @@ const count = defineOperation({
   input: z.object({
     key: z.string(),
     then: z
-      .enum(['ok', 'notFound', 'bug', 'nothing', 'deadlockOnce', 'conflictWithIssues'])
+      .enum([
+        'ok',
+        'notFound',
+        'bug',
+        'nothing',
+        'deadlockOnce',
+        'conflictWithIssues',
+        'audited',
+        'auditedDeadlockOnce',
+        'auditedRefusal',
+      ])
       .default('ok'),
   }),
   output: z.object({}),
@@ -295,6 +305,8 @@ async function server(
     rateLimiter?: RateLimiter;
     ready?: boolean;
     logs?: ReturnType<typeof captureLogs>;
+    /** Where audit entries go (default: nowhere, no operation here audits). */
+    writeAudit?: ExecutorDeps['writeAudit'];
   } = {},
 ) {
   const config = testConfig();
@@ -319,9 +331,19 @@ async function server(
           pool: db.pool,
           registry,
           handlers: [
-            handler(count, (_ctx, input) => {
+            handler(count, (ctx, input) => {
               if (input.then === 'nothing') return Promise.resolve({});
               db.write(input.key);
+              if (input.then.startsWith('audited')) {
+                ctx.audit('issues.exported', { count: 1 }, 'exported');
+              }
+              if (input.then === 'auditedRefusal') {
+                throw new SurfaceError('CONFLICT', 'No.');
+              }
+              if (input.then === 'auditedDeadlockOnce' && !deadlocked.has(input.key)) {
+                deadlocked.add(input.key);
+                throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+              }
               if (input.then === 'notFound') {
                 throw new SurfaceError('NOT_FOUND', `Item ${input.key} was not found.`);
               }
@@ -355,6 +377,7 @@ async function server(
           allowInternal: true,
           backoff: () => 0,
           repoFactory: db.repoFactory,
+          ...(options.writeAudit ? { writeAudit: options.writeAudit } : {}),
           // The engine fixture is what this test's operations write.
           syncedModels: ['DebugItem'],
           ...(options.rateLimiter ? { rateLimiter: options.rateLimiter } : {}),
@@ -875,5 +898,51 @@ describe('POST /sync/mutate', () => {
     });
     expect(big.statusCode).toBe(413);
     expect(db.statements).toEqual([]);
+  });
+});
+
+describe('audit entries of synced mutations (SPEC-071 E-2)', () => {
+  async function audited() {
+    const db = fakeDatabase();
+    const ips: (string | null | undefined)[] = [];
+    const app = await server(db, {
+      // Written like any other row, so a rollback takes it with it.
+      writeAudit: (_tx, entries) => {
+        for (const entry of entries) {
+          ips.push(entry.ip);
+          db.write('entry');
+        }
+        return Promise.resolve();
+      },
+    });
+    return { db, app, ips };
+  }
+
+  it('are one per committed mutation, with the address, and none for a replay', async () => {
+    const { db, app, ips } = await audited();
+    const clientId = randomUUID();
+    const batch = [op(1, { key: 'a', then: 'audited' })];
+    await results(app, batch, { clientId });
+    await results(app, batch, { clientId });
+    expect(counts(db)).toEqual({ a: 1, entry: 1 });
+    expect(ips).toEqual(['127.0.0.1']);
+  });
+
+  it('are written once when a serialization failure reruns the mutation', async () => {
+    const { db, app } = await audited();
+    await results(app, [op(1, { key: 'a', then: 'auditedDeadlockOnce' })], {
+      clientId: randomUUID(),
+    });
+    expect(counts(db)).toEqual({ a: 1, entry: 1 });
+  });
+
+  it('are none for a rejected mutation', async () => {
+    const { db, app, ips } = await audited();
+    const [result] = await results(app, [op(1, { key: 'a', then: 'auditedRefusal' })], {
+      clientId: randomUUID(),
+    });
+    expect(result?.status).toBe('error');
+    expect(counts(db)).toEqual({});
+    expect(ips).toEqual([]);
   });
 });

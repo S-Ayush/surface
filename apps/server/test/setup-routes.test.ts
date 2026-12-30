@@ -238,6 +238,9 @@ describe('POST /setup', () => {
     const res = await app.inject({ method: 'POST', url: '/setup', payload: form({ admin }) });
     expect(res.statusCode).toBe(201);
     expect(res.json()).toEqual({ ok: true, result: { next: '/team/ENG' } });
+    expect(logs.lines.find((line) => line['event'] === 'user.joined')).toMatchObject({
+      via: 'setup',
+    });
     // SPEC-001 AC-7: HttpOnly, SameSite=Lax and Secure on an https SURFACE_URL. The CSRF cookie
     // comes with the session, readable by the page (PLAN-001 S3).
     expect(res.headers['set-cookie']).toEqual([

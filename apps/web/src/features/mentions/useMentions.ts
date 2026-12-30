@@ -22,7 +22,7 @@ export function useMentionProvider(scope: MentionScope = {}): MentionProvider | 
   const { store, me } = useMentionStore();
   const search = useCurrentSearch();
   const router = useRouter({ warn: false });
-  const { issueId, teamId, projectId } = scope;
+  const { issueId, teamId, projectId, stayOnPage = false } = scope;
   return useMemo(() => {
     if (store === null) return undefined;
     const go = (href: string, newTab: boolean) => {
@@ -36,9 +36,10 @@ export function useMentionProvider(scope: MentionScope = {}): MentionProvider | 
         ...(issueId === undefined ? {} : { issueId }),
         ...(teamId === undefined ? {} : { teamId }),
         ...(projectId === undefined ? {} : { projectId }),
+        stayOnPage,
       },
     );
-  }, [store, me, search, router, issueId, teamId, projectId]);
+  }, [store, me, search, router, issueId, teamId, projectId, stayOnPage]);
 }
 
 /** A document as one line of text, mentions reading as their chips do. */

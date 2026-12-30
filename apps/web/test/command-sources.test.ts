@@ -74,6 +74,8 @@ describe('navigation commands', () => {
       'Go to recently deleted issues in ENG',
       'Go to archived issues in DES',
       'Go to recently deleted issues in DES',
+      // SPEC-071 §7: offered to Admins only.
+      'Open audit log',
     ]);
     // SPEC-023 §3.7: "Go to members" opens the directory.
     void commands.find((c) => c.id === 'nav:members')?.run?.(ctx);

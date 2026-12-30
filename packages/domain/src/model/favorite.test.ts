@@ -1,11 +1,12 @@
-// PLAN-021 S6 (SPEC-021 §4.5, §6): where a favorite lands. NOT RUN (M2 test pause).
+// PLAN-021 S6 (SPEC-021 §4.5, §6): where a favorite lands.
 import { describe, expect, it } from 'vitest';
+import { jitterFrom } from '../order-key.js';
 import { favoriteColumns, favoriteKeyBetween } from './favorite.js';
 
 const rows = [
-  { id: 'a', sortOrder: 'B' },
-  { id: 'b', sortOrder: 'M' },
-  { id: 'c', sortOrder: 'T' },
+  { id: 'a', sortOrder: 'a0' },
+  { id: 'b', sortOrder: 'a1' },
+  { id: 'c', sortOrder: 'a2' },
 ];
 const orderWith = (id: string, sortOrder: string) =>
   [...rows.filter((r) => r.id !== id), { id, sortOrder }]
@@ -20,7 +21,7 @@ describe('favoriteKeyBetween', () => {
     ['with neither, to the end', 'a', {}, 'a', ['b', 'c', 'a']],
     ['with a neighbour that is gone, to the end', 'a', { after: 'zz' }, 'a', ['b', 'c', 'a']],
   ])('%s', (_name, moved, to, id, expected) => {
-    expect(orderWith(id, favoriteKeyBetween(rows, moved, to, 'V'))).toEqual(expected);
+    expect(orderWith(id, favoriteKeyBetween(rows, moved, to, jitterFrom(0)))).toEqual(expected);
   });
 });
 

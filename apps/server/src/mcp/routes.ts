@@ -216,6 +216,7 @@ async function handle(
               executor: deps.executor,
               readOnly,
               correlationId: request.id,
+              ip: request.ip,
               log: request.log,
               ...(deps.metrics === undefined ? {} : { metrics: deps.metrics }),
             },

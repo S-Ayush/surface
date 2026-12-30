@@ -240,7 +240,12 @@ function optimisticForUi(op: AnyOperation, add: Add): void {
  * server stores without resolving, so it never checks or reveals what they name. A draft's team,
  * issue and choices (SPEC-012 §4.3, D23). Adding one needs review and an ADR (ADR-0025).
  */
-export const OPAQUE_ID_OPERATIONS: readonly string[] = ['draft.save', 'draft.discard'];
+export const OPAQUE_ID_OPERATIONS: readonly string[] = [
+  'draft.save',
+  'draft.discard',
+  // ADR-0042: the target of an entry may no longer exist.
+  'audit.list',
+];
 
 /** Creating mutations not named `create*`, whose top-level `id` is the client's id of the new row. */
 const OWN_ID_OPERATIONS: readonly string[] = ['favorite.add', 'recent.record'];
@@ -573,9 +578,12 @@ function destructive(op: AnyOperation, add: Add): void {
 const LIST_INPUT = toJsonSchema(z.object(listInput), 'input');
 const CONNECTION = toCompactSchema(connectionOf(z.object({})), 'output');
 
+/** ADR-0042: lists with a page shape of their own, set by their spec. */
+export const OWN_PAGE_SHAPE_OPERATIONS: readonly string[] = ['audit.list'];
+
 /** §7.1: `*.list` queries spread `listInput` and return `connectionOf(node)`. */
 function listConventions(op: AnyOperation, add: Add): void {
-  if (!/^list(?![a-z])/.test(verbOf(op))) return;
+  if (!/^list(?![a-z])/.test(verbOf(op)) || OWN_PAGE_SHAPE_OPERATIONS.includes(op.name)) return;
   const fix = 'spread listInput into the input and wrap the node schema with connectionOf (§7.1)';
   if (op.kind !== 'query') add(6, 'a list must be a query');
   // The exported JSON Schema keeps bounds and defaults (limit 1–100, default 25), so compare it.

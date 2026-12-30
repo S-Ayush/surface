@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { errorBody, ROUTE_ERROR_STATUS } from '../http/errors.js';
 import type { Lifecycle } from '../lifecycle.js';
 import { accountKey, ipKey, type AttemptStore } from './attempts.js';
-import { audit } from './audit.js';
+import { logOnlyRecorder, type AuditRecorder } from '../audit/store.js';
 import type { WithTransaction } from '../executor/transaction.js';
 import type { EmailOutbox } from '../jobs/email.js';
 import { credentialFor } from './credential.js';
@@ -61,6 +61,8 @@ export interface AuthRouteDeps {
    * => { …writes on client…; await email.enqueue(client, job) })`. Absent in tests that need none.
    */
   readonly withTransaction?: WithTransaction;
+  /** Logs and stores audit lines (SPEC-071 §4.4). Default: log only. */
+  readonly record?: AuditRecorder;
   readonly now?: () => Date;
   /** Password checking, swappable so tests can count the work done (AC-5). */
   readonly verify?: (hash: string, password: string) => Promise<boolean>;
@@ -78,6 +80,7 @@ const INCORRECT = 'Email or password is incorrect';
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const now = deps.now ?? (() => new Date());
+  const record = deps.record ?? logOnlyRecorder;
   const verify = deps.verify ?? verifyPassword;
   // An unknown email is checked against this, so it takes as long as a wrong password (AC-5).
   // Made now, so the first sign-in doesn't pay for it.
@@ -149,12 +152,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
   // One response for a wrong password and for a sign-in refused after the locks: the reserved
   // attempt stays, as the failure. E15 lists what can still differ, such as timing.
-  const failedLogin = (
+  const failedLogin = async (
     request: FastifyRequest,
     reply: FastifyReply,
     userId: string | undefined,
   ) => {
-    audit(
+    await record(
       request.log,
       'auth.login_failed',
       {
@@ -193,7 +196,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       const locked = reservation.lockedForSeconds;
       const minutes = Math.ceil(locked / 60);
       // SPEC-001 §10. Never the email: it may be a password typed into the wrong field.
-      audit(
+      await record(
         request.log,
         'auth.login_failed',
         { method: 'password', reason: 'locked', retryAfter: locked, ip: request.ip },
@@ -262,7 +265,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         else reply.raw.once('close', close);
       }
     }
-    audit(
+    await record(
       request.log,
       'auth.login',
       { method: 'password', userId: credentials.userId, sessionId: session.id, ip: request.ip },
