@@ -1,3 +1,4 @@
+import { NOTIFICATION_QUEUE } from '../src/jobs/notification-queue.js';
 import { AUTOMATION_QUEUE } from '../src/jobs/automation-queue.js';
 // PLAN-001 S4 wiring (session E's handoff): which queues and workers each role runs, and the
 // outboxes that routes and handlers queue email and previews (PLAN-014 S4b) through. Against a recording pg-boss stand-in; the
@@ -73,14 +74,27 @@ const PRUNES = [
   QUEUES.autoClose.name,
   QUEUES.cyclesTick.name,
   QUEUES.auditPrune.name,
+  QUEUES.notificationPrune.name,
 ];
 
 describe('registerJobs', () => {
+  it('takes notification events in batches, without waiting while more are queued', async () => {
+    const r = recordingQueue();
+    await registerJobs(r.queue, base);
+    const call = vi
+      .mocked(r.queue.work)
+      .mock.calls.find(([name]) => name === NOTIFICATION_QUEUE.name);
+    const options = call?.[1] as { batchSize?: number; burstWhenBatchFull?: boolean };
+    // SPEC-040 §10: a row within 3 s, also while edits keep coming. One job per poll is one a second.
+    expect(options.batchSize).toBeGreaterThanOrEqual(20);
+    expect(options.burstWhenBatchFull).toBe(true);
+  });
+
   it('lets the web role queue email and previews without sending, making or running anything', async () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, work: false, mail: MAIL });
     expect(r.created.sort()).toEqual(
-      [EMAIL_QUEUE, PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name].sort(),
+      [EMAIL_QUEUE, PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, NOTIFICATION_QUEUE.name].sort(),
     );
     expect(r.workers).toEqual([]);
     expect(r.scheduled).toEqual([]);
@@ -89,7 +103,7 @@ describe('registerJobs', () => {
   it('lets the web role queue previews without SMTP (SPEC-014 §4.4: every role produces)', async () => {
     const r = recordingQueue();
     await registerJobs(r.queue, { ...base, work: false });
-    expect(r.created).toEqual([PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name]);
+    expect(r.created).toEqual([PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, NOTIFICATION_QUEUE.name]);
     expect(r.workers).toEqual([]);
   });
 
@@ -98,7 +112,13 @@ describe('registerJobs', () => {
     await registerJobs(r.queue, { ...base, mail: MAIL });
     expect(r.created).toContain(EMAIL_QUEUE);
     expect(r.workers.sort()).toEqual(
-      [EMAIL_QUEUE, PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, ...PRUNES].sort(),
+      [
+        EMAIL_QUEUE,
+        PREVIEW_QUEUE.name,
+        AUTOMATION_QUEUE.name,
+        NOTIFICATION_QUEUE.name,
+        ...PRUNES,
+      ].sort(),
     );
     expect(r.scheduled.sort()).toEqual([...PRUNES].sort());
   });
@@ -157,7 +177,9 @@ describe('registerJobs', () => {
     const r = recordingQueue();
     await registerJobs(r.queue, base);
     expect(r.created).not.toContain(EMAIL_QUEUE);
-    expect(r.workers.sort()).toEqual([PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, ...PRUNES].sort());
+    expect(r.workers.sort()).toEqual(
+      [PREVIEW_QUEUE.name, AUTOMATION_QUEUE.name, NOTIFICATION_QUEUE.name, ...PRUNES].sort(),
+    );
   });
 });
 

@@ -23,7 +23,7 @@
  * client's queue moves on.
  */
 import { randomInt, randomUUID } from 'node:crypto';
-import type { Actor } from '@surface/domain';
+import { canNotify, type Actor } from '@surface/domain';
 import {
   mutationIssueSchema,
   type MutationIssue,
@@ -135,6 +135,7 @@ import { inTransaction, isRetryable, jitterBackoff, postgresCode } from './trans
 import type { BlobStore } from '../files/blob-store.js';
 import { NO_EMAIL, type EmailOutbox } from '../jobs/email.js';
 import { NO_AUTOMATIONS, type AutomationOutbox } from '../jobs/automation-queue.js';
+import { NO_NOTIFICATIONS, type NotificationOutbox } from '../jobs/notification-queue.js';
 import { NO_PREVIEWS, type PreviewOutbox } from '../jobs/preview-queue.js';
 import { handlerLinks } from '../mail/link-tokens.js';
 import { pgFileTx } from '../files/bytes.js';
@@ -176,6 +177,8 @@ export interface ExecutorDeps {
   readonly previews?: PreviewOutbox;
   /** Where `ctx.enqueueIssueAutomation` queues (SPEC-030 §4.3). Default: nothing is queued. */
   readonly automations?: AutomationOutbox;
+  /** Where step 11 queues the events that can notify (SPEC-040 §5.2). Default: nothing. */
+  readonly notifications?: NotificationOutbox;
   /**
    * The uploads volume, for `ctx.blobs` (SPEC-014 §4.3's copy). Without it, a handler that
    * checks bytes fails (`INTERNAL`).
@@ -396,6 +399,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   const email = deps.email ?? NO_EMAIL;
   const previews = deps.previews ?? NO_PREVIEWS;
   const automations = deps.automations ?? NO_AUTOMATIONS;
+  const notifications = deps.notifications ?? NO_NOTIFICATIONS;
   const blobs = deps.blobs ?? NO_BLOBS;
   // SPEC-022 §6.2 item 5. The respace rerun counts through `onRetryCause`.
   const retryCounter: RetryMetrics = deps.metrics ? retryMetrics(deps.metrics) : noRetryMetrics;
@@ -613,21 +617,24 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       ...(origin.seq !== undefined ? { seq: origin.seq } : {}),
     });
     if (events.length > 0) {
-      await tx.insert(eventOutbox).values(
-        events.map((event) => ({
-          id: uuidv7(),
-          type: event.type,
-          occurredAt: now,
-          actor: {
-            kind: actor.kind,
-            ...(actor.userId ? { userId: actor.userId } : {}),
-            ...(actor.apiKey ? { apiKeyId: actor.apiKey.id } : {}),
-          },
-          subject: event.subject,
-          changes: event.changes ?? null,
-          data: event.data ?? null,
-          lastSyncId: flushed.lastSyncId ?? null,
-        })),
+      const rows = events.map((event) => ({
+        id: uuidv7(),
+        type: event.type,
+        occurredAt: now,
+        actor: {
+          kind: actor.kind,
+          ...(actor.userId ? { userId: actor.userId } : {}),
+          ...(actor.apiKey ? { apiKeyId: actor.apiKey.id } : {}),
+        },
+        subject: event.subject,
+        changes: event.changes ?? null,
+        data: event.data ?? null,
+        lastSyncId: flushed.lastSyncId ?? null,
+      }));
+      await tx.insert(eventOutbox).values(rows);
+      await notifications.enqueue(
+        client,
+        rows.filter(canNotify).map((row) => row.id),
       );
     }
     return {
