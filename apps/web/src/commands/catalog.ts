@@ -86,6 +86,7 @@ export const COMMANDS = {
   'issue:copy-title': { title: 'Copy title' },
   'issue:copy-title-link': { title: 'Copy title as link' },
   'issue:copy-markdown': { title: 'Copy issue as Markdown' },
+  'issue:copy-everything': { title: 'Copy everything as Markdown' },
   // SPEC-023 §3.9 item 6: `Mod+K` only, no key.
   'issue:copy-create-url': { title: 'Copy pre-filled create issue URL' },
   'issue:delete': { title: 'Delete issue' },
