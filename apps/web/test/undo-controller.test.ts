@@ -59,7 +59,7 @@ describe('the undo controller', () => {
       {
         op: 'issue.update',
         input: { n: 1 },
-        options: { unrecorded: true, reportRejection: expect.any(Function) },
+        options: { unrecorded: true, reportRejection: expect.any(Function) as unknown },
       },
     ]);
     expect(controller.stack.size).toEqual({ undo: 0, redo: 1 });

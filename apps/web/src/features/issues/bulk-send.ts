@@ -19,8 +19,8 @@ const UPDATING_ID = 'bulk-updating';
 export const updatingMessage = (count: number) =>
   `Updating ${String(count)} ${count === 1 ? 'issue' : 'issues'}…`;
 
-export type SendingStore = BulkStore &
-  Partial<UndoSender> & { readonly connection?: ConnectionState };
+/** The real store: it dispatches any operation (for Undo) and knows whether it is online. */
+export type SendingStore = BulkStore & UndoSender & { readonly connection?: ConnectionState };
 
 /** `ENG-42` for a patch's issue, when this device holds it. */
 function issueName(read: InverseRead | undefined, ref: string): string {
@@ -32,13 +32,11 @@ function issueName(read: InverseRead | undefined, ref: string): string {
 }
 
 function report(store: SendingStore, outcome: BulkOutcome, entry: string | undefined): void {
-  const { dispatch } = store;
   const onUndo =
-    entry === undefined || dispatch === undefined
+    entry === undefined
       ? undefined
       : () => {
-          // The real store dispatches every operation; `BulkStore` only names the bulk one.
-          undoController.undoEntry(entry, store as UndoSender);
+          undoController.undoEntry(entry, store);
         };
   const read = store.readView?.();
   const onShowAll = () => {
@@ -76,14 +74,14 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
   const before = undoController.newestId();
   let answered = false;
   let waiting: ReturnType<typeof setTimeout> | undefined;
-  let entry: string | undefined;
+  const recorded: { entry?: string | undefined } = {};
   const result = dispatchBulk(store, patches, {
     onOutcome: (outcome) => {
       answered = true;
       clearTimeout(waiting);
       overlayManager.dismissToast(UPDATING_ID);
       if (outcome.kind === 'none' && outcome.skipped.length === 0) return;
-      report(store, outcome, entry);
+      report(store, outcome, recorded.entry);
     },
   });
   if ('refused' in result) {
@@ -91,7 +89,7 @@ export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): vo
     return;
   }
   const newest = undoController.newestId();
-  entry = newest === before ? undefined : newest;
+  recorded.entry = newest === before ? undefined : newest;
   if (online && !answered) {
     waiting = setTimeout(() => {
       toast({ id: UPDATING_ID, message: updatingMessage(patches.length), duration: 60_000 });

@@ -10,7 +10,7 @@ import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askDelete } from './delete-flow.js';
-import { planCopy, runCopy, type CopyKind } from './copy-actions.js';
+import { planCopy, runCopy } from './copy-actions.js';
 import { planCopyMany, type CopyManyKind, type CopyManyTarget } from './copy-selection.js';
 import { estimatesOffMessage } from './picker-options.js';
 import { readComposerWorld } from './composer-world.js';
