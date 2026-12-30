@@ -48,7 +48,7 @@ shortcut({
 | `search-query`     | The Search page's query field has focus (component scope; _M2_, SPEC-023 §3.2)                                           |
 | `modal` / `picker` | An overlay is open (captures navigation keys)                                                                            |
 
-**Order, most specific first:** overlays (`modal`, `picker`), then `editor`, `comment`, `settings-row`, `filter-bar` and `search-query`, then `list` and `issue`, then page scopes (`issue-page`, `inbox`, `triage`), then `global`. The conflict test's overlap and specificity tables gain `issue-page` with `issue`, `editor` and `comment`, and `comment` with `issue` and `editor`. _Added (M2, SPEC-021, SPEC-023):_ `filter-bar` and `search-query` are component scopes like `comment`. A `search-query` binding runs before the global `Esc` chain (§3.11), and the conflict test's tables gain `filter-bar` in the specificity table only: the bar sits beside the list, never inside its element, so the two scopes are never active together and `F` (in `list`) and the bar's arrows, Home, End, Enter, Backspace and Delete cannot meet (_as built, PLAN-021 S13_). `search-query` gains `list` and `global` in the overlap table. There are no `trash` or `archive` scopes: the rows of the team archive and Recently deleted pages set `list` and `issue` like any issue row, and commands that don't apply to an archived or deleted issue are unavailable (SPEC-012 §3.8, SPEC-015).
+**Order, most specific first:** overlays (`modal`, `picker`), then `editor`, `comment`, `settings-row`, `filter-bar` and `search-query`, then `list` and `issue`, then page scopes (`issue-page`, `inbox`, `triage`), then `global`. The conflict test's overlap and specificity tables gain `issue-page` with `issue`, `editor` and `comment`, and `comment` with `issue` and `editor`. _Added (M4, SPEC-040):_ `issue-page` and `inbox` are active together when an issue is open beside the Inbox list. _Added (M2, SPEC-021, SPEC-023):_ `filter-bar` and `search-query` are component scopes like `comment`. A `search-query` binding runs before the global `Esc` chain (§3.11), and the conflict test's tables gain `filter-bar` in the specificity table only: the bar sits beside the list, never inside its element, so the two scopes are never active together and `F` (in `list`) and the bar's arrows, Home, End, Enter, Backspace and Delete cannot meet (_as built, PLAN-021 S13_). `search-query` gains `list` and `global` in the overlap table. There are no `trash` or `archive` scopes: the rows of the team archive and Recently deleted pages set `list` and `issue` like any issue row, and commands that don't apply to an archived or deleted issue are unavailable (SPEC-012 §3.8, SPEC-015).
 
 ## 3. Shortcut map
 
@@ -212,6 +212,8 @@ Linear lists no keys to move through comments, edit or delete one, so Surface ha
 | `Backspace`       | Delete notification          | M4  |
 | `Shift+Backspace` | Delete all read              | M4  |
 | `Enter`           | Open the issue page          | M4  |
+
+Beside the list, the open issue keeps the `issue` keys and the issue page's `Mod+Enter`, `Ctrl+M`, `Ctrl+Shift+I`, `Mod+Shift+U` and `Ctrl+L`. `J` and `K` move in the list: they are more specific than the page's own, which have nowhere to step there.
 
 ### 3.6 Triage (`triage` scope)
 
