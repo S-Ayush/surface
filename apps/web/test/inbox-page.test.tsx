@@ -218,6 +218,7 @@ async function mount(app: InboxApp, api: InboxApi) {
   const rows = () => [...host.querySelectorAll<HTMLElement>('[data-inbox-row]')];
   return {
     host,
+    router,
     ids: () => rows().map((row) => row.dataset['inboxRow']),
     current: () =>
       host.querySelector<HTMLElement>('[aria-current="true"][data-inbox-row]')?.dataset['inboxRow'],
@@ -624,6 +625,15 @@ describe('a list that changes under the person', () => {
 });
 
 describe('a long inbox', () => {
+  it('leaves the list’s scroll alone as the choice moves', async () => {
+    const page = await mount(three(), offlineApi);
+    const navigate = vi.spyOn(page.router, 'navigate');
+    await page.press('j');
+
+    // The router's scroll restoration would otherwise move the list back under the focused row.
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ resetScroll: false }));
+  });
+
   it('renders only the rows in view, and keeps the focused one as it moves', async () => {
     const rows = Array.from({ length: 2000 }, (_, i) => ({
       ...note(`n${String(i).padStart(4, '0')}`, 'i1', 0),

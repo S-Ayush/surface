@@ -135,7 +135,9 @@ export function InboxPage() {
   const select = useCallback(
     (id: string | undefined) => {
       const query = id === undefined ? '' : `?n=${encodeURIComponent(id)}`;
-      void navigate({ href: `/inbox${query}`, replace: true });
+      // Without `resetScroll: false` the router puts the list back where it was on the last row
+      // change, which undoes the scroll to the row just chosen.
+      void navigate({ href: `/inbox${query}`, replace: true, resetScroll: false });
     },
     [navigate],
   );
