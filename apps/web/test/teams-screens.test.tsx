@@ -5,6 +5,7 @@
 import { userActor, type Actor } from '@surface/domain';
 import { Team, TeamMembership, User } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
+import { SyncStoreProvider } from '@surface/sync-react';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -113,14 +114,19 @@ async function render(
     scrollRestoration: false,
   });
   await router.load();
+  const screen = (
+    <ShellContext value={new ShellStore(null)}>
+      <ShortcutProvider>
+        {createTeam && <CreateTeamHandler />}
+        <RouterProvider router={router} />
+      </ShortcutProvider>
+    </ShellContext>
+  );
+  const { store } = app;
   const html = renderToString(
     <AppContext value={app}>
-      <ShellContext value={new ShellStore(null)}>
-        <ShortcutProvider>
-          {createTeam && <CreateTeamHandler />}
-          <RouterProvider router={router} />
-        </ShortcutProvider>
-      </ShellContext>
+      {/* As the shell: pages have the sync store once there is one. */}
+      {store === null ? screen : <SyncStoreProvider store={store}>{screen}</SyncStoreProvider>}
     </AppContext>,
   );
   // React separates adjacent text with comments; drop them so text reads as shown.
