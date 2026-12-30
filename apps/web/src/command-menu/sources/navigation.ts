@@ -4,6 +4,7 @@
 import { teamArchivePath } from '../../features/archive/paths.js';
 import { typedIdentifier } from '../../features/issues/issue-url.js';
 import { favoriteItems } from '../../features/favorites/favorite-items.js';
+import { issueSummaries } from '../../features/favorites/favorite-source.js';
 import { currentCyclePath, projectChoices } from '../../features/planning/planning-nav.js';
 import { commandTitle } from '../../commands/catalog.js';
 import type { Command, CommandContext, CommandPage, CommandSource } from '../model.js';
@@ -146,7 +147,9 @@ export const GO_TO_CURRENT_CYCLE: Command = {
 
 const favoritesOf = (ctx: CommandContext) => {
   const me = ctx.actor?.userId;
-  return ctx.store === null || me === undefined ? [] : favoriteItems(ctx.store.pool, me);
+  return ctx.store === null || me === undefined
+    ? []
+    : favoriteItems(ctx.store.pool, me, issueSummaries());
 };
 
 /** SPEC-021 §3.10: "Open favorite…", `O` `F`. */

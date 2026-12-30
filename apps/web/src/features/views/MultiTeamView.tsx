@@ -2,13 +2,15 @@
 // the issues of the viewer's own teams, which the replica always holds, and names the teams it
 // leaves out. The server part for those (SPEC-021 §5.4, PLAN-021 S12b) is not built yet.
 import { builtInFilter, filterFromChips, type Filter } from '@surface/domain';
-import { CustomView, Team } from '@surface/domain/model';
+import { CustomView } from '@surface/domain/model';
 import { useSyncStore } from '@surface/sync-react';
 import { Button, Dialog, DialogClose, EmptyState, ViewIcon } from '@surface/ui';
 import { useBlocker } from '@tanstack/react-router';
 import { Layers, ListFilter } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useCommandContext } from '../../command-menu/context.js';
+import { GLOBAL_TARGET } from '../../command-menu/model.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useFilterControls } from '../filters/FilterBarHost.js';
@@ -29,6 +31,7 @@ import { BoardView } from './BoardView.js';
 import { CreateViewDialog } from './CreateViewDialog.js';
 import { IssueViewSurface } from './IssueViewSurface.js';
 import type { SavedViewRef } from './saved-view.js';
+import { useShownTeams } from './shown-teams.js';
 import { TeamDisplayToolbar } from './TeamDisplayToolbar.js';
 import { useStoredViewState } from './use-tab-view-state.js';
 import { useViewState, viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
@@ -43,46 +46,6 @@ export interface MultiTeamViewProps {
   readonly team?: { readonly id: string; readonly key: string } | undefined;
 }
 
-/** "A", "A and B", "A, B and C". */
-export function listNames(names: readonly string[]): string {
-  if (names.length < 2) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-}
-
-function useShownTeams(team: MultiTeamViewProps['team']) {
-  const app = useApp();
-  const stored = useObserved(
-    useCallback((): string => {
-      const pool = app.readyStore?.pool;
-      const mine = app.sidebarTeams();
-      const own = new Set(mine.map((t) => t.id));
-      return JSON.stringify({
-        mine: mine.map((t) => ({ id: t.id, name: t.name })),
-        others: (pool?.all(Team) ?? [])
-          .filter((t) => !own.has(t.id))
-          .map((t) => t.name)
-          .sort((a, b) => a.localeCompare(b, 'en')),
-      });
-    }, [app]),
-  );
-  const teamId = team?.id;
-  return useMemo(() => {
-    const read = JSON.parse(stored) as { mine: { id: string; name: string }[]; others: string[] };
-    if (teamId !== undefined) return { ids: [teamId], note: undefined };
-    return {
-      ids: read.mine.map((t) => t.id),
-      note:
-        read.others.length === 0
-          ? undefined
-          : `${
-              read.mine.length === 0
-                ? 'This view shows the issues of your teams, and you are in none yet.'
-                : `Showing issues from your teams: ${listNames(read.mine.map((t) => t.name))}.`
-            } Issues from ${listNames(read.others)} aren't included yet.`,
-    };
-  }, [stored, teamId]);
-}
-
 export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
   const app = useApp();
   const sender = viewStateSenderFor(useSyncStore());
@@ -95,6 +58,10 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
     }, [app, viewId]),
   );
   const [icon, color] = JSON.parse(head) as [string | null, string | null];
+  // Mod+K acts on the open view ("Add to favorites").
+  useCommandContext(
+    saved === null ? GLOBAL_TARGET : { kind: 'view', ids: [saved.id], label: saved.name },
+  );
   const { ids: teamIds, note } = useShownTeams(team);
   const scope = useMemo<ListScope>(() => ({ kind: 'teams', teamIds }), [teamIds]);
   // A new view has no row to hold a display yet: it shows, and saves, the default one.

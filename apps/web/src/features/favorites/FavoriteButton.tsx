@@ -9,6 +9,7 @@ import { Star } from 'lucide-react';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { favoriteRefused } from './favorite-cap.js';
 
 export type FavoritePageTarget =
   | { readonly view: string }
@@ -81,7 +82,7 @@ export function useFavorite(target: FavoritePageTarget) {
       sent.then(undefined, failed);
     } catch (error) {
       // The cap is refused before anything is sent, with the server's own message.
-      if (error instanceof Error) toast({ message: error.message });
+      if (error instanceof Error) favoriteRefused(store, app.session?.userId, error.message);
       else failed();
     }
   };

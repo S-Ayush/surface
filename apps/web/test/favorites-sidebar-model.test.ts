@@ -1,5 +1,5 @@
 // PLAN-021 S19 (SPEC-021 §3.7, AC-13): what the sidebar and "Open favorite…" show for each kind of
-// favorite. The pool is a fake holding only the fields `favoriteItems` reads. NOT RUN (M2 pause).
+// favorite. The pool is a fake holding only the fields `favoriteItems` reads.
 import type { SyncStore } from '@surface/sync-client';
 import { describe, expect, it } from 'vitest';
 import { favoriteItems } from '../src/features/favorites/favorite-items.js';
@@ -125,5 +125,35 @@ describe('favoriteItems', () => {
         ],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('favorite labels and issues the replica does not hold (§3.7 items 3 and 6)', () => {
+  const tables = {
+    Label: [
+      { id: 'g', name: 'Platform', color: 'blue', teamId: null, parentId: null },
+      { id: 'l', name: 'Bug', color: 'red', teamId: null, parentId: 'g' },
+      { id: 'private', name: 'Secret', color: 'red', teamId: 'gone', parentId: null },
+    ],
+    Favorite: [
+      fav('f1', 'a', { target: 'label', labelId: 'l' }),
+      fav('f2', 'b', { target: 'label', labelId: 'private' }),
+      fav('f3', 'c', { target: 'issue', issueId: 'elsewhere' }),
+    ],
+  };
+
+  it('draws a workspace label with its group and colour, and hides a team label it lost', () => {
+    const items = favoriteItems(poolOf(tables), 'me');
+    expect(items.map((item) => [item.name, item.href, item.color])).toEqual([
+      ['Platform/Bug', '/label/l', 'red'],
+    ]);
+  });
+
+  it('draws an issue from the server answer, and hides one the answer leaves out', () => {
+    const summaries = new Map([['f3', { identifier: 'OPS-7', title: 'Rotate keys' }]]);
+    expect(favoriteItems(poolOf(tables), 'me', summaries).map((item) => item.name)).toContain(
+      'OPS-7 Rotate keys',
+    );
+    expect(favoriteItems(poolOf(tables), 'me', new Map())).toHaveLength(1);
   });
 });

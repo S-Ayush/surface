@@ -4,7 +4,7 @@ import { Team } from '@surface/domain/model';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { describe, expect, it } from 'vitest';
 import { selectIssues, type ListIssue } from '../src/features/issues/list-model.js';
-import { listNames } from '../src/features/views/MultiTeamView.js';
+import { listNames } from '../src/features/views/shown-teams.js';
 import { cleanForSave } from '../src/features/views/view-cleanup.js';
 
 const KEPT = '01920000-0000-7000-8000-000000000001';
