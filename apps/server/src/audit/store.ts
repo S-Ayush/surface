@@ -87,7 +87,6 @@ function targetOf({ event, fields }: AuditLine): {
     case 'user.role_changed':
     case 'user.deactivated':
     case 'user.reactivated':
-    // Never a line: the executor builds it itself (`executedEntry`).
     case 'operation.executed':
       return { type: 'user', id: fields.userId };
   }
