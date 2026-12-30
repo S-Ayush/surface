@@ -4,11 +4,16 @@
 // SPEC-022 §3.5 (AC-30 menu half, E22): how the issue and selection commands are drawn in the
 // context menu, and that a submenu's choice acts on the menu's ids.
 import type { MenuEntry } from '@surface/ui';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
+import { contextTargets } from '../src/command-menu/context-targets.js';
+import { AppContext } from '../src/app/context.js';
 import {
   duePresets,
   presentIssue,
   propertyOptions,
+  useIssueMenuSource,
 } from '../src/features/context-menu/issue-menu.js';
 import { ENG_DOING, ME } from './issue-list-fixtures.js';
 import { IssueApp, issue } from './issue-list-harness.js';
@@ -73,6 +78,32 @@ describe('issue context menu presentation', () => {
     const { store } = setup();
     expect(labels(propertyOptions(store, ME, [a.id, b.id], 'project'))[0]).toBe('No project');
     expect(labels(propertyOptions(store, ME, [a.id, b.id], 'cycle'))[0]).toBe('No cycle');
+  });
+
+  // SPEC-040 §7: the Subscribed tab lists issues the device doesn't hold.
+  it('says how many of a selection the menu leaves out because the device lacks them', () => {
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const { app, store } = setup();
+    const elsewhere = '0192f0c1-7e5a-7b3c-9d4e-0000000000ee';
+    function List() {
+      useIssueMenuSource({
+        selection: () => [a.id, b.id, elsewhere],
+        row: (id) => (id === elsewhere ? { identifier: 'ENG-9', title: 'Away' } : undefined),
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement('div'));
+    act(() => {
+      root.render(createElement(AppContext, { value: app }, createElement(List)));
+    });
+    const target = contextTargets.get('issue')?.describe(a.id, { store });
+    expect(target).toMatchObject({
+      ids: [a.id, b.id],
+      label: '2 issues · 1 not on this device, skipped',
+    });
+    act(() => {
+      root.unmount();
+    });
   });
 
   it('ends this week on Friday', () => {

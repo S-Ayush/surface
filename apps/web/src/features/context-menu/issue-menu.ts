@@ -395,19 +395,26 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
     describe: (id, { store }) => {
       if (store === null) return null;
       // A selection keeps an issue that was purged until the list prunes it: leave those out.
-      const ids = issueTargetIds(id).filter(
+      const selected = issueTargetIds(id);
+      const ids = selected.filter(
         (one) =>
           one === id ||
           store.pool.get(Issue, one) !== undefined ||
           // Archived rows are not in the replica; the list says what they are.
           menuSource().lifecycle?.(one) !== undefined,
       );
+      // Rows the list draws that this device doesn't hold (Subscribed): the menu says it leaves
+      // them out, and why (SPEC-040 §7).
+      const unheld = selected.filter(
+        (one) => !ids.includes(one) && menuSource().row?.(one) !== undefined,
+      ).length;
+      const skipped = unheld === 0 ? '' : ` · ${String(unheld)} not on this device, skipped`;
       if (ids.length > 1) {
-        return { kind: 'issues', ids, label: `${String(ids.length)} issues` };
+        return { kind: 'issues', ids, label: `${String(ids.length)} issues${skipped}` };
       }
       const found = describeIssue(store, id);
       if (found === undefined) return null;
-      return { ids, label: found.identifier ?? found.title };
+      return { ids, label: `${found.identifier ?? found.title}${skipped}` };
     },
     present: (command, target: ItemTarget, { store }) => {
       const user = me();
