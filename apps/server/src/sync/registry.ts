@@ -4,7 +4,7 @@
  * `@surface/domain/model`, the same ones the client store uses, so the two can't drift: the
  * server's `schemaHash` is `computeSchemaHash` over the same definitions (sync-protocol §8).
  */
-import type { ModelDef } from '@surface/domain/model';
+import { encodeRow, type ModelDef } from '@surface/domain/model';
 import { computeSchemaHash } from '@surface/sync-protocol';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import { toSnakeCase } from 'drizzle-orm/casing';
@@ -176,7 +176,8 @@ export function syncModel(
 /**
  * The row a client receives, from values keyed by client field (as `bootstrap.ts` selects them,
  * or a `sync_log.data` row) and the row's sync groups. Declared fields only; instants as ISO
- * strings with milliseconds; `groups` = `rowGroups` cut to `visible`.
+ * strings with milliseconds; `groups` = `rowGroups` cut to `visible`. Encoded for the wire: the
+ * fields a model omits when null are left out (ADR-0050).
  */
 export function clientRow(
   model: SyncModel,
@@ -195,5 +196,5 @@ export function clientRow(
       out[field] = value instanceof Date ? value.toISOString() : value;
     }
   }
-  return { ...out, id };
+  return { ...encodeRow(model.def, out), id };
 }

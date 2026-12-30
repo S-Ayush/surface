@@ -7,6 +7,7 @@
  * notifies the hub (`NOTIFY sync`), which Postgres delivers when the transaction commits.
  */
 import { teamGroup } from '@surface/domain';
+import { encodeRow } from '@surface/domain/model';
 import { asc, eq, lt, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -505,7 +506,7 @@ export function syncRepo(
         model: c.model,
         modelId: c.id,
         action: c.action,
-        data: c.row ?? null,
+        data: c.row === undefined ? null : encodeRow(SYNCED_MODELS[c.model].def, c.row),
         groups: [...c.groups],
         clientId: origin.clientId ?? null,
         clientSeq: origin.seq ?? null,
