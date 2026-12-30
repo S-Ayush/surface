@@ -21,4 +21,4 @@ export { docToMarkdown, markdownToDoc } from './markdown.js';
 export { docFileIds, fileSrcRenames, renameFileSrcs } from './files.js';
 export { fileIdOfSrc, fileSrc, isAllowedHref } from './links.js';
 export { isSingleEmoji } from './emoji.js';
-export { editableDoc } from '../readable.js';
+export { editableDoc } from './readable.js';

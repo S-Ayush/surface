@@ -173,8 +173,9 @@ export function scrollToCard(
   const left = card.column * (COLUMN_WIDTH + GRID_GAP);
   let scrollLeft = view.scrollLeft;
   if (left < scrollLeft) scrollLeft = left;
-  else if (left + COLUMN_WIDTH > scrollLeft + view.width) {
-    scrollLeft = Math.min(left, left + COLUMN_WIDTH - view.width);
+  else if (left + COLUMN_WIDTH + 2 * GRID_GAP > scrollLeft + view.width) {
+    // The board's side padding is on both sides of the columns.
+    scrollLeft = Math.min(left, left + COLUMN_WIDTH + 2 * GRID_GAP - view.width);
   }
   return { scrollTop: Math.max(0, scrollTop), scrollLeft: Math.max(0, scrollLeft) };
 }

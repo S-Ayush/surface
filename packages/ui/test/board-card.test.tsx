@@ -63,9 +63,15 @@ describe('BoardCard fields follow the display properties (AC-16)', () => {
     expect(boardCardChips({})).toEqual([]);
   });
 
+  it('breaks the line it reserves a second row for (SPEC-020 §4.5 item 2)', () => {
+    const project = 'Onboarding redo';
+    const html = render({ status, project, cycle: project, milestone: project });
+    expect(html.match(/<span aria-hidden="true" class="[^"]*"><\/span>/g)).toHaveLength(1);
+  });
+
   it('shows a chip only for a property with a value', () => {
     expect(boardCardChips({ status, priority: 0, estimate: null, dueDate: null })).toEqual([
-      { kind: 'status' },
+      { kind: 'status', text: 'Todo' },
     ]);
     const html = render({
       status,
