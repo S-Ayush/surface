@@ -57,6 +57,7 @@ export class ShellStore {
       closeDrawer: action,
       toggleTeam: action,
       showTitle: action,
+      hideTitle: action,
     });
   }
 
@@ -137,6 +138,11 @@ export class ShellStore {
   showTitle(title: string): void {
     if (this.#shownTitle !== undefined && title !== this.#shownTitle) this.announcement = title;
     this.#shownTitle = title;
+  }
+
+  /** The page that set `title` is gone: the announcement doesn't keep naming it. */
+  hideTitle(title: string): void {
+    if (this.announcement === title) this.announcement = '';
   }
 
   #read(): z.infer<typeof STORED> {

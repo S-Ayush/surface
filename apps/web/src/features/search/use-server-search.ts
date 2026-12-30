@@ -1,9 +1,10 @@
 // The page's view of its `SearchSession`: none while offline or too short to ask, a new one for
 // every new request (E2), asked again on reconnect (E15), on window focus and, at most once a
 // second, when issues or comments of a followed team change (§4.4).
+import { onReplicaReload } from '../../app/replica-reload.js';
 import type { SyncStore } from '@surface/sync-client';
 import { reaction } from 'mobx';
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { PACKET_REFRESH_MS } from '../archive/archive-packets.js';
 import { useSearchApi } from './search-api.js';
 import {
@@ -35,11 +36,19 @@ export function useServerSearch(
   const asks = request !== undefined && [...request.query].length >= SERVER_MIN_LENGTH;
   const json = asks ? JSON.stringify(request) : '';
   const key = asks ? identity : '';
+  // A reloaded replica drops the results: access may have changed since they were answered.
+  const [reloads, setReloads] = useState(0);
+  useEffect(() => {
+    if (store === null) return;
+    return onReplicaReload(store, () => {
+      setReloads((n) => n + 1);
+    });
+  }, [store]);
   const session = useMemo(
     () => (key === '' || !online ? null : new SearchSession(parse(json), fetch)),
     // A later `json` under the same key goes to the same session, below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, online, fetch],
+    [key, online, fetch, reloads],
   );
   useEffect(() => {
     if (json !== '') session?.update(parse(json));

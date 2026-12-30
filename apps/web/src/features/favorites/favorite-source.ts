@@ -1,6 +1,7 @@
 // Favorite issues the replica doesn't hold (SPEC-021 §3.7 item 6): their identifier and title come
 // from one `favorite.list` call, asked again on window focus. A favorite the answer leaves out
 // (deleted, or the viewer can't see it) stays hidden, and the two look the same.
+import { useReplicaReloads } from '../../app/replica-reload.js';
 import { Favorite, Issue } from '@surface/domain/model';
 import { favoriteList } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
@@ -63,8 +64,16 @@ export async function refreshSummaries(ids: readonly string[]): Promise<void> {
   for (const listener of listeners) listener();
 }
 
+/** Drops the last answer and its titles. */
+function forgetSummaries(): void {
+  latest = null;
+  asked = new Set();
+  for (const listener of listeners) listener();
+}
+
 /** `missing` is the not-held favorites' ids joined with commas: a change asks again. */
 export function useIssueSummaries(missing: string): IssueSummaries {
+  const reloads = useReplicaReloads();
   const [summaries, setSummaries] = useState<IssueSummaries>(latest);
   useEffect(() => {
     const listener = () => {
@@ -76,6 +85,7 @@ export function useIssueSummaries(missing: string): IssueSummaries {
     };
   }, []);
   useEffect(() => {
+    if (reloads > 0) forgetSummaries();
     if (missing === '') return;
     const load = () => {
       if (navigator.onLine) void refreshSummaries(missing.split(','));
@@ -85,6 +95,6 @@ export function useIssueSummaries(missing: string): IssueSummaries {
     return () => {
       window.removeEventListener('focus', load);
     };
-  }, [missing]);
+  }, [missing, reloads]);
   return summaries;
 }

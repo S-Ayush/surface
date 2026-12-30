@@ -3,6 +3,7 @@
 import { isDocJson, type DocNodeJSON } from '@surface/domain';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useReplicaReloads } from '../../app/replica-reload.js';
 import { useIssueApi } from './issue-api.js';
 
 export interface RemoteDescription {
@@ -15,13 +16,16 @@ export function useRemoteDescription(ref: string | undefined): RemoteDescription
   const app = useApp();
   const api = useIssueApi();
   const online = useObserved(useCallback(() => app.online(), [app]));
-  const [answer, setAnswer] = useState<RemoteDescription & { readonly ref: string }>();
+  const reloads = useReplicaReloads();
+  const [answer, setAnswer] = useState<
+    RemoteDescription & { readonly ref: string; readonly reloads: number }
+  >();
 
   useEffect(() => {
     if (ref === undefined || !online) return;
     let stale = false;
     const settle = (next: RemoteDescription) => {
-      if (!stale) setAnswer({ ref, ...next });
+      if (!stale) setAnswer({ ref, reloads, ...next });
     };
     void api.get(ref).then(
       (got) => {
@@ -39,9 +43,9 @@ export function useRemoteDescription(ref: string | undefined): RemoteDescription
     return () => {
       stale = true;
     };
-  }, [api, ref, online]);
+  }, [api, ref, online, reloads]);
 
   if (ref === undefined) return undefined;
-  if (answer?.ref === ref) return answer;
+  if (answer?.ref === ref && answer.reloads === reloads) return answer;
   return { state: online ? 'loading' : 'offline' };
 }

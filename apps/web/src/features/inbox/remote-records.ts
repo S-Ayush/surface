@@ -1,6 +1,8 @@
 // What the server said about rows whose issue or project isn't on the device (SPEC-040 §7): kept in
 // memory only, one cache per store, shared by the Inbox page and the sidebar's count. A row the
 // server leaves out is one the person can't see.
+import type { SyncStore } from '@surface/sync-client';
+import { onReplicaReload } from '../../app/replica-reload.js';
 import { observable, runInAction } from 'mobx';
 import type { InboxApi, ListedNotification } from './inbox-api.js';
 import type { InboxRecord } from './inbox-model.js';
@@ -60,6 +62,16 @@ export class RemoteRecords {
     });
   }
 
+  /** Drops every answer and asks again. */
+  drop(): void {
+    this.#asking.clear();
+    runInAction(() => {
+      this.#records.clear();
+      this.#failed.set(false);
+      this.#round.set(this.#round.get() + 1);
+    });
+  }
+
   async load(wanted: readonly Wanted[], api: InboxApi): Promise<void> {
     const round = this.#round.get();
     // Per round: "ask again" must not wait for a request already on its way.
@@ -98,10 +110,14 @@ export class RemoteRecords {
 
 const caches = new WeakMap<object, RemoteRecords>();
 
-export function remoteRecordsFor(store: object): RemoteRecords {
+export function remoteRecordsFor(store: Pick<SyncStore, 'status'>): RemoteRecords {
   let cache = caches.get(store);
   if (cache === undefined) {
-    cache = new RemoteRecords();
+    const made = new RemoteRecords();
+    onReplicaReload(store, () => {
+      made.drop();
+    });
+    cache = made;
     caches.set(store, cache);
   }
   return cache;

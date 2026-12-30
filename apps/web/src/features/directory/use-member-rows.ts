@@ -1,5 +1,6 @@
 // The rows of a profile tab: the replica's alone on one's own profile, merged with the server's on
 // another member's (SPEC-023 §3.7 item 4). Asks again on window focus.
+import { useReplicaReloads } from '../../app/replica-reload.js';
 import { Issue } from '@surface/domain/model';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
@@ -23,15 +24,18 @@ const LOADING: MemberIssues = { status: 'loading' };
 export function useMemberRows(userId: string, tab: ProfileTab, own: boolean): MemberRows {
   const app = useApp();
   const api = useIssueApi();
-  const [read, setRead] = useState<MemberIssues>(LOADING);
+  // An answer from before the replica was reloaded is dropped: access may have changed since.
+  const reloads = useReplicaReloads();
+  const [answer, setAnswer] = useState<{ reloads: number; issues: MemberIssues }>();
+  const read = answer?.reloads === reloads ? answer.issues : LOADING;
   useEffect(() => {
     if (own) return;
     let current = 0;
     let live = true;
     const load = () => {
       const mine = ++current;
-      void readMemberIssues(api, userId, tab).then((answer) => {
-        if (live && mine === current) setRead(answer);
+      void readMemberIssues(api, userId, tab).then((issues) => {
+        if (live && mine === current) setAnswer({ reloads, issues });
       });
     };
     load();
@@ -40,7 +44,7 @@ export function useMemberRows(userId: string, tab: ProfileTab, own: boolean): Me
       live = false;
       window.removeEventListener('focus', load);
     };
-  }, [api, userId, tab, own]);
+  }, [api, userId, tab, own, reloads]);
   return useObserved(
     useCallback((): MemberRows => {
       const store = app.readyStore;

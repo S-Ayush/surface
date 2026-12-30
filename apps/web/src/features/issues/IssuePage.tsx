@@ -3,6 +3,7 @@
 // panel. It renders one `IssueView`, from the replica (live, editable) or from `issue.get`
 // (read-only), chosen by `chooseIssueSource`. The read-only view reads its activity, comments and
 // reactions from one `content.peek` answer (`server-issue.ts`), never from the replica.
+import { reaction } from 'mobx';
 import {
   Badge,
   Button,
@@ -50,6 +51,7 @@ import { RelationSections } from '../planning/RelationSections.js';
 import { ancestorLinks } from '../planning/planning-data.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
+import { useReplicaReloads } from '../../app/replica-reload.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { PresenceHeader, PresenceNotice, usePresenceAnnounce } from '../content/usePagePresence.js';
 import { useCommandContext } from '../../command-menu/context.js';
@@ -157,8 +159,11 @@ function useIssueSource(issueRef: string) {
   >(undefined);
   // The team of the issue shown, once the replica has had it.
   const [held, setHeld] = useState<{ readonly ref: string; readonly teamId: string }>();
+  // An answer from before the replica was reloaded is dropped: access may have changed since.
+  const reloads = useReplicaReloads();
   const [loaded, setLoaded] = useState<
-    { readonly ref: string; readonly result: IssueLoadResult } | undefined
+    | { readonly ref: string; readonly reloads: number; readonly result: IssueLoadResult }
+    | undefined
   >(undefined);
   const [attempt, setAttempt] = useState(0);
   const refresh = useWindowFocusCount();
@@ -218,7 +223,7 @@ function useIssueSource(issueRef: string) {
       subscribeTeam: storeTeamSubscription(app.store),
     }).then((result) => {
       if (!current) return;
-      setLoaded({ ref: issueRef, result });
+      setLoaded({ ref: issueRef, reloads, result });
       // Asked after any delete was confirmed: an answer says what the issue is now. Offline or a
       // failure says nothing, so the last row stays Deleted.
       if (result.kind === 'remote' || result.kind === 'not-found') setDeletedHere(undefined);
@@ -241,10 +246,12 @@ function useIssueSource(issueRef: string) {
     lifecyclePending,
     refresh,
     issueRemoved,
+    reloads,
   ]);
 
   const lastView = last?.ref === issueRef ? last.view : undefined;
-  const loadedHere = loaded?.ref === issueRef ? loaded.result : undefined;
+  const loadedHere =
+    loaded?.ref === issueRef && loaded.reloads === reloads ? loaded.result : undefined;
   const shownId = (
     lastView?.id ?? (loadedHere?.kind === 'remote' ? loadedHere.view.id : undefined)
   )?.toLowerCase();
@@ -289,6 +296,27 @@ function useIssueSource(issueRef: string) {
   if (!dropped && (lost || (replica === undefined && loadedHere?.kind === 'not-found'))) {
     setLast({ ref: issueRef, view: undefined });
   }
+  // The row left the replica. It stays on screen, read-only, only when that says nothing against
+  // the person seeing it (SPEC-012 E3, SPEC-045 E-6): the server said it was archived or deleted,
+  // this tab deleted it, or nothing was said because its team isn't loaded. Otherwise it is out of
+  // sight until the server says what it is.
+  const left = useHowIssueLeft(lastView?.id);
+  const lastTeam = lastView?.teamId;
+  const unloaded = useObserved(
+    useCallback(() => {
+      const store = app.store;
+      if (typeof lastTeam !== 'string' || store === null) return false;
+      return store.teamLoadState(lastTeam) !== 'ready';
+    }, [app, lastTeam]),
+  );
+  const own = deletedHere !== undefined && deletedHere === shownId;
+  const keep = left === 'lifecycle' || own || (left === undefined && unloaded);
+  const [hidden, setHidden] = useState<string>();
+  if (replica !== undefined) {
+    if (hidden !== undefined) setHidden(undefined);
+  } else if (ready && lastView !== undefined && !keep && hidden !== issueRef) {
+    setHidden(issueRef);
+  }
   return {
     ready,
     refresh,
@@ -300,12 +328,44 @@ function useIssueSource(issueRef: string) {
     source: chooseIssueSource({
       replica,
       rejected,
-      last: lastView,
+      last: hidden === issueRef && left !== 'lifecycle' ? undefined : lastView,
       dropped,
       loaded: loadedHere,
       deletedHere: deletedHere !== undefined && deletedHere === shownId,
     }),
   };
+}
+
+/**
+ * What the server said took the issue out of the replica: `lifecycle` (archived or deleted, so the
+ * person still sees it) or `unseen` (a `D`: moved out of their sight, or purged). Undefined when
+ * nothing was said. The store applies a batch's rows and records its packets in one step.
+ */
+function useHowIssueLeft(issueId: string | undefined): 'lifecycle' | 'unseen' | undefined {
+  const app = useApp();
+  const [left, setLeft] = useState<{ readonly id: string; readonly how: 'lifecycle' | 'unseen' }>();
+  useEffect(() => {
+    const store = app.store;
+    if (store === null || issueId === undefined) return;
+    let mark = store.recentPackets[0]?.id ?? 0;
+    return reaction(
+      () => ({
+        newest: store.recentPackets[0]?.id ?? 0,
+        present: store.pool.get(Issue, issueId) !== undefined,
+      }),
+      ({ newest, present }) => {
+        const packet = store.recentPackets.find(
+          (p) => p.id > mark && p.model === 'Issue' && p.rowId === issueId,
+        );
+        mark = newest;
+        if (present) setLeft(undefined);
+        else if (packet !== undefined) {
+          setLeft({ id: issueId, how: packet.action === 'D' ? 'unseen' : 'lifecycle' });
+        }
+      },
+    );
+  }, [app, issueId]);
+  return left?.id === issueId ? left?.how : undefined;
 }
 
 /** Counts the window's focus events: the read-only view asks the server again on each (§3.4). */

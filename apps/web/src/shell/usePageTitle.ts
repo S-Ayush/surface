@@ -2,7 +2,9 @@
 import { use, useEffect } from 'react';
 import { ShellContext } from './ShellContext.js';
 
-export const titleFor = (page: string) => `${page} · Surface`;
+const APP_TITLE = 'Surface';
+
+export const titleFor = (page: string) => `${page} · ${APP_TITLE}`;
 
 export function usePageTitle(page: string): void {
   const shell = use(ShellContext);
@@ -10,5 +12,10 @@ export function usePageTitle(page: string): void {
     const title = titleFor(page);
     document.title = title;
     shell?.showTitle(title);
+    // A title can name an issue: it doesn't outlive what showed it (a resync renders no page).
+    return () => {
+      document.title = APP_TITLE;
+      shell?.hideTitle(title);
+    };
   }, [page, shell]);
 }
