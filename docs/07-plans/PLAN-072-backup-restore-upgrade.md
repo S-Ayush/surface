@@ -58,6 +58,7 @@ Needs: S1.
 - After a restore the daily jobs don't catch up (`jobs/daily-batch.ts`). The marker is `system_status.restore`, so **this works only once the migration exists**, as does `backup_runs.skipped_files` (doctor's "left files out").
 - Known limit: a database that was lost and then set up again has a workspace, so its backups push the old ones out after `BACKUP_RETENTION` runs.
 - ADR-0041 records the restore as an exception to the sync log rule.
+- Second review: each migration records what it made, with kinds, in its own transaction, and the load drops recorded functions and types too; the manifest carries `workspaceId`, `skipped` and `skippedKeys`, and retention reads it (replacing "a skipped file prunes nothing"); the snapshot turns off `transaction_timeout`; the files lock is polled; a stopped run is `ABORTED`; `--skip-space-check`. An older version restoring over a newer one still leaves any new *schema* the newer one made.
 - **Run by hand** with PostgreSQL 17.12 tools on throwaway databases (not the built image), with the migration generated locally: a file row deleted after the snapshot stayed in the backup and was restored with its bytes; another program's tables were refused with and without `--replace`; an empty uploads folder and an empty database pruned nothing; with `application_name` in the URL a running server was still refused; a held `backupFiles` lock didn't delay the start; no daily job ran at the start after a restore; no backup ran before setup.
 - **Not run:** `restore.int.test.ts` and `doctor.int.test.ts`.
 
