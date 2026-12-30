@@ -102,10 +102,21 @@ describe('presence on the client', () => {
     expect(client.users(issue)).toEqual([]);
   });
 
-  it('drops the list when the subject is deleted or no longer held', () => {
+  it('drops the list when the subject is no longer held, leaves and announces it again', () => {
     client.open(issue);
     client.receive({ t: 'presence', subject: issue, users: [leo] });
     runInAction(() => held.set(false));
     expect(client.users(issue)).toEqual([]);
+    expect(sent).toEqual(['viewing issue', 'left issue', 'viewing issue']);
+    // Archived while open: the server still sees this user on it and answers.
+    client.receive({ t: 'presence', subject: issue, users: [leo] });
+    expect(client.users(issue)).toEqual([leo]);
+  });
+
+  it('says nothing for a page under another one that is no longer held', () => {
+    client.open(issue);
+    client.open(project);
+    runInAction(() => held.set(false));
+    expect(sent).toEqual(['viewing issue', 'viewing project', 'left project', 'viewing project']);
   });
 });

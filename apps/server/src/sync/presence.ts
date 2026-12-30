@@ -12,6 +12,8 @@
  *   Edits that change neither can't change who sees it, so they start no check.
  * - A check that fails or takes over 5 s decides nothing: nobody joins by it, and after a change
  *   nothing is sent about the subject until a later check succeeds.
+ * - At most 3 checks run at once in this process, each under a 2 s statement timeout, so presence
+ *   can't take the pool from the API.
  * - A list holds everyone there but the receiver, a user once (`editing` wins), at most 50. A
  *   subject's lists go out at most once a second.
  */
@@ -30,8 +32,8 @@ import {
   type PresenceState,
   type PresenceUser,
 } from '@surface/sync-protocol';
+import type pg from 'pg';
 import type { LogRow } from './delta-writer.js';
-import type { TeamQueryable } from './groups.js';
 import type { SyncModel, SyncRegistry } from './registry.js';
 
 /** Which of `userIds` can see `subject` now. */
@@ -44,6 +46,10 @@ export type PresenceAccess = (
 export const MAX_PRESENCE_CONNECTIONS_PER_USER = 20;
 /** A check still unanswered after this counts as failed. */
 export const PRESENCE_CHECK_TIMEOUT_MS = 5000;
+/** Checks running at once across the server; the pool holds 10 connections. */
+export const MAX_PRESENCE_CHECKS = 3;
+/** Postgres ends a check's query after this, which frees its connection and its slot. */
+const STATEMENT_TIMEOUT_MS = 2000;
 /** The first and the longest wait before a failed re-check is tried again. */
 const RETRY_MIN_MS = 1000;
 const RETRY_MAX_MS = 30_000;
@@ -53,27 +59,40 @@ const RETRY_MAX_MS = 30_000;
  * everything the user may see now (`workspace`, their own group, every public team and the
  * private teams they are a member of). A kind without a registered model is never visible.
  */
-export function presenceAccess(db: TeamQueryable, registry: SyncRegistry): PresenceAccess {
+export function presenceAccess(db: pg.Pool, registry: SyncRegistry): PresenceAccess {
   const tables = new Map<string, SyncModel>(registry.models.map((model) => [model.name, model]));
   return async (userIds, subject) => {
     const { kind, id } = splitParent(subject);
     const model = tables.get(CONTENT_PARENT_MODELS[kind]);
     if (model === undefined) return [];
     const deleted = model.columns.get('deletedAt');
-    const { rows } = await db.query<{ id: string }>(
-      `SELECT u.id::text AS id FROM unnest($2::uuid[]) AS u(id)
-         JOIN users v ON v.id = u.id AND v.active
-         JOIN "${model.table}" r ON r.id = $1::uuid${
-           deleted === undefined ? '' : ` AND r."${deleted}" IS NULL`
-         }
-        WHERE r.sync_groups && (ARRAY[$3::text, $4::text || u.id::text] || ARRAY(
-          SELECT $5::text || t.id::text FROM teams t
-           WHERE NOT t.private
-              OR EXISTS (SELECT 1 FROM team_memberships m
-                          WHERE m.team_id = t.id AND m.user_id = u.id)))`,
-      [id, userIds, WORKSPACE_GROUP, userGroup(''), teamGroup('')],
-    );
-    return rows.map((row) => row.id);
+    const client = await db.connect();
+    // A connection that can't roll back is thrown away rather than returned to the pool.
+    let broken = false;
+    try {
+      await client.query('BEGIN READ ONLY');
+      await client.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT u.id::text AS id FROM unnest($2::uuid[]) AS u(id)
+           JOIN users v ON v.id = u.id AND v.active
+           JOIN "${model.table}" r ON r.id = $1::uuid${
+             deleted === undefined ? '' : ` AND r."${deleted}" IS NULL`
+           }
+          WHERE r.sync_groups && (ARRAY[$3::text, $4::text || u.id::text] || ARRAY(
+            SELECT $5::text || t.id::text FROM teams t
+             WHERE NOT t.private
+                OR EXISTS (SELECT 1 FROM team_memberships m
+                            WHERE m.team_id = t.id AND m.user_id = u.id)))`,
+        [id, userIds, WORKSPACE_GROUP, userGroup(''), teamGroup('')],
+      );
+      await client.query('COMMIT');
+      return rows.map((row) => row.id);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => (broken = true));
+      throw error;
+    } finally {
+      client.release(broken);
+    }
   };
 }
 
@@ -131,6 +150,9 @@ export class PresenceRegistry<C> {
   readonly #members = new Map<C, Member>();
   readonly #subjects = new Map<ContentParent, Subject<C>>();
   readonly #checks = new Set<Check>();
+  /** Access queries running, and the checks waiting for one of them to end. */
+  #running = 0;
+  readonly #queued: (() => void)[] = [];
   /** Per subject in use, the groups and deletion of its row as last delivered. */
   readonly #seen = new Map<ContentParent, string>();
 
@@ -189,7 +211,11 @@ export class PresenceRegistry<C> {
       const kind = KINDS.get(row.model);
       if (!isKind(kind)) continue;
       const subject = contentParent(kind, row.modelId);
-      if (!this.#inUse(subject)) continue;
+      // Nobody to check again: what was seen of it no longer says anything.
+      if (!this.#inUse(subject)) {
+        this.#seen.delete(subject);
+        continue;
+      }
       const visibility =
         row.action === 'D'
           ? 'purged'
@@ -214,6 +240,14 @@ export class PresenceRegistry<C> {
     return this.#subjects.has(subject) || [...this.#checks].some((c) => c.subject === subject);
   }
 
+  /**
+   * Drop what was seen of a subject nobody is on or being checked for. Kept, it would be out of
+   * date by the next time somebody is, and a change back to it would start no check.
+   */
+  #forget(subject: ContentParent): void {
+    if (!this.#inUse(subject)) this.#seen.delete(subject);
+  }
+
   stop(): void {
     for (const connection of [...this.#members.keys()]) this.drop(connection);
     for (const subject of this.#subjects.values()) clearTimeout(subject.timer);
@@ -235,10 +269,14 @@ export class PresenceRegistry<C> {
       const userId = this.#host.userId(connection);
       const allowed = await this.#ask([userId], message.subject);
       this.#checks.delete(check);
-      if (this.#members.get(connection) !== member) return;
+      if (this.#members.get(connection) !== member) {
+        this.#forget(message.subject);
+        return;
+      }
       if (check.stale) {
         // Read before the change: ask again, unless a newer message is waiting anyway.
         member.waiting ??= message;
+        this.#forget(message.subject);
         continue;
       }
       // A failed check changes nothing; the client repeats its state.
@@ -247,7 +285,7 @@ export class PresenceRegistry<C> {
       } else if (allowed !== undefined) {
         this.#leave(connection, member);
       }
-      if (!this.#inUse(message.subject)) this.#seen.delete(message.subject);
+      this.#forget(message.subject);
     }
     member.checking = false;
   }
@@ -265,12 +303,33 @@ export class PresenceRegistry<C> {
       );
       timer.unref();
     });
+    let expired = false;
+    const run = async () => {
+      while (this.#running >= MAX_PRESENCE_CHECKS) {
+        await new Promise<void>((resolve) => this.#queued.push(resolve));
+        if (expired) break;
+      }
+      if (expired) {
+        // Given up while queued: hand the free slot on.
+        this.#queued.shift()?.();
+        return [];
+      }
+      this.#running += 1;
+      try {
+        // The slot is held until the query ends, however long its caller waited.
+        return await this.#host.access(userIds, subject);
+      } finally {
+        this.#running -= 1;
+        this.#queued.shift()?.();
+      }
+    };
     try {
-      return new Set(await Promise.race([this.#host.access(userIds, subject), timeout]));
+      return new Set(await Promise.race([run(), timeout]));
     } catch (error) {
       this.#host.onError(error);
       return undefined;
     } finally {
+      expired = true;
       clearTimeout(timer);
     }
   }
@@ -325,7 +384,7 @@ export class PresenceRegistry<C> {
       clearTimeout(entry.timer);
       clearTimeout(entry.retry);
       this.#subjects.delete(subject);
-      if (!this.#inUse(subject)) this.#seen.delete(subject);
+      this.#forget(subject);
       this.#host.onSubjects(this.#subjects.size);
       return;
     }

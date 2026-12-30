@@ -139,7 +139,18 @@ async function eventually(check: () => boolean): Promise<void> {
   }
 }
 
-function join(userId: string, groups: readonly string[], sessionId?: string) {
+/**
+ * A connection starts at the head, as a client that has just bootstrapped does: from 0 it would
+ * meet its own membership, resync and lose its presence.
+ */
+async function head(): Promise<number> {
+  const { rows } = await h.pool.query<{ last: string }>(
+    'SELECT last_sync_id AS last FROM sync_state',
+  );
+  return Number(rows[0]?.last);
+}
+
+async function join(userId: string, groups: readonly string[], sessionId?: string) {
   const messages: ServerMessage[] = [];
   let closed: number | undefined;
   const connection: HubConnection = hub.connect(
@@ -154,7 +165,7 @@ function join(userId: string, groups: readonly string[], sessionId?: string) {
       ...(sessionId === undefined ? {} : { sessionId }),
       clientId: randomUUID(),
       groups: ['workspace', `user:${userId}`, ...groups],
-      since: 0,
+      since: await head(),
       schemaHash: registry.schemaHash,
     },
   );
@@ -178,9 +189,9 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     ['an unknown issue', contentParent('issue', uuidv7())],
     ['a document', contentParent('document', uuidv7())],
   ])('tells a non-member nothing about %s', async (_case, subject) => {
-    const member = join(sam, [`team:${h.teams.sec}`]);
+    const member = await join(sam, [`team:${h.teams.sec}`]);
     member.watch(subject);
-    const outsider = join(leo, []);
+    const outsider = await join(leo, []);
     outsider.watch(subject);
     await aWhile();
     expect(outsider.lists()).toEqual([]);
@@ -190,8 +201,8 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
   });
 
   it('shows two members each other on a private project, as a control', async () => {
-    const one = join(sam, [`team:${h.teams.sec}`]);
-    const two = join(ana, [`team:${h.teams.sec}`]);
+    const one = await join(sam, [`team:${h.teams.sec}`]);
+    const two = await join(ana, [`team:${h.teams.sec}`]);
     one.watch(contentParent('project', secProject));
     two.watch(contentParent('project', secProject));
     await eventually(() => one.sees()?.[0] === ana && two.sees()?.[0] === sam);
@@ -201,8 +212,8 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
 
   it('ends with the session, and never admits a deactivated user', async () => {
     const subject = contentParent('project', engProject);
-    const stays = join(sam, []);
-    const goes = join(leo, [], 'session-leo');
+    const stays = await join(sam, []);
+    const goes = await join(leo, [], 'session-leo');
     stays.watch(subject);
     goes.watch(subject);
     await eventually(() => stays.sees()?.[0] === leo);
@@ -212,7 +223,7 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     expect(goes.closedWith()).toBe(4001);
     await eventually(() => stays.sees()?.length === 0);
     await h.pool.query('UPDATE users SET active = false WHERE id = $1', [leo]);
-    const again = join(leo, []);
+    const again = await join(leo, []);
     again.watch(subject);
     await aWhile();
     expect(again.lists()).toEqual([]);
@@ -226,8 +237,8 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     ['issue', contentParent('issue', secIssue)],
     ['project', contentParent('project', secProject)],
   ])('stops for a member removed from the team of a private %s', async (_case, subject) => {
-    const stays = join(sam, [`team:${h.teams.sec}`]);
-    const goes = join(ana, [`team:${h.teams.sec}`]);
+    const stays = await join(sam, [`team:${h.teams.sec}`]);
+    const goes = await join(ana, [`team:${h.teams.sec}`]);
     stays.watch(subject);
     goes.watch(subject);
     await eventually(() => stays.sees()?.[0] === ana);
@@ -235,7 +246,7 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     await ok('team.removeMember', { team: 'SEC', user: ana }, samActor);
     await eventually(() => stays.sees()?.length === 0);
     // The old connection must resync; a new one is refused by the access check itself.
-    const again = join(ana, []);
+    const again = await join(ana, []);
     again.watch(subject);
     await aWhile();
     expect(goes.lists()).toHaveLength(before);
@@ -247,15 +258,15 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
 
   it('stops for those who can’t see an issue moved to a private team', async () => {
     const subject = contentParent('issue', engIssue);
-    const stays = join(sam, [`team:${h.teams.sec}`]);
-    const goes = join(leo, []);
+    const stays = await join(sam, [`team:${h.teams.sec}`]);
+    const goes = await join(leo, []);
     stays.watch(subject);
     goes.watch(subject);
     await eventually(() => stays.sees()?.[0] === leo);
     const before = goes.lists().length;
     await ok('issue.moveTeam', { issue: engIssue, team: 'SEC' }, samActor);
     await eventually(() => stays.sees()?.length === 0);
-    const late = join(sam, [`team:${h.teams.sec}`]);
+    const late = await join(sam, [`team:${h.teams.sec}`]);
     late.watch(subject);
     await aWhile();
     expect(goes.lists()).toHaveLength(before);
@@ -264,8 +275,8 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
 
   it('ends for a deleted subject', async () => {
     const subject = contentParent('issue', secIssue);
-    const one = join(sam, [`team:${h.teams.sec}`]);
-    const two = join(ana, [`team:${h.teams.sec}`]);
+    const one = await join(sam, [`team:${h.teams.sec}`]);
+    const two = await join(ana, [`team:${h.teams.sec}`]);
     one.watch(subject);
     two.watch(subject);
     await eventually(() => one.sees()?.[0] === ana);
@@ -273,7 +284,7 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     await ok('issue.delete', { issue: secIssue }, samActor);
     await aWhile();
     one.watch(subject);
-    const late = join(sam, [`team:${h.teams.sec}`]);
+    const late = await join(sam, [`team:${h.teams.sec}`]);
     late.watch(subject);
     await aWhile();
     expect([one.lists().length, two.lists().length]).toEqual(before);

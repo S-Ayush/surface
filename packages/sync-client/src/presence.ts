@@ -5,7 +5,9 @@
  * The server holds one subject per connection, so the page opened last is the one announced;
  * closing it goes back to the one before. `editing` lasts until 10 s after the last change. A
  * hidden tab leaves, and returns when it shows again. The state is repeated every 30 s and after
- * each reconnect, because the server ends an entry it stops hearing from.
+ * each reconnect, because the server ends an entry it stops hearing from. When the replica stops
+ * holding the announced subject, the tab leaves and announces it again: whoever can still see it
+ * (it was archived, say) gets a new list, and the server answers nobody else.
  */
 import {
   PRESENCE_EDITING_IDLE_MS,
@@ -94,11 +96,10 @@ export class PresenceClient {
       subject: subject.toLowerCase() as PresenceSubject,
       state: 'viewing',
       idle: undefined,
-      // Deleted, or this user lost it: the server says nothing more, so the list goes here.
       unwatch: reaction(
         () => this.#host.holds(subject),
         (holds) => {
-          if (!holds) runInAction(() => this.#lists.delete(subject.toLowerCase()));
+          if (!holds) this.#rejoin(page.subject);
         },
       ),
     };
@@ -150,6 +151,15 @@ export class PresenceClient {
     this.#host.timers.clearTimeout(this.#repeat);
     this.#told = undefined;
     runInAction(() => this.#lists.clear());
+  }
+
+  /** Leave `subject` if it is the announced one, and announce it again. */
+  #rejoin(subject: PresenceSubject): void {
+    runInAction(() => this.#lists.delete(subject));
+    if (this.#told?.subject !== subject) return;
+    this.#host.send({ t: 'presence', subject, state: 'left' });
+    this.#told = undefined;
+    this.#announce(false);
   }
 
   #unwatch(): void {

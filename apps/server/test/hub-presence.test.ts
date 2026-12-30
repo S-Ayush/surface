@@ -14,7 +14,12 @@ import pino from 'pino';
 import { Registry } from 'prom-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubMetrics, SyncHub, type HubSocket } from '../src/sync/hub.js';
-import { MAX_PRESENCE_CONNECTIONS_PER_USER, type PresenceAccess } from '../src/sync/presence.js';
+import {
+  MAX_PRESENCE_CHECKS,
+  MAX_PRESENCE_CONNECTIONS_PER_USER,
+  PRESENCE_CHECK_TIMEOUT_MS,
+  type PresenceAccess,
+} from '../src/sync/presence.js';
 import { syncRegistry } from '../src/sync/registry.js';
 import { deferred, FakeLog } from './sync-fake-log.js';
 
@@ -343,5 +348,74 @@ describe('presence in the hub', () => {
     await extra.say('viewing', other);
     expect(asked).toEqual([]);
     expect(extra.socket.lists).toEqual([]);
+  });
+
+  it.each([
+    ['with', true],
+    ['without', false],
+  ])(
+    're-checks a subject moved away and back, %s a change while nobody was on it',
+    async (_case, between) => {
+      // A connection that closes during its check, after a change was seen for it.
+      const gone = await join(randomUUID());
+      const held = deferred<void>();
+      gate = held.promise;
+      await gone.say('viewing');
+      change(['team:x']);
+      await settle();
+      gone.connection.closed();
+      gate = undefined;
+      held.resolve();
+      await settle();
+      if (between) {
+        change(['team:y']);
+        await settle();
+      }
+      const { a, l } = await pair();
+      denied.add(`${leo} ${issue}`);
+      const before = l.socket.lists.length;
+      change(['team:x']);
+      await settle();
+      await a.say('editing');
+      await listInterval();
+      expect(l.socket.lists).toHaveLength(before);
+      expect(a.socket.users).toEqual([]);
+    },
+  );
+
+  async function viewers(count: number) {
+    const joined = [];
+    for (let i = 0; i < count; i += 1) {
+      const viewer = await join(randomUUID());
+      await viewer.say('viewing', contentParent('issue', randomUUID()));
+      joined.push(viewer);
+    }
+    return joined;
+  }
+
+  it(`runs at most ${MAX_PRESENCE_CHECKS} access checks at once, and then the rest`, async () => {
+    const held = deferred<void>();
+    gate = held.promise;
+    const joined = await viewers(10);
+    expect(asked).toHaveLength(MAX_PRESENCE_CHECKS);
+    gate = undefined;
+    held.resolve();
+    await settle();
+    expect(asked).toHaveLength(10);
+    expect(joined.map((viewer) => viewer.socket.lists.length)).toEqual(Array(10).fill(1));
+  });
+
+  it('keeps a slot until its query ends, and starts none for a check that gave up', async () => {
+    const held = deferred<void>();
+    gate = held.promise;
+    await viewers(MAX_PRESENCE_CHECKS + 2);
+    await settle(PRESENCE_CHECK_TIMEOUT_MS);
+    expect(asked).toHaveLength(MAX_PRESENCE_CHECKS);
+    gate = undefined;
+    held.resolve();
+    await settle();
+    expect(asked).toHaveLength(MAX_PRESENCE_CHECKS);
+    const [late] = await viewers(1);
+    expect(late?.socket.lists).toHaveLength(1);
   });
 });
