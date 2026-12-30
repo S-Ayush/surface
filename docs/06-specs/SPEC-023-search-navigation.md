@@ -67,6 +67,8 @@ The command menu keeps its sections and its frame (command-menu §1, v0.2: no ba
 
 ### 3.2 The Search page (`/`, `/search`)
 
+> *Changed 2026-12-30 (the user asked for Linear's UX):* the last item of `Mod+K` reads **Search for “…”** (it was "Advanced search"; same key, same behaviour). The Search page has a **Projects** tab now that projects exist (item 9, Q22), and its placeholder reads "Search issues and projects…". All lists up to 5 matching projects above the issues.
+
 1. `/` (global, not while typing), the sidebar's **Search** button (a 28 px ghost row, PLAN-016 S3, whose key hint shows `/`), **Advanced search** (`Mod+/`) in `Mod+K`, and "Search" in `Mod+K` open the Search page at `/search` (with `?q=` when there is a query), as Linear's `/` does (D4). Focus goes to the query field, whose placeholder reads "Search issues…" (Linear's is "Search issues, projects, and documents…"; the other types arrive with M3 and M4). The page is a normal route, so the back button returns to where the user was. Its tabs are Linear's: **All**, **Issues**, **Projects**, **Documents** (item 9).
 2. **Empty query:** **Recent searches** (the last 5 queries run on this device, §3.5) and **Recent issues** (the last 10 opened, on any of the user's devices). `Enter` on a recent search runs it.
 3. **Typing:** the address follows the query, the Include archived toggle and the filter bar, as `/search?q=login&includeArchived=true&filter=<value>` (`?filter=` is SPEC-021 §3.3's encoding, so a shared search link carries its filters; `history.replaceState`, so typing doesn't add history entries). The ordering is not in the address (a display option, as Linear keeps them out of URLs). Results come in two steps:

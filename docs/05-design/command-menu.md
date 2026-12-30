@@ -6,6 +6,8 @@ Status: **Draft v0.2** · Date: 2026-11-25 (v0.1: 2026-11-06; M2 gate changes: 2
 
 The command menu is Surface's **universal entry point**. Every action, navigation target, and (from M2) search result is reachable here. If something can be done in Surface, it can be done from `Mod+K`.
 
+> *2026-12-30:* the M2 search parts are built (PLAN-023 S12 to S16, S20). Where this page says **Advanced search**, the item reads **Search for “…”** (SPEC-023 §3.2).
+
 ---
 
 ## 1. Anatomy
