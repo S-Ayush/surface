@@ -8,8 +8,9 @@ import { Button, Dialog, toast } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useApp } from '../../app/context.js';
+import { submitMutation, useShowsRejection } from '../teams/submit.js';
 import { viewPath } from './team-tab-paths.js';
-import { cleanForSave, EMPTY_CONDITION_MESSAGE } from './view-cleanup.js';
+import { cleanForSave, EMPTY_CONDITION_MESSAGE, scopeProblem } from './view-cleanup.js';
 import { scopeInput, ViewFields, type ScopeChoice, type ViewFormValue } from './ViewFields.js';
 
 export interface CreateViewDialogProps {
@@ -51,12 +52,15 @@ export function CreateViewDialog(props: CreateViewDialogProps) {
       ownerId: null,
     };
   });
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const showsRejection = useShowsRejection();
   const saved = filterForSave(props.builtIn, props.filter);
   const trimmed = value.name.trim();
   const tooLarge = 'tooLarge' in saved;
-  const ready = trimmed !== '' && !tooLarge;
+  const ready = trimmed !== '' && !tooLarge && !pending;
 
-  const create = () => {
+  const create = async () => {
     const replica = app.readyStore;
     if (!ready || !('filter' in saved) || replica === null) return;
     const cleaned = cleanForSave(replica.pool, saved.filter);
@@ -64,26 +68,32 @@ export function CreateViewDialog(props: CreateViewDialogProps) {
       toast({ tone: 'danger', message: EMPTY_CONDITION_MESSAGE });
       return;
     }
+    const problem = scopeProblem(replica.pool, cleaned.filter, props.display, value.scope);
+    if (problem !== undefined) {
+      setError(problem);
+      return;
+    }
     const id = uuidv7();
-    const failed = () => {
-      toast({ tone: 'danger', message: 'The view could not be saved. Try again.' });
-    };
-    try {
-      store
-        .dispatch(viewCreate, {
-          id,
-          name: trimmed,
-          description: value.description.trim(),
-          icon: value.icon,
-          color: value.color,
-          scope: scopeInput(value.scope),
-          filters: cleaned.filter,
-          display: props.display,
-        })
-        .then(undefined, failed);
-    } catch (error) {
-      if (error instanceof Error) toast({ tone: 'danger', message: error.message });
-      else failed();
+    // The dialog waits for the server's answer, so a refusal keeps the name and filters here.
+    setPending(true);
+    const result = await submitMutation(
+      store,
+      viewCreate,
+      {
+        id,
+        name: trimmed,
+        description: value.description.trim(),
+        icon: value.icon,
+        color: value.color,
+        scope: scopeInput(value.scope),
+        filters: cleaned.filter,
+        display: props.display,
+      },
+      { showsRejection },
+    );
+    setPending(false);
+    if (result.kind === 'rejected' || result.kind === 'failed') {
+      setError(result.message);
       return;
     }
     if (cleaned.note !== undefined) toast({ message: cleaned.note });
@@ -99,7 +109,7 @@ export function CreateViewDialog(props: CreateViewDialogProps) {
       title="Create view"
       size="md"
       footer={
-        <Button variant="primary" disabled={!ready} onClick={create}>
+        <Button variant="primary" disabled={!ready} onClick={() => void create()}>
           Create view
         </Button>
       }
@@ -107,20 +117,22 @@ export function CreateViewDialog(props: CreateViewDialogProps) {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          create();
+          void create();
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            create();
+            void create();
           }
         }}
       >
         <ViewFields
           value={value}
           onChange={(patch) => {
+            setError(undefined);
             setValue((held) => ({ ...held, ...patch }));
           }}
+          error={error}
           nameError={tooLarge ? TOO_LARGE : undefined}
         />
         {/* Enter in the name field submits; the button itself sits in the dialog's footer. */}

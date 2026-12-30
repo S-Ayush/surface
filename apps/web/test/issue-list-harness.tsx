@@ -2,7 +2,15 @@
 // in MobX boxes (so a test can change them like a delta would), the page under the providers the
 // app gives it, and an issue route that shows the router state it was opened with. Not a test file.
 import { userActor, type Actor } from '@surface/domain';
-import { Issue, Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import {
+  CustomView,
+  Issue,
+  Label,
+  Team,
+  TeamMembership,
+  User,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import { OverlayProvider } from '@surface/ui';
 import { SyncStoreProvider } from '@surface/sync-react';
 import type { SyncStore } from '@surface/sync-client';
@@ -29,6 +37,9 @@ import { IssueListPage } from '../src/features/issues/IssueListPage.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
 import type { ListIssue } from '../src/features/issues/list-model.js';
+import { LabelPage } from '../src/features/labels/LabelPage.js';
+import { NewViewPage, ViewPage } from '../src/features/views/ViewPage.js';
+import { ViewsPage } from '../src/features/views/ViewsPage.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
@@ -62,6 +73,7 @@ const team = (id: string, key: string, name: string, scale: string) => ({
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
+  archivedAt: null,
 });
 
 export class IssueApp extends AppModel {
@@ -85,6 +97,14 @@ export class IssueApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** Saved views (PLAN-021 S18). */
+  readonly views = observable.box<readonly Record<string, unknown>[]>([], { deep: false });
+  /** Workspace labels, besides ENG's Perf. */
+  workspaceLabels: readonly Record<string, unknown>[] = [];
+  /** Teams shown as private. */
+  readonly privateTeams = observable.set<string>();
+  /** The server's refusal of the next dispatch, if a test sets one. */
+  refuseNext: { code: string; message: string } | undefined;
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -96,7 +116,14 @@ export class IssueApp extends AppModel {
     super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
     this.issues.set(initial);
     const byModel = new Map<unknown, () => readonly unknown[]>([
-      [Team, () => [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')]],
+      [
+        Team,
+        () =>
+          [team(ENG, 'ENG', 'Engineering', 'linear'), team(DES, 'DES', 'Design', 'off')].map(
+            (row) => ({ ...row, private: this.privateTeams.has(row.id) }),
+          ),
+      ],
+      [CustomView, () => this.views.get()],
       [TeamMembership, () => this.memberOf.map((teamId) => ({ teamId, userId: ME }))],
       [
         User,
@@ -115,7 +142,10 @@ export class IssueApp extends AppModel {
             createdAt: AT,
           })),
       ],
-      [Label, () => [{ id: uuid(1), name: 'Perf', color: 'blue', teamId: ENG }]],
+      [
+        Label,
+        () => [{ id: uuid(1), name: 'Perf', color: 'blue', teamId: ENG }, ...this.workspaceLabels],
+      ],
       [Issue, () => this.issues.get()],
     ]);
     const connection = this.#connection;
@@ -145,7 +175,11 @@ export class IssueApp extends AppModel {
       },
       dispatch: (op: { name: string }, input: unknown) => {
         dispatched.push({ op: op.name, input });
-        return Promise.resolve({ status: 'confirmed' });
+        const error = this.refuseNext;
+        this.refuseNext = undefined;
+        return Promise.resolve(
+          error === undefined ? { status: 'confirmed' } : { status: 'rejected', error },
+        );
       },
       pool: {
         all: (model: unknown) => byModel.get(model)?.() ?? [],
@@ -190,6 +224,12 @@ export class IssueApp extends AppModel {
     });
   }
 
+  setViews(next: readonly Record<string, unknown>[]): void {
+    runInAction(() => {
+      this.views.set(next);
+    });
+  }
+
   setOnline(online: boolean): void {
     runInAction(() => {
       this.#connection.set(online ? 'online' : 'offline');
@@ -213,6 +253,8 @@ export type Mounted = {
   readonly host: HTMLElement;
   readonly commands: () => CommandRegistry;
   readonly navigate: (href: string) => Promise<void>;
+  /** Starts a navigation a blocker may hold. */
+  readonly leave: (href: string) => Promise<void>;
   unmount(): Promise<void>;
 };
 
@@ -287,8 +329,45 @@ export async function mountLists(
       );
     },
   });
+  const view = createRoute({
+    getParentRoute: () => root,
+    path: 'view/$id',
+    component: function View() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <ViewPage viewId={typeof params.id === 'string' ? params.id : ''} />;
+    },
+  });
+  const newView = createRoute({
+    getParentRoute: () => root,
+    path: 'views/new',
+    component: NewViewPage,
+  });
+  const views = createRoute({
+    getParentRoute: () => root,
+    path: 'views',
+    component: () => <ViewsPage />,
+  });
+  const label = createRoute({
+    getParentRoute: () => root,
+    path: 'label/$id',
+    component: function LabelRoute() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <LabelPage labelId={typeof params.id === 'string' ? params.id : ''} teamKey={null} />;
+    },
+  });
   const router = createRouter({
-    routeTree: root.addChildren([team, assigned, created, issueRoute, archive, recentlyDeleted]),
+    routeTree: root.addChildren([
+      team,
+      assigned,
+      created,
+      issueRoute,
+      archive,
+      recentlyDeleted,
+      view,
+      newView,
+      views,
+      label,
+    ]),
     history: createMemoryHistory({ initialEntries: [path] }),
     origin: 'http://localhost',
     isServer: false,
@@ -328,6 +407,12 @@ export async function mountLists(
     navigate: async (href) => {
       await act(async () => {
         await router.navigate({ href });
+      });
+    },
+    leave: async (href) => {
+      await act(async () => {
+        void router.navigate({ href });
+        await Promise.resolve();
       });
     },
     unmount: () => {

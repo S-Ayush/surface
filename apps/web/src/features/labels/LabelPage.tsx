@@ -10,6 +10,7 @@ import { ListFilter, Tag } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommandContext } from '../../command-menu/context.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { useFilterControls } from '../filters/FilterBarHost.js';
 import { useFilterBar } from '../filters/filter-state.js';
@@ -25,7 +26,7 @@ import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import styles from '../issues/IssueList.module.css';
 import { ListSkeleton } from '../issues/ListParts.js';
-import type { ListScope } from '../issues/list-model.js';
+import { countIssues, type ListScope } from '../issues/list-model.js';
 import { useTeamLoadState } from '../issues/team-load.js';
 import { useIssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
@@ -147,9 +148,16 @@ function LabeledIssues({ id, name, color, archived, team, filter }: PageProps) {
   const viewState = useViewState(target, resolved.state);
   const rows = useIssueRows(scope, 'active', bar.passes, viewState);
   const narrow = useNarrow();
-  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const count = rows.ready ? countIssues(rows.groups) : 0;
   const controls = useFilterControls({ bar, lookups, teamIds, count, narrow });
   const [saving, setSaving] = useState(false);
+  useCommand(
+    'view:save-as',
+    () => {
+      setSaving(true);
+    },
+    { when: () => bar.chips.length > 0 && bar.unreadable.size === 0 },
+  );
   const address = labelPath(id, team?.key ?? null);
 
   let content;

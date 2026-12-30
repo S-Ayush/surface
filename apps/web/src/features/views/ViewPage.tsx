@@ -1,13 +1,16 @@
 // A custom view, `/view/:id`, and a new one, `/views/new` (SPEC-021 §3.4; PLAN-021 S18). A team's
 // view loads like the team's own tabs; a workspace or personal view shows the viewer's own teams.
 // A view the replica doesn't hold, because it isn't there or isn't theirs to see, looks the same.
-import { FilterSchema, type Filter } from '@surface/domain';
+import { DEFAULT_VIEW_STATE, FilterSchema, type Filter } from '@surface/domain';
 import { CustomView, Team } from '@surface/domain/model';
 import { EmptyState } from '@surface/ui';
 import { Link, Navigate, useLocation } from '@tanstack/react-router';
 import { Layers } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { useLinkFilter } from '../filters/use-filter-url.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { CreateViewDialog } from './CreateViewDialog.js';
 import { IssueListPage } from '../issues/IssueListPage.js';
 import { MultiTeamView, TeamNewView } from './MultiTeamView.js';
 import type { SavedViewRef } from './saved-view.js';
@@ -20,6 +23,48 @@ function Gone({ title }: { title: string }) {
   return (
     <div className={styles.empty}>
       <EmptyState icon={<Layers />} title={title} action={<Link to="/views">Go to views</Link>} />
+    </div>
+  );
+}
+
+type Shown = {
+  readonly id: string;
+  readonly teamId: string | null;
+  readonly scope: 'workspace' | 'team' | 'personal';
+};
+
+/**
+ * The view went away under the viewer. Filters they had not saved are still in the address, and
+ * `Alt+V` saves them as a new view (SPEC-021 E6).
+ */
+function DeletedView({ shown }: { shown: Shown }) {
+  const filter = useLinkFilter();
+  const [saving, setSaving] = useState(false);
+  // The list that had the focus is gone, and `Alt+V` acts from a list.
+  const focus = useCallback((element: HTMLDivElement | null) => {
+    element?.focus();
+  }, []);
+  useCommand(
+    'view:save-as',
+    () => {
+      setSaving(true);
+    },
+    { when: () => filter !== undefined },
+  );
+  return (
+    <div ref={focus} tabIndex={-1} data-shortcut-scope="list">
+      <Gone title={VIEW_DELETED} />
+      {saving && (
+        <CreateViewDialog
+          open
+          onOpenChange={setSaving}
+          teamId={shown.teamId ?? undefined}
+          scope={shown.scope === 'team' ? (shown.teamId ?? 'workspace') : shown.scope}
+          builtIn={undefined}
+          filter={filter}
+          display={DEFAULT_VIEW_STATE}
+        />
+      )}
     </div>
   );
 }
@@ -52,7 +97,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
       id: string;
       model: string;
       name: string;
-      scope: string;
+      scope: 'workspace' | 'team' | 'personal';
       ownerId: string;
       teamId: string | null;
       teamKey: string | null;
@@ -64,9 +109,9 @@ export function ViewPage({ viewId }: { viewId: string }) {
   }, [read]);
 
   // The view this page last showed, to tell "deleted while open" from "never here" (§7.2).
-  const [shown, setShown] = useState<{ id: string; teamId: string | null } | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   if (typeof view !== 'string' && shown?.id !== view.id) {
-    setShown({ id: view.id, teamId: view.teamId });
+    setShown({ id: view.id, teamId: view.teamId, scope: view.scope });
   }
   // A team view whose team left the replica too was taken from the viewer, not deleted.
   const teamGone = useObserved(
@@ -78,7 +123,11 @@ export function ViewPage({ viewId }: { viewId: string }) {
 
   if (view === 'loading') return null;
   if (view === 'missing') {
-    return <Gone title={shown?.id === viewId && !teamGone ? VIEW_DELETED : VIEW_NOT_FOUND} />;
+    return shown?.id === viewId && !teamGone ? (
+      <DeletedView shown={shown} />
+    ) : (
+      <Gone title={VIEW_NOT_FOUND} />
+    );
   }
   // SPEC-034 E-2: a project view is never drawn as an issue view.
   if (view.model === 'project') {
@@ -99,6 +148,8 @@ export function ViewPage({ viewId }: { viewId: string }) {
     id: view.id,
     name: view.name,
     ownerId: view.ownerId,
+    scope: view.scope,
+    teamId: view.teamId,
     filters: view.filters,
   };
   if (view.scope !== 'team') return <MultiTeamView key={view.id} saved={saved} />;

@@ -9,7 +9,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../../app/context.js';
 import { EditViewDialog } from './EditViewDialog.js';
-import { cleanForSave, EMPTY_CONDITION_MESSAGE } from './view-cleanup.js';
+import { cleanForSave, EMPTY_CONDITION_MESSAGE, scopeProblem } from './view-cleanup.js';
 import type { SavedViewRef } from './saved-view.js';
 import { copyViewUrl, DeleteViewDialog } from './DeleteViewDialog.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
@@ -80,11 +80,21 @@ export function ViewActions(props: ViewActionsProps) {
                   toast({ tone: 'danger', message: EMPTY_CONDITION_MESSAGE });
                   return;
                 }
+                const scope = view.scope === 'team' ? (view.teamId ?? 'workspace') : view.scope;
+                const problem = scopeProblem(replica.pool, cleaned.filter, null, scope);
+                if (problem !== undefined) {
+                  toast({ tone: 'danger', message: problem });
+                  return;
+                }
                 const sent = send(
                   () => store.dispatch(viewUpdate, { view: view.id, filters: cleaned.filter }),
                   'The view could not be saved. Try again.',
                 );
-                if (sent && cleaned.note !== undefined) toast({ message: cleaned.note });
+                if (sent && cleaned.note !== undefined) {
+                  toast({ message: cleaned.note });
+                  // The bar shows what was saved, without the dropped values.
+                  props.setChips(chipsFromFilter(cleaned.filter));
+                }
               }}
             >
               Save

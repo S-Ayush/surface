@@ -24,7 +24,8 @@ import {
 import { useFilterLookups } from '../filters/use-filter-lookups.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { ListSkeleton } from '../issues/ListParts.js';
-import type { ListScope } from '../issues/list-model.js';
+import { countIssues, type ListScope } from '../issues/list-model.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { useTeamLoadState } from '../issues/team-load.js';
 import { useIssueRows } from '../issues/useIssueRows.js';
 import { BoardView } from './BoardView.js';
@@ -87,7 +88,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
   const tooLong = useFilterUrl(bar.chips, saved?.filters);
   useRelativeClock(bar.chips.length > 0, bar.refresh);
   const rows = useIssueRows(scope, 'active', bar.passes, viewState);
-  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const count = rows.ready ? countIssues(rows.groups) : 0;
   const filter = useFilterControls({ bar, lookups, teamIds, count, narrow });
 
   // `/views/new` opens with the filter menu open (§3.4 item 2).
@@ -98,6 +99,13 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
   }, [isNew, openFilter]);
 
   const [saving, setSaving] = useState<'save' | 'duplicate' | null>(null);
+  useCommand(
+    'view:save-as',
+    () => {
+      setSaving('save');
+    },
+    { when: () => bar.chips.length > 0 && bar.unreadable.size === 0 },
+  );
   const created = useRef(false);
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) =>
@@ -189,7 +197,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
             {note}
           </p>
         )}
-        {viewState.layout === 'board' && !narrow && count > 0 ? (
+        {viewState.layout === 'board' && !narrow && rows.ready && rows.groups.length > 0 ? (
           <BoardView
             key={viewKey}
             scope={scope}
@@ -202,13 +210,12 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
           />
         ) : (
           <IssueViewSurface
-            scope={scope}
+            rows={rows}
             ariaLabel={`Issues in ${name}`}
             viewKey={viewKey}
             href={address}
             viewState={viewState}
             setViewState={setViewState}
-            passes={bar.passes}
             fallback={(result) =>
               !result.ready ? (
                 <ListSkeleton />
@@ -243,9 +250,15 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
         onOpenChange={(open) => {
           if (!open) setSaving(null);
         }}
-        teamId={team?.id}
+        teamId={saved?.teamId ?? team?.id}
         teamKey={team?.key}
-        scope={team?.id ?? 'workspace'}
+        scope={
+          saved === null
+            ? (team?.id ?? 'workspace')
+            : saved.scope === 'team'
+              ? (saved.teamId ?? 'workspace')
+              : saved.scope
+        }
         builtIn={builtInFilter('all')}
         filter={dialogFilter}
         display={viewState}

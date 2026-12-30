@@ -74,6 +74,8 @@ export interface ViewFieldsProps {
   /** Making a shared view personal needs its owner or an Admin (§3.4 item 6). */
   readonly allowPersonal?: boolean;
   readonly nameError?: string | undefined;
+  /** Why the view wasn't saved. */
+  readonly error?: string | undefined;
 }
 
 export function ViewFields(props: ViewFieldsProps) {
@@ -213,6 +215,11 @@ export function ViewFields(props: ViewFieldsProps) {
         )}
       </div>
       <p className={styles.hint}>{description}</p>
+      {props.error !== undefined && (
+        <p className={styles.error} role="alert">
+          {props.error}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,7 +1,13 @@
 // Stale values are dropped before a view is saved (SPEC-021 §4.4 items 4 and 6). Called only with
 // a ready replica and only when a change is about to be sent. The replica holds only what the user
 // may see, so a private team's value and an unknown one are dropped the same way.
-import { dropUnresolvable, type Filter, type ViewScopeLookups } from '@surface/domain';
+import {
+  dropUnresolvable,
+  viewScopeProblems,
+  type Filter,
+  type ViewScopeLookups,
+  type ViewState,
+} from '@surface/domain';
 import {
   Cycle,
   Issue,
@@ -14,6 +20,11 @@ import {
 } from '@surface/domain/model';
 import type { ReadonlyPool } from '@surface/sync-client';
 
+// Issues are the one value the replica holds only in part (another team's, archived and deleted
+// ones are missing), so an issue it lacks is left alone and the server judges it. Everything else
+// a filter names is loaded whole.
+const UNHELD = 'unheld';
+
 export function replicaScopeLookups(pool: ReadonlyPool): ViewScopeLookups {
   const projectTeam = (id: string) => {
     const project = pool.get(Project, id);
@@ -23,6 +34,7 @@ export function replicaScopeLookups(pool: ReadonlyPool): ViewScopeLookups {
   };
   return {
     team: (id) => {
+      if (id === UNHELD) return { id, key: '', name: '', private: false };
       const team = pool.get(Team, id);
       return team === undefined
         ? undefined
@@ -37,7 +49,7 @@ export function replicaScopeLookups(pool: ReadonlyPool): ViewScopeLookups {
       const milestone = pool.get(ProjectMilestone, id);
       return milestone === undefined ? undefined : projectTeam(milestone.projectId);
     },
-    issue: (id) => pool.get(Issue, id),
+    issue: (id) => pool.get(Issue, id) ?? { teamId: UNHELD },
     statusNameTeams: (category, name) =>
       pool
         .all(WorkflowStatus)
@@ -69,4 +81,22 @@ export function cleanForSave(pool: ReadonlyPool, filter: Filter): CleanedFilter 
     note: dropped.note,
     blocked: dropped.emptyConditions.length > 0,
   };
+}
+
+/** What the server would refuse for a view of this scope, if anything (§4.4). */
+export function scopeProblem(
+  pool: ReadonlyPool,
+  filter: Filter,
+  display: ViewState | null,
+  scope: string,
+): string | undefined {
+  const [first] = viewScopeProblems(
+    filter,
+    display,
+    scope === 'workspace' || scope === 'personal'
+      ? { kind: scope }
+      : { kind: 'team', teamId: scope },
+    replicaScopeLookups(pool),
+  );
+  return first?.message;
 }

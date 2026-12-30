@@ -481,3 +481,16 @@ export function archiveGroups(
     },
   ];
 }
+
+/** How many issues the groups list: an issue in two label groups, or in sub-groups, counts once. */
+export function countIssues(groups: readonly ListGroup[]): number {
+  const ids = new Set<string>();
+  const add = (list: readonly ListGroup[]) => {
+    for (const group of list) {
+      for (const row of group.rows) ids.add(row.issueId);
+      if (group.subGroups !== undefined) add(group.subGroups);
+    }
+  };
+  add(groups);
+  return ids.size;
+}

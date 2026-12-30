@@ -64,6 +64,11 @@ describe('before a view is saved', () => {
     });
   });
 
+  it('keeps a parent issue it does not hold: issues are only partly loaded', () => {
+    const filter = { field: 'parent' as const, op: 'in' as const, value: [GONE] };
+    expect(cleanForSave(pool, filter)).toEqual({ filter, note: undefined, blocked: false });
+  });
+
   it('blocks the save when a condition is left with no value', () => {
     expect(cleanForSave(pool, { field: 'team', op: 'in', value: [GONE] }).blocked).toBe(true);
   });
