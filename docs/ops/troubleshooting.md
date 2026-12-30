@@ -205,6 +205,33 @@ in the same upgrade stay applied. Keep the log line and report it.
 - `applied migration` lines before it: the previous version will refuse the database. Restore the
   backup taken before the upgrade ([upgrade.md](upgrade.md#rolling-back)), or wait for a fix.
 
+## Backups and restore
+
+**Settings → Workspace → System** and `docker compose exec app surface doctor` both say what is
+wrong with backups. The details are in the log: `docker compose logs app | grep -i backup`.
+
+| What you see | What to do |
+| --- | --- |
+| Overdue | Read the log, then run `docker compose exec app surface backup` and read what it prints. |
+| `NO_SPACE` | Free disk space, or lower `BACKUP_RETENTION`. A backup needs room for the database and all uploads, plus 1 GB. |
+| `POSTGRES_NEWER` | Your PostgreSQL is newer than the image's backup tools. Update Surface, or back up with your database's own tools. |
+| `DUMP_FAILED` | The database could not be read. Check that it is up and that `DATABASE_URL`'s user may read every table. |
+| `WRITE_FAILED` | The `backups` volume is full or not writable ([below](#data-directory-not-writable)). |
+| `BACKUP_RUNNING` | Another backup or restore is running. Wait for it. |
+| Incomplete, or files left out | Uploaded files are missing or damaged on disk. `surface doctor` lists them. Restore those files from an older backup copy, or accept the loss. |
+| Automatic backups from another workspace | Files from an earlier install. Surface never deletes them: move or delete them by hand. |
+
+A restore that refuses has changed nothing:
+
+- `Surface is running. Stop it first`: run `docker compose stop app`, then restore again.
+- `This database already has a workspace`: add `--replace` if it may be deleted.
+- `This backup was made by Surface …` or `uses backup format …`: install that version or newer.
+- Not enough disk space: free some, then restore again. `--skip-space-check` turns the check off;
+  use it only when you know the space is there.
+
+If a restore says the database was already replaced but a later step failed, run the command the
+message gives. Running the restore again is safe.
+
 ## Sign-in fails, or the page loads from the wrong address
 
 `SURFACE_URL` must be exactly the origin people type into the browser: scheme, host and port, no
@@ -256,7 +283,8 @@ compose files; startup checks `/data` and `/data/uploads`.
 - `… is not a directory. …`: `DATA_DIR`, or `uploads` inside it, is a file. Point `DATA_DIR` at a
   directory, or remove the file.
 
-Startup creates a missing `uploads` folder. `backups` isn't checked: the server doesn't write it.
+Startup creates a missing `uploads` folder. `backups` isn't checked at startup: a backup that can't
+write it fails with `WRITE_FAILED`, and `surface doctor` reports it.
 
 ### Low disk space
 
