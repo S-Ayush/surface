@@ -37,6 +37,11 @@ export interface MentionProvider {
    * `resolve()`'s label as it was when drawn.
    */
   render?(mention: MentionRef): ReactNode;
+  /**
+   * Opens what a chip names (SPEC-041 §3 flow 3). False when there is nothing to open, as for
+   * anything the user can't see.
+   */
+  open?(mention: MentionRef, options: { readonly newTab: boolean }): boolean;
 }
 
 /** The host's provider now, or undefined: then there is no list and nothing becomes a chip. */

@@ -7,7 +7,7 @@ import { mentionProvider, type MentionScope } from '../src/features/mentions/pro
 import { MentionResolver } from '../src/features/mentions/resolver.js';
 import { MENTION_IDS, mentionPool } from './mention-fixtures.js';
 
-function provider(scope: MentionScope = {}) {
+function provider(scope: MentionScope = {}, go: (href: string, newTab: boolean) => void = () => {}) {
   const pool = mentionPool(new ObjectPool(PRODUCTION_MODELS));
   const resolver = new MentionResolver({ pool, connection: 'online' }, MENTION_IDS.ada, () =>
     Promise.resolve([]),
@@ -30,6 +30,7 @@ function provider(scope: MentionScope = {}) {
             issueTotal: 1,
           }),
       }),
+      go,
     },
     scope,
   );
@@ -39,6 +40,19 @@ const listed = async (scope: MentionScope, query: string) =>
   (await provider(scope).search(query)).map((c) => `${c.kind}:${c.label}`);
 
 describe('mentionProvider', () => {
+  it('opens what a chip names, and nothing the reader cannot see (SPEC-041 §3 flow 3)', () => {
+    const went: [string, boolean][] = [];
+    const { open } = provider({}, (href, newTab) => went.push([href, newTab]));
+    expect(open?.({ kind: 'issue', id: MENTION_IDS.issue }, { newTab: false })).toBe(true);
+    expect(open?.({ kind: 'user', id: MENTION_IDS.ada }, { newTab: true })).toBe(true);
+    const unseen = '00000000-0000-7000-8000-000000000999';
+    expect(open?.({ kind: 'project', id: unseen }, { newTab: false })).toBe(false);
+    expect(went).toEqual([
+      ['/issue/ENG-4/fix-sign-in', false],
+      ['/profiles/ada', true],
+    ]);
+  });
+
   it('offers only people before anything is typed, and no deactivated one', async () => {
     expect(await listed({}, '')).toEqual(['user:ada', 'user:ben']);
   });

@@ -2,8 +2,10 @@
  * The web editor's side of the mention node (SPEC-041 §7): the chip's text, typed identifiers,
  * `Backspace`, and no marks on a chip. It changes nothing of the schema.
  */
+import type { MentionRef } from '@surface/domain';
 import { Extension, type AnyExtension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import type { EditorMode } from '../keymap.js';
 import { Mention } from '../schema/extensions.js';
 import { mentionFallback, mentionRefOf } from '../schema/mentions.js';
 import type { ChipStore } from './chips.js';
@@ -54,13 +56,34 @@ export function webMention(source: MentionSource, chips?: ChipStore): AnyExtensi
   });
 }
 
-export function mentionBehaviour(source: MentionSource): Extension {
+/** How far the pointer may move between press and release and still be a click. */
+const CLICK_SLOP = 4;
+
+/**
+ * A chip in a description opens what it names. A comment being written is left alone: opening
+ * would leave the page it is written on.
+ */
+export function mentionBehaviour(source: MentionSource, mode: () => EditorMode): Extension {
+  const open = (mention: MentionRef, newTab: boolean): boolean =>
+    mode() === 'description' && source()?.open?.(mention, { newTab }) === true;
+  /** Where the button went down, to tell a click from a drag that selects. */
+  let pressed: { readonly x: number; readonly y: number } | null = null;
+
   return Extension.create({
     name: 'surfaceMention',
     // Above the input rules and the core keymap.
     priority: 1050,
     addKeyboardShortcuts() {
       return {
+        // The keyboard's way to a chip the cursor is beside: `Tab` stays the editor's.
+        'Alt-Enter': () => {
+          const { selection } = this.editor.state;
+          if (!selection.empty) return false;
+          const { nodeBefore, nodeAfter } = selection.$from;
+          const node = [nodeBefore, nodeAfter].find((n) => n?.type.name === 'mention');
+          const mention = node ? mentionRefOf(node.attrs) : null;
+          return mention !== null && open(mention, false);
+        },
         Delete: () => {
           const { selection, doc } = this.editor.state;
           const { $from, $to } = selection;
@@ -103,6 +126,39 @@ export function mentionBehaviour(source: MentionSource): Extension {
         new Plugin({
           key: new PluginKey('surfaceMention'),
           props: {
+            handleDOMEvents: {
+              mousedown: (_view, event) => {
+                pressed = { x: event.clientX, y: event.clientY };
+                return false;
+              },
+              click: (view, event) => {
+                const from = pressed;
+                pressed = null;
+                const { target } = event;
+                const chip =
+                  target instanceof Element ? target.closest('[data-type="mention"]') : null;
+                if (
+                  !(chip instanceof HTMLElement) ||
+                  from === null ||
+                  event.button !== 0 ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  !view.state.selection.empty ||
+                  Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP
+                ) {
+                  return false;
+                }
+                const mention = mentionRefOf({
+                  kind: chip.dataset['kind'],
+                  id: chip.dataset['id'],
+                });
+                if (mention === null || !open(mention, event.metaKey || event.ctrlKey)) {
+                  return false;
+                }
+                event.preventDefault();
+                return true;
+              },
+            },
             handleTextInput: (view, from, to, text) => {
               const provider = source();
               const $from = view.state.doc.resolve(from);

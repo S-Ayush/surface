@@ -19,6 +19,8 @@ export interface ProviderDeps {
   readonly resolver: Pick<MentionResolver, 'view'>;
   /** Null until the search index exists. */
   readonly search: () => Pick<SearchService, 'query'> | null;
+  /** Goes to an address of this app, here or in a new tab. */
+  readonly go: (href: string, newTab: boolean) => void;
 }
 
 const PER_KIND = 5;
@@ -126,5 +128,11 @@ export function mentionProvider(deps: ProviderDeps, scope: MentionScope): Mentio
       return issue?.id ?? null;
     },
     render: (mention) => <MentionChip mention={mention} linked={false} />,
+    open: (mention, { newTab }) => {
+      const view = resolver.view(mention);
+      if (!('href' in view)) return false;
+      deps.go(view.href, newTab);
+      return true;
+    },
   };
 }

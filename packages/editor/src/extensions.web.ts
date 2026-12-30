@@ -147,7 +147,7 @@ export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
     CodeHighlight,
     formattingKeys(options.handlers),
     blockKeys(options.handlers),
-    mentionBehaviour(mentions),
+    mentionBehaviour(mentions, () => options.handlers.current.mode),
     pasteExtension({ upload: options.upload, onError: options.onError, mentions }),
     slash,
     emoji,
