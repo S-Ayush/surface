@@ -341,6 +341,8 @@ export async function mountComposer(
   app: AppModel,
   path: string,
   api: IssueApi = { get: () => Promise.reject(new Error('unused')) },
+  /** Hosts beside the page (the command menu). */
+  hosts?: ReactNode,
 ): Promise<Mounted> {
   let registry: CommandRegistry | undefined;
   const root = createRootRoute({
@@ -354,6 +356,7 @@ export async function mountComposer(
           />
           <IssueNavHost />
           <IssuesHost />
+          {hosts}
           <PathProbe />
           <Outlet />
         </>

@@ -1,0 +1,66 @@
+// The bar for a selection on the archive pages (SPEC-015 §3.3, SPEC-022 §3.3; PLAN-022 S16):
+// Restore for all of it, and Delete on the archived tab. The list behind it is read in pages, so
+// the bar says when there are more rows than the ones loaded and selectable.
+import { BulkActionBar, type BulkAction } from '@surface/ui';
+import { useCallback } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
+import { askDelete } from '../issues/delete-flow.js';
+import { restoreSelection } from './restore-selection.js';
+import type { LifecycleSubject } from './useLifecycleCommands.js';
+
+export interface ArchiveBulkBarProps {
+  /** The selected rows the page holds, in view order. */
+  readonly subjects: readonly LifecycleSubject[];
+  readonly hasMore: boolean;
+  readonly onClear: () => void;
+  readonly onOverlayClosed?: () => void;
+}
+
+export function archiveSummary(count: number, hasMore: boolean): string {
+  return `${String(count)} selected${hasMore ? ' · more not loaded' : ''}`;
+}
+
+export function ArchiveBulkBar({
+  subjects,
+  hasMore,
+  onClear,
+  onOverlayClosed,
+}: ArchiveBulkBarProps) {
+  const app = useApp();
+  const online = useObserved(useCallback(() => app.readyStore?.connection === 'online', [app]));
+  const restore = () => {
+    const store = app.readyStore;
+    if (store === null) return;
+    restoreSelection(
+      store,
+      subjects.map((subject) => subject.id),
+    );
+    if (store.connection === 'online') onClear();
+  };
+  const remove = () => {
+    const issues = subjects.flatMap((s) =>
+      s.identifier === null ? [] : [{ issueId: s.id, identifier: s.identifier, title: s.title }],
+    );
+    const [first] = issues;
+    if (first === undefined) return;
+    askDelete({
+      ...first,
+      issues,
+      ...(onOverlayClosed === undefined ? {} : { onClosed: onOverlayClosed }),
+    });
+  };
+  // Archived issues only, and never offline: the replica doesn't hold them (D30).
+  const deletable = online && subjects.every((subject) => subject.lifecycle === 'archived');
+  const actions: BulkAction[] = [
+    { id: 'restore', label: 'Restore', onAction: restore },
+    ...(deletable ? [{ id: 'delete', label: 'Delete…', destructive: true, onAction: remove }] : []),
+  ];
+  return (
+    <BulkActionBar
+      label={`Actions for ${String(subjects.length)} issues`}
+      summary={archiveSummary(subjects.length, hasMore)}
+      actions={actions}
+      onClear={onClear}
+    />
+  );
+}

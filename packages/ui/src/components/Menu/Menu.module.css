@@ -175,3 +175,10 @@
   opacity: 0;
   pointer-events: none;
 }
+
+.current {
+  flex: none;
+  inline-size: var(--icon-sm);
+  block-size: var(--icon-sm);
+  color: var(--text-secondary);
+}

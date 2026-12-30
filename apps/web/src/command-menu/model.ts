@@ -92,6 +92,11 @@ export type CommandPage = {
    * only supplies the frame, the chip, the breadcrumb and the footer.
    */
   readonly body?: (host: PageHost) => ReactNode;
+  /**
+   * A list that can grow long (issues, members): a context menu opens this page, with its search,
+   * instead of drawing a submenu, and `items` is not read until then.
+   */
+  readonly searchOnly?: boolean;
   /** The number-key range of a `body` page, for the footer hint: ["1", "9"], priority ["0", "4"]. */
   readonly quickKeys?: readonly [string, string];
 };

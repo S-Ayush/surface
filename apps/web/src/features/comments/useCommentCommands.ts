@@ -6,6 +6,7 @@
 import type { DocNodeJSON } from '@surface/domain';
 import { use } from 'react';
 import { TargetContext } from '../../command-menu/context.js';
+import { targetedIds, targetedKind } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import type { CommentActions } from './actions.js';
 import type { CommentRequest } from './env.js';
@@ -27,10 +28,11 @@ export interface CommentCommandDeps {
 
 export function useCommentCommands(deps: CommentCommandDeps): void {
   const targets = use(TargetContext);
-  const focused = (): CommentRow | undefined =>
-    deps.focusedId === null
-      ? undefined
-      : deps.comments.find((comment) => comment.id === deps.focusedId);
+  // The listed target's comment (a right-clicked one), else the focused one.
+  const focused = (): CommentRow | undefined => {
+    const id = targetedIds('comment')?.[0] ?? deps.focusedId;
+    return deps.comments.find((comment) => comment.id === id);
+  };
   const rootOf = (comment: CommentRow): CommentRow | undefined =>
     comment.parentCommentId === null
       ? comment
@@ -140,6 +142,11 @@ export function useCommentCommands(deps: CommentCommandDeps): void {
       const comment = live();
       if (comment !== undefined && comment.deletedAt === null) deps.ask('react', comment.id);
     },
-    { when: () => targets?.current().kind === 'comment' && text() !== undefined && !deps.readOnly },
+    {
+      when: () =>
+        (targetedKind() ?? targets?.current().kind) === 'comment' &&
+        text() !== undefined &&
+        !deps.readOnly,
+    },
   );
 }

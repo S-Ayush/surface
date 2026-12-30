@@ -4,10 +4,11 @@
 // issue, each with the `subject` it acts on; the keys, the row and header menus and `Mod+K` then
 // run the same handlers. A command whose subject isn't editable is unavailable, and its key shows
 // the reason ("ENG-42 is archived. Restore it to edit it.").
-import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
 import { Team, User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
+import { targetedIds } from '../context-menu/command-target.js';
+import { menuSource } from '../context-menu/issue-menu.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askDelete } from './delete-flow.js';
 import { planCopy, runCopy } from './copy-actions.js';
@@ -35,30 +36,9 @@ import {
 import { sendBulk } from './bulk-send.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
+import type { IssueSubject } from './subjects.js';
 
-/** The issue a command acts on: the focused row, or the open page. */
-export interface IssueSubject {
-  readonly id: string;
-  /** `ENG-42`; null while the number is pending. */
-  readonly identifier: string | null;
-  readonly title: string;
-  readonly teamKey: string;
-  readonly lifecycle: IssueLifecycle;
-  /** The replica holds it, live, and the viewer may change it (the page isn't read-only). */
-  readonly editable: boolean;
-  /** Why it can't be edited here, when its lifecycle doesn't say. */
-  readonly blocked?: string;
-  /** For "Copy issue as Markdown": the page has it once PLAN-012 S4b mounts the description. */
-  readonly description?: DocNodeJSON | null;
-  /**
-   * For "Copy pre-filled create issue URL": a reader of what the page itself holds of the
-   * description, apart from the replica. It is called only when that command runs, inside its
-   * `try`, never while the subject is built (every command builds it, so it must not parse a row).
-   * It gives undefined for no answer yet, null for loaded and empty, else the document. A live page
-   * and a list row leave it out: their content is read from the replica, and only when ready.
-   */
-  readonly pageDescription?: () => DocNodeJSON | null | undefined;
-}
+export type { IssueSubject };
 
 export interface IssueCommandOptions {
   /** What a picker opened by key or menu anchors to: the focused row, or the panel's pill. */
@@ -75,10 +55,40 @@ export interface IssueCommandOptions {
 }
 
 export function useIssueCommands(
-  subject: () => IssueSubject | undefined,
+  focused: () => IssueSubject | undefined,
   options: IssueCommandOptions,
 ): void {
   const app = useApp();
+  /** The issue the listed target names (a right-clicked row need not be the focused one). */
+  const subject = (): IssueSubject | undefined => {
+    const ids = targetedIds('issue', 'issues');
+    const own = focused();
+    const id = ids?.[0];
+    if (id === undefined || own?.id === id) return own;
+    return menuSource().subject?.(id) ?? fromReplica(id);
+  };
+  /** An issue no list shows any more, e.g. moved out of it while its menu was open. */
+  const fromReplica = (id: string): IssueSubject | undefined => {
+    const store = app.readyStore;
+    const facts = store === null ? undefined : readIssueFacts(store.pool, id);
+    if (store === null || facts === undefined) return undefined;
+    const teamKey = store.pool.get(Team, facts.teamId)?.key;
+    if (teamKey === undefined) return undefined;
+    return {
+      id,
+      identifier: facts.number === null ? null : `${teamKey}-${String(facts.number)}`,
+      title: facts.title,
+      teamKey,
+      lifecycle: facts.lifecycle,
+      editable: facts.lifecycle === 'live',
+    };
+  };
+  const anchorFor = (kind: PickerKind): Element | null => {
+    const id = targetedIds('issue', 'issues')?.[0];
+    return id === undefined || focused()?.id === id
+      ? options.anchor(kind)
+      : (menuSource().anchor?.(id) ?? null);
+  };
   const editable = () => subject()?.editable === true;
   const deletable = () => editable() || subject()?.lifecycle === 'archived';
   const reason = () => {
@@ -87,7 +97,11 @@ export function useIssueCommands(
       ? undefined
       : (current.blocked ?? lifecycleReason(current.identifier ?? 'This issue', current.lifecycle));
   };
-  const selected = (): readonly string[] => options.selection?.() ?? [];
+  const selected = (): readonly string[] => {
+    const ids = targetedIds('issue', 'issues');
+    if (ids === undefined) return options.selection?.() ?? [];
+    return ids.length > 1 ? ids : [];
+  };
   /** The selection as the replica holds it; undefined when one of its issues can't be edited. */
   const selectionFacts = () => {
     const store = app.readyStore;
@@ -125,6 +139,7 @@ export function useIssueCommands(
         kind,
         readComposerWorld(found.store.pool, me, null, []),
         found.facts,
+        readPlanningChoices(found.store.pool),
       );
       // The estimate key with no scale to offer says why instead of opening an empty picker.
       if (kind === 'estimate' && spec.kind === 'unavailable') {
@@ -135,8 +150,21 @@ export function useIssueCommands(
         kind,
         issueId: first,
         issueIds: chosen,
-        anchor: options.anchor(kind),
+        anchor: anchorFor(kind),
         ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
+        ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
+      });
+      return;
+    }
+    // "Set parent…" takes a selection too (SPEC-030 §3); the relations and moves don't.
+    if (first !== undefined && kind === 'parent') {
+      if (selectionFacts() === undefined) return;
+      openPicker({
+        kind,
+        issueId: first,
+        issueIds: chosen,
+        anchor: null,
+        frame: 'menu',
         ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
       });
       return;
@@ -171,7 +199,7 @@ export function useIssueCommands(
     openPicker({
       kind,
       issueId: current.id,
-      anchor: options.anchor(kind),
+      anchor: anchorFor(kind),
       // A property key opens the picker in the command menu's frame; the calendar stays anchored.
       ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
       ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
@@ -183,9 +211,9 @@ export function useIssueCommands(
   useCommand('issue:labels', () => openFor('labels'), editing);
   useCommand('issue:estimate', () => openFor('estimate'), editing);
   useCommand('issue:due-date', () => openFor('dueDate'), editing);
-  useCommand('issue:project', () => openFor('project'), oneIssue);
-  useCommand('issue:cycle', () => openFor('cycle'), oneIssue);
-  useCommand('issue:set-parent', () => openFor('parent'), oneIssue);
+  useCommand('issue:project', () => openFor('project'), editing);
+  useCommand('issue:cycle', () => openFor('cycle'), editing);
+  useCommand('issue:set-parent', () => openFor('parent'), editing);
   useCommand('issue:mark-blocking', () => openFor('blocking'), oneIssue);
   useCommand('issue:mark-related', () => openFor('related'), oneIssue);
   useCommand('issue:mark-duplicate', () => openFor('duplicate'), oneIssue);
@@ -256,7 +284,12 @@ export function useIssueCommands(
     () => {
       // Rename works on one issue (SPEC-022 §3.2): with a selection it says so and opens nothing.
       if (selected().length > 1) toast({ message: RENAME_ONE_AT_A_TIME });
-      else options.rename();
+      else {
+        const id = targetedIds('issue')?.[0];
+        if (id === undefined || focused()?.id === id) options.rename();
+        else if (menuSource().subject?.(id) !== undefined) menuSource().rename?.(id);
+        else toast({ message: 'This issue is no longer in this list. Open it to rename it.' });
+      }
     },
     editing,
   );
@@ -289,7 +322,11 @@ export function useIssueCommands(
     for (const id of selected()) {
       const facts = readIssueFacts(store.pool, id);
       const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
-      if (facts === undefined) continue;
+      if (facts === undefined) {
+        const row = menuSource().lifecycle?.(id) ?? menuSource().row?.(id);
+        if (row !== undefined) targets.push({ identifier: row.identifier, title: row.title });
+        continue;
+      }
       targets.push({
         identifier:
           key === undefined || facts.number === null ? null : `${key}-${String(facts.number)}`,
@@ -360,8 +397,16 @@ export function useIssueCommands(
     const targets: { issueId: string; identifier: string; title: string }[] = [];
     for (const id of selected()) {
       const facts = readIssueFacts(store.pool, id);
+      if (facts === undefined) {
+        // An archive row: the server holds it, so it needs a connection (D30).
+        const row = menuSource().lifecycle?.(id);
+        if (row?.identifier == null || row.lifecycle !== 'archived') return undefined;
+        if (store.connection !== 'online') return undefined;
+        targets.push({ issueId: id, identifier: row.identifier, title: row.title });
+        continue;
+      }
       const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
-      if (facts === undefined || key === undefined || facts.number === null) return undefined;
+      if (key === undefined || facts.number === null) return undefined;
       if (facts.lifecycle !== 'live') return undefined;
       targets.push({
         issueId: id,
@@ -401,7 +446,10 @@ export function useIssueCommands(
       when: () =>
         selected().length > 0
           ? deletions() !== undefined
-          : deletable() && subject()?.identifier != null,
+          : deletable() &&
+            subject()?.identifier != null &&
+            // An archived issue the device doesn't hold can't be deleted offline (D30).
+            !(subject()?.lifecycle === 'archived' && app.readyStore?.connection !== 'online'),
       reason: () =>
         selected().length > 0
           ? 'Some of these issues are archived, deleted or have no number yet.'

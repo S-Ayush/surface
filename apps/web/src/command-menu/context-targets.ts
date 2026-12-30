@@ -5,7 +5,9 @@
 // commands a menu lists come from the command sources (`context-menu-model.ts`), never from here.
 import { isUiContext, type UiContext } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
-import type { CommandTarget } from './model.js';
+import type { MenuEntry } from '@surface/ui';
+import type { ReactNode } from 'react';
+import type { Command, CommandTarget } from './model.js';
 
 /** The contexts an item can map to: every one but `global`, which has no item (§3.11). */
 export type TargetContext = Exclude<UiContext, 'global'>;
@@ -26,9 +28,21 @@ export type DescribedTarget = {
   readonly ids?: readonly string[];
 };
 
+export type Presentation = {
+  /** The submenu trigger's short name (SPEC-022 §3.5 item 3: "Status ›"). */
+  readonly label?: string;
+  readonly icon?: ReactNode;
+  /** A submenu the command sits in with others ("Copy ›"); `atEnd` puts it after the rest. */
+  readonly group?: { readonly label: string; readonly icon?: ReactNode; readonly atEnd?: boolean };
+  /** The picker's choices; the command is then a submenu. */
+  readonly options?: readonly MenuEntry[];
+};
+
 export type ContextTargetType = {
   /** Unique name of the item type: "team", "comment". */
   readonly type: string;
+  /** The menu holds only the commands `order` names; the rest stay in `Mod+K` (§3.11). */
+  readonly only?: boolean;
   /**
    * The command contexts this item type may use, the first being the default. A type that returns
    * a `kind` outside this list from `describe` has no menu (the registry refuses an unknown or
@@ -48,8 +62,17 @@ export type ContextTargetType = {
   /** Command ids in the order SPEC-022 §3.11's table lists them; the rest follow, destructive last. */
   readonly order?: readonly string[];
   /**
-   * A link inside the item keeps the browser's own menu (open in a new tab, copy link). Off by
-   * default: a row that is a link still opens its row menu. The item element itself never counts.
+   * How a command of this item is drawn: its submenu (a picker's options), icon or group. It
+   * never adds a command; what the menu lists is what `Mod+K` lists for the context.
+   */
+  readonly present?: (
+    command: Command,
+    target: ItemTarget,
+    env: ContextTargetEnv,
+  ) => Presentation | undefined;
+  /**
+   * A link inside the item keeps the browser's own menu (open in a new tab, copy link). On unless
+   * `false`. The item element itself never counts.
    */
   readonly keepLinkMenu?: boolean;
   /** The element that takes the roving focus on right-click. Default: the item, if focusable. */
@@ -123,6 +146,16 @@ export class ContextTargetRegistry {
       for (const entry of this.#types.values()) {
         if (node.matches(selectorOf(entry))) return { entry, element: node };
       }
+    }
+    return null;
+  }
+
+  /** The element that shows the item now: a list that moved under a menu draws it anew. */
+  find(type: string, id: string): Element | null {
+    const entry = this.#types.get(type);
+    if (entry === undefined) return null;
+    for (const element of document.querySelectorAll(selectorOf(entry))) {
+      if (idFrom(entry, element) === id) return element;
     }
     return null;
   }
@@ -209,6 +242,35 @@ function linkInside(origin: Element, item: Element): boolean {
   return false;
 }
 
+/**
+ * Where the browser's own menu wins inside an item (SPEC-022 §3.11): `Shift` held, a link, an
+ * image, or selected text under the pointer.
+ */
+function browserMenuWins(
+  event: MouseEvent,
+  origin: Element,
+  located: LocatedTarget,
+  selectedBefore: boolean | undefined,
+): boolean {
+  if (event.shiftKey) return true;
+  const { entry, element } = located;
+  if (entry.keepLinkMenu !== false && linkInside(origin, element)) return true;
+  const image = origin.closest('img');
+  if (image !== null && image !== element && element.contains(image)) return true;
+  return selectedBefore ?? hasSelectionAt(origin);
+}
+
+/** Selected text under `origin`. */
+export function hasSelectionAt(origin: Element): boolean {
+  const selection = origin.ownerDocument.getSelection();
+  return (
+    selection !== null &&
+    !selection.isCollapsed &&
+    selection.toString() !== '' &&
+    selection.containsNode(origin, true)
+  );
+}
+
 export type Point = { readonly x: number; readonly y: number };
 
 /**
@@ -233,6 +295,16 @@ export function anchorAtItem(element: Element): Point {
   return { x: Math.max(0, rect.left), y: Math.max(0, rect.bottom) };
 }
 
+/** Where to open the menu of a `contextmenu` event a button sent (the bulk bar's More). */
+const anchors = new WeakMap<Event, Point>();
+
+/** Opens `element`'s menu at `point`, as a right-click there would. */
+export function openContextMenuAt(element: Element, point: Point): void {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  anchors.set(event, point);
+  element.dispatchEvent(event);
+}
+
 /** What `handleContextMenu` asks the host to open. */
 export type OpenRequest = {
   readonly type: string;
@@ -255,6 +327,12 @@ export type ContextMenuDeps = {
    * item that cannot take focus could run it on another item. False leaves the browser's menu.
    */
   readonly claim: (request: OpenRequest, entry: ContextTargetType) => boolean;
+  /**
+   * Whether text under `origin` was selected before this gesture's press. macOS selects the word
+   * under a right-click before `contextmenu`, which must not hand the menu to the browser.
+   * Undefined when no press was seen: the selection now is then the one to read.
+   */
+  readonly selectedBefore?: (origin: Element) => boolean | undefined;
 };
 
 /**
@@ -276,7 +354,11 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
   const { entry, element } = located;
   // Behind a modal, from the item up: an `aria-hidden` icon inside the row must not count.
   if (element.closest(HIDDEN_FROM_USER) !== null) return null;
-  if (entry.keepLinkMenu === true && linkInside(origin, element)) return null;
+  const keyboard = isKeyboardContextMenu(event, origin);
+  // A keyboard menu has no pointer to be over a link or an image.
+  if (!keyboard && browserMenuWins(event, origin, located, deps.selectedBefore?.(origin))) {
+    return null;
+  }
   const id = deps.registry.idOf(located);
   if (id === null) return null;
   const target = describeTarget(entry, id, deps.env);
@@ -288,13 +370,14 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
     any = false;
   }
   if (!any) return null;
-  const keyboard = isKeyboardContextMenu(event, origin);
   const request: OpenRequest = {
     type: entry.type,
     id,
     target,
     keyboard,
-    anchor: keyboard ? anchorAtItem(element) : { x: event.clientX, y: event.clientY },
+    anchor:
+      anchors.get(event) ??
+      (keyboard ? anchorAtItem(element) : { x: event.clientX, y: event.clientY }),
     element,
   };
   // The host may refuse (focus could not move to the item): the browser's menu then opens.
