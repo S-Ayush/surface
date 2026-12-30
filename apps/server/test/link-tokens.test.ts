@@ -107,7 +107,8 @@ describe('user.createResetLink', () => {
     ({
       refs: { user: { id: ADA } },
       links,
-      log: { info: () => undefined },
+      actor: userActor({ userId: ADA, role: 'admin', memberships: [] }),
+      audit: () => undefined,
     }) as unknown as HandlerContext;
 
   it('returns a reset link on SURFACE_URL, valid 1 hour', async () => {

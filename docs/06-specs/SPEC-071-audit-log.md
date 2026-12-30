@@ -65,7 +65,7 @@ Names are `AuditEvent` in `auth/audit.ts`. "Data" is the complete list of allowe
 | `auth.login` | user | `method` | exists |
 | `auth.login_failed` | user, if the account exists | `reason` | exists |
 | `auth.password_changed`, `auth.password_reset`, `auth.password_reset_failed` | user | `reason` | exists |
-| `auth.reset_link_created` | user | | new; `surface reset-password` (actor `system`) |
+| `auth.reset_link_created` | user | | new; `user.createResetLink` (the Admin, with `via`) and `surface reset-password` (actor `system`). Never the link or token |
 | `user.invited` | invite | `role` | add the invite id |
 | `invite.revoked` | invite | `reason` | new |
 | `user.joined` | user | `via` (`invite`, `signup`, `setup`) | add `via` |

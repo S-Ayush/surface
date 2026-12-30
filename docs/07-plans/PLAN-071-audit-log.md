@@ -54,7 +54,7 @@ Needs: S3's operation definition; can start against its types.
 - `ExecutorDeps.writeRefusals` is now `writeAlone`: it also stores a query's entries, and a failed write refuses the query (SPEC-071 §4.4). SPEC-062 exports depend on this.
 - Entries on a team's content carry that team from the time of writing, including user-scoped operations (`withContentTeams`). A content entry with no team whose record is gone is hidden.
 - Dead links are limited per address under `ip:links:`, and a live link still works for others behind that address.
-- New action `auth.reset_link_created` for the CLI. **Open:** `user.createResetLink` (Admin, web) records no event of its own.
+- New action `auth.reset_link_created`, recorded by `user.createResetLink` and the CLI.
 - The migration must include `audit_log_target_idx`.
 
 ## Migration and rollback

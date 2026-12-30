@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { AuditEntry } from '../src/audit/store.js';
 import type { Pool } from '../src/db/pool.js';
+import createResetLink from '../src/handlers/account/create-reset-link.js';
 import { handler, type HandlerContext } from '../src/executor/context.js';
 import { createExecutor } from '../src/executor/execute.js';
 import type { RowChange, TransactionRepo } from '../src/sync/repo.js';
@@ -60,7 +61,7 @@ const MCP: Actor = userActor({
 const CHANGE: RowChange = { action: 'U', model: 'Issue', id: ID, groups: [], row: {} };
 
 function setup(
-  run: (ctx: HandlerContext) => void,
+  run: (ctx: HandlerContext) => void | Promise<void>,
   { changes = [] as RowChange[], failWrite = false, failAlone = false, kind = 'mutation' } = {},
 ) {
   const statements: string[] = [];
@@ -83,9 +84,9 @@ function setup(
     pool: { connect: () => Promise.resolve(client) } as unknown as Pool,
     registry: createRegistry([act, read]),
     handlers: [
-      handler(kind === 'query' ? read : act, (ctx) => {
-        run(ctx);
-        return Promise.resolve({});
+      handler(kind === 'query' ? read : act, async (ctx) => {
+        await run(ctx);
+        return {};
       }),
     ],
     log: pino({ level: 'silent' }),
@@ -192,5 +193,38 @@ describe('a query that audits (SPEC-062 §6.1)', () => {
     const { executor } = setup(exporting, { kind: 'query', failAlone: true });
     const result = await executor.execute('debug.read', {}, PERSON);
     expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+  });
+});
+
+describe('an Admin’s reset link (user.createResetLink)', () => {
+  const ZOE = '01930000-0000-7000-8000-000000000003';
+  const URL_WITH_TOKEN = 'https://surface.test/reset?token=s3cret-token';
+  const createsLink = async (ctx: HandlerContext) => {
+    const links = {
+      passwordReset: () => Promise.resolve({ url: URL_WITH_TOKEN, expiresAt: new Date() }),
+    };
+    const refs = { user: { id: ZOE } };
+    await createResetLink.run({ ...ctx, refs, links } as unknown as HandlerContext, {} as never);
+  };
+
+  it.each([
+    ['the web app', PERSON, { actorKind: 'user' }],
+    ['an API key', MCP, { actorKind: 'mcp', apiKeyId: KEY.id }],
+  ])('records who made it and for whom, from %s, never the link', async (_from, actor, via) => {
+    const t = setup(createsLink);
+    const result = await t.executor.execute('debug.act', {}, actor, { ip: '10.0.0.9' });
+    expect(result.ok).toBe(true);
+    expect(t.written).toMatchObject([
+      {
+        action: 'auth.reset_link_created',
+        actorId: ADA,
+        targetType: 'user',
+        targetId: ZOE,
+        ip: '10.0.0.9',
+        ...via,
+      },
+    ]);
+    expect(t.written).toHaveLength(1);
+    expect(JSON.stringify(t.written)).not.toContain('s3cret');
   });
 });
