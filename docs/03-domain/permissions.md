@@ -162,7 +162,7 @@ A user can never act on something they cannot see.
 
 - [x] Non-member bootstrap contains zero rows from private team X. *Covered: `sync-groups.int.test.ts`, `issue-leak.int.test.ts`, `content-leak.int.test.ts`, `attachment-leak.int.test.ts`, `draft-groups.int.test.ts`.*
 - [ ] **Templates** (SPEC-044): a private team's templates are in neither bootstrap, deltas, `template.list`/`.get` nor `TemplateRef` for a non-member (`NOT_FOUND`), and no template carries a private team's status, label, project or assignee to people who can't see that team. *Test written, not run (migration pending): `template-leak.int.test.ts`; `template-audience.test.ts` covers the audience check.*
-- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "inaccessible issue" chip for non-members.
+- [ ] A private-team issue, mentioned as `X-12` in a public comment, renders as a plain "Inaccessible issue" chip for non-members. *Written 2026-12-30, not yet run (PLAN-041 S2): `mention-leak.int.test.ts` covers Markdown outputs, stored documents, events and Markdown input.*
 - [ ] A relation between a public issue and a private issue is not synced to non-members.
 - [x] `issue.count` / `issue.groupBy` through the API exclude invisible issues. *Covered: `issue-leak.int.test.ts`, `lifecycle-leak.int.test.ts`.*
 - [ ] A notification is never generated for a user who cannot see the record.

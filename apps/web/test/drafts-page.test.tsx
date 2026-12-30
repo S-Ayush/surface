@@ -103,6 +103,7 @@ describe('the Drafts page', () => {
         }),
         draftRow({
           kind: 'comment',
+          updatedAt: recent(1),
           teamId: null,
           issueId: GONE,
           data: { text: doc('Never sent') },
@@ -126,6 +127,7 @@ describe('the Drafts page', () => {
       drafts: [REMOTE_LIVE, REMOTE_ARCHIVED, REMOTE_MISSING].map((issueId, i) =>
         draftRow({
           kind: 'comment',
+          updatedAt: recent(1),
           teamId: null,
           issueId,
           data: { text: doc(`text ${String(i)}`) },
@@ -144,6 +146,7 @@ describe('the Drafts page', () => {
       drafts: [
         draftRow({
           kind: 'comment',
+          updatedAt: recent(1),
           teamId: null,
           issueId: REMOTE_LIVE,
           data: { text: doc('Hi') },
@@ -208,6 +211,7 @@ describe('the Drafts page', () => {
       drafts: [
         draftRow({
           kind: 'comment',
+          updatedAt: recent(1),
           teamId: null,
           issueId: REMOTE_MISSING,
           data: { text: doc('Back') },
@@ -255,7 +259,13 @@ describe('the Drafts page', () => {
   it('opening an unsent comment goes to its issue', async () => {
     const app = new ComposerApp({
       drafts: [
-        draftRow({ kind: 'comment', teamId: null, issueId: LIVE, data: { text: doc('Hi') } }),
+        draftRow({
+          kind: 'comment',
+          updatedAt: recent(1),
+          teamId: null,
+          issueId: LIVE,
+          data: { text: doc('Hi') },
+        }),
       ],
       issues: [issueRow(LIVE, 42, 'Fix login')],
     });
@@ -283,10 +293,13 @@ describe('the Drafts page', () => {
     mounted = await mountComposer(app, '/drafts');
     expect(rows()).toEqual([]);
     expect(app.ops()).toEqual(['draft.discard']);
-    expect(app.dispatched[0]?.input).toEqual({ kind: 'comment', issueId: LIVE });
+    expect(app.dispatched[0]?.input).toEqual({
+      kind: 'comment',
+      issueId: LIVE,
+    });
   });
 
-  it('the row menu’s Delete draft sends draft.discard for it', async () => {
+  it('the row menu’s Discard draft sends draft.discard for it', async () => {
     const app = new ComposerApp({ drafts: [draftRow({ teamId: ENG, data: { title: 'Bye' } })] });
     mounted = await mountComposer(app, '/drafts');
     const trigger = buttonNamed('Actions for Bye');
@@ -294,9 +307,9 @@ describe('the Drafts page', () => {
       trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
     });
     const item = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (el) => el.textContent === 'Delete draft',
+      (el) => el.textContent === 'Discard draft',
     );
-    if (item === undefined) throw new Error('no Delete draft item');
+    if (item === undefined) throw new Error('no Discard draft item');
     await inAct(() => {
       (item as HTMLElement).click();
     });

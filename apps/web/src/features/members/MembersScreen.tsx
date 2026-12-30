@@ -32,6 +32,7 @@ import { PENDING_LOADING, PendingInvites, type PendingView } from '../invites/pe
 import { INVITE_REQUESTS } from '../invites/requests.js';
 import { toastIfFailed } from '../teams/submit.js';
 import { changeRole, demoteSelf, roleChoice } from './actions.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './members.module.css';
 import {
   joinedText,
@@ -158,55 +159,93 @@ export function MembersScreen(_props: ScreenProps) {
         </p>
       )}
       <SettingsGroup title="Members" list listLabel="Members">
-        {members.map((member) => (
-          <SettingsRow
-            as="li"
-            key={member.id}
-            id={`setting-member-${member.id}`}
-            leading={
-              <Avatar name={member.name} {...(member.avatarUrl ? { src: member.avatarUrl } : {})} />
-            }
-            label={
-              <>
-                {member.name}
-                {member.self ? ' (you)' : ''}
-              </>
-            }
-            hint={
-              <>
-                <span className={styles.metaLine}>
-                  @{member.displayName} · {member.email}
-                </span>
-                <span className={styles.metaLine}>
-                  {member.teams.length === 0 ? 'No teams' : member.teams.join(', ')} ·{' '}
-                  {joinedText(member.joined)}
-                </span>
-              </>
-            }
-          >
-            <Badge variant={member.role === 'admin' ? 'accent' : 'neutral'}>
-              {ROLE_LABEL[member.role]}
-            </Badge>
-            <Menu
-              align="end"
-              trigger={
-                <IconButton
-                  aria-label={`More actions for ${member.name}`}
-                  aria-describedby={member.lastAdmin ? reasonId : undefined}
-                  icon={<Ellipsis size={16} />}
-                  size="sm"
-                />
-              }
-              items={memberMenuItems(member, {
-                setRole: (role) => void setRole(member, role),
-                resetLink: () => {
-                  setResetTarget({ id: member.id, name: member.name, self: member.self });
-                  setResetOpen(true);
-                },
-              })}
-            />
-          </SettingsRow>
-        ))}
+        {members.map((member) => {
+          const entries = memberMenuItems(member, {
+            setRole: (role) => void setRole(member, role),
+            resetLink: () => {
+              setResetTarget({ id: member.id, name: member.name, self: member.self });
+              setResetOpen(true);
+            },
+          });
+          const commands = [
+            {
+              id: 'member:change-role',
+              title: 'Change role…',
+              choices: (['admin', 'member'] as const)
+                .filter((role) => role !== member.role && !(role === 'member' && member.lastAdmin))
+                .map((role) => ({
+                  id: role,
+                  title: ROLE_LABEL[role],
+                  run: () => void setRole(member, role),
+                })),
+            },
+            {
+              id: 'member:reset-link',
+              title: 'Generate reset link…',
+              run: () => {
+                setResetTarget({ id: member.id, name: member.name, self: member.self });
+                setResetOpen(true);
+              },
+            },
+          ].filter((action) => action.choices === undefined || action.choices.length > 0);
+          return (
+            <RowTarget
+              key={member.id}
+              kind="member"
+              id={member.id}
+              label={member.name}
+              actions={commands}
+            >
+              {(contextMenu) => (
+                <SettingsRow
+                  {...contextMenu}
+                  as="li"
+                  key={member.id}
+                  id={`setting-member-${member.id}`}
+                  leading={
+                    <Avatar
+                      name={member.name}
+                      {...(member.avatarUrl ? { src: member.avatarUrl } : {})}
+                    />
+                  }
+                  label={
+                    <>
+                      {member.name}
+                      {member.self ? ' (you)' : ''}
+                    </>
+                  }
+                  hint={
+                    <>
+                      <span className={styles.metaLine}>
+                        @{member.displayName} · {member.email}
+                      </span>
+                      <span className={styles.metaLine}>
+                        {member.teams.length === 0 ? 'No teams' : member.teams.join(', ')} ·{' '}
+                        {joinedText(member.joined)}
+                      </span>
+                    </>
+                  }
+                >
+                  <Badge variant={member.role === 'admin' ? 'accent' : 'neutral'}>
+                    {ROLE_LABEL[member.role]}
+                  </Badge>
+                  <Menu
+                    align="end"
+                    trigger={
+                      <IconButton
+                        aria-label={`More actions for ${member.name}`}
+                        aria-describedby={member.lastAdmin ? reasonId : undefined}
+                        icon={<Ellipsis size={16} />}
+                        size="sm"
+                      />
+                    }
+                    items={entries}
+                  />
+                </SettingsRow>
+              )}
+            </RowTarget>
+          );
+        })}
       </SettingsGroup>
       {members.length === 0 && <p className={styles.note}>Nobody has this role.</p>}
       <PendingInvitesList view={pendingView} onRevoke={(id) => void pending.revoke(id)} />

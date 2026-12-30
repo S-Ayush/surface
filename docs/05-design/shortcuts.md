@@ -237,6 +237,7 @@ Linear lists no keys to move through comments, edit or delete one, so Surface ha
 | `Mod+K` (with a selection)            | Add or edit a link. (Without a selection, the command menu opens: the E1 shadow.)          | M1  |
 | `/` (at line start)                   | Slash commands                                                                             | M1  |
 | `@`                                   | Mention a person                                                                           | M4  |
+| `Alt+Enter` (beside a chip)           | Open what the chip names, in a description (the editor handles it)                         | M4  |
 | `Esc`                                 | Leave the editor (focus returns to the page)                                               | M1  |
 
 `Mod+Shift+U` is one `issue-page` binding (§3.4a): with focus in the description or a comment box it inserts the file inline; elsewhere it adds an attachment. Shortcuts that include `Alt`, a digit, or `Shift` with a non-letter match on the physical key (`event.code`; SPEC-005 E3).

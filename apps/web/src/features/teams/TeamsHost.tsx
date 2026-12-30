@@ -5,6 +5,7 @@ import type { AppModel } from '../../app/AppModel.js';
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { useCreateTeamDialog } from './CreateTeamDialog.js';
+import { RemoveMemberDialog } from './RemoveMemberDialog.js';
 
 /**
  * Whether Create team applies: hosts mount before the replica is ready, and the form needs it for
@@ -18,5 +19,10 @@ export function TeamsHost() {
   const create = useCreateTeamDialog();
   const when = useCallback(() => canCreateTeam(app), [app]);
   useCommand('form:create-team', create.open, { when });
-  return create.dialog;
+  return (
+    <>
+      {create.dialog}
+      <RemoveMemberDialog />
+    </>
+  );
 }

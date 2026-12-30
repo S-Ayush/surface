@@ -300,6 +300,7 @@ function ComposerForm({
           }}
           placeholder="Add description…"
           ariaLabel="Description"
+          {...(state.teamId === null ? {} : { mentionScope: { teamId: state.teamId } })}
           onError={(message) => {
             toast({ tone: 'danger', message });
           }}

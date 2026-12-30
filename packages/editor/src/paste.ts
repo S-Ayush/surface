@@ -8,6 +8,10 @@ import { Extension, type Editor } from '@tiptap/core';
 import { DOC_MAX_BYTES } from '@surface/domain';
 import { Slice, type Fragment } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { mentionOfAddress } from './mention/address.js';
+import { replaceWithMention } from './mention/insert.js';
+import type { MentionSource } from './mention/provider.js';
 import { markdownToDoc } from './schema/markdown.js';
 import { fileIdOfSrc, isAllowedHref } from './schema/links.js';
 import { uploadAndInsert, type UploadFile } from './upload.js';
@@ -130,6 +134,8 @@ function extensionOf(type: string): string {
 export interface PasteOptions {
   readonly upload: () => UploadFile;
   readonly onError: () => (message: string) => void;
+  /** Turns a lone address of this Surface into a chip (SPEC-041 §7). */
+  readonly mentions?: MentionSource;
 }
 
 /** ProseMirror marks a Mod+Shift+V paste on its (untyped) input state. */
@@ -165,6 +171,7 @@ export function pasteExtension(options: PasteOptions): Extension {
                 for (const file of files) void upload(file);
                 return true;
               }
+              if (pasteMention(view, text.trim(), options.mentions)) return true;
               if (html !== '') {
                 for (const src of sanitizePastedHtml(html).uploads) {
                   void fileFromImageSource(src).then(upload, (error: unknown) => {
@@ -184,6 +191,31 @@ export function pasteExtension(options: PasteOptions): Extension {
       ];
     },
   });
+}
+
+/**
+ * A lone address of this Surface with nothing selected becomes a chip, as a second step of the
+ * history so one undo gives the address back. With text selected it stays a link, as today.
+ */
+function pasteMention(view: EditorView, text: string, source: MentionSource | undefined): boolean {
+  const provider = source?.();
+  const { selection } = view.state;
+  if (
+    provider === undefined ||
+    !selection.empty ||
+    selection.$from.parent.type.spec.code === true
+  ) {
+    return false;
+  }
+  if (selection.$from.marks().some((m) => m.type.name === 'code' || m.type.name === 'link')) {
+    return false;
+  }
+  const mention = mentionOfAddress(text, window.location.origin, provider);
+  if (mention === null) return false;
+  const { from } = selection;
+  view.dispatch(view.state.tr.insertText(text));
+  replaceWithMention(view, from, from + text.length, mention);
+  return true;
 }
 
 /** Plain text: a bare URL over a selection, or Markdown. Returns whether it handled the paste. */

@@ -4,6 +4,7 @@
  */
 import type { Editor } from '@tiptap/core';
 import type { EditorState } from '@tiptap/pm/state';
+import { toCodeBlock } from './mention/insert.js';
 import type { SuggestionMatch } from './suggestion.js';
 
 export type SlashItem =
@@ -68,12 +69,10 @@ const ITEMS: readonly SlashItem[] = [
     'blockquote',
     (e) => void e.chain().focus().toggleWrap('blockquote').run(),
   ),
-  block(
-    'code',
-    'Code block',
-    'fence pre',
-    (e) => void e.chain().focus().setNode('codeBlock').run(),
-  ),
+  block('code', 'Code block', 'fence pre', (e) => {
+    e.commands.focus();
+    toCodeBlock(e);
+  }),
   block(
     'divider',
     'Divider',

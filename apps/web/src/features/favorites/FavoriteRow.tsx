@@ -5,11 +5,23 @@ import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from '../../shell/Shell.module.css';
 
 const DRAG_TYPE = 'application/x-surface-favorite';
 
-export function FavoriteRow({ id, children }: { id: string; children: ReactNode }) {
+export function FavoriteRow({
+  id,
+  name,
+  onCopy,
+  children,
+}: {
+  id: string;
+  name: string;
+  /** Absent while there is no URL to copy (an issue not loaded). */
+  onCopy?: (() => void) | undefined;
+  children: ReactNode;
+}) {
   // The sidebar renders outside the sync provider, so read the store from the app (null until ready).
   const app = useApp();
   const narrow = useNarrow();
@@ -42,8 +54,18 @@ export function FavoriteRow({ id, children }: { id: string; children: ReactNode 
     }
   };
 
+  // Copy URL and Remove favorite, and nothing else (SPEC-021 §3.7 item 4): the `favorite` commands.
+  // Remove is the favorite operation's own.
+  const contextMenu = useRowTarget(
+    'favorite',
+    name,
+    onCopy === undefined ? [] : [{ id: 'favorite:copy-url', title: 'Copy URL', run: onCopy }],
+    id,
+  );
+
   return (
     <li
+      {...contextMenu}
       className={styles.team}
       draggable={!narrow}
       data-dragging={dragging || undefined}

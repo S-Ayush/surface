@@ -14,6 +14,7 @@ import {
 import type { NodeType, Schema } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { isCodeLanguage } from './schema/links.js';
+import { chipsToText } from './mention/insert.js';
 import { emojiShortcodeRule } from './emoji/autocomplete.js';
 
 function nodeType(schema: Schema, name: string): NodeType | null {
@@ -60,13 +61,22 @@ export const InputRules = Extension.create({
     }
     if (blockquote) rules.push(wrappingInputRule({ find: /^\s*>\s$/, type: blockquote }));
     if (codeBlock) {
+      const rule = textblockTypeInputRule({
+        find: /^```([A-Za-z0-9_+#.-]*)[\s\n]$/,
+        type: codeBlock,
+        getAttributes: (match) => {
+          const language = match[1] ?? '';
+          return { language: language !== '' && isCodeLanguage(language) ? language : null };
+        },
+      });
       rules.push(
-        textblockTypeInputRule({
-          find: /^```([A-Za-z0-9_+#.-]*)[\s\n]$/,
-          type: codeBlock,
-          getAttributes: (match) => {
-            const language = match[1] ?? '';
-            return { language: language !== '' && isCodeLanguage(language) ? language : null };
+        new InputRule({
+          find: rule.find,
+          handler: (props) => {
+            // Chips after the typed fence keep their words. They are behind the rule's range.
+            const { tr } = props.state;
+            chipsToText(tr, props.range.from, props.range.to);
+            return rule.handler(props);
           },
         }),
       );

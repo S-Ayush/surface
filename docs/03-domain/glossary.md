@@ -35,6 +35,7 @@ One definition per term. Docs, code, UI copy, and MCP operation names all use th
 | **Sub-issue / Parent** | An issue can have one parent issue. The children of a parent are its sub-issues. |
 | **Relation** | A typed link between two issues: **blocks** (with its inverse, *blocked by*), **related**, or **duplicate of**. |
 | **Comment** | A rich-text message on an issue or a project update. It can have one level of replies. |
+| **Mention** | A reference to a person, issue, project or document inside rich text, stored as an id, never a label (SPEC-041). |
 | **Reaction** | An emoji a user adds to a comment, an issue, or a project update. |
 | **Attachment** | A file or link attached to an issue. |
 | **History** (activity) | The record of every change to an issue: who (or which API key / MCP), what, and when. |
