@@ -162,8 +162,7 @@ function useIssueSource(issueRef: string) {
   // An answer from before the replica was reloaded is dropped: access may have changed since.
   const reloads = useReplicaReloads();
   const [loaded, setLoaded] = useState<
-    | { readonly ref: string; readonly reloads: number; readonly result: IssueLoadResult }
-    | undefined
+    { readonly ref: string; readonly reloads: number; readonly result: IssueLoadResult } | undefined
   >(undefined);
   const [attempt, setAttempt] = useState(0);
   const refresh = useWindowFocusCount();
