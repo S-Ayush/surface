@@ -518,6 +518,19 @@ describe('reading notifications', () => {
     await clearInboxes();
     const issue = await secIssue();
     await fanOut();
+    // The late-event lookup, on Postgres: the event that made the row was handled just now.
+    // Before the entries are rewritten below.
+    const db = drizzle({ client: h.pool, casing: 'snake_case' });
+    const found = await db.select().from(notifications).where(eq(notifications.userId, pat));
+    const candidates = found.flatMap((row) => {
+      const entry = row.entries.at(-1);
+      return entry === undefined ? [] : [{ row, entry, effective: row.lastEventAt.getTime() }];
+    });
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await expect(arrivedSince(db, candidates, ago(5), new Date())).resolves.toEqual(
+      new Set(candidates.map((one) => one.row.id)),
+    );
+    await expect(arrivedSince(db, candidates, new Date(), new Date())).resolves.toEqual(new Set());
     await forge(ana, { issue });
     await h.pool.query(`UPDATE notifications SET entries = $1 WHERE issue_id = $2`, [
       JSON.stringify([
@@ -561,18 +574,6 @@ describe('reading notifications', () => {
       to: 'pat@example.com',
       email: { total: 1, items: [{ title: SECRET }] },
     });
-    // The late-event lookup, on Postgres: the event that made the row was handled just now.
-    const db = drizzle({ client: h.pool, casing: 'snake_case' });
-    const found = await db.select().from(notifications).where(eq(notifications.userId, pat));
-    const candidates = found.flatMap((row) => {
-      const entry = row.entries.at(-1);
-      return entry === undefined ? [] : [{ row, entry, effective: row.lastEventAt.getTime() }];
-    });
-    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
-    await expect(arrivedSince(db, candidates, ago(5), new Date())).resolves.toEqual(
-      new Set(candidates.map((one) => one.row.id)),
-    );
-    await expect(arrivedSince(db, candidates, new Date(), new Date())).resolves.toEqual(new Set());
     // Pat leaves SEC after the digest was queued: nothing is left to send, even with the row there.
     await h.pool.query('DELETE FROM team_memberships WHERE user_id = $1 AND team_id = $2', [
       pat,
