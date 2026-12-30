@@ -396,35 +396,39 @@ export interface TopColumn {
 export interface TopContext {
   readonly grouping: ViewState['grouping'];
   readonly columns: readonly TopColumn[];
+  /**
+   * The status a change sends: an id, or across teams a name, which is the status of that name in
+   * the issue's own team.
+   */
   readonly statusOf: (
-    statusId: string,
+    status: string,
+    issueId: string,
   ) => { readonly name: string; readonly category: StatusCategory } | undefined;
 }
 
 type GroupedChange = Pick<
   IssueUpdateInput,
-  'status' | 'priority' | 'assignee' | 'project' | 'cycle'
+  'issue' | 'status' | 'priority' | 'assignee' | 'project' | 'cycle'
 >;
 
 /** The column a change of the grouped property lands in; none for labels (§3.7). */
 export function columnOfChange(change: GroupedChange, top: TopContext): TopColumn | undefined {
-  const { status, priority, assignee, project, cycle } = change;
+  const { issue, status, priority, assignee, project, cycle } = change;
+  const own = status === undefined ? undefined : top.statusOf(status, issue);
   return top.columns.find(({ ref }) => {
     switch (ref.type) {
       case 'status':
         return status === ref.status.id;
-      case 'namedStatus': {
+      case 'namedStatus':
         // The combined column holds every team's status of this name and category.
-        const own = status === undefined ? undefined : top.statusOf(status);
         return (
           own !== undefined &&
           namedStatusKey(own.category, own.name) ===
             namedStatusKey(ref.status.category, ref.status.name)
         );
-      }
       case 'statusType':
         // Every status of the category is in the column, not only its first.
-        return status !== undefined && top.statusOf(status)?.category === ref.category;
+        return own?.category === ref.category;
       case 'priority':
         return priority === ref.priority;
       case 'assignee':

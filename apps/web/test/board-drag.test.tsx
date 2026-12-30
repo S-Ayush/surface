@@ -40,12 +40,12 @@ function renderHook<T>(use: () => T) {
   return { result };
 }
 
-function start() {
+function start(itemsFor: () => (typeof item)[] = () => [item]) {
   const onDrop = vi.fn();
   const view = renderHook(() =>
     useIssueDrag({
       hitAt: () => hit as never,
-      itemsFor: () => [item],
+      itemsFor,
       onDrop,
       scroller: () => null,
     }),
@@ -90,6 +90,15 @@ describe('dragging an issue', () => {
     pointer('pointerup', 10, 0);
     expect(onDrop).toHaveBeenCalledWith([item], hit, subject);
     expect(view.result.current.swallowClick()).toBe(true);
+  });
+
+  it('reads the items again at the drop, so one deleted on the way is left out (E20)', () => {
+    let held = [item, { ...item, id: 'b', identifier: 'ENG-2' }];
+    const { onDrop } = start(() => held);
+    pointer('pointermove', 10);
+    held = [item];
+    pointer('pointerup', 10, 0);
+    expect(onDrop).toHaveBeenCalledWith([item], hit, subject);
   });
 
   it('cancels on Esc, and the release that follows opens nothing', () => {

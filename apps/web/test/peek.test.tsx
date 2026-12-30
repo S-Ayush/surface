@@ -132,6 +132,25 @@ describe('peek on a list', () => {
     expect(card() !== null).toBe(open);
   });
 
+  it.each([
+    [
+      'another key during the hold makes it a toggle',
+      () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })),
+      true,
+    ],
+    ['the window losing focus ends the hold', () => window.dispatchEvent(new Event('blur')), false],
+  ])('on Space, %s', async (_name, between, open) => {
+    await list([row(1)]);
+    await settle(() => rowOf('ENG-1').focus());
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    await space('keydown');
+    now += 500;
+    await settle(between);
+    if (open) await space('keyup');
+    expect(card() !== null).toBe(open);
+  });
+
   it('gives focus back to the row when its close button is used', async () => {
     await list([row(1)]);
     await settle(() => rowOf('ENG-1').focus());

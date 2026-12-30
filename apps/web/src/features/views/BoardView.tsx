@@ -533,7 +533,16 @@ export function BoardView(props: BoardViewProps) {
         ref: group.ref,
         ids: group.issues.map((issue) => issue.id),
       })),
-      statusOf: (id) => data?.statuses.get(id),
+      statusOf: (status, issueId) => {
+        const known = data?.statuses.get(status);
+        if (known !== undefined || data === null) return known;
+        // By name: the status of that name in the issue's own team. The rows' statuses carry no
+        // team, so the replica's are asked.
+        const teamId = data.groups.flatMap((g) => g.issues).find((i) => i.id === issueId)?.teamId;
+        return app.readyStore?.pool
+          .all(WorkflowStatus)
+          .find((s) => s.teamId === teamId && s.name.toLowerCase() === status.toLowerCase());
+      },
     };
     return setTopMoves({
       one: (input) => (rowByKey.size === 0 ? undefined : topPosition(input, top)),

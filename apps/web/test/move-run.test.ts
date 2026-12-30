@@ -178,3 +178,28 @@ describe('a move that takes only part of a selection', () => {
     expect(announcer.snapshot().text).toContain('ENG-2 was deleted');
   });
 });
+
+describe('what a partial move says', () => {
+  it('counts the moved out of those that had to move', async () => {
+    const there = { ...issue('c', ADA), statusId: DONE };
+    // Not a manual order: an issue already there is not repositioned.
+    const { env } = fakeEnv({ ...flat, ordering: { field: 'priority', reversed: false } }, [
+      issue('a', ADA),
+      there,
+    ]);
+    runMove(env, {
+      to,
+      rows: ['c'],
+      line: 0,
+      destination: 'Done',
+      items: [
+        { id: 'a', identifier: 'ENG-1', from },
+        { id: 'gone', identifier: 'ENG-2', from },
+        { id: 'c', identifier: 'ENG-3', from: to },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(announcer.snapshot().text).toMatch(/^Moved 1 of 2 issues\. 1 wasn't moved: /);
+  });
+});

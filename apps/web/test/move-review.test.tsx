@@ -12,6 +12,7 @@ import {
   type ComposerRequest,
 } from '../src/features/issues/composer-request.js';
 import { announcer } from '../src/features/issues/announcer.js';
+import { bulkSingleChoice } from '../src/features/issues/bulk-pickers.js';
 import { sendBulk } from '../src/features/issues/bulk-send.js';
 import { sendIssueUpdate } from '../src/features/issues/pickers/send.js';
 import { UndoHost } from '../src/features/undo/UndoHost.js';
@@ -44,6 +45,19 @@ HTMLElement.prototype.scrollTo = () => undefined;
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 2000 });
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
 
+/** `ListGroup.dropKey` is optional; the builders set it, so a test takes it away. */
+const noDropKeys = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/features/issues/view-groups.js', async (original) => {
+  const real = await original<typeof import('../src/features/issues/view-groups.js')>();
+  return {
+    ...real,
+    buildViewGroups: (...args: Parameters<typeof real.buildViewGroups>) => {
+      const groups = real.buildViewGroups(...args);
+      return noDropKeys.on ? groups.map(({ dropKey: _dropKey, ...group }) => group) : groups;
+    },
+  };
+});
+
 let mounted: Mounted | undefined;
 /** What `document.elementFromPoint` answers: jsdom lays nothing out. */
 let under: Element | null = null;
@@ -54,6 +68,7 @@ afterEach(async () => {
   mounted = undefined;
   under = null;
   vi.restoreAllMocks();
+  noDropKeys.on = false;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -304,6 +319,121 @@ describe('a drag on a mounted page', () => {
   });
 });
 
+/** Whether the drag preview is on screen: it is drawn straight into the body. */
+const previewShown = () =>
+  [...document.body.children].some((element) => element.getAttribute('aria-hidden') === 'true');
+const spaceOn = async (identifier: string) => {
+  await pointer('pointermove', copy(identifier), 10, 10, 0);
+  under = copy(identifier);
+  await command('list:peek');
+};
+
+describe('where a drag lands', () => {
+  const column = () =>
+    [row(1), row(2, { statusId: ENG_DOING }), row(3, { statusId: ENG_DOING })] as const;
+
+  it('takes every selected card of a board along', async () => {
+    const [one, two, three] = [row(1), row(2), row(3, { statusId: ENG_DOING })];
+    const app = await open([one, two, three], { layout: 'board' });
+    layOut();
+    await select('ENG-1');
+    await select('ENG-2');
+    await drag(copy('ENG-1'), null, 340, 100);
+    expect(
+      patches(app)
+        .map((patch) => patch.issue)
+        .sort(),
+    ).toEqual([one.id, two.id]);
+  });
+
+  it('takes selected cards of two swimlanes to a hidden column, changing only that', async () => {
+    const [one, two, there] = [
+      row(1, { assigneeId: OTHER }),
+      row(2, { assigneeId: ME }),
+      row(3, { statusId: ENG_DOING, assigneeId: ME }),
+    ];
+    const app = await open([one, two, there], {
+      layout: 'board',
+      subGrouping: 'assignee',
+      hiddenColumns: { status: [`id:${ENG_DOING}`] },
+    });
+    await select('ENG-1');
+    await select('ENG-2');
+    await drag(copy('ENG-1'), document.querySelector('[data-hidden-column]'), 340, 100);
+    const sent = patches(app);
+    expect(sent.map((patch) => patch.status)).toEqual([ENG_DOING, ENG_DOING]);
+    expect(sent.filter((patch) => patch.assignee !== undefined)).toEqual([]);
+  });
+
+  it.each([
+    ['between two cards', 150, 'between'],
+    ['below the last card', 3000, 'below'],
+  ] as const)('puts a board card %s where it is dropped', async (_name, y, where) => {
+    const [one, two, three] = column();
+    const app = await open([one, two, three], { layout: 'board', ...manual });
+    layOut();
+    await drag(copy('ENG-1'), null, 340, y);
+    expect(patches(app)[0]?.position).toEqual(
+      where === 'between' ? { after: two.id, before: three.id } : { after: three.id },
+    );
+  });
+
+  it.each([
+    ['above', 200, 'above'],
+    ['below', 3000, 'below'],
+  ] as const)('puts a list row %s the row it is dropped on', async (_name, y, side) => {
+    const [one, two, three] = column();
+    const app = await open([one, two, three], manual);
+    layOut();
+    await drag(copy('ENG-1'), copy('ENG-3'), 200, y);
+    expect(patches(app)[0]?.position).toEqual(
+      side === 'above' ? { after: two.id, before: three.id } : { after: three.id },
+    );
+  });
+
+  it('starts no drag from a row of a group that takes no drop', async () => {
+    noDropKeys.on = true;
+    await open([row(1), row(2)], manual);
+    await pointer('pointerdown', copy('ENG-1'), 5, 5);
+    under = copy('ENG-2');
+    await pointer('pointermove', document, 200, 200);
+    expect(previewShown()).toBe(false);
+    await pointer('pointerup', document, 200, 200, 0);
+  });
+
+  it('shows what is being dragged where a drop is possible', async () => {
+    await open([row(1), row(2)]);
+    await pointer('pointerdown', copy('ENG-1'), 5, 5);
+    await pointer('pointermove', document, 200, 200);
+    expect(previewShown()).toBe(true);
+    await pointer('pointerup', document, 200, 200, 0);
+  });
+});
+
+describe('the board’s focus', () => {
+  it('stays on the copy that moved under Label grouping', async () => {
+    const one = row(1, { labelIds: [uuid(1), uuid(3)] });
+    await open(
+      [one, row(2, { labelIds: [uuid(2)] })],
+      { layout: 'board', grouping: 'label' },
+      { live: true },
+    );
+    layOut();
+    await focus('ENG-1', 1);
+    // Columns are Perf, Web, Zed: from under Zed onto Web.
+    await drag(copy('ENG-1', 2 - 1), null, 340, 100);
+    expect(copies('ENG-1').indexOf(document.activeElement as HTMLElement)).toBe(1);
+  });
+
+  it('goes to the card under the pointer on Space, and peeks that one', async () => {
+    await open([row(1), row(2)], { layout: 'board' });
+    await focus('ENG-1');
+    await spaceOn('ENG-2');
+    expect(document.querySelector('aside')?.getAttribute('aria-label')).toContain('ENG-2');
+    expect(document.activeElement).toBe(copy('ENG-2'));
+  });
+});
+
 describe('a picker or bulk change on a manually ordered board', () => {
   const two = () => [row(1), row(2), row(3, { statusId: ENG_DOING })] as const;
 
@@ -332,6 +462,54 @@ describe('a picker or bulk change on a manually ordered board', () => {
       { after: one.id, before: there.id },
     ]);
   });
+
+  it('moves nothing when every selected issue is already in the column', async () => {
+    const [one, two] = [row(1, { statusId: ENG_DOING }), row(2, { statusId: ENG_DOING })];
+    const app = await open([one, two, row(3)], { layout: 'board', ...manual });
+    await select('ENG-1');
+    await select('ENG-2');
+    await settle(() => {
+      sendBulk(app.store, [
+        { issue: one.id, status: ENG_DOING },
+        { issue: two.id, status: ENG_DOING },
+      ]);
+    });
+    expect(patches(app).map((patch) => patch.position)).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    ['status', 'status' as const],
+    ['status type', 'statusType' as const],
+  ])(
+    'puts a selection from two teams, sent by status name, at the top (%s)',
+    async (_name, grouping) => {
+      // My issues holds open issues only, so the shared name here is "Todo".
+      const there = row(3, { assigneeId: ME });
+      const engineering = row(1, { assigneeId: ME, statusId: ENG_DOING });
+      const design = row(2, { assigneeId: ME, teamId: DES, statusId: DES_TODO });
+      const app = await open(
+        [engineering, design, there],
+        { layout: 'board', ...manual, grouping },
+        { path: '/my-issues' },
+      );
+      await select('ENG-1');
+      await select('DES-2');
+      const facts = [
+        { id: engineering.id, statusId: ENG_DOING },
+        { id: design.id, statusId: DES_TODO },
+      ] as unknown as Parameters<typeof bulkSingleChoice>[1];
+      await settle(() => {
+        sendBulk(app.store, bulkSingleChoice('status', facts, 'Todo', { byName: true }));
+      });
+      const sent = patches(app);
+      expect(sent.map((patch) => patch.status)).toEqual(['Todo', 'Todo']);
+      // A block above the issue that was already there.
+      expect(JSON.stringify(sent.map((patch) => patch.position))).toContain(
+        `"before":"${there.id}"`,
+      );
+      expect(sent.every((patch) => patch.position !== undefined)).toBe(true);
+    },
+  );
 
   it('finds the column of another team’s status of the same name (My issues)', async () => {
     // The combined "Todo" column is headed by Engineering's status; Design's has another id.
