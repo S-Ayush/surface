@@ -112,6 +112,7 @@ import recentRemove from './recents/remove.js';
 import favoriteRemove from './favorites/remove.js';
 import favoriteReorder from './favorites/reorder.js';
 import viewPreferenceSet from './view-preferences/set.js';
+import issueLookup from './issues/lookup.js';
 
 /** Every server handler, one per operation in the registry (checked at executor creation). */
 export const HANDLERS: readonly Handler[] = [
@@ -224,4 +225,5 @@ export const HANDLERS: readonly Handler[] = [
   favoriteList,
   recentRecord,
   recentRemove,
+  issueLookup,
 ];

@@ -182,6 +182,7 @@ describe('keyScopeProblem', () => {
 // two drift, `key-permissions.test.ts` fails first.
 describe('what a key may run (AC-24, property)', () => {
   const READ_ONLY = new Set([
+    'issue.lookup',
     'favorite.list',
     'cycle.get',
     'cycle.list',
