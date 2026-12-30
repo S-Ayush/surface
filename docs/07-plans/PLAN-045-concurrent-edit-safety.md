@@ -79,3 +79,7 @@ No database change. Presence is a new message type that the server sends only to
 | A merged document is invalid | The property test validates every result against the schema; an invalid one becomes a conflict |
 | Presence tells someone about an item they lost | Access is read from the database at every message, and again when the subject's row changes |
 | Presence traffic with many viewers | One list per second per subject, and one waiting message per connection |
+
+## As built
+
+**S2 (2026-12-30).** `packages/domain/src/doc-merge.ts`: `mergeDocs`, `resolveMerge` (choices are by conflict part, `both` by default), `DOC_MERGE_MAX_BLOCKS`. A conflicting result's `parts` hold the merged stretches too (`kind: 'merged'`), for the dialog's context. A stretch that replaces as many blocks as it adds counts as one change per block, so editing two neighbouring paragraphs conflicts only with the one the other side edited. A merge that leaves no blocks gives `EMPTY_DOC`. Validating a result (schema, size) is the saver's (S4). Tests: `doc-merge.test.ts`, `doc-merge.prop.test.ts` (domain) and `packages/editor/test/doc-merge.prop.test.ts` (validity), run. `doc-merge.perf.test.ts` written, **not run**.
