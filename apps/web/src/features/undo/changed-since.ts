@@ -4,7 +4,7 @@
 // Labels are compared one by one (they merge), and the manual order by places, never by key
 // (SPEC-020 §4.3 item 11): the neighbours are recorded once the forward is confirmed.
 import { isStillPlaced, placedNeighbours, type OrderRead, type OrderRow } from '@surface/domain';
-import type { InverseRead, OperationCall } from '@surface/operations';
+import { unmarkedStatus, type InverseRead, type OperationCall } from '@surface/operations';
 
 /** issue id → patch field → the value the forward set. */
 export type Expected = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
@@ -69,7 +69,8 @@ export function expectedAfter(op: string, input: unknown, read: InverseRead): Ex
 
 /**
  * The status a `duplicate` relation leaves its issue in: the team's Duplicate status after
- * marking, the same as before after unmarking (the server changes none then).
+ * marking, its default status after unmarking (SPEC-030 AC-7), or the same as before when the
+ * issue had already left Duplicate.
  */
 function duplicateStatus(
   op: string,
@@ -89,7 +90,12 @@ function duplicateStatus(
             String(a['position']).localeCompare(String(b['position']), 'en', { numeric: true }),
         )
       : [];
-  const status = op === 'relation.create' ? first?.['id'] : row?.['statusId'];
+  const status =
+    op === 'relation.create'
+      ? first?.['id']
+      : row === undefined
+        ? undefined
+        : (unmarkedStatus(read, row) ?? row['statusId']);
   return typeof status === 'string' ? { id, status } : undefined;
 }
 

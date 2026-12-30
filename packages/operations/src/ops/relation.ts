@@ -1,8 +1,14 @@
 /** Issue relation operations (SPEC-030 §6): blocks, blocked by, related, duplicate of. */
-import { IssueRef, normalizeRelation, type RelationType } from '@surface/domain';
+import {
+  IssueRef,
+  isStatusCategory,
+  normalizeRelation,
+  statusSideEffects,
+  type RelationType,
+} from '@surface/domain';
 import { z } from 'zod';
 import { defineOperation, type InverseRead } from '../define.js';
-import type { OptimisticStore } from '../optimistic.js';
+import type { OptimisticStore, StoreRow } from '../optimistic.js';
 import { text } from './content-store.js';
 
 /** As written by a caller: `blocked_by` is a `blocks` row read from its target. */
@@ -70,6 +76,38 @@ function canonical(read: InverseRead, issueId: string): string {
     at = next;
   }
   return at;
+}
+
+const categoryOf = (read: InverseRead, statusId: string | undefined): string | undefined =>
+  statusId === undefined ? undefined : text(read.get('WorkflowStatus', statusId), 'category');
+
+/**
+ * Where removing the duplicate relation leaves an issue (SPEC-030 AC-7): the team's default
+ * status while the issue is still in Duplicate. Undefined: its status stays, as on the server.
+ */
+export function unmarkedStatus(read: InverseRead, issue: StoreRow): string | undefined {
+  if (categoryOf(read, text(issue, 'statusId')) !== 'duplicate') return undefined;
+  const teamId = text(issue, 'teamId');
+  return teamId === undefined ? undefined : text(read.get('Team', teamId), 'defaultStatusId');
+}
+
+/** The same patch the server writes when a duplicate is unmarked. */
+function predictUnmarked(store: OptimisticStore, issue: StoreRow): void {
+  const id = text(issue, 'id');
+  const statusId = unmarkedStatus(store, issue);
+  const category = categoryOf(store, statusId);
+  if (id === undefined || statusId === undefined || !isStatusCategory(category)) return;
+  const at = store.now.toISOString();
+  const before = {
+    startedAt: text(issue, 'startedAt') ?? null,
+    completedAt: text(issue, 'completedAt') ?? null,
+    canceledAt: text(issue, 'canceledAt') ?? null,
+  };
+  store.patch('Issue', id, {
+    statusId,
+    ...statusSideEffects<string | null>('duplicate', category, at, before),
+    updatedAt: at,
+  });
 }
 
 function hasRelation(read: InverseRead, sourceId: string, targetId: string, type: RelationType) {
@@ -187,17 +225,27 @@ export const relationDelete = defineOperation({
     if (found === undefined) return null;
     if (!hasRelation(read, found.sourceId, found.targetId, found.type)) return [];
     const { issue, type, target } = input;
-    return [{ op: 'relation.create', input: { issue, type, target }, freshId: 'id' }];
+    const create = { op: 'relation.create', input: { issue, type, target }, freshId: 'id' };
+    if (type !== 'duplicate') return [create];
+    // Linking again sets Duplicate, so a status the unlink left alone is put back after it.
+    const row = read.get('Issue', issue);
+    const id = text(row, 'id');
+    const status = text(row, 'statusId');
+    const category = categoryOf(read, status);
+    return id === undefined || category === undefined || category === 'duplicate'
+      ? [create]
+      : [create, { op: 'issue.update', input: { issue: id, status } }];
   },
   optimistic: (store, input) => {
     const found = storedEnds(store, input);
     if (found === undefined) return;
-    for (const row of store.find('IssueRelation', {
-      sourceId: found.sourceId,
-      targetId: found.targetId,
-    })) {
+    const rows = store
+      .find('IssueRelation', { sourceId: found.sourceId, targetId: found.targetId })
+      .filter((row) => row['type'] === found.type);
+    for (const row of rows) {
       const id = text(row, 'id');
-      if (id !== undefined && row['type'] === found.type) store.remove('IssueRelation', id);
+      if (id !== undefined) store.remove('IssueRelation', id);
     }
+    if (rows.length > 0 && found.type === 'duplicate') predictUnmarked(store, found.source);
   },
 });

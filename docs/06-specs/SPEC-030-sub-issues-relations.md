@@ -113,7 +113,7 @@ Filter engine: `blocked` (bool), `parent` (ref, none, any). History kinds: `pare
 - **AC-4** No sequence of concurrent operations produces a parent cycle or a depth over 10 (property test).
 - **AC-5** A parent in another private team is refused; an invisible parent is `NOT_FOUND`.
 - **AC-6** blocks, related and duplicate can be created, listed from both sides and removed.
-- **AC-7** Marking a duplicate sets the Duplicate status and the relation atomically; removing it sets the default status.
+- **AC-7** Marking a duplicate sets the Duplicate status and the relation atomically; removing it sets the default status. A status changed out of Duplicate since the mark stays. Undoing the removal links again and then puts such a status back.
 - **AC-8** A non-member of P receives no relation row, history entry, count or filter result that reveals an issue of P, in bootstrap, catch-up, live deltas and every read operation.
 - **AC-9** A relation between two different private teams is refused.
 - **AC-10** The blocked indicator and the `blocked` filter agree for any sequence of status changes, deletes, restores and archives.
