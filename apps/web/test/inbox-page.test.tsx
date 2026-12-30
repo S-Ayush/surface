@@ -609,6 +609,21 @@ describe('a list that changes under the person', () => {
     expect(page.focused()).toBe('n2');
   });
 
+  it('acts on the row J moved to, after a row menu and a click elsewhere', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await openMenu(page, 'n2');
+    await choose('Mark as read');
+    act(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    await page.press('j');
+
+    expect([page.current(), page.focused()]).toEqual(['n3', 'n3']);
+    await page.press('Backspace');
+    expect(app.dispatched.at(-1)).toEqual(['notification.delete', { notifications: ['n3'] }]);
+  });
+
   it('does nothing, and says so, when the menu’s row has gone', async () => {
     const app = three();
     const page = await mount(app, offlineApi);

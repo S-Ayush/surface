@@ -243,6 +243,8 @@ export function InboxPage() {
 
   const moveTo = (id: string | undefined) => {
     if (id === undefined) return;
+    // A choice made since the row menu closed: focus no longer goes back to the menu's row.
+    afterMenu.current = null;
     setFocused(id);
     if (!narrow) select(id);
     const element = rowElement(id);
