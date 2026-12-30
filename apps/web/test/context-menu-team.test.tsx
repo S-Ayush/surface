@@ -1,13 +1,13 @@
 /**
  * @vitest-environment jsdom
  */
-// "Remove member…" from a team's context menu: the person chosen, by id, and only after a yes.
+// The sidebar team menu, and "Remove member…" from `Mod+K` for that team: the person chosen, by id, and only after a yes.
 import { afterEach, describe, expect, it } from 'vitest';
 import { rowTargetProps } from '../src/features/context-menu/row-commands.js';
 import { RemoveMemberDialog } from '../src/features/teams/RemoveMemberDialog.js';
 import { ENG } from './issue-list-fixtures.js';
 import { IssueApp, type Mounted } from './issue-list-harness.js';
-import { choose, mountWithMenu, rightClick, settle } from './menu-harness.js';
+import { menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class NoResize {
@@ -26,10 +26,39 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-describe('removing a member from the team menu', () => {
-  it('asks first, and removes the one chosen', async () => {
+const teamRow = () =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === 'Team row') as HTMLElement;
+
+describe('the sidebar team menu', () => {
+  it('holds exactly the table’s commands, Leave team last (§3.11)', async () => {
     const app = new IssueApp([]);
     app.role = 'admin';
+    mounted = await mountWithMenu(
+      app,
+      '/team/ENG/issues',
+      <button type="button" {...rowTargetProps('team', ENG)}>
+        Team row
+      </button>,
+      [{ id: ENG, key: 'ENG', name: 'Engineering' }],
+    );
+    await settle(() => mounted?.commands().register('issue:create', { run: () => undefined }));
+    await rightClick(teamRow());
+    const labels = [...(menus()[0]?.querySelectorAll('[role="menuitem"] [class*="label"]') ?? [])];
+    expect(labels.map((l) => l.textContent)).toEqual([
+      'Create issue in ENG',
+      'Team settings',
+      'Add ENG to favorites',
+      'Leave team…',
+    ]);
+  });
+});
+
+describe('removing a member from a team', () => {
+  it('is chosen in Mod+K for the team, asks first, and removes the one chosen', async () => {
+    const app = new IssueApp([]);
+    app.role = 'admin';
+    // `Mod+K` also records the command as recent; only the removal matters here.
+    const removals = () => app.dispatched.filter((call) => call.op !== 'recent.record');
     mounted = await mountWithMenu(
       app,
       '/team/ENG/issues',
@@ -40,20 +69,21 @@ describe('removing a member from the team menu', () => {
         <RemoveMemberDialog />
       </>,
     );
-    const team = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Team row');
-    await rightClick(team as HTMLElement);
-    await choose('Remove member…');
+    await settle(() => teamRow().focus());
+    await settle(() => mounted?.commands().invoke('ui:command-menu'));
+    const command = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+      option.textContent?.includes('Remove member'),
+    );
+    await settle(() => command?.click());
     const person = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
       option.textContent?.includes('Ada'),
     );
     await settle(() => person?.click());
-    expect(app.dispatched).toEqual([]);
+    expect(removals()).toEqual([]);
     const confirm = [...document.querySelectorAll('button')].find(
       (b) => b.textContent === 'Remove',
     );
     await settle(() => confirm?.click());
-    expect(app.dispatched).toEqual([
-      { op: 'team.removeMember', input: { team: ENG, user: 'u-ada' } },
-    ]);
+    expect(removals()).toEqual([{ op: 'team.removeMember', input: { team: ENG, user: 'u-ada' } }]);
   });
 });

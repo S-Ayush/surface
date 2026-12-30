@@ -41,6 +41,8 @@ export type Presentation = {
 export type ContextTargetType = {
   /** Unique name of the item type: "team", "comment". */
   readonly type: string;
+  /** The menu holds only the commands `order` names; the rest stay in `Mod+K` (§3.11). */
+  readonly only?: boolean;
   /**
    * The command contexts this item type may use, the first being the default. A type that returns
    * a `kind` outside this list from `describe` has no menu (the registry refuses an unknown or

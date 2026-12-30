@@ -256,7 +256,7 @@ export function ContextMenuHost({
       // A source or `context()` that throws means no menu, never a broken page.
       try {
         const ctx = context(target);
-        const commands = contextMenuCommands(sources, ctx, entry.order);
+        const commands = contextMenuCommands(sources, ctx, entry.order, entry.only);
         if (countCommands(commands) === 0) return null;
         const drawn = toMenuEntries(
           target.label,
@@ -358,6 +358,7 @@ export function ContextMenuHost({
                   latest.current.sources,
                   latest.current.context(target),
                   entry.order,
+                  entry.only,
                 ),
               ) > 0
             );

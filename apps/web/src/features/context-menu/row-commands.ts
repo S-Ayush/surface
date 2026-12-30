@@ -168,6 +168,8 @@ export function ensureTargetType(kind: RowKind): void {
     contexts: [kind],
     keepLinkMenu: !WHOLE.includes(kind),
     order: ROW_COMMANDS[kind],
+    // A sidebar team's menu is the table's commands alone (SPEC-022 §3.11, AC-31).
+    ...(kind === 'team' ? { only: true } : {}),
     describe: (id, { store }) => {
       const key = rowKey(kind, id);
       const named = replicaLabel(kind, id, store);

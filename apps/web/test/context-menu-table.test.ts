@@ -216,7 +216,7 @@ const joinedAdmin: Actor = userActor({ userId: 'a', role: 'admin', memberships: 
 const target = (kind: CommandTarget['kind'], id: string) =>
   ({ kind, ids: [id], label: id }) as CommandTarget;
 
-// The team-context operations §3.11's row doesn't name, which `Mod+K` lists and so the menu does.
+// The team-context operations §3.11's row doesn't name: `Mod+K` lists them, the menu doesn't.
 const TEAM_REST = [
   'op:status.create',
   'op:label.create',
@@ -225,18 +225,16 @@ const TEAM_REST = [
   'op:team.setDefaultStatus',
   'op:team.setEstimates',
 ];
-// Join sits in its place in the table; Leave is destructive, so it goes with Remove member, last.
-const TEAM_HEAD = ['op:issue.create', 'team:settings', `favorite:team:${ENG.id}`];
+const teamMenu = (membershipCommand: string) => [
+  'op:issue.create',
+  'team:settings',
+  `favorite:team:${ENG.id}`,
+  membershipCommand,
+];
 
 // [name, context, id, the member's menu, the Admin's (who is in no team and made no file)].
 const REAL: readonly [string, keyof typeof ROW_COMMANDS, string, string[], string[]][] = [
-  [
-    'a team',
-    'team',
-    ENG.id,
-    [...TEAM_HEAD, ...TEAM_REST, 'op:team.leave', 'op:team.removeMember'],
-    [...TEAM_HEAD, 'op:team.join', ...TEAM_REST, 'op:team.removeMember'],
-  ],
+  ['a team', 'team', ENG.id, teamMenu('op:team.leave'), teamMenu('op:team.join')],
   [
     'a view',
     'view',
@@ -276,14 +274,16 @@ describe('the real sources, for a member and for an Admin', () => {
         navigate: vi.fn(),
         teams: () => [ENG],
       });
-      const listed = contextMenuCommands(realSources(), ctx, ROW_COMMANDS[kind]);
+      const listed = contextMenuCommands(realSources(), ctx, ROW_COMMANDS[kind], kind === 'team');
       const menu = [...listed.regular, ...listed.destructive].map((c) => c.id);
       expect(menu).toEqual(expected);
       const acting = collect(realSources(), ctx)
         .filter((c) => c.appliesTo?.(ctx) === true && c.section !== 'navigation')
         .filter((c) => c.when?.(ctx) ?? true)
         .map((c) => c.id);
-      expect(acting.sort()).toEqual([...expected].sort());
+      // A team's `Mod+K` lists more than its menu does (AC-31).
+      const extras = kind === 'team' ? [...TEAM_REST, 'op:team.removeMember'] : [];
+      expect(acting.sort()).toEqual([...expected, ...extras].sort());
     });
   }
 });

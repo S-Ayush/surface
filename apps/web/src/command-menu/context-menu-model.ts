@@ -36,11 +36,14 @@ export type ContextMenuCommands = {
 
 const sectionIndex = (command: Command): number => SECTIONS.indexOf(command.section);
 
+/** A name also covers its per-item ids: `favorite:team` is `favorite:team:<id>`. */
+const names = (id: string, command: Command): boolean =>
+  command.id === id || command.id.startsWith(`${id}:`);
+
 /** Stable sort by the table's `order`; commands it does not name follow, by section, then source order. */
 function sortCommands(commands: readonly Command[], order: readonly string[]): Command[] {
   const rank = (command: Command): number => {
-    // A name also covers its per-item ids: `favorite:team` is `favorite:team:<id>`.
-    const named = order.findIndex((id) => command.id === id || command.id.startsWith(`${id}:`));
+    const named = order.findIndex((id) => names(id, command));
     return named >= 0 ? named : order.length + sectionIndex(command);
   };
   return commands
@@ -54,6 +57,8 @@ export function contextMenuCommands(
   sources: readonly CommandSource[],
   ctx: CommandContext,
   order: readonly string[] = [],
+  /** `order` is then the whole menu, not just its order. */
+  only = false,
 ): ContextMenuCommands {
   const seen = new Set<string>();
   const listed: Command[] = [];
@@ -62,7 +67,9 @@ export function contextMenuCommands(
     // shadow a later one.
     if (seen.has(command.id) || !isOffered(command, ctx)) continue;
     seen.add(command.id);
-    if (inContextMenu(command, ctx)) listed.push(command);
+    if (inContextMenu(command, ctx) && (!only || order.some((id) => names(id, command)))) {
+      listed.push(command);
+    }
   }
   const sorted = sortCommands(listed, order);
   return {

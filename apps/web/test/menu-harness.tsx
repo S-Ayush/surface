@@ -9,6 +9,7 @@ export async function mountWithMenu(
   path: string,
   /** More elements or hosts beside the page. */
   beside?: ReactNode,
+  teams: readonly { id: string; key: string; name: string }[] = [],
 ): Promise<Mounted> {
   return mountLists(
     app,
@@ -16,7 +17,7 @@ export async function mountWithMenu(
     <CommandMenuProvider
       actor={app.actor}
       store={app.store}
-      teams={() => []}
+      teams={() => teams}
       navigate={() => undefined}
     >
       {beside ?? null}
