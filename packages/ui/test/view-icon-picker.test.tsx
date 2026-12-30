@@ -138,6 +138,12 @@ describe('ViewIconPicker', () => {
     expect(props.onIconChange).toHaveBeenCalledWith('bug');
   });
 
+  it('offers only the preset colours when custom colours are off', async () => {
+    await mount(picker({ color: null, customColor: false }).element);
+    expect(byLabel('Violet')).not.toBeNull();
+    expect(byLabel('Custom color')).toBeNull();
+  });
+
   it('shows the categories and filters them by search', async () => {
     await mount(picker().element);
     expect(document.querySelectorAll('[role="group"][aria-label]').length).toBeGreaterThan(3);
