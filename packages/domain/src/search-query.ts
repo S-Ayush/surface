@@ -134,9 +134,7 @@ export function parseSearchQuery(text: string): SearchQuery {
       const runs = [...token.text.matchAll(WORD_RUN)];
       const last = runs.pop();
       const sign = (run: RegExpExecArray): { signed?: true } =>
-        token.text.charAt(run.index - 1) === '-' && /^[0-9]+$/.test(run[0])
-          ? { signed: true }
-          : {};
+        token.text.charAt(run.index - 1) === '-' && /^[0-9]+$/.test(run[0]) ? { signed: true } : {};
       for (const run of runs) {
         words.push(run[0]);
         terms.push({ kind: 'word', text: run[0], token: index, ...sign(run) });
