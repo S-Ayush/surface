@@ -34,6 +34,7 @@ function Automations({ details }: { readonly details: TeamDetails }) {
   const { team, access } = details;
   const settings = useAutomations(team.id);
   const readOnly = !access.edit;
+  const archiveId = useId();
   const closeOnId = useId();
 
   const save = async (change: Change) => {
@@ -68,8 +69,10 @@ function Automations({ details }: { readonly details: TeamDetails }) {
           id="setting-auto-archive"
           label="Auto-archive closed items after"
           hint="Automatically archive closed issues (completed, canceled, or duplicate) after the selected period. Changes apply within a day."
+          controlId={archiveId}
         >
           <SelectPill
+            describedBy={settingsHintId(archiveId)}
             label="Auto-archive closed items after"
             value={String(settings.autoArchiveMonths)}
             options={monthOptions}

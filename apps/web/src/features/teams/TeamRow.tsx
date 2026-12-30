@@ -6,6 +6,7 @@ import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import styles from '../../shell/Shell.module.css';
+import { SidebarTeamMenu } from './SidebarTeamMenu.js';
 import { teamOrderAfterDrop } from './team-order.js';
 
 const DRAG_TYPE = 'application/x-surface-team';
@@ -79,6 +80,7 @@ export function TeamRow({
       }}
     >
       {children}
+      <SidebarTeamMenu teamId={teamId} />
     </div>
   );
 }

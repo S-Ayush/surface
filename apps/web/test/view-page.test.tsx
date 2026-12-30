@@ -282,3 +282,23 @@ describe('a view that is gone (§7.2)', () => {
     expect(button('Create view')).toBeDefined();
   });
 });
+
+describe('a workspace label page (AC-29)', () => {
+  const LABEL = uuid(2);
+
+  it('shows exactly the issues with the label', async () => {
+    const app = new IssueApp([
+      issue({ title: 'With it', labelIds: [LABEL] }),
+      issue({ title: 'Without it' }),
+    ]);
+    app.workspaceLabels = [{ id: LABEL, name: 'Bug', color: 'red', teamId: null }];
+    await open(app, `/label/${LABEL}`);
+    expect(text()).toContain('With it');
+    expect(text()).not.toContain('Without it');
+  });
+
+  it('says an unknown label does not exist, the same as an invisible one', async () => {
+    await open(new IssueApp([issue()]), `/label/${uuid(3)}`);
+    expect(text()).toContain("This label doesn't exist, or you don't have access to it.");
+  });
+});

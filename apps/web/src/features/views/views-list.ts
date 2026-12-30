@@ -26,7 +26,7 @@ export interface ViewSection<T> {
 
 /**
  * The sections of `/views` (SPEC-021 §3.5): workspace views, each team's views with the viewer's
- * own teams first, then the viewer's personal views. Empty sections are left out.
+ * own teams first (`teams` comes in sidebar order, then the others by name), then the viewer's personal views. Empty sections are left out.
  */
 export function viewSections<T extends ViewListRow>(
   rows: readonly T[],
@@ -34,7 +34,7 @@ export function viewSections<T extends ViewListRow>(
 ): ViewSection<T>[] {
   const sorted = viewListRows(rows, null);
   const byTeam = [...teams]
-    .sort(([, a], [, b]) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name, 'en'))
+    .sort(([, a], [, b]) => Number(b.mine) - Number(a.mine))
     .map(([id, team]) => ({
       key: id,
       title: `${team.name} views`,

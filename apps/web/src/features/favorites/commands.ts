@@ -6,7 +6,7 @@ import { favoriteAdd, favoriteRemove } from '@surface/operations';
 import { toast } from '@surface/ui';
 import type { CommandContext } from '../../command-menu/model.js';
 import type { OperationCommand } from '../../command-menu/sources/operations.js';
-import { favoriteRefused } from './favorite-cap.js';
+import { favoriteAdded, favoriteRefused } from './favorite-cap.js';
 
 const failed = () => {
   toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
@@ -26,7 +26,9 @@ function add(ctx: CommandContext): void {
   const target = targetOf(ctx);
   if (store === null || target === undefined) return;
   try {
-    store.dispatch(favoriteAdd, { id: uuidv7(), target }).then(undefined, failed);
+    const id = uuidv7();
+    store.dispatch(favoriteAdd, { id, target }).then(undefined, failed);
+    favoriteAdded(store.pool, ctx.actor?.userId, id);
   } catch (error) {
     if (error instanceof Error) favoriteRefused(store, ctx.actor?.userId, error.message);
     else failed();

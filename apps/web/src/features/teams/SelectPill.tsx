@@ -9,15 +9,23 @@ export interface SelectPillProps {
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly onChange: (id: string) => void;
   readonly disabled?: boolean;
+  /** The id of the hint that explains the choice. */
+  readonly describedBy?: string;
 }
 
-export function SelectPill({ label, value, options, onChange, disabled }: SelectPillProps) {
+export function SelectPill(props: SelectPillProps) {
+  const { label, value, options, onChange, disabled, describedBy } = props;
   const [open, setOpen] = useState(false);
   const chosen = options.find((option) => option.id === value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger>
-        <PropertyPill property={label} value={chosen?.label ?? null} disabled={disabled} />
+        <PropertyPill
+          property={label}
+          value={chosen?.label ?? null}
+          disabled={disabled}
+          aria-describedby={describedBy}
+        />
       </PopoverTrigger>
       <PopoverContent aria-label={label} align="end">
         <PropertyPicker

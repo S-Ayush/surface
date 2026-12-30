@@ -1,6 +1,6 @@
 // The Views pages, `/views` and `/team/:key/views` (SPEC-021 §3.5; PLAN-021 S18), from the
 // replica: it holds exactly the views this user can see.
-import { CustomView, Team, TeamMembership, User } from '@surface/domain/model';
+import { CustomView, Team, User } from '@surface/domain/model';
 import { Button, EmptyState } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Layers, Plus } from 'lucide-react';
@@ -63,16 +63,15 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
           ownerAvatar: fileUrl(owner?.avatarFileId ?? null) ?? null,
         };
       });
-      const me = app.session?.userId;
-      const mine = new Set(
-        store.pool
-          .all(TeamMembership)
-          .filter((membership) => membership.userId === me)
-          .map((membership) => membership.teamId),
-      );
-      const teams = store.pool
+      const mine = app.sidebarTeams();
+      const own = new Set(mine.map((team) => team.id));
+      const others = store.pool
         .all(Team)
-        .map((team) => [team.id, { name: team.name, mine: mine.has(team.id) }] as const);
+        .filter((team) => !own.has(team.id))
+        .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+      const teams = [...mine, ...others].map(
+        (team) => [team.id, { name: team.name, mine: own.has(team.id) }] as const,
+      );
       return JSON.stringify({ state: 'ready', title, rows, teams, teamId } satisfies Read);
     }, [app, teamKey]),
   );

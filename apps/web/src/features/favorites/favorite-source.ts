@@ -12,6 +12,8 @@ import { postOperation } from '../files/operation.js';
 export type IssueSummaries = ReadonlyMap<string, { identifier: string; title: string }> | null;
 
 let latest: IssueSummaries = null;
+let asked: ReadonlySet<string> = new Set();
+const listeners = new Set<() => void>();
 
 /** The last answer, for places that can't call a hook (the cap's toast, "Open favorite…"). */
 export const issueSummaries = (): IssueSummaries => latest;
@@ -30,34 +32,57 @@ export function notHeldIssueFavorites(pool: SyncStore['pool'], me: string): stri
     .sort();
 }
 
+/**
+ * Asked about by the last answer and left out of it: the server says it can't be opened. A
+ * favorite the answer never covered, or with no answer, may well open.
+ */
+export function leftOut(id: string): boolean {
+  return latest !== null && asked.has(id) && !latest.has(id);
+}
+
+/** Asks about the not-held favorites `ids`. A failure forgets the last answer and its titles. */
+export async function refreshSummaries(ids: readonly string[]): Promise<void> {
+  const send = csrfFetch(
+    (url, init) => fetch(url, init),
+    () => document.cookie,
+  );
+  const answer = await postOperation(send, favoriteList, { limit: 100 }).catch(() => undefined);
+  if (answer?.ok !== true) {
+    latest = null;
+    asked = new Set();
+  } else {
+    asked = new Set(ids);
+    latest = new Map(
+      answer.result.nodes.flatMap((node) =>
+        node.summary.issue === undefined
+          ? []
+          : [[node.id, node.summary.issue] as [string, { identifier: string; title: string }]],
+      ),
+    );
+  }
+  for (const listener of listeners) listener();
+}
+
 /** `missing` is the not-held favorites' ids joined with commas: a change asks again. */
 export function useIssueSummaries(missing: string): IssueSummaries {
   const [summaries, setSummaries] = useState<IssueSummaries>(latest);
   useEffect(() => {
+    const listener = () => {
+      setSummaries(latest);
+    };
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+  useEffect(() => {
     if (missing === '') return;
-    let cancelled = false;
     const load = () => {
-      if (!navigator.onLine) return;
-      const send = csrfFetch(
-        (url, init) => fetch(url, init),
-        () => document.cookie,
-      );
-      void postOperation(send, favoriteList, { limit: 100 }).then((answer) => {
-        if (cancelled || !answer.ok) return;
-        latest = new Map(
-          answer.result.nodes.flatMap((node) =>
-            node.summary.issue === undefined
-              ? []
-              : [[node.id, node.summary.issue] as [string, { identifier: string; title: string }]],
-          ),
-        );
-        setSummaries(latest);
-      });
+      if (navigator.onLine) void refreshSummaries(missing.split(','));
     };
     load();
     window.addEventListener('focus', load);
     return () => {
-      cancelled = true;
       window.removeEventListener('focus', load);
     };
   }, [missing]);

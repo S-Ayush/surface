@@ -130,6 +130,7 @@ describe('favoriteItems', () => {
 
 describe('favorite labels and issues the replica does not hold (§3.7 items 3 and 6)', () => {
   const tables = {
+    Team: [{ id: 'ops', key: 'OPS', name: 'Ops' }],
     Label: [
       { id: 'g', name: 'Platform', color: 'blue', teamId: null, parentId: null },
       { id: 'l', name: 'Bug', color: 'red', teamId: null, parentId: 'g' },
@@ -155,5 +156,11 @@ describe('favorite labels and issues the replica does not hold (§3.7 items 3 an
       'OPS-7 Rotate keys',
     );
     expect(favoriteItems(poolOf(tables), 'me', new Map())).toHaveLength(1);
+  });
+
+  it('drops an issue’s title as soon as its team is gone, whatever the last answer said', () => {
+    const summaries = new Map([['f3', { identifier: 'OPS-7', title: 'Rotate keys' }]]);
+    const items = favoriteItems(poolOf({ ...tables, Team: [] }), 'me', summaries);
+    expect(items.map((item) => item.name)).toEqual(['Platform/Bug']);
   });
 });

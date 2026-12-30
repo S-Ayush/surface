@@ -31,6 +31,7 @@ function Estimates({ details }: { readonly details: TeamDetails }) {
   const { team, access } = details;
   const settings = useEstimates(team.id);
   const readOnly = !access.edit;
+  const scaleId = useId();
   const extendedId = useId();
   const zeroId = useId();
   const countId = useId();
@@ -58,8 +59,10 @@ function Estimates({ details }: { readonly details: TeamDetails }) {
           id="setting-estimation"
           label="Issue estimation"
           hint="The scale used to size issues."
+          controlId={scaleId}
         >
           <SelectPill
+            describedBy={settingsHintId(scaleId)}
             label="Issue estimation"
             value={settings.scale}
             options={SCALE_OPTIONS.map((option) => ({ id: option.scale, label: option.label }))}

@@ -40,6 +40,18 @@ describe('the sections of the views page', () => {
     ]);
   });
 
+  it('keeps the own teams in the order given, which is the sidebar’s', () => {
+    const order = new Map([
+      ['ops', { name: 'Operations', mine: true }],
+      ['eng', { name: 'Engineering', mine: true }],
+    ]);
+    const sections = viewSections([row('e', 'team', 'eng'), row('o', 'team', 'ops')], order);
+    expect(sections.map((section) => section.title)).toEqual([
+      'Operations views',
+      'Engineering views',
+    ]);
+  });
+
   it('sorts a section by name and leaves empty sections out', () => {
     const sections = viewSections([row('b', 'workspace'), row('a', 'workspace')], teams);
     expect(sections).toHaveLength(1);

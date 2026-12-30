@@ -48,6 +48,10 @@ export function readGroupLookups(pool: ReadonlyPool, scope: ListScope): GroupLoo
         ? t.id === scope.teamId
         : scope.kind !== 'teams' || scope.teamIds.includes(t.id),
     );
+  // Team groups follow the sidebar: a view over several teams lists its ids in that order.
+  if (scope.kind === 'teams') {
+    teams.sort((a, b) => scope.teamIds.indexOf(a.id) - scope.teamIds.indexOf(b.id));
+  }
   return {
     teamView: scope.kind === 'team',
     statuses: pool.all(WorkflowStatus).map((s) => ({

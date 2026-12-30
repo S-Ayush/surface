@@ -122,6 +122,12 @@ describe('Settings → Team → Estimates', () => {
     ]);
   });
 
+  it('describes the scale control with its hint', async () => {
+    await mount(new EstimateApp([ENG]), page);
+    const hint = document.getElementById(scalePill()?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBeTruthy();
+  });
+
   it('saves a new scale at once, as a team.setEstimates with only the scale', async () => {
     const app = new EstimateApp([ENG]);
     await mount(app, page);

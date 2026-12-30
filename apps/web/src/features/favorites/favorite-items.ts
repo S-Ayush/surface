@@ -120,7 +120,10 @@ export function favoriteItems(
       const issue = pool.get(Issue, row.issueId);
       if (issue === undefined) {
         const summary = summaries?.get(row.id);
-        if (summary !== undefined) {
+        // A title goes as soon as its team does (the viewer left a private team), without waiting
+        // for the next answer.
+        const key = summary?.identifier.slice(0, summary.identifier.lastIndexOf('-'));
+        if (summary !== undefined && pool.all(Team).some((t) => t.key === key)) {
           items.push({
             ...plain,
             kind: 'issue',

@@ -1,14 +1,14 @@
 // The sidebar's Favorites (SPEC-021 §3.7; PLAN-021 S19), in the user's order, read from the
 // replica. Hidden with none. A favorite whose target isn't in the replica is not drawn.
-import { favoriteItems, type FavoriteItem } from './favorite-items.js';
+import { favoriteItems, type FavoriteItem as Favorite } from './favorite-items.js';
 import { notHeldIssueFavorites, useIssueSummaries } from './favorite-source.js';
 import { copyText } from '../members/reset-link.js';
 import labelStyles from '../labels/LabelPage.module.css';
 import { FavoriteRow } from './FavoriteRow.js';
 import { favoriteRemove } from '@surface/operations';
-import { ContextMenu, IconButton, ViewIcon, toast } from '@surface/ui';
+import { FavoriteItem, ViewIcon, toast } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, CircleDot, Layers, RefreshCw, UserRound, Users, X } from 'lucide-react';
+import { ChevronRight, CircleDot, Layers, RefreshCw, UserRound, Users } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useShell } from '../../shell/ShellContext.js';
@@ -34,7 +34,7 @@ export function FavoritesSection() {
       return JSON.stringify(favoriteItems(store.pool, me, summaries));
     }, [app, summaries]),
   );
-  const items = useMemo(() => JSON.parse(stored) as FavoriteItem[], [stored]);
+  const items = useMemo(() => JSON.parse(stored) as Favorite[], [stored]);
   if (items.length === 0) return null;
   return <FavoriteList items={items} />;
 }
@@ -50,7 +50,7 @@ function copyUrl(href: string) {
   });
 }
 
-function itemIcon(item: FavoriteItem) {
+function itemIcon(item: Favorite) {
   switch (item.kind) {
     case 'issue':
       return <CircleDot aria-hidden="true" />;
@@ -78,7 +78,7 @@ function itemIcon(item: FavoriteItem) {
   }
 }
 
-function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
+function FavoriteList({ items }: { items: readonly Favorite[] }) {
   // The sidebar renders outside the sync provider, so read the store from the app (null until ready).
   const app = useApp();
   const shell = useShell();
@@ -126,8 +126,9 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
         {items.map((item) => (
           <FavoriteRow key={item.id} id={item.id}>
             {/* Right-click or the context-menu key: the two commands of a favorite (§3.7 item 4). */}
-            <ContextMenu
-              items={[
+            <FavoriteItem
+              name={item.name}
+              menu={[
                 {
                   type: 'item',
                   label: 'Copy URL',
@@ -144,24 +145,23 @@ function FavoriteList({ items }: { items: readonly FavoriteItem[] }) {
                   },
                 },
               ]}
-            >
-              <Link
-                to={item.href === '' ? '.' : item.href}
-                activeOptions={{ exact: true }}
-                className={styles.item}
-              >
-                {itemIcon(item)}
-                <span className={styles.workspaceName}>{item.name}</span>
-              </Link>
-            </ContextMenu>
-            <IconButton
-              size="sm"
-              icon={<X />}
-              aria-label={`Remove ${item.name} from favorites`}
-              onClick={() => {
+              onRemove={() => {
                 remove(item.id);
               }}
-            />
+            >
+              {item.href === '' ? (
+                // Nothing to open yet, so it is no link: a link to "." would read as this page.
+                <span tabIndex={0} aria-disabled="true" className={styles.item}>
+                  {itemIcon(item)}
+                  <span className={styles.workspaceName}>{item.name}</span>
+                </span>
+              ) : (
+                <Link to={item.href} activeOptions={{ exact: true }} className={styles.item}>
+                  {itemIcon(item)}
+                  <span className={styles.workspaceName}>{item.name}</span>
+                </Link>
+              )}
+            </FavoriteItem>
           </FavoriteRow>
         ))}
       </ul>
