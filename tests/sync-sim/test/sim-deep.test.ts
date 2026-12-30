@@ -53,6 +53,7 @@ describe('pnpm sim:deep', () => {
       'test/comments-real-server.int.test.ts',
       'test/drafts-real-server.int.test.ts',
       'test/issues-convergence-real-server.int.test.ts',
+      'test/issues-order-real-server.int.test.ts',
       'test/issues-real-server.int.test.ts',
       'test/lifecycle-real-server.int.test.ts',
       'test/reactions-real-server.int.test.ts',
