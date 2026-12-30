@@ -34,6 +34,7 @@ import {
 } from './bulk-pickers.js';
 import { sendBulk } from './bulk-send.js';
 import { openPicker } from './pickers/picker-request.js';
+import { useSubscribeCommand } from '../subscriptions/use-subscribe-command.js';
 import { sendIssueUpdate } from './pickers/send.js';
 
 /** The issue a command acts on: the focused row, or the open page. */
@@ -86,6 +87,12 @@ export function useIssueCommands(
       : lifecycleReason(current.identifier ?? 'This issue', current.lifecycle);
   };
   const selected = (): readonly string[] => options.selection?.() ?? [];
+  useSubscribeCommand(() => {
+    const chosen = selected();
+    if (chosen.length > 0) return chosen;
+    const current = subject();
+    return current === undefined ? [] : [current.id];
+  });
   /** The selection as the replica holds it; undefined when one of its issues can't be edited. */
   const selectionFacts = () => {
     const store = app.readyStore;

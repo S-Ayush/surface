@@ -1,6 +1,7 @@
 // A view in board layout (SPEC-020 §3.2; PLAN-020 S18): the grid of `@surface/ui` fed from the
 // replica. Cards sit in the `list` shortcut scope, so J, K, Enter and the issue keys work as on
 // the list; `←` and `→` move between columns. Dragging is S20.
+import type { ReadonlyPool } from '@surface/sync-client';
 import { groupingKeyOf, issuePath, type ViewState } from '@surface/domain';
 import {
   BoardCard,
@@ -58,6 +59,8 @@ export interface BoardViewProps {
   readonly href: string;
   readonly viewState: ViewState;
   readonly setViewState: (next: ViewState) => void;
+  /** Adds rows the replica lacks (the Subscribed tab's). */
+  readonly source?: (pool: ReadonlyPool) => ReadonlyPool;
   readonly passes?: FilterPasses | undefined;
 }
 
@@ -98,7 +101,7 @@ export function BoardView(props: BoardViewProps) {
   const grid = useRef<VirtualGridHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const hasFocus = useRef(true);
-  const data = useBoardRows(scope, props.passes, viewState);
+  const data = useBoardRows(scope, props.passes, viewState, props.source);
   const board = data?.board;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
 

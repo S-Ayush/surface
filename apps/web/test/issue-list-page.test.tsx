@@ -393,7 +393,7 @@ describe('My issues', () => {
     const tabs = [...mounted.host.querySelectorAll('nav[aria-label="My issues views"] a')].map(
       (a) => a.textContent,
     );
-    expect(tabs).toEqual(['Assigned', 'Created']);
+    expect(tabs).toEqual(['Assigned', 'Created', 'Subscribed']);
     expect(
       mounted.host.querySelector('nav[aria-label="My issues views"] [aria-current="page"]')
         ?.textContent,

@@ -36,7 +36,9 @@ export type ListScope =
   /** A workspace or personal view: the issues of the teams it shows (SPEC-021 §5.4). */
   | { readonly kind: 'teams'; readonly teamIds: readonly string[] }
   | { readonly kind: 'assigned'; readonly userId: string }
-  | { readonly kind: 'created'; readonly userId: string };
+  | { readonly kind: 'created'; readonly userId: string }
+  /** SPEC-040 §7: the issues the user follows, worked out by the caller. */
+  | { readonly kind: 'subscribed'; readonly ids: ReadonlySet<string> };
 
 /** The planning fields a row shows by name (SPEC-020 §3.8); a caller that has none leaves them out. */
 export interface PlanningIssueFields {
@@ -201,6 +203,8 @@ export function selectIssues<I extends ListIssue>(
       }
       case 'created':
         return issue.creatorId === scope.userId;
+      case 'subscribed':
+        return scope.ids.has(issue.id);
     }
   });
 }

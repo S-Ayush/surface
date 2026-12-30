@@ -96,6 +96,7 @@ import {
 } from './server-issue.js';
 import { useIssueCommands } from './useIssueCommands.js';
 import { ISSUE_PAGE_SLOTS } from './slots.js';
+import { ActivityHeader } from '../subscriptions/ActivityHeader.js';
 import { teamListPath, stepInfo, stepTarget, type Direction } from './source-list.js';
 import pageStyles from './issue-page.module.css';
 
@@ -980,6 +981,7 @@ function IssueBody({
             : view.teamId !== null && (
                 <>
                   <Slots view={view} teamId={view.teamId} part="under-description" />
+                  <ActivityHeader issueId={view.id} />
                   <Slots view={view} teamId={view.teamId} part="comments" />
                 </>
               )}
@@ -1016,6 +1018,7 @@ function ServerSlots({ view, server }: { view: IssueView; server: ServerContent 
   return (
     <ServerContentContext value={value}>
       <Slots view={view} teamId={view.teamId ?? ''} part="under-description" />
+      <ActivityHeader issueId={view.id} />
       <Slots view={view} teamId={view.teamId ?? ''} part="comments" />
     </ServerContentContext>
   );

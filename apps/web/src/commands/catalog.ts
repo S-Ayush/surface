@@ -90,6 +90,7 @@ export const COMMANDS = {
   'issue:move-team': { title: 'Move to team…' },
   'issue:remove-due-date': { title: 'Remove due date' },
   'issue:assign-to-me': { title: 'Assign to me' },
+  'issue:subscribe': { title: 'Subscribe or unsubscribe' },
   'issue:rename': { title: 'Rename issue' },
   'issue:copy-id': { title: 'Copy ID' },
   'issue:copy-url': { title: 'Copy URL' },

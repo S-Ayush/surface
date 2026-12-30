@@ -911,6 +911,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
   }),
   shortcut({
+    id: 'issue.subscribe',
+    keys: 'Shift+S',
+    scope: 'issue',
+    command: 'issue:subscribe',
+    group: 'Issue',
+    milestone: 'M4',
+  }),
+  shortcut({
     id: 'issue.rename',
     keys: 'Shift+R',
     scope: 'issue',

@@ -243,6 +243,14 @@ const myIssuesCreatedRoute = createRoute({
   },
 });
 
+const myIssuesSubscribedRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'my-issues/subscribed',
+  component: function Created() {
+    return <MyIssuesPage tab="subscribed" />;
+  },
+});
+
 // Search (SPEC-023 §3.2; PLAN-023 S16). The page reads `?q=` from the address itself.
 const searchRoute = createRoute({
   getParentRoute: () => shellRoute,
@@ -523,6 +531,7 @@ const routeTree = rootRoute.addChildren([
     homeRoute,
     myIssuesRoute,
     myIssuesCreatedRoute,
+    myIssuesSubscribedRoute,
     searchRoute,
     draftsRoute,
     inboxRoute,
