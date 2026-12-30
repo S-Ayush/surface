@@ -11,6 +11,7 @@
  * Foreign keys never cascade: replies and reactions are deleted through the repo, each with its
  * `D` delta. Comments write no history (D24); events carry ids, never the body.
  */
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import {
   COMMENT_MESSAGES,
   commentDeletePlan,
@@ -23,20 +24,24 @@ import {
   sameDocJson,
   type CommentActorKind,
   type DocNodeJSON,
+  isDocJson,
   type IssueLockMode,
 } from '@surface/domain';
-import { docFileIds, docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { docHasContent, markdownToDoc, validateDoc } from '@surface/editor/schema';
 import type { DomainEvent } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { refNotFound } from '../../executor/refs/sources.js';
 import type { LockedIssue } from '../../issues/lifecycle.js';
+import { mentionFacts, type UserNames } from '../../mentions/text.js';
 import type { ModelRow } from '../../sync/models.js';
 import type { Repo } from '../../sync/repo.js';
 
 export type CommentRow = ModelRow<'Comment'>;
 
 /** Reads and locks, in the order of §4.3. Every method runs in the operation's transaction. */
-export interface CommentAccess {
+export interface CommentAccess extends UserNames {
+  /** Plain `@handle` and identifiers to mentions, with the actor's access (SPEC-041 §4.3). */
+  linkMentions(doc: DocNodeJSON): Promise<DocNodeJSON>;
   /**
    * `lockIssueForWrite` in `mode`, the mode the lifecycle rule table gives the operation
    * (`issueLockModeOf`, SPEC-015 §4.3): `edit` for every comment operation, so archived and
@@ -71,6 +76,8 @@ export interface CommentAuthor {
 
 /** What the rules need from the operation besides reads and writes. */
 export interface CommentWriteContext {
+  /** Refuses a write over what the calling app can't show (SPEC-041 §4.5). */
+  readonly assertOverwrite: OverwriteGuard;
   readonly access: CommentAccess;
   readonly repo: Repo;
   readonly emit: (event: DomainEvent) => void;
@@ -96,7 +103,9 @@ function invalid(field: string, message: string, path: readonly (string | number
  * is validated, measured (50 KB, D14) and checked for content. Text, an image or a file counts.
  */
 export function commentDoc(body: string | Readonly<Record<string, unknown>>): DocNodeJSON {
-  const result = validateDoc(typeof body === 'string' ? markdownToDoc(body) : body);
+  const result = validateDoc(
+    typeof body === 'string' ? markdownToDoc(body, { literalMark: true }) : body,
+  );
   if (!result.ok) {
     const [first] = result.problems;
     throw new SurfaceError('INVALID_INPUT', first?.message ?? COMMENT_MESSAGES.empty, {
@@ -105,10 +114,25 @@ export function commentDoc(body: string | Readonly<Record<string, unknown>>): Do
   }
   const doc = result.doc;
   if (docJsonBytes(doc) > DOC_MAX_BYTES.comment) throw invalid('body', COMMENT_MESSAGES.tooLong);
-  if (docToText(doc).trim() === '' && docFileIds(doc).length === 0) {
+  // A mention alone is enough to send (SPEC-041 AC-9).
+  if (!docHasContent(doc)) {
     throw invalid('body', COMMENT_MESSAGES.empty);
   }
   return doc;
+}
+
+/**
+ * `commentDoc`, and for a Markdown body the plain `@handle` and `ENG-42` made mentions
+ * (SPEC-041 §4.3), with the size checked again on what will be stored.
+ */
+async function commentInput(
+  ctx: CommentWriteContext,
+  body: string | Readonly<Record<string, unknown>>,
+): Promise<DocNodeJSON> {
+  const doc = commentDoc(body);
+  if (typeof body !== 'string') return doc;
+  const linked = await ctx.access.linkMentions(doc);
+  return linked === doc ? doc : commentDoc({ ...linked });
 }
 
 /**
@@ -143,7 +167,7 @@ export async function createComment(
   ctx: CommentWriteContext,
   input: CreateCommentInput,
 ): Promise<CommentRow> {
-  const doc = commentDoc(input.body);
+  const doc = await commentInput(ctx, input.body);
   const issue = await ctx.access.lockIssue(input.issueId, issueLockModeOf('comment.create'));
   if (input.parentId !== undefined) {
     const parent = await ctx.access.lockComment(input.parentId);
@@ -168,11 +192,12 @@ export async function createComment(
     resolvedAt: null,
     resolvedById: null,
   });
-  await ctx.access.setSearchText(row.id, docToText(body));
+  const mentions = await mentionFacts(ctx.access, body);
+  await ctx.access.setSearchText(row.id, mentions.searchText);
   ctx.emit({
     type: 'comment.created',
     subject: { type: 'comment', id: row.id },
-    data: { issueId: issue.id, parentId: row.parentCommentId },
+    data: { issueId: issue.id, parentId: row.parentCommentId, ...mentions.data },
   });
   return row;
 }
@@ -191,13 +216,15 @@ export async function updateComment(
   ctx: CommentWriteContext,
   input: UpdateCommentInput,
 ): Promise<CommentRow> {
-  const doc = commentDoc(input.body);
+  const doc = await commentInput(ctx, input.body);
   const { issue, comment } = await lockTarget(ctx, input, 'comment.update');
   // A placeholder can't be edited (§4.3): as if it were gone.
   if (isSet(comment.deletedAt)) throw refNotFound('CommentRef', input.commentId, ['comment']);
   if (comment.userId !== ctx.author.userId) {
     throw new SurfaceError('FORBIDDEN', COMMENT_MESSAGES.notAuthor);
   }
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  ctx.assertOverwrite(comment.body);
   if (comment.version !== input.baseVersion) {
     throw new SurfaceError('CONFLICT', COMMENT_MESSAGES.staleVersion);
   }
@@ -208,12 +235,17 @@ export async function updateComment(
     version: comment.version + 1,
     editedAt: ctx.now,
   });
-  await ctx.access.setSearchText(row.id, docToText(body));
+  const mentions = await mentionFacts(
+    ctx.access,
+    body,
+    isDocJson(comment.body) ? comment.body : undefined,
+  );
+  await ctx.access.setSearchText(row.id, mentions.searchText);
   if (changed) {
     ctx.emit({
       type: 'comment.updated',
       subject: { type: 'comment', id: row.id },
-      data: { issueId: row.issueId, version: row.version },
+      data: { issueId: row.issueId, version: row.version, ...mentions.data },
     });
   }
   return row;

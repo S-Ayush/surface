@@ -1,6 +1,5 @@
 // Peek (SPEC-022 §3.8; PLAN-022 S27): `Space` shows the focused issue's title and description in
 // a card without leaving the list. It takes no focus, so `J` and `K` move on and it follows.
-import { docToText } from '@surface/editor/schema';
 import { priorityLabel } from '@surface/domain';
 import { Issue } from '@surface/domain/model';
 import {
@@ -27,6 +26,8 @@ import {
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import type { ListRow } from './list-model.js';
+import { useMentionText } from '../mentions/useMentions.js';
+import { renderMentionChip } from '../mentions/MentionChip.js';
 import { useRemoteDescription } from './peek-remote.js';
 import styles from './Peek.module.css';
 import { descriptionOf, useIssueContentView, useServerContent } from './server-issue.js';
@@ -204,7 +205,7 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
   const description =
     remote === undefined ? descriptionOf(content.rows['IssueContent']) : remote.description;
   const state = remote?.state ?? content.state;
-  const text = description === undefined ? '' : docToText(description.doc).trim();
+  const text = useMentionText(description?.doc);
   const lifecycle =
     ready === null || held === undefined
       ? undefined
@@ -250,7 +251,7 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
         <div className={styles.doc}>
           <DocBoundary key={subject.issueId} fallback={plain}>
             <Suspense fallback={plain}>
-              <DocView doc={description.doc} />
+              <DocView doc={description.doc} renderMention={renderMentionChip} />
             </Suspense>
           </DocBoundary>
         </div>

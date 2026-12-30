@@ -149,6 +149,7 @@ export const COMMANDS = {
   'editor:code-block': { title: 'Code block' },
   'editor:move-block-up': { title: 'Move block up' },
   'editor:move-block-down': { title: 'Move block down' },
+  'editor:open-mention': { title: 'Open the mention beside the cursor' },
   'editor:undo': { title: 'Undo' },
   'editor:redo': { title: 'Redo' },
   'settings-row:edit': { title: 'Edit row' },

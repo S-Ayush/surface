@@ -2,15 +2,15 @@ import { issueCreate } from '@surface/operations';
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler } from '../../executor/context.js';
 import { resolved } from '../teams/shared.js';
-import { issueOutput, issueWriteContext } from './access.js';
-import { createIssue, descriptionDoc } from './core.js';
+import { descriptionInput, issueOutput, issueWriteContext } from './access.js';
+import { createIssue } from './core.js';
 import { applyIssuePlan, planIssueWrite } from './planning.js';
 import { creatorOf, optionalId, resolvedIds } from './shared.js';
 
 export default handler(issueCreate, async (ctx, input) => {
   // Converted and validated before any lock (§4.3, Q12); `EMPTY_DOC` when absent.
   const description =
-    input.description === undefined ? undefined : descriptionDoc(input.description);
+    input.description === undefined ? undefined : await descriptionInput(ctx, input.description);
   const id = input.id ?? uuidv7();
   const teamId = resolved(ctx.refs['team'], 'team').id;
   const plan = await planIssueWrite(ctx, {

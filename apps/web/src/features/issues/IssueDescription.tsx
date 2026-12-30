@@ -11,11 +11,11 @@
 import { issueUpdateDescription } from '@surface/operations';
 import type { DocNodeJSON } from '@surface/domain';
 import type { RichTextEditorHandle } from '@surface/editor';
-import { docToMarkdown } from '@surface/editor/schema';
 import { Button, Skeleton, toast } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
 import { reaction } from 'mobx';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { markdownWithMentions } from '../mentions/resolver.js';
 import type { AppModel } from '../../app/AppModel.js';
 import { structurallyEqual } from '../../app/equal.js';
 import { useApp } from '../../app/context.js';
@@ -155,7 +155,7 @@ function EditableDescription({
       onRefused: (message) => {
         toast(
           refusedTextToast(message, created.getState().doc, {
-            markdownOf: docToMarkdown,
+            markdownOf: markdownWithMentions,
             copy: (text) => copyText(text, navigator.clipboard),
           }),
         );
@@ -211,7 +211,7 @@ function EditableDescription({
   });
 
   const copyMine = () => {
-    void copyText(docToMarkdown(saver.getState().doc), navigator.clipboard).then((ok) => {
+    void copyText(markdownWithMentions(saver.getState().doc), navigator.clipboard).then((ok) => {
       toast(
         ok
           ? { message: 'Your text was copied' }
@@ -253,6 +253,7 @@ function EditableDescription({
         }}
         placeholder="Add description…"
         ariaLabel="Description"
+        mentionScope={{ issueId }}
         onUploadFile={uploadFile}
         onError={(message) => {
           toast({ tone: 'danger', message });

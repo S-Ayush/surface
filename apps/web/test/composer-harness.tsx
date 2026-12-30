@@ -272,6 +272,7 @@ export class ComposerApp extends AppModel {
         return rejections;
       },
       pool: {
+        onRowChange: () => () => undefined,
         all: (model: unknown) => byModel.get(model)?.() ?? [],
         get: (model: unknown, rowId: string) =>
           (byModel.get(model)?.() ?? []).find((row) => (row as { id?: string }).id === rowId),

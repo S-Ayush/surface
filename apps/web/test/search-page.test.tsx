@@ -293,6 +293,45 @@ describe('peek of a row the device does not hold', () => {
     expect(peek()).not.toContain('No description');
   });
 
+  it('reads its mentions as their chips do, telling nothing about an unseen one', async () => {
+    const mention = (id: string) => ({ type: 'mention', attrs: { kind: 'issue', id } });
+    described = () =>
+      Promise.resolve({
+        ok: true,
+        result: {
+          description: {
+            markdown: '',
+            json: {
+              type: 'doc',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'Blocked by ' },
+                    mention(alpha.id),
+                    { type: 'text', text: ' and ' },
+                    mention(uuid(901)),
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      } as unknown as OperationAnswer<IssueOutput>);
+    // The lookup leaves out what the viewer can't see (SPEC-041 §5).
+    const lookup = vi
+      .spyOn(window, 'fetch')
+      .mockImplementation(() => Promise.resolve(Response.json({ result: { issues: [] } })));
+    answer = [FAR];
+    await mount();
+    await tick(200);
+    await focus(row(REMOTE));
+    await press(peekKey);
+    await tick(200);
+    expect(peek()).toContain('Blocked by ENG-1 Login alpha and Inaccessible issue');
+    lookup.mockRestore();
+  });
+
   it('stays open when a click on its text takes focus from the row', async () => {
     answer = [FAR];
     await mount();
