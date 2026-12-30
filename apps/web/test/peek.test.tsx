@@ -161,7 +161,7 @@ describe('the card’s states', () => {
 
   it('says "Available when online" for such a row offline', async () => {
     const app = new IssueApp([]);
-    app.content.peek = (() => Promise.resolve({ state: 'offline' }));
+    app.content.peek = () => Promise.resolve({ state: 'offline' });
     await peek(app, 'not-held');
     expect(card()?.textContent).toContain('Available when online');
   });
