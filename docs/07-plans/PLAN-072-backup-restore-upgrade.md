@@ -87,6 +87,7 @@ Needs: S2, S3.
 **As built (2026-12-30).**
 
 - `backup-manual.md` is now "Backup and restore"; `upgrade.md` follows SPEC-072 §4.8 and §3 item 4; `troubleshooting.md` has a backups section. `cli/run.ts` exports `CLI_COMMANDS` for the AC-17 test (`test/docs-commands.test.ts`).
+- **Open:** `system.get` reads the newest backup file twice per call, and `readManifest` walks the whole archive (about 0.3 s at 20,000 uploads); cache the manifest by name, size and mtime. No `docker compose` command of the guides has been tried yet.
 - **Untried with the Docker image: no `docker compose` command in these guides has been run.** `surface backup`, `restore` (refused without `--replace`, with it, and into a new database), `doctor` and `version` were run from source with PostgreSQL 17 tools on throwaway databases. Before a release, the trial must cover `docker compose cp` of backups out of the volume, writing a copy back with `docker compose run … 'cat > …'` (so that uid 10001 can read it), and both restore paths.
 
 **Parallel:** S2, S3 and S4 after S1.

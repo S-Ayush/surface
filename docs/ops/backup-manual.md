@@ -158,6 +158,7 @@ docker compose exec -T app sh -c 'pg_dump --no-owner --no-privileges "$DATABASE_
 
 `pg_dump` refuses to dump a server newer than itself. For PostgreSQL 18 or later, use that server's
 own `pg_dump` or your provider's backups.
+
 To go back to it, with the old version set in `.env`:
 
 ```sh
