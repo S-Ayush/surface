@@ -13,6 +13,9 @@ export const SEARCH_LIMIT_DEFAULT = 25;
 export const SEARCH_LIMIT_MAX = 50;
 /** At most this many hits in total, and the most `totalCount` says (E12). */
 export const SEARCH_TOTAL_MAX = 500;
+/** What a search past the server's statement timeout answers (SPEC-023 §6, E13). */
+export const SEARCH_TIMEOUT_MESSAGE =
+  'Search took too long. Try more specific words or add a filter.';
 export const SEARCH_ORDERS = ['relevance', 'updatedAt', 'createdAt'] as const;
 export const SEARCH_MATCHES = ['identifier', 'title', 'description', 'comment'] as const;
 

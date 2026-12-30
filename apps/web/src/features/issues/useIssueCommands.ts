@@ -48,6 +48,8 @@ export interface IssueSubject {
   readonly lifecycle: IssueLifecycle;
   /** The replica holds it, live, and the viewer may change it (the page isn't read-only). */
   readonly editable: boolean;
+  /** Why it can't be edited here, when its lifecycle doesn't say. */
+  readonly blocked?: string;
   /** For "Copy issue as Markdown": the page has it once PLAN-012 S4b mounts the description. */
   readonly description?: DocNodeJSON | null;
   /**
@@ -115,7 +117,7 @@ export function useIssueCommands(
     const current = subject();
     return current === undefined
       ? undefined
-      : lifecycleReason(current.identifier ?? 'This issue', current.lifecycle);
+      : (current.blocked ?? lifecycleReason(current.identifier ?? 'This issue', current.lifecycle));
   };
   const selected = (): readonly string[] => {
     const ids = targetedIds('issue', 'issues');

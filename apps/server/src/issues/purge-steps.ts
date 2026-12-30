@@ -154,6 +154,25 @@ export const RECENT_PURGE_STEPS: readonly PurgeStep[] = [
 ];
 
 /**
+ * SPEC-040 §5.1 (PLAN-040 S1): every user's notification of the issue and subscription to it, each
+ * `D` only to its owner.
+ */
+export const NOTIFICATION_PURGE_STEPS: readonly PurgeStep[] = [
+  {
+    model: 'Notification',
+    step: async (_tx, repo, issueId) => {
+      await repo.deleteWhere('Notification', 'issueId', [issueId]);
+    },
+  },
+  {
+    model: 'Subscription',
+    step: async (_tx, repo, issueId) => {
+      await repo.deleteWhere('Subscription', 'issueId', [issueId]);
+    },
+  },
+];
+
+/**
  * SPEC-030 (M3): the issue's relations on either side, eager rows with a logged `D` each.
  */
 export const RELATION_PURGE_STEPS: readonly PurgeStep[] = [
@@ -175,6 +194,7 @@ export const PURGE_STEPS: readonly PurgeStep[] = [
   ...COMMENT_PURGE_STEPS,
   ...FAVORITE_PURGE_STEPS,
   ...RECENT_PURGE_STEPS,
+  ...NOTIFICATION_PURGE_STEPS,
   ...RELATION_PURGE_STEPS,
   ...ATTACHMENT_PURGE_STEPS,
   ...ISSUE_CONTENT_PURGE_STEPS,

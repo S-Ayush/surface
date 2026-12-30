@@ -23,6 +23,7 @@
 import type {
   ClientMessage,
   DeltasMessage,
+  PresenceListMessage,
   ResyncMessage,
   ServerMessage,
   SubscribedMessage,
@@ -98,6 +99,8 @@ export interface SyncSocketOptions {
    * they are ignored, as before partial loading.
    */
   readonly onSubscription?: (message: SubscribedMessage | UnsubscribedMessage) => void;
+  /** Who else is on the open page (SPEC-045 §5.2). Without a handler it is ignored. */
+  readonly onPresence?: (message: PresenceListMessage) => void;
   readonly onRevoked: () => void;
   /** The connection is open, so the server is reachable again. */
   readonly onOpen?: () => void;
@@ -274,6 +277,10 @@ export class SyncSocket {
     if (message.t === 'ping') {
       this.#connection?.send(encodeSocketMessage({ t: 'pong' }));
       this.#attempt = 0;
+      return;
+    }
+    if (message.t === 'presence') {
+      this.#options.onPresence?.(message);
       return;
     }
     // v0.8 subscription acks (SPEC-011 §5.7), handled in order with the deltas.

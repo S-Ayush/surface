@@ -23,6 +23,8 @@ export const eventOutbox = pgTable(
     /** Sync id of the transaction that emitted the event, once sync logging exists (PLAN-002 S2). */
     lastSyncId: bigint({ mode: 'number' }),
     processedAt: timestamp({ withTimezone: true }),
+    /** When `notification.fanOut` handled the event (SPEC-040 §5.2); it makes retries harmless. */
+    notifiedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     index('event_outbox_unprocessed_idx')

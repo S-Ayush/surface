@@ -556,8 +556,10 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 ยง4 and ย
     const without = ALL_OPERATIONS.filter((op) => op.name !== 'issue.update');
     expect(lintOperations(without)).toEqual([]);
     const missing = lintOperations(without, { wholeRegistry: true });
-    expect(missing.map((p) => p.rule)).toEqual([9, 9]);
-    expect(missing[0]?.message).toContain('no operation is called issue.update');
+    // Its undoable-list entry, then its two lenient-reference entries.
+    expect(missing.map((p) => p.rule)).toEqual([9, 9, 9]);
+    expect(missing[0]?.message).toContain('is in UNDOABLE_OPERATIONS');
+    expect(missing[1]?.message).toContain('no operation is called issue.update');
   });
 
   it('still fails a marker that is not in the list, with or without wholeRegistry', () => {

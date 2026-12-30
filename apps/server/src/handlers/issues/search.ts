@@ -10,6 +10,7 @@ import {
   SEARCH_LIMIT_DEFAULT,
   SEARCH_MATCHES,
   SEARCH_TOTAL_MAX,
+  SEARCH_TIMEOUT_MESSAGE,
 } from '@surface/operations';
 import { and, inArray, sql, type SQL } from 'drizzle-orm';
 import { issues } from '../../db/schema/index.js';
@@ -39,8 +40,7 @@ import { searchMatches, searchTsQuery, TIER } from './search-sql.js';
 
 /** §6: a query that runs longer than this is refused (E13). */
 export const SEARCH_TIMEOUT_MS = 3000;
-export const SEARCH_TIMEOUT_MESSAGE =
-  'Search took too long. Try more specific words or add a filter.';
+export { SEARCH_TIMEOUT_MESSAGE };
 
 /** Postgres's `query_canceled` becomes the message of §6; everything else stays generic. */
 export async function withSearchTimeout<T>(run: () => Promise<T>): Promise<T> {

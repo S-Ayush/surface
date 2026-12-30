@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { defineOperation } from '../define.js';
 import { TeamSchema } from './team.js';
 import { Timestamp } from './shared.js';
+import { connectionOf, listInput } from '../list.js';
 
 export const CycleSchema = z.object({
   id: z.uuid(),
@@ -37,10 +38,11 @@ export const cycleList = defineOperation({
   kind: 'query',
   domain: 'cycle',
   summary: 'List a team’s cycles',
-  description: 'Lists a team’s cycles, oldest first, with their dates and state.',
+  description:
+    'Lists a team’s cycles, oldest first, with their dates and state. Filter by number, name, state, startsAt, endsAt or completedAt.',
   keywords: ['list cycles', 'sprints', 'upcoming cycles', 'past cycles'],
-  input: z.object({ team: TeamRef }),
-  output: z.object({ cycles: z.array(CycleSchema) }),
+  input: z.object({ ...listInput, team: TeamRef }),
+  output: connectionOf(CycleSchema),
   permission: (p) => p.any(),
   destructive: false,
   examples: [{ team: 'ENG' }],

@@ -4,6 +4,7 @@ export { SyncStoreProvider, useSyncStore } from './context.js';
 export {
   useBootstrapProgress,
   useConnectionState,
+  useContent,
   useInspector,
   useIssueContent,
   usePendingCount,
@@ -13,6 +14,8 @@ export {
   useTeamLoadState,
 } from './hooks.js';
 export type { HoverPrefetch, IssueContent } from './hooks.js';
+export { usePresence } from './presence.js';
+export type { Presence } from './presence.js';
 export { SyncInspector } from './SyncInspector.js';
 export type { SyncInspectorProps } from './SyncInspector.js';
 export { inspectorAllowed } from './gate.js';

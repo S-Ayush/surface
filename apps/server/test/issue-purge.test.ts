@@ -105,6 +105,9 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
       'Reaction',
       'Comment',
       'Favorite',
+      'Recent',
+      'Notification',
+      'Subscription',
       'IssueRelation',
       'IssueRelation',
       'Attachment',
@@ -118,7 +121,10 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
       // Content rows unlogged; Attachment and IssueRelation rows are logged, one `D` each, so the
       // client drops them even if it missed the Issue's.
       const relation = write.model === 'IssueRelation';
-      const log = write.model === 'Attachment' || write.model === 'Favorite' || relation;
+      // Favorites, recents, notifications and subscriptions are eager rows too.
+      const log = !['Reaction', 'Comment', 'IssueHistory', 'IssueContent'].includes(
+        String(write.model),
+      );
       expect(write).toMatchObject({
         ids: [issue.id],
         ...(relation ? {} : { fields: ['issueId'] }),
@@ -352,6 +358,9 @@ describe('the issue.purge handler on SQL', () => {
       'deleteWhere Reaction log=false',
       'deleteWhere Comment log=false',
       'deleteWhere Favorite log=true',
+      'deleteWhere Recent log=true',
+      'deleteWhere Notification log=true',
+      'deleteWhere Subscription log=true',
       'deleteWhere IssueRelation log=true',
       'deleteWhere IssueRelation log=true',
       'deleteWhere Attachment log=true',

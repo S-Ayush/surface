@@ -64,7 +64,7 @@ Cycle rows follow statuses: a public team's cycles are in `workspace`, a private
 
 | Operation | Notes |
 |---|---|
-| `cycle.list`, `cycle.get`, `cycle.current`, `cycle.progress` | Queries |
+| `cycle.list`, `cycle.get`, `cycle.current`, `cycle.progress` | Queries. *Changed 2026-12-30:* `cycle.list` is a `*.list` of SPEC-003 §7.1 (`nodes`, `pageInfo`, 25 by default; number order; filter by number, name, state and dates) |
 | `cycle.update` | Name, description; dates only while `upcoming` and not overlapping (FR-CYC-07) |
 | `team.updateCycleSettings` | Includes on/off |
 | `issue.create`, `issue.update`, `issue.bulkUpdate` | New field `cycle: CycleRef \| null`; `CycleRef` is a uuid, a number, or `current` / `next` / `previous`, resolved against the issue's team on the server. Inverse restores the previous cycle **and** the status if the Backlog rule changed it |
