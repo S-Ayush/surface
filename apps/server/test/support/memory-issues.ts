@@ -326,7 +326,8 @@ export function memoryIssues(): MemoryIssues {
     claimFiles(doc, issue) {
       calls.push('claimFiles');
       // The real claim over a store with no files (claims: `attachment-claim.test.ts`).
-      return claimInlineFiles(memoryClaims().store, doc, issue, actor, 'description');
+      const target = { kind: 'issue', id: issue.id } as const;
+      return claimInlineFiles(memoryClaims().store, doc, target, actor, 'description');
     },
     setSearchText(issueId, text) {
       calls.push('setSearchText');

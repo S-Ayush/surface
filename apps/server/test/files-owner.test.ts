@@ -64,7 +64,7 @@ describe('a file a document or project owns is claimed, not abandoned', () => {
 
   it('a saved document can’t take over a file that is already owned', async () => {
     const { client, statements } = recordingClient();
-    await pgFileTx(client).claimInline(FILE, ISSUE, ADA);
+    await pgFileTx(client).claimInline(FILE, { kind: 'issue', id: ISSUE }, ADA);
     for (const column of OWNER_COLUMNS) expect(statements[0]).toContain(`${column} IS NULL`);
   });
 
@@ -92,7 +92,7 @@ describe('a file a document or project owns is claimed, not abandoned', () => {
       height: null,
       copyable: true,
     };
-    const plan = planClaims([FILE], new Map([[FILE, row]]), ISSUE, ADA);
+    const plan = planClaims([FILE], new Map([[FILE, row]]), { kind: 'issue', id: ISSUE }, ADA);
     expect(plan).toEqual({ claims: [], kept: [], copies: [row] });
   });
 });

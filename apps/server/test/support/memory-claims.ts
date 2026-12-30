@@ -9,7 +9,7 @@
 import { teamGroup } from '@surface/domain';
 import type { FilePurpose } from '../../src/db/schema/files.js';
 import { memoryBlobStore, type BlobStore } from '../../src/files/blob-store.js';
-import type { FileTx, NewFile } from '../../src/files/bytes.js';
+import { OWNER_FIELDS, type FileTx, type NewFile } from '../../src/files/bytes.js';
 import type { ClaimStore } from '../../src/files/claim.js';
 import type { DocumentFile, FileReader } from '../../src/files/store.js';
 
@@ -40,6 +40,8 @@ export interface MemoryClaims {
   readonly logged: { readonly object: object; readonly message: string }[];
   /** An issue of `teamId`, which owns files. */
   addIssue(issueId: string, teamId: string): void;
+  /** A document or project of `teamId`, which owns files. */
+  addOwner(id: string, teamId: string): void;
   /** A file row; its bytes are stored unless `bytes: false`. */
   addFile(
     fields: Partial<MemoryFileRow> & { readonly id: string },
@@ -63,6 +65,8 @@ export function memoryClaims(): MemoryClaims {
   const logged: { object: object; message: string }[] = [];
   const blobs = memoryBlobStore();
   const goneAtLock = new Set<string>();
+  /** Documents and projects that own files, with the one team group that sees each. */
+  const owners = new Map<string, string>();
 
   const seen = (issueId: string, reader: FileReader): boolean => {
     const teamId = issues.get(issueId);
@@ -74,9 +78,11 @@ export function memoryClaims(): MemoryClaims {
     return (
       source !== undefined &&
       (source.purpose === 'attachment' || source.purpose === 'inline') &&
-      source.issueId !== null &&
       source.detachedAt === null &&
-      seen(source.issueId, reader)
+      ((source.issueId !== null && seen(source.issueId, reader)) ||
+        [source.documentId, source.projectId].some(
+          (id) => id !== null && reader.groups.includes(owners.get(id) ?? ''),
+        ))
     );
   };
   const dropGone = (id: string) => {
@@ -85,7 +91,7 @@ export function memoryClaims(): MemoryClaims {
 
   const unexpected = () => Promise.reject(new Error('Not a statement a claim makes.'));
   const files: FileTx = {
-    claimInline(id, issueId, uploaderId) {
+    claimInline(id, owner, uploaderId) {
       calls.push(`claim ${id}`);
       dropGone(id);
       const row = rows.get(id);
@@ -99,7 +105,7 @@ export function memoryClaims(): MemoryClaims {
       ) {
         return Promise.resolve(false);
       }
-      row.issueId = issueId;
+      row[OWNER_FIELDS[owner.kind]] = owner.id;
       return Promise.resolve(true);
     },
     lockFiles(fileIds, mode) {
@@ -122,8 +128,8 @@ export function memoryClaims(): MemoryClaims {
         id: file.id,
         purpose: file.purpose,
         issueId: file.issueId ?? null,
-        documentId: null,
-        projectId: null,
+        documentId: file.documentId ?? null,
+        projectId: file.projectId ?? null,
         uploaderId: file.uploaderId,
         detachedAt: null,
         storageKey: file.storageKey,
@@ -171,7 +177,7 @@ export function memoryClaims(): MemoryClaims {
       }
       return Promise.resolve(found);
     },
-    issueCopies(issueId, sourceIds) {
+    ownerCopies(owner, sourceIds) {
       calls.push('copies');
       const held = new Map<string, string>();
       for (const sourceId of sourceIds) {
@@ -181,7 +187,7 @@ export function memoryClaims(): MemoryClaims {
           .filter(
             (row) =>
               row.id !== sourceId &&
-              row.issueId === issueId &&
+              row[OWNER_FIELDS[owner.kind]] === owner.id &&
               row.purpose === 'inline' &&
               row.storageKey === source.storageKey &&
               row.name === source.name &&
@@ -206,6 +212,7 @@ export function memoryClaims(): MemoryClaims {
     calls,
     logged,
     addIssue: (issueId, teamId) => void issues.set(issueId, teamId),
+    addOwner: (id, teamId) => void owners.set(id, teamGroup(teamId)),
     async addFile(fields, options = {}) {
       const content = Buffer.from(`bytes of ${fields.id}`);
       const storageKey =

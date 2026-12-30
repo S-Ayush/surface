@@ -161,7 +161,7 @@ export function memoryComments(): MemoryComments {
     // The real claim (`files/claim.ts`) over a store with no files.
     claimFiles(doc: DocNodeJSON, issue: LockedIssue) {
       calls.push('claimFiles');
-      return claimInlineFiles(claims, doc, issue, claimActor);
+      return claimInlineFiles(claims, doc, { kind: 'issue', id: issue.id }, claimActor);
     },
     reactionsOn(issueId, commentId) {
       calls.push(`reactionsOn:${commentId ?? issueId}`);

@@ -54,7 +54,10 @@ export const documents = pgTable(
     check('documents_pinned_check', sql`${t.pinnedAt} IS NULL OR ${t.teamId} IS NOT NULL`),
     check('documents_title_check', sql`char_length(${t.title}) <= 255`),
     check('documents_color_check', oneOf(t.color, COLOR_HUES)),
-    check('documents_deleted_by_check', sql`${t.deletedById} IS NULL OR ${t.deletedAt} IS NOT NULL`),
+    check(
+      'documents_deleted_by_check',
+      sql`${t.deletedById} IS NULL OR ${t.deletedAt} IS NOT NULL`,
+    ),
   ],
 );
 

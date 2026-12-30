@@ -54,9 +54,9 @@ describe('document sync groups (SPEC-043 §5.1)', () => {
 
   it('gives a workspace document and its body to everyone, and a link with no parent to nobody', async () => {
     expect(await SYNCED_MODELS.Document.groupsOf(none, fakeDb())).toEqual(['workspace']);
-    expect(
-      await SYNCED_MODELS.DocumentContent.groupsOf({ documentId: DOC }, fakeDb(none)),
-    ).toEqual(['workspace']);
+    expect(await SYNCED_MODELS.DocumentContent.groupsOf({ documentId: DOC }, fakeDb(none))).toEqual(
+      ['workspace'],
+    );
     expect(await SYNCED_MODELS.ResourceLink.groupsOf(none, fakeDb())).toEqual([]);
   });
 

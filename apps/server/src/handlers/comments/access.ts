@@ -74,7 +74,8 @@ export function commentAccess(ctx: HandlerContext): CommentAccess {
         .values({ commentId, text })
         .onConflictDoUpdate({ target: commentSearchText.commentId, set: { text } });
     },
-    claimFiles: (doc, issue) => claimInlineFiles(claimStore(ctx), doc, issue, ctx.actor),
+    claimFiles: (doc, issue) =>
+      claimInlineFiles(claimStore(ctx), doc, { kind: 'issue', id: issue.id }, ctx.actor),
     reactionsOn: (issueId, commentId) =>
       tx
         .select()

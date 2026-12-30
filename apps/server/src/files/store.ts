@@ -18,7 +18,8 @@ import { LOCK_CLASSES } from '../db/locks.js';
 import type { Queryable } from '../db/pool.js';
 import { FILE_PURPOSES, type FilePurpose } from '../db/schema/index.js';
 import type { BlobStore } from './blob-store.js';
-import { insertUpload, pgFileTx, unownedFile, type NewFile } from './bytes.js';
+import { withinKeyTeams } from '../executor/document-scope.js';
+import { insertUpload, pgFileTx, unownedFile, type FileOwner, type NewFile } from './bytes.js';
 import { overCaps, type UnclaimedUsage } from './limits.js';
 
 export type { NewFile } from './bytes.js';
@@ -99,14 +100,41 @@ export function fileVisibilityBranches(reader: FileReader): readonly SQL[] {
 }
 
 /**
- * The issue branch of §4.2 over `s`: a claimed `attachment` or `inline` file, not detached, whose
- * issue `reader` sees (and so `f`, `s` itself or a preview of it).
+ * The owned-file branch of §4.2 over `s`: a claimed `attachment` or `inline` file, not detached,
+ * whose issue, document or project `reader` sees (and so `f`, `s` itself or a preview of it).
  */
 function ownedFileSeenBy(reader: FileReader): SQL {
   return sql`(s.purpose IN ('attachment', 'inline')
-         AND s.issue_id IS NOT NULL
          AND s.detached_at IS NULL
-         AND ${ownerIssueSeenBy(reader, sql`s.issue_id`)})`;
+         AND ((s.issue_id IS NOT NULL AND ${ownerIssueSeenBy(reader, sql`s.issue_id`)})
+           OR (s.document_id IS NOT NULL AND ${ownerDocumentSeenBy(reader)})
+           OR (s.project_id IS NOT NULL AND ${ownerProjectSeenBy(reader)})))`;
+}
+
+/**
+ * `EXISTS` the document that owns `s`, seen by `reader` (SPEC-043 §4.2): by its sync groups,
+ * deleted or not, and by §5.3's key narrowing.
+ */
+function ownerDocumentSeenBy(reader: FileReader): SQL {
+  const narrowed = withinKeyTeams(sql`d.team_id`, sql`d.project_id`, reader.keyTeamIds);
+  return sql`EXISTS (SELECT 1 FROM documents d
+                      WHERE d.id = s.document_id
+                        AND d.sync_groups && ${sql.param([...reader.groups])}::text[]${
+                          narrowed === undefined ? sql`` : sql` AND ${narrowed}`
+                        })`;
+}
+
+/** `EXISTS` the project whose overview owns `s`, seen by `reader`; a key reaches it by a team. */
+function ownerProjectSeenBy(reader: FileReader): SQL {
+  const keyTeams =
+    reader.keyTeamIds === null
+      ? sql``
+      : sql` AND EXISTS (SELECT 1 FROM project_teams pt
+                          WHERE pt.project_id = p.id
+                            AND pt.team_id = ANY(${sql.param([...reader.keyTeamIds])}::uuid[]))`;
+  return sql`EXISTS (SELECT 1 FROM projects p
+                      WHERE p.id = s.project_id
+                        AND p.sync_groups && ${sql.param([...reader.groups])}::text[]${keyTeams})`;
 }
 
 const dialect = new PgDialect();
@@ -170,8 +198,8 @@ export interface DocumentFile {
   readonly width: number | null;
   readonly height: number | null;
   /**
-   * Whether the reader may copy it into its own document: §4.2's issue branch only (a claimed,
-   * attached file, or a preview of one, whose issue the reader sees after key narrowing). Never
+   * Whether the reader may copy it into its own document: §4.2's owned branch only (a claimed,
+   * attached file, or a preview of one, whose owner the reader sees after key narrowing). Never
    * an unclaimed upload, an avatar or a logo, even one the reader may download (§4.3's table).
    */
   readonly copyable: boolean;
@@ -218,33 +246,38 @@ export async function documentFiles(
 
 /**
  * For each of `sourceIds` (files the reader may copy, never anything else: this answers about
- * copyable files only, so it tells nothing about the rest), the oldest `inline` row `issueId`
- * already owns on the same bytes, name and type: the copy an earlier save of the same document
+ * copyable files only, so it tells nothing about the rest), the oldest `inline` row `owner`
+ * already has on the same bytes, name and type: the copy an earlier save of the same document
  * made. One statement.
  */
-export function issueCopiesQuery(issueId: string, sourceIds: readonly string[]): SQL {
+export function ownerCopiesQuery(owner: FileOwner, sourceIds: readonly string[]): SQL {
+  const column = {
+    issue: sql`c.issue_id`,
+    document: sql`c.document_id`,
+    project: sql`c.project_id`,
+  }[owner.kind];
   return sql`SELECT DISTINCT ON (s.id) s.id AS "sourceId", c.id AS "copyId"
                FROM files s
                JOIN files c ON c.storage_key = s.storage_key AND c.name = s.name
                            AND c.mime_type = s.mime_type
               WHERE s.id = ANY(${sql.param([...sourceIds])}::uuid[])
-                AND c.issue_id = ${issueId} AND c.purpose = 'inline' AND c.id <> s.id
+                AND ${column} = ${owner.id} AND c.purpose = 'inline' AND c.id <> s.id
               ORDER BY s.id, c.id`;
 }
 
-const IssueCopyRow = z.object({ sourceId: z.string(), copyId: z.string() });
+const OwnerCopyRow = z.object({ sourceId: z.string(), copyId: z.string() });
 
-/** `issueCopiesQuery` on the operation's transaction: source id → the issue's copy. */
-export async function issueCopies(
+/** `ownerCopiesQuery` on the operation's transaction: source id → the owner's copy. */
+export async function ownerCopies(
   tx: Pick<NodePgDatabase, 'execute'>,
-  issueId: string,
+  owner: FileOwner,
   sourceIds: readonly string[],
 ): Promise<Map<string, string>> {
   if (sourceIds.length === 0) return new Map();
-  const { rows } = await tx.execute(issueCopiesQuery(issueId, sourceIds));
+  const { rows } = await tx.execute(ownerCopiesQuery(owner, sourceIds));
   return new Map(
     rows.map((row) => {
-      const { sourceId, copyId } = IssueCopyRow.parse(row);
+      const { sourceId, copyId } = OwnerCopyRow.parse(row);
       return [sourceId, copyId];
     }),
   );

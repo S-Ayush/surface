@@ -5,8 +5,8 @@
  * `comment.create`, `comment.update`) calls this one function.
  *
  * Each distinct `/files/<uuid>` reference (at most 50) is one of:
- * - the actor's own unclaimed `inline` upload: claimed by the issue, one conditional `UPDATE`;
- * - an `inline` file this issue already owns: kept;
+ * - the actor's own unclaimed `inline` upload: claimed by the target, one conditional `UPDATE`;
+ * - an `inline` file the target (issue, document or project) already owns: kept;
  * - an attached file, or a preview of one, whose issue the actor sees (§4.2's issue branch, after
  *   key narrowing): copied into a new `inline` row of this issue on the same bytes, and the `src`
  *   rewritten to the copy (D1), so removing the attachment never breaks the document (E19). When
@@ -30,27 +30,36 @@ import { uuidv7 } from '../db/uuidv7.js';
 import type { HandlerContext } from '../executor/context.js';
 import { SurfaceError } from '../executor/errors.js';
 import type { BlobStore } from './blob-store.js';
-import { insertCopies, type FileLog, type FileTx, type InlineCopy } from './bytes.js';
+import {
+  insertCopies,
+  OWNER_FIELDS,
+  ownerColumns,
+  type FileLog,
+  type FileOwner,
+  type FileTx,
+  type InlineCopy,
+} from './bytes.js';
 import {
   documentFiles,
   fileReaderOf,
-  issueCopies,
+  ownerCopies,
   type DocumentFile,
   type FileReader,
 } from './store.js';
 
-/** The issue the document belongs to, as its handler locked it. */
-export interface ClaimTarget {
-  readonly id: string;
-  readonly teamId: string;
-}
+/**
+ * What the document belongs to, as its handler locked it (SPEC-043 §4.2): an issue (its
+ * description and comments), a document (its body) or a project (its overview). §4.3's table
+ * applies unchanged to each.
+ */
+export type ClaimTarget = FileOwner;
 
 /** What a claim needs of the saving operation: its transaction, byte protocol and log. */
 export interface ClaimStore {
   /** The referenced rows that exist, each with whether the reader may copy it (§4.2). */
   documentFiles(ids: readonly string[], reader: FileReader): Promise<DocumentFile[]>;
-  /** For copyable `sourceIds` only: the `inline` copy `issueId` already holds of each, if any. */
-  issueCopies(issueId: string, sourceIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** For copyable `sourceIds` only: the `inline` copy `owner` already holds of each, if any. */
+  ownerCopies(owner: FileOwner, sourceIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   readonly files: FileTx;
   readonly blobs: Pick<BlobStore, 'stat'>;
   readonly log: Pick<FileLog, 'error'>;
@@ -64,7 +73,7 @@ export function claimStore(
 ): ClaimStore {
   return {
     documentFiles: (ids, reader) => documentFiles(ctx.tx, ids, reader),
-    issueCopies: (issueId, sourceIds) => issueCopies(ctx.tx, issueId, sourceIds),
+    ownerCopies: (owner, sourceIds) => ownerCopies(ctx.tx, owner, sourceIds),
     files: ctx.files,
     blobs: ctx.blobs,
     log: ctx.log,
@@ -86,7 +95,7 @@ export interface ClaimPlan {
 export function planClaims(
   ids: readonly string[],
   rows: ReadonlyMap<string, DocumentFile>,
-  issueId: string,
+  target: ClaimTarget,
   userId: string,
 ): ClaimPlan | undefined {
   const claims: string[] = [];
@@ -95,7 +104,7 @@ export function planClaims(
   for (const id of ids) {
     const row = rows.get(id);
     if (row === undefined) return undefined;
-    if (row.purpose === 'inline' && row.issueId === issueId) kept.push(id);
+    if (row.purpose === 'inline' && row[OWNER_FIELDS[target.kind]] === target.id) kept.push(id);
     // The uploader, not visibility, decides (D25): a key limited to some teams claims its own.
     else if (
       row.purpose === 'inline' &&
@@ -125,7 +134,7 @@ function refusal(field: string, message: string): SurfaceError {
 export async function claimInlineFiles(
   store: ClaimStore,
   doc: DocNodeJSON,
-  issue: ClaimTarget,
+  target: ClaimTarget,
   actor: Actor,
   field = 'body',
 ): Promise<DocNodeJSON> {
@@ -139,7 +148,7 @@ export async function claimInlineFiles(
   if (reader === undefined) throw unusable();
 
   const rows = new Map((await store.documentFiles(ids, reader)).map((row) => [row.id, row]));
-  const plan = planClaims(ids, rows, issue.id, reader.userId);
+  const plan = planClaims(ids, rows, target, reader.userId);
   if (plan === undefined) throw unusable();
   if (plan.claims.length === 0 && plan.copies.length === 0) return doc;
 
@@ -149,8 +158,8 @@ export async function claimInlineFiles(
   const held =
     plan.copies.length === 0
       ? new Map<string, string>()
-      : await store.issueCopies(
-          issue.id,
+      : await store.ownerCopies(
+          target,
           plan.copies.map((source) => source.id),
         );
   const renamed = new Map(held);
@@ -166,12 +175,12 @@ export async function claimInlineFiles(
         size: source.size,
         // Who uploaded these bytes; nothing reads it for an owned file (D6).
         uploaderId: source.uploaderId,
-        issueId: issue.id,
+        ...ownerColumns(target),
         width: source.width,
         height: source.height,
       },
     }));
-  const claims = plan.claims.map((id) => ({ id, issueId: issue.id, uploaderId: reader.userId }));
+  const claims = plan.claims.map((id) => ({ id, owner: target, uploaderId: reader.userId }));
   if (claims.length > 0 || copies.length > 0) {
     const result = await insertCopies(store.files, store.blobs, { claims, copies }, store.log);
     if (result.unusable.length > 0) throw unusable();

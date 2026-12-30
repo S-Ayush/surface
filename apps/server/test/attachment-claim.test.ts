@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { SurfaceError } from '../src/executor/errors.js';
 import { FileBytesMissing } from '../src/files/bytes.js';
 import { claimInlineFiles, planClaims } from '../src/files/claim.js';
-import { documentFilesQuery, issueCopiesQuery, type DocumentFile } from '../src/files/store.js';
+import { documentFilesQuery, ownerCopiesQuery, type DocumentFile } from '../src/files/store.js';
 import { actorFor } from './helpers.js';
 import { claimFileId, memoryClaims } from './support/memory-claims.js';
 
@@ -35,7 +35,7 @@ const ada: Actor = actorFor({
   memberships: [{ teamId: ENG, private: false }],
   publicTeams: [ENG],
 });
-const target = { id: ISSUE, teamId: ENG };
+const target = { kind: 'issue', id: ISSUE } as const;
 
 function world() {
   const w = memoryClaims();
@@ -170,7 +170,7 @@ describe('claimInlineFiles (SPEC-014 §4.3, AC-8)', () => {
     const doc = docOf(image(attached.id));
     const [inIssue] = docFileIds(await claimInlineFiles(w.store, doc, target, ada));
     const [inOther] = docFileIds(
-      await claimInlineFiles(w.store, doc, { id: OTHER, teamId: ENG }, ada),
+      await claimInlineFiles(w.store, doc, { kind: 'issue', id: OTHER }, ada),
     );
     expect(inOther).not.toBe(inIssue);
     expect(w.rows.get(inOther ?? '')?.issueId).toBe(OTHER);
@@ -496,7 +496,7 @@ describe('planClaims (§4.3’s table)', () => {
   });
 
   it('decides claim, keep, copy or nothing usable', () => {
-    const plan = (r: DocumentFile) => planClaims(['f'], new Map([['f', r]]), ISSUE, ADA);
+    const plan = (r: DocumentFile) => planClaims(['f'], new Map([['f', r]]), target, ADA);
     expect(plan(row({}))).toEqual({ claims: ['f'], kept: [], copies: [] });
     expect(plan(row({ issueId: ISSUE }))).toEqual({ claims: [], kept: ['f'], copies: [] });
     const visible = row({ issueId: OTHER, copyable: true });
@@ -504,7 +504,7 @@ describe('planClaims (§4.3’s table)', () => {
     expect(plan(row({ uploaderId: BEN }))).toBeUndefined();
     expect(plan(row({ issueId: OTHER }))).toBeUndefined();
     expect(plan(row({ purpose: 'attachment' }))).toBeUndefined();
-    expect(planClaims(['f'], new Map(), ISSUE, ADA)).toBeUndefined();
+    expect(planClaims(['f'], new Map(), target, ADA)).toBeUndefined();
   });
 });
 
@@ -522,7 +522,8 @@ describe('the statements (AC-21)', () => {
     expect(text).toContain('JOIN files s ON s.id = coalesce(f.preview_of, f.id)');
     expect(text).toContain('WHERE f.id = ANY(');
     expect(params).toContainEqual(['a', 'b']);
-    expect(text).toContain("s.purpose IN ('attachment', 'inline') AND s.issue_id IS NOT NULL");
+    expect(text).toContain("s.purpose IN ('attachment', 'inline')");
+    expect(text).toContain('(s.issue_id IS NOT NULL AND ');
     expect(text).toContain('s.detached_at IS NULL');
     expect(text).toContain('i.sync_groups && ');
     // Never the uploader's branch, nor the avatar and logo rule.
@@ -532,7 +533,7 @@ describe('the statements (AC-21)', () => {
   });
 
   it('looks up held copies on the same bytes, name and type, inline rows of this issue only', () => {
-    const query = dialect.sqlToQuery(issueCopiesQuery(ISSUE, ['a']));
+    const query = dialect.sqlToQuery(ownerCopiesQuery(target, ['a']));
     const text = query.sql.replace(/\s+/g, ' ');
     expect(text).toContain('c.storage_key = s.storage_key AND c.name = s.name');
     expect(text).toContain('c.mime_type = s.mime_type');
