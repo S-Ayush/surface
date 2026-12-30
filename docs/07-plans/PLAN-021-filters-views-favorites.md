@@ -452,6 +452,8 @@ UI in `packages/ui/src/components/FilterChip/` and `FilterBar/` (stories, axe) a
 > Other date properties (instants, from now): `gt -P1D`, `-P3D`, `-P1W`, `-P2W`, `-P30D`, `-P90D`, `-P182D`, `-P365D` are "After 1 day ago", "After 3 days ago", "After 1 week ago", "After 2 weeks ago", "After 30 days ago", "After 90 days ago", "After 182 days ago", "After 365 days ago" (were "1 month ago" and so on); `lt` gives "Before …".
 > - **2026-12-16, last fixes before merging.** The Due date menu lists "No due date" first (SPEC-021 §3.2 item 4); it was missing. Label choice ids are percent-encoded so two labels can't share one. Typecheck, ESLint and Prettier ran; no tests have run. **Open for the user:** a custom "after" date on created, updated, started, completed or canceled starts at midnight, so it includes that day, while SPEC-021 says "After" is strict. Not changed.
 
+> **As built (2026-12-30), state after review (not Done).** Review fixes: the date picker names its field and starts on the chip's day; applying an advanced filter is announced. Missing: the slice's acceptance walk-through.
+
 ### S14: Filters in the URL and relative dates · M
 > **Built 2026-12-16 (not ✅ Done: none of its tests has run).** `filter-url.ts` (query text in and out), `use-filter-url.ts` (link read once at mount, `router.history.replace`, the minute tick and focus), wired on the team list only; `useFilterBar` takes `initial`. S16, S18 and the other list pages call the same three hooks and pass their saved filter. Differences from the text below: the property round trip is the domain's existing `url.prop.test.ts`, the clock tests are in `filter-url.test.tsx`, and no route search change was needed. Not built: `dropUnresolvable` before a send (this page sends no filter yet; it belongs to the slice that adds Save, S16). Ran: web typecheck, ESLint, Stylelint, Prettier. Not run: all tests; no browser check.
 > **Names of relative dates (S13, 2026-12-01):** a link holds only the operator and the value (`lt P1D`); the chip's words are worked out from those by `relativeDateName` ("Today or earlier"), so nothing about names goes in the URL and a reloaded link reads the same. SPEC-021 §3.2 item 4a.
@@ -469,6 +471,8 @@ Needs S1, S13, **PLAN-023 S3** (URL log redaction): this slice writes `?filter=`
 - **Covers:** AC-5 (the page part), AC-20, AC-25 (a nested filter written and read back), AC-30 (the filter URLs; the logger change is PLAN-023's); E1, E15, E18, E20; leak items §5.3 8 (the client: "Unknown label" at every depth).
 - **Docs:** none.
 
+> **As built (2026-12-30), state after review (not Done).** Review fixes: a value the client does not hold (a parent issue) is kept on save. Missing: nothing new built; browser check of link restore with relative dates.
+
 ### S15: Advanced filter builder · L
 > **As built (2026-12-30), part 2 (not Done).** `tree`/`treeitem` roles with level, position and names; the arrow, Home/End, Enter, Space and Delete keys; rows drawn as three-part chips with the operator toggle; focus on the clicked chip's row; a condition naming something that no longer exists is marked; Custom date uses `DatePicker`. `builder-keys.test.tsx` passes; `builder-model.test.ts` has one failing case that predates this change (Any of root expects no wrapping `and`). **Not built:** builder commands in `Mod+K` (it does not open over the popover), the applied announcement, the move to `packages/ui` with stories, a team-scope mismatch mark.
 > **Partly built 2026-12-16 (not ✅ Done: no test or browser check has run).** `builder-model.ts` (draft, limits, Apply), `FilterBuilder.tsx` and the wiring in `FilterBarHost` (the menu's last item, and a click on an Advanced filter chip). Tests written: `builder-model.test.ts`. **Still to do in this slice:** the `tree` roles and arrow keys of §3.11 item 7 (it works with Tab, Enter and `Mod+Enter` today), the builder's `Mod+K` commands, focusing the clicked chip's group on open, marking a row from a scope problem (needs S16/S18's save), moving the component to `packages/ui` with stories and axe, the other four test files, and the Linear check Q18.
@@ -483,6 +487,8 @@ UI in `packages/ui/src/components/FilterBuilder/` (stories, axe) and `apps/web/s
 - **Done when:** the builder builds, applies and reopens any tree `FilterSchema` accepts; stories pass axe; the Q18 check is recorded.
 - **Covers:** AC-24 (the builder), AC-25 (reopen), AC-21 (the tree), AC-23 (the correctness part of the ⏸ perf budget); E24, E25, E26, E27, E28.
 - **Docs:** `command-menu.md` builder commands (merged; check).
+
+> **As built (2026-12-30), state after review (not Done).** Part 3: Mod+K commands (seen working in a browser, both themes), stable row ids so focus survives a removal, a chevron on All of / Any of. Missing: the presentational part stays in apps/web (not moved to packages/ui).
 
 ### S16: Team tabs, built-in views and display defaults · L
 > **As built 2026-12-16, part 1 of 2 (PARTIAL: not Done, nothing run).** `features/views/view-state-resolver.ts` and `view-state-sender.ts`. Written, not run: `view-state-sender.test.ts`. Part 2: the three tab routes, the `/issues` redirect (keeps `?filter`), the tab strip, each tab reading its display, `G` `A` and `G` `B` with their commands, the sidebar entry current on all three. Part 3: the Display button on the tabs with Reset and Set as default (`display-options-model.ts`, `TeamDisplayToolbar.tsx`; the layout switch is hidden until 020 S18). **Left:** the `teamTab` commands, 020 S19's keys, commands and My issues, tests for parts 2 and 3, and existing web tests that assert the `/issues` address.
@@ -560,6 +566,8 @@ UI in `packages/ui/src/components/FilterBuilder/` (stories, axe) and `apps/web/s
 - **Covers:** AC-1 (view tabs), AC-6, AC-7, AC-15 (Views pages and `O` `V`), AC-17 (`O` `V`), AC-39 (the view page), AC-34 and AC-37 (the page's use of the source; the source's own tests are S12b's); E4, E5, E6, E13, E16, E21 (the dialog), E23, E41, E50, E51.
 - **Docs:** `docs/05-design/design-system.md` §3 view tabs (merged; check).
 
+> **As built (2026-12-30), state after review (not Done).** Part 5: sections, row menus and the empty state on /views, display options on /views/new, O V, copies keep their scope, saves are checked before sending, Alt+V, borderless title field. Missing: views across teams from the server (S12b); a view moved to a private team reads as deleted to a non-member, because the client gets one delete delta either way (§3.4 item 8 needs a decision); Postgres and e2e tests not run.
+
 ### S19: Favorites: sidebar section, star, commands · L
 > **As built 2026-12-16, part 1 (PARTIAL: not Done, nothing run, not tried in a browser).** `features/favorites/`: the sidebar section (teams, team tabs, views, held issues; × removes) and the star in the team tab and saved view headers. **Left:** (the star on the issue page, with `Alt+F` and a `Mod+K` command for the open issue and the focused list row, was added the same day, untested) (`O` `F`, collapsing the sidebar section and drag reordering were added the same day, untested; Add team to favorites is in the team page's ⋯ menu; and in `Mod+K`; the sidebar's team menu is left), label and user items, not-held issues through `favorite.list`, drag reorder, Copy URL, the operations' `ui` entries and the `Mod+K` commands, `Alt+F`, `O` `F`, the cap's Remove those toast, `FavoriteItem` in `packages/ui`, the Linear check (Q22) and every test listed here.
 > **As built (2026-12-30), S19 part 3 (not Done, not tried in a browser).** Item menu (Copy URL, Remove favorite); workspace and grouped labels drawn with their colour; issues the replica doesn't hold come from `favorite.list` (again on focus; "Issue not loaded" offline); the cap toast with **Remove those**; `ui` entries on `favorite.add` and `favorite.remove` (view, label, member, favorite) with their Mod+K commands. **Not built:** `FavoriteItem` in `packages/ui`, the sidebar's team menu, the Q22 check; the member context is set by no page yet.
@@ -575,6 +583,8 @@ UI in `packages/ui/src/components/FilterBuilder/` (stories, axe) and `apps/web/s
 - **Done when:** a favorite of every target adds, renders, opens and removes; the cap toast works.
 - **Covers:** AC-13, AC-14, AC-15 (`O` `F`), AC-26 (client), AC-21 (favorite moves); E9, E10, E11, E12, E29 (the favorite opens the new route), E30 (the item leaves), E31, E36.
 - **Docs:** `command-menu.md` and `shortcuts.md` (merged; check).
+
+> **As built (2026-12-30), state after review (not Done).** Part 4: `FavoriteItem` in packages/ui, the team menu, add toast, "Remove those" and titles limited to what the viewer can open. Missing: the member context (profiles set none), project and cycle favorites not tried in a browser; e2e not run.
 
 ### S20: Sidebar items and the team order · M
 > **As built 2026-12-16, part 1 (PARTIAL: not Done, nothing run, not tried in a browser).** Team headers reorder by drag (native drag and drop, `features/teams/TeamRow.tsx`), and the sidebar and `Ctrl+Shift+1…9` read `AppModel.sidebarTeams()`. Written, not run: `team-order.test.ts`. **Left:** (the workspace and team Views items are in the sidebar) the Search row's `/` hint, the Linear check (Q20) and the other listed tests. Existing sidebar tests may fake `app.teams()` only.
@@ -600,6 +610,8 @@ UI in `packages/ui/src/components/FilterBuilder/` (stories, axe) and `apps/web/s
 - **Covers:** AC-29; E29, E30 (the open page shows not-found after a delete); leak items §5.3 11.
 - **Docs:** SPEC-010 §3 label row (merged; check).
 > **As built (2026-12-30), S21 part 2 (not Done, not tried in a browser).** `/label/:id` shows the issues of the viewer's own teams and names the others (interim until S12b); label pages have the filter bar, Save view, the colour dot, the breadcrumb and the SPEC-021 not-found text. **Not built:** the server part, `label-page-source` and not-found tests.
+
+> **As built (2026-12-30), state after review (not Done).** Part 3: a workspace label page's built-in filter and not-found state are tested; seen in a browser. Missing: the server part for workspace labels (S12b); the team label route is not covered by a test.
 
 ### S22: Server part wiring, keys, undo, accessibility and the hand checks · M
 The closing slice. Needs S12b, S16, S18, S19, S20, S21 and **PLAN-022 S13** (selection), **S14** (bulk dispatch: the `refreshServerPart` hook and bulk availability), **S22** (the undo stack) and **S25** (the registry of displayed rows). PLAN-022 S25 waits for this plan's S3 and S12b only, so there is no cycle; nothing waits for this slice except the two close-out slices PLAN-022 S34 and PLAN-023 S27.
