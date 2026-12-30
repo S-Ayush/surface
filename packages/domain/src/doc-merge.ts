@@ -1,8 +1,9 @@
 /**
  * Three-way merge of two rich-text documents edited from one base (SPEC-045 §4.2, FR-COL-10).
  * Documents are lists of top-level blocks: changes to different blocks are both applied, changes
- * to the same block are left to the user. A merge that would repeat text nobody added twice is a
- * conflict too. The result is a list of whole blocks taken from the inputs, so it needs no editor schema here; the caller validates it (and its size) before a save.
+ * to the same block are left to the user, except list items both sides added at one place, which
+ * are both kept. A merge that would repeat text, or move text the other side edited or deleted,
+ * is a conflict too. The result is a list of whole blocks taken from the inputs, so it needs no editor schema here; the caller validates it (and its size) before a save.
  */
 import { EMPTY_DOC, sameDocJson, type DocNodeJSON } from './doc.js';
 
@@ -167,13 +168,24 @@ function isBlank(node: DocNodeJSON): boolean {
   return blocksOf(node).every(isBlank);
 }
 
-/** How often each non-blank block occurs, a list counting as its items. */
-function countUnits(blocks: readonly DocNodeJSON[]): Map<string, number> {
-  const counts = new Map<string, number>();
+/** Blocks that hold other blocks; any other block holds text, or nothing. */
+const CONTAINER_TYPES: ReadonlySet<string> = new Set([
+  ...LIST_TYPES,
+  'listItem',
+  'taskItem',
+  'blockquote',
+]);
+
+/** How often each non-blank block holding text occurs, at any depth, whatever holds it. */
+function countLeaves(
+  blocks: readonly DocNodeJSON[],
+  counts = new Map<string, number>(),
+): Map<string, number> {
   for (const block of blocks) {
-    for (const unit of LIST_TYPES.has(block.type) ? blocksOf(block) : [block]) {
-      if (isBlank(unit)) continue;
-      const key = canonical(unit);
+    if (isBlank(block)) continue;
+    if (CONTAINER_TYPES.has(block.type)) countLeaves(blocksOf(block), counts);
+    else {
+      const key = canonical(block);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
@@ -181,21 +193,25 @@ function countUnits(blocks: readonly DocNodeJSON[]): Map<string, number> {
 }
 
 /**
- * Whether `merged` holds some block more often than the base plus what each side added of it:
- * both moved it to different places, say. Both adding the same line in different places, or each
- * copying a line, stays within that.
+ * Whether `merged` holds some text more often than the two edits leave of it (SPEC-045 §4.2):
+ * what the base had, plus what each side added, less what each side removed (what both removed
+ * counts once). So a block one side moved can't come back after the other edited or deleted it,
+ * and one both moved to different places isn't there twice. Counted, not aligned: a move looks
+ * the same as a removal and an addition, and two diffs need not pick the same one.
  */
-function repeats(
+function misplaces(
   merged: readonly DocNodeJSON[],
   base: readonly DocNodeJSON[],
   mine: readonly DocNodeJSON[],
   theirs: readonly DocNodeJSON[],
 ): boolean {
-  const [b, m, t] = [countUnits(base), countUnits(mine), countUnits(theirs)];
-  return [...countUnits(merged)].some(([key, count]) => {
+  const [b, m, t] = [countLeaves(base), countLeaves(mine), countLeaves(theirs)];
+  return [...countLeaves(merged)].some(([key, count]) => {
     const was = b.get(key) ?? 0;
-    const added = Math.max(0, (m.get(key) ?? 0) - was) + Math.max(0, (t.get(key) ?? 0) - was);
-    return count > was + added;
+    const ours = m.get(key) ?? 0;
+    const other = t.get(key) ?? 0;
+    const left = ours < was && other < was ? Math.min(ours, other) : ours + other - was;
+    return count > left;
   });
 }
 
@@ -209,11 +225,11 @@ function mergeList(
   const [b, m, t] = [blocksOf(base), blocksOf(mine), blocksOf(theirs)];
   if (Math.max(b.length, m.length, t.length) > DOC_MERGE_MAX_BLOCKS) return undefined;
   const items: DocNodeJSON[] = [];
-  for (const part of mergeBlocks(b, m, t)) {
+  for (const part of mergeBlocks(b, m, t, true)) {
     if (part.kind === 'conflict') return undefined;
     items.push(...part.blocks);
   }
-  if (repeats(items, b, m, t)) return undefined;
+  if (misplaces(items, b, m, t)) return undefined;
   // Every item deleted, by one side or the other: the list goes too.
   return items.length === 0 ? [] : [{ ...base, content: items }];
 }
@@ -246,10 +262,17 @@ function mergeStretch(
   return out;
 }
 
+/** Theirs, then the items of mine theirs doesn't have: an identical one is listed once. */
+function keepBoth(mine: readonly DocNodeJSON[], theirs: readonly DocNodeJSON[]): DocNodeJSON[] {
+  return [...theirs, ...mine.filter((item) => !theirs.some((other) => sameDocJson(other, item)))];
+}
+
+/** `items`: the blocks are one list's items, so two insertions at one place are both kept. */
 function mergeBlocks(
   base: readonly DocNodeJSON[],
   mine: readonly DocNodeJSON[],
   theirs: readonly DocNodeJSON[],
+  items = false,
 ): DocMergePart[] {
   const all = [...changes(base, mine, 'mine'), ...changes(base, theirs, 'theirs')].sort(
     (x, y) => x.start - y.start || x.end - y.end,
@@ -280,6 +303,7 @@ function mergeBlocks(
     const other = apply(base, cluster, 'theirs', start, end);
     if (cluster.every((change) => change.side === 'mine')) merged.push(...ours);
     else if (cluster.every((change) => change.side === 'theirs')) merged.push(...other);
+    else if (items && cluster.every(inserts)) merged.push(...keepBoth(ours, other));
     else {
       const original = base.slice(start, end);
       const both = mergeStretch(original, ours, other);
@@ -302,7 +326,7 @@ function docOf(blocks: readonly DocNodeJSON[]): DocNodeJSON {
 
 /**
  * The stretches all three agree on at both ends, and everything between them as one conflict:
- * for a document too large to diff, or a merge that would repeat text.
+ * for a document too large to diff, or a merge that would misplace text.
  */
 function allConflict(
   base: readonly DocNodeJSON[],
@@ -348,7 +372,7 @@ export function mergeDocs(
   const parts = mergeBlocks(b, m, t);
   if (parts.some((part) => part.kind === 'conflict')) return { kind: 'conflict', parts };
   const blocks = parts.flatMap((part) => (part.kind === 'merged' ? part.blocks : []));
-  if (repeats(blocks, b, m, t)) return { kind: 'conflict', parts: allConflict(b, m, t) };
+  if (misplaces(blocks, b, m, t)) return { kind: 'conflict', parts: allConflict(b, m, t) };
   return { kind: 'clean', doc: docOf(blocks) };
 }
 

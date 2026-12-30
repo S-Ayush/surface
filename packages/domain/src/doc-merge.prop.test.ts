@@ -41,14 +41,25 @@ describe('mergeDocs (property)', { timeout: 60_000 }, () => {
     );
   });
 
-  it('gives the same clean result with the sides swapped', () => {
+  // Items both added at one place come theirs first (E-4), so their order follows the sides.
+  const str = (node: DocNodeJSON) => JSON.stringify(node);
+  const anyOrder = (node: DocNodeJSON): DocNodeJSON => ({
+    ...node,
+    content: (node.content ?? []).map((b) =>
+      b.type === 'taskList'
+        ? { ...b, content: [...(b.content ?? [])].sort((x, y) => (str(x) < str(y) ? -1 : 1)) }
+        : b,
+    ),
+  });
+
+  it('gives the same clean result with the sides swapped, up to the order of added items', () => {
     fc.assert(
       fc.property(doc, doc, doc, (base, mine, theirs) => {
         const one = mergeDocs(base, mine, theirs);
         const two = mergeDocs(base, theirs, mine);
         expect(two.kind).toBe(one.kind);
         if (one.kind === 'clean' && two.kind === 'clean') {
-          expect(sameDocJson(one.doc, two.doc)).toBe(true);
+          expect(sameDocJson(anyOrder(one.doc), anyOrder(two.doc))).toBe(true);
         }
       }),
       parameters,
@@ -168,10 +179,6 @@ const scenario = fc.tuple(baseBlocks, edits, edits).map(([base, mine, theirs]) =
   base,
   mine: applyEdits(base, mine, 'm'),
   theirs: applyEdits(base, theirs, 't'),
-  moves: {
-    mine: mine.some((e) => e.op === 'move'),
-    theirs: theirs.some((e) => e.op === 'move'),
-  },
 }));
 
 const times = (units: readonly Unit[], unit: Unit) => units.filter((u) => u === unit).length;
@@ -179,7 +186,7 @@ const times = (units: readonly Unit[], unit: Unit) => units.filter((u) => u === 
 describe('mergeDocs with known edits (property)', { timeout: 60_000 }, () => {
   it('holds each block and item exactly as often as the two edits say', () => {
     fc.assert(
-      fc.property(scenario, ({ base, mine, theirs, moves }) => {
+      fc.property(scenario, ({ base, mine, theirs }) => {
         const result = mergeDocs(toDoc(base), toDoc(mine), toDoc(theirs));
         if (result.kind !== 'clean') return;
         const [b, m, t] = [unitsOf(base), unitsOf(mine), unitsOf(theirs)];
@@ -190,11 +197,8 @@ describe('mergeDocs with known edits (property)', { timeout: 60_000 }, () => {
           if (added)
             expect(times(out, unit), unit).toBe(m.includes(unit) || t.includes(unit) ? 1 : 0);
           else if (kept) expect(times(out, unit), unit).toBe(1);
-          else {
-            // Deleted or edited by a side. Kept only if the other side had moved it.
-            const movedByOther = m.includes(unit) ? moves.mine : t.includes(unit) && moves.theirs;
-            expect(times(out, unit), unit).toBeLessThanOrEqual(movedByOther ? 1 : 0);
-          }
+          // Deleted or edited by a side: gone, even if the other side had moved it.
+          else expect(times(out, unit), unit).toBe(0);
         }
       }),
       parameters,

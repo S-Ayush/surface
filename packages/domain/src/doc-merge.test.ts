@@ -103,6 +103,86 @@ describe('mergeDocs', () => {
     expect(resolveMerge(found, ['theirs'])).toEqual(doc(p('a'), p('theirs')));
   });
 
+  it.each([
+    ['bulletList', 'listItem'],
+    ['orderedList', 'listItem'],
+    ['taskList', 'taskItem'],
+  ])('keeps both items added at one place of a %s, theirs first (AC-2, E-4)', (kind, type) => {
+    const li = (text: string): DocNodeJSON => ({ type, content: [p(text)] });
+    const list = (texts: readonly string[]) => doc({ type: kind, content: texts.map(li) });
+    for (const [was, mine, theirs, merged] of [
+      [['a'], ['a', 'm'], ['a', 't'], ['a', 't', 'm']],
+      [
+        ['a', 'b'],
+        ['a', 'm', 'b'],
+        ['a', 't', 'b'],
+        ['a', 't', 'm', 'b'],
+      ],
+      // An item both added is listed once.
+      [['a'], ['a', 'same', 'm'], ['a', 'same', 't'], ['a', 'same', 't', 'm']],
+      [['a'], ['a', 'm', 'same'], ['a', 'same'], ['a', 'same', 'm']],
+    ] as const) {
+      expect(mergeDocs(list(was), list(mine), list(theirs))).toEqual({
+        kind: 'clean',
+        doc: list(merged),
+      });
+    }
+  });
+
+  const bullet = (text: string, ...sub: DocNodeJSON[]): DocNodeJSON => ({
+    type: 'listItem',
+    content: [p(text), ...sub],
+  });
+  const bullets = (...content: DocNodeJSON[]): DocNodeJSON => ({ type: 'bulletList', content });
+  const [A, B, C, D] = [p('A'), p('B'), p('C'), p('D')];
+  const nested = (under: string) =>
+    doc(
+      bullets(
+        ...['P1', 'P2', 'P3', 'P4', 'P5'].map((name) =>
+          name === under ? bullet(name, bullets(bullet('n'))) : bullet(name),
+        ),
+      ),
+    );
+
+  it.each([
+    [
+      'both moved a block and one also edited it',
+      doc(A, B, C, D),
+      doc(B, C, D, A),
+      doc(B, p('A2'), C, D),
+    ],
+    [
+      'both reordered a checklist and one ticked the moved item',
+      doc(tasks(task('a'), task('b'), task('c'))),
+      doc(tasks(task('b'), task('c'), task('a'))),
+      doc(tasks(task('b'), task('a', true), task('c'))),
+    ],
+    ['one moved a block the other deleted', doc(A, B, C), doc(B, C, A), doc(B, C)],
+    [
+      'both moved a paragraph into different lists',
+      doc(A, B, bullets(bullet('x')), C, bullets(bullet('y'))),
+      doc(B, bullets(bullet('x'), bullet('A')), C, bullets(bullet('y'))),
+      doc(B, bullets(bullet('x')), C, bullets(bullet('y'), bullet('A'))),
+    ],
+    ['both moved a nested item under different parents', nested('P1'), nested('P3'), nested('P5')],
+    [
+      'both moved an item to different lists',
+      doc(tasks(task('a'), task('b')), B, tasks(task('c')), C, tasks(task('e'))),
+      doc(tasks(task('b')), B, tasks(task('c'), task('a')), C, tasks(task('e'))),
+      doc(tasks(task('b')), B, tasks(task('c')), C, tasks(task('e'), task('a', true))),
+    ],
+  ])('is a conflict when %s, either way round', (_case, was, one, two) => {
+    expect(mergeDocs(was, one, two).kind).toBe('conflict');
+    expect(mergeDocs(was, two, one).kind).toBe('conflict');
+  });
+
+  it('moves a block once when both moved it to the same place', () => {
+    expect(mergeDocs(doc(A, B, C, D), doc(B, C, D, A), doc(B, p('C2'), D, A))).toEqual({
+      kind: 'clean',
+      doc: doc(B, p('C2'), D, A),
+    });
+  });
+
   it('asks when both changed the same list item', () => {
     const list = doc(tasks(task('a')));
     expect(mergeDocs(list, doc(tasks(task('m'))), doc(tasks(task('t')))).kind).toBe('conflict');
