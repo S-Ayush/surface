@@ -14,6 +14,17 @@ Needs: nothing.
 - First check that `pg_dump` works in the image against the compose database, and which tar code to use: a small own writer (ustar with pax for size) or one already in the lockfile. No new dependency without a reason in the summary.
 - Owns: `apps/server/src/backup/{create,tar,manifest,pg-tools,store}.ts`, `cli/backup.ts`, `db/schema/system.ts`, `config.ts`, `db/locks.ts`, `docker/.env.example`.
 
+**As built (2026-12-30).**
+
+- Built: the config rules, `db/schema/system.ts`, an own ustar writer and reader with a pax `size` record (no new dependency), `surface backup [--json]`, `backup/deps.ts` (shared by the job and the CLI). `retention.ts` and `schedule.ts` landed with this slice because `create.ts` and `store.ts` use them.
+- **The migration is not generated yet** (another builder held the turn). Run `NODE_OPTIONS=--conditions=@surface/source pnpm --filter @surface/server db:generate --name backup_runs_system_status`. It creates `backup_runs` and `system_status`. Until then no run is recorded: `surface backup` works and logs a warning.
+- Two advisory locks, not one: `backup` (one backup or restore) and `backupFiles` (shared by the file jobs, exclusive for a backup). With one lock, a running cleanup would read as `BACKUP_RUNNING`, or delete a file after the dump.
+- Uploads are hashed before they are copied. A missing or damaged one is left out and counted, so one bad file doesn't make the archive unrestorable.
+- The tools get `PG*` variables and `PATH` only, and the dump moves through file descriptors and pipes: no argument holds a path or connection detail.
+- `surface backup` also works on a database without the new tables (the first upgrade, where the new image runs before its migrations).
+- The CLI ignores a leading `surface`, so SPEC-072 §3's `docker compose run --rm app surface …` works with the image's entrypoint.
+- **Not run:** `pg_dump` inside the built image against the compose database (no image build here).
+
 ### S2: Schedule, retention, doctor · M
 Needs: S1. Job, catch-up, overdue rule, prune, `files-cleanup` and `files-sweep` skip, doctor check.
 - Owns: `backup/{schedule,retention}.ts`, `jobs/backup.ts`, `jobs/files.ts`, `cli/doctor/*`.

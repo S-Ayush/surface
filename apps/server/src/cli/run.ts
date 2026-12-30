@@ -23,6 +23,7 @@ Commands:
   version [--json]        Print the version, commit and schema level
   setup-token             Print a fresh setup link while setup is incomplete
   reset-password <email>  Print a one-time password reset link for a user
+  backup [--json]         Back up the database and uploads to DATA_DIR/backups
 
 Options:
   -h, --help              Show this help
@@ -46,6 +47,7 @@ const COMMANDS = {
   version: { args: [], json: true },
   'setup-token': { args: [], json: false },
   'reset-password': { args: ['email'], example: 'ada@example.com', json: false },
+  backup: { args: [], json: true },
 } as const satisfies Record<string, CommandSpec>;
 
 type CommandName = keyof typeof COMMANDS;
@@ -88,7 +90,9 @@ function parse(argv: string[]): Invocation {
   if (values.version && positionals.length > 0) {
     throw new UsageError(`--version can't be combined with a command ("${positionals[0]}").`);
   }
-  const [name = values.version ? 'version' : 'serve', ...rest] = positionals;
+  // `docker compose run --rm app surface backup` passes "surface" on to the image's entrypoint.
+  const words = positionals[0] === 'surface' ? positionals.slice(1) : positionals;
+  const [name = values.version ? 'version' : 'serve', ...rest] = words;
   if (!isCommand(name)) throw new UsageError(`Unknown command "${name}".`);
 
   const spec: CommandSpec = COMMANDS[name];
@@ -163,6 +167,13 @@ export async function runCli(argv: string[], io: CliIo, options: CliOptions = {}
       if (!config) return EXIT.failure;
       const { setupTokenCommand } = await import('./setup-token.js');
       return setupTokenCommand(io, config);
+    }
+
+    case 'backup': {
+      const config = configOrExit(io, options.env);
+      if (!config) return EXIT.failure;
+      const { backupCommand } = await import('./backup.js');
+      return backupCommand(io, config, { json: invocation.json });
     }
 
     case 'reset-password': {

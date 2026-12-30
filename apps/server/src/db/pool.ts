@@ -12,11 +12,15 @@ export type Pool = pg.Pool;
 /** A pool or a single checked-out connection: anything that can run a query. */
 export type Queryable = pg.Pool | pg.PoolClient;
 
-export function createPool(databaseUrl: string, log: Logger, options: { max?: number } = {}): Pool {
+export function createPool(
+  databaseUrl: string,
+  log: Logger,
+  options: { max?: number; applicationName?: string } = {},
+): Pool {
   const pool = new pg.Pool({
     connectionString: databaseUrl,
     max: options.max ?? 10,
-    application_name: 'surface',
+    application_name: options.applicationName ?? 'surface',
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
   });

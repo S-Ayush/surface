@@ -170,3 +170,41 @@ describe('loadConfig', () => {
     });
   });
 });
+
+describe('loadConfig: backups (SPEC-072 §4.1, AC-16)', () => {
+  const backup = (env: Record<string, string>) => loadConfig({ ...VALID_ENV, ...env }).backup;
+
+  it('backs up daily at 02:00 and keeps 14 by default', () => {
+    expect(backup({})).toEqual({ schedule: ['02:00'], retention: 14 });
+  });
+
+  it('reads up to four times, in order, or off', () => {
+    expect(backup({ BACKUP_SCHEDULE: '14:00, 02:30' }).schedule).toEqual(['02:30', '14:00']);
+    expect(backup({ BACKUP_SCHEDULE: 'OFF' }).schedule).toBeNull();
+  });
+
+  it.each([
+    '2:00',
+    '24:00',
+    '02:60',
+    '02:00,02:00',
+    '01:00,02:00,03:00,04:00,05:00',
+    '0 2 * * *',
+    ',',
+  ])('refuses the schedule %j with how to fix it', (value) => {
+    expect(problemsFor({ ...VALID_ENV, BACKUP_SCHEDULE: value })).toEqual([
+      'BACKUP_SCHEDULE must be off or UTC times like 02:00 or 02:00,14:00.',
+    ]);
+  });
+
+  it.each(['0', '366', '1.5', 'many'])('refuses a retention of %j', (value) => {
+    expect(problemsFor({ ...VALID_ENV, BACKUP_RETENTION: value })[0]).toMatch(
+      /^BACKUP_RETENTION must be a whole number from 1 to 365/,
+    );
+  });
+
+  it('takes the tools from PATH', () => {
+    expect(loadConfig({ ...VALID_ENV, PATH: '/opt/pg/bin' }).toolPath).toBe('/opt/pg/bin');
+    expect(loadConfig({ ...VALID_ENV }).toolPath).toBe('/usr/local/bin:/usr/bin:/bin');
+  });
+});

@@ -28,6 +28,7 @@ describe('surface CLI', () => {
       'version',
       'setup-token',
       'reset-password',
+      'backup',
     ]) {
       expect(out).toContain(command);
     }
@@ -46,6 +47,10 @@ describe('surface CLI', () => {
     expect(out).toBe('');
     expect(err).toContain(message);
     expect(err).toContain('surface --help');
+  });
+
+  it('accepts the leading "surface" that `docker compose run app surface …` passes on', async () => {
+    expect((await cli(['surface', 'version'])).out).toMatch(/^Surface /);
   });
 
   it('prints the version, commit and schema level without any configuration', async () => {
