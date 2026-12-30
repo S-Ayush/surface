@@ -22,6 +22,8 @@ import { applyEmoji } from './emoji/autocomplete.js';
 import type { Emoji } from './emoji/data.js';
 import { webEditorOptions, webExtensions } from './extensions.web.js';
 import type { EditorMode, KeyHandlers } from './keymap.js';
+import { ChipPortals } from './mention/ChipPortals.js';
+import { ChipStore } from './mention/chips.js';
 import { applyMention } from './mention/insert.js';
 import { MentionList } from './mention/MentionList.js';
 import type { MentionCandidate, MentionProvider } from './mention/provider.js';
@@ -169,6 +171,7 @@ function LiveEditor({ ref, ...props }: RichTextEditorProps) {
     bridge.update(props);
   });
 
+  const [chips] = useState(() => new ChipStore());
   const [extensions] = useState(() =>
     webExtensions({
       handlers: bridge,
@@ -180,6 +183,7 @@ function LiveEditor({ ref, ...props }: RichTextEditorProps) {
       onEmoji: setEmoji,
       onMention: setMention,
       mentions: bridge.mentions,
+      chips,
       chooseFile: (kind) => {
         bridge.chooseFile(kind);
       },
@@ -274,6 +278,7 @@ function LiveEditor({ ref, ...props }: RichTextEditorProps) {
   return (
     <div ref={wrapper} className="surface-editor" data-mode={mode} data-readonly={readOnly}>
       <EditorContent editor={editor} />
+      <ChipPortals chips={chips} provider={props.mentions} />
       <BubbleMenu editor={editor} linking={linking} onLinking={setLinking} />
       <SuggestionList
         id={SLASH_ID}

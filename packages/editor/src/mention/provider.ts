@@ -4,6 +4,7 @@
  * names, ranks and filters nothing itself.
  */
 import type { MentionKind, MentionRef } from '@surface/domain';
+import type { ReactNode } from 'react';
 
 export interface MentionCandidate {
   readonly kind: MentionKind;
@@ -31,6 +32,11 @@ export interface MentionProvider {
   resolve(mention: MentionRef): MentionDisplay | null;
   /** The id of the issue the user holds under this identifier (`ENG-42`), or null. */
   findIssue(identifier: string): string | null;
+  /**
+   * What goes inside a chip in the editor, kept current by the host. Without it a chip holds
+   * `resolve()`'s label as it was when drawn.
+   */
+  render?(mention: MentionRef): ReactNode;
 }
 
 /** The host's provider now, or undefined: then there is no list and nothing becomes a chip. */

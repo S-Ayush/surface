@@ -1,10 +1,10 @@
 // Peek (SPEC-022 §3.8; PLAN-022 S27): `Space` shows the focused issue's title and description in
 // a card without leaving the list. It takes no focus, so `J` and `K` move on and it follows.
-import { docToText } from '@surface/editor/schema';
 import { IconButton, Skeleton } from '@surface/ui';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { useMentionText } from '../mentions/useMentions.js';
 import styles from './Peek.module.css';
 import { descriptionOf, useIssueContentView } from './server-issue.js';
 
@@ -47,7 +47,7 @@ export function PeekHost({ subject }: { subject: PeekSubject | undefined }) {
 function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => void }) {
   const content = useIssueContentView(subject.issueId);
   const description = descriptionOf(content.rows['IssueContent']);
-  const text = description === undefined ? '' : docToText(description.doc).trim();
+  const text = useMentionText(description?.doc);
   return (
     <aside className={styles.card} aria-label={`Peek: ${subject.identifier} ${subject.title}`}>
       <div className={styles.head}>

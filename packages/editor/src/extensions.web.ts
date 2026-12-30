@@ -13,6 +13,7 @@ import { InputRules } from './inputRules.js';
 import { mentionBehaviour, webMention } from './mention/extension.js';
 import { applyMention } from './mention/insert.js';
 import { arrangeCandidates, matchMentionTrigger } from './mention/list.js';
+import type { ChipStore } from './mention/chips.js';
 import type { MentionCandidate, MentionSource } from './mention/provider.js';
 import { blockKeys, formattingKeys, type HandlerRef } from './blockKeys.js';
 import { CoreKeymap } from './keymap.js';
@@ -33,6 +34,8 @@ export interface WebExtensionOptions {
   readonly onEmoji: (state: SuggestionState<Emoji> | null) => void;
   /** Who and what `@`, typed identifiers and pasted addresses can name (SPEC-041 §7). */
   readonly mentions?: MentionSource;
+  /** Where chips the host draws are listed. */
+  readonly chips?: ChipStore;
   readonly onMention?: (state: SuggestionState<MentionCandidate> | null) => void;
   /** Opens the file chooser for the slash menu's Image and File entries. */
   readonly chooseFile: (kind: 'image' | 'file') => void;
@@ -100,7 +103,7 @@ export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
     extension.name === 'taskItem'
       ? webTaskItem(options)
       : extension.name === 'mention'
-        ? webMention(mentions)
+        ? webMention(mentions, options.chips)
         : extension,
   );
   const mention: Extension = suggestionExtension<MentionCandidate>({

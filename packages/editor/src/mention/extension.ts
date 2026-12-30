@@ -6,6 +6,7 @@ import { Extension, type AnyExtension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Mention } from '../schema/extensions.js';
 import { mentionFallback, mentionRefOf } from '../schema/mentions.js';
+import type { ChipStore } from './chips.js';
 import { chipsToText, replaceWithMention } from './insert.js';
 import type { MentionSource } from './provider.js';
 
@@ -17,13 +18,29 @@ const TYPED_REACH = 22;
 const ENDS = /^[\s.,;:!?)\]]$/;
 
 /** The mention node, labelled with what the provider says of it, on screen and on the clipboard. */
-export function webMention(source: MentionSource): AnyExtension {
+export function webMention(source: MentionSource, chips?: ChipStore): AnyExtension {
   const label = (attrs: Readonly<Record<string, unknown>>): string => {
     const mention = mentionRefOf(attrs);
     const shown = mention === null ? null : source()?.resolve(mention);
     return shown?.label ?? mentionFallback(attrs);
   };
   return Mention.extend({
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement('span');
+        dom.dataset['type'] = 'mention';
+        dom.dataset['kind'] = String(node.attrs['kind']);
+        dom.dataset['id'] = String(node.attrs['id']);
+        const mention = mentionRefOf(node.attrs);
+        // The host fills the box when it can, else it holds the label as it is now.
+        if (chips === undefined || mention === null || source()?.render === undefined) {
+          dom.textContent = label(node.attrs);
+          return { dom, ignoreMutation: () => true };
+        }
+        const destroy = chips.add(dom, mention);
+        return { dom, ignoreMutation: () => true, destroy };
+      };
+    },
     renderHTML: ({ node }) => [
       'span',
       {

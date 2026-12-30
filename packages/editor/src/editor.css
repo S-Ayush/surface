@@ -133,8 +133,20 @@
   white-space: nowrap;
 }
 
-:is(.surface-editor-content, .surface-doc) [data-type='mention'][data-kind='user'] {
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention)[data-kind='user'] {
   color: var(--accent);
+}
+
+/* You stand out a little more; someone deactivated steps back (E-5). */
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention):has([data-me]) {
+  background: var(--accent-subtle);
+}
+
+:is(.surface-editor-content, .surface-doc)
+  :is([data-type='mention'], .surface-doc-mention):has([data-muted]) {
+  color: var(--text-secondary);
 }
 
 /* Checklists: no bullets, a box and the text side by side. */
