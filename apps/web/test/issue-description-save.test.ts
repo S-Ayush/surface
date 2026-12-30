@@ -4,7 +4,13 @@
 // on CONFLICT, never sent; only changed text is saved; "Discard and reload" takes the replica's
 // version; never a predicted version; it keeps watching the store after the page closed until
 // what it holds is sent.
-import { DESCRIPTION_MESSAGES, EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
+import {
+  DESCRIPTION_MESSAGES,
+  EMPTY_DOC,
+  OUTDATED_TEXT_MESSAGE,
+  PROJECT_MESSAGES,
+  type DocNodeJSON,
+} from '@surface/domain';
 import { describe, expect, it } from 'vitest';
 import {
   changesDescription,
@@ -284,6 +290,17 @@ describe('a conflict (AC-12, D17)', () => {
       descriptionSendResult({ status: 'rejected', error: { code: 'CONFLICT', message: deleted } }),
     ).toEqual({ kind: 'refused', message: deleted });
     expect(descriptionSendResult({ status: 'confirmed' })).toEqual({ kind: 'confirmed' });
+
+    // An old tab's refusal (SPEC-041 §4.5) is also CONFLICT: reloading is the answer, not the banner.
+    expect(
+      descriptionSendResult({
+        status: 'rejected',
+        error: { code: 'CONFLICT', message: OUTDATED_TEXT_MESSAGE },
+      }),
+    ).toEqual({ kind: 'refused', message: OUTDATED_TEXT_MESSAGE });
+    // The project overview tells its stale conflict by its words, so they must stay apart too.
+    expect(PROJECT_MESSAGES.staleOverview).toMatch(/changed this overview/);
+    expect(OUTDATED_TEXT_MESSAGE).not.toMatch(/changed this overview/);
 
     const { sent, saver, answer, refused } = world();
     saver.edit(doc('Mine'));
