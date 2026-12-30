@@ -7,6 +7,9 @@ import {
   ISSUE_LABEL_LIMIT,
   isValidEstimate,
   type EstimateScale,
+  plainMentions,
+  type DocNodeJSON,
+  type MentionRef,
   LabelRef,
   ProjectRef,
   readTemplateData,
@@ -24,7 +27,7 @@ import {
   type TemplateData,
 } from '@surface/domain';
 import { z } from 'zod';
-import { defineOperation, type InverseRead, type OperationCall } from '../define.js';
+import { defineOperation, type InverseRead, type OperationCall, type Refitted } from '../define.js';
 import { connectionOf, listInput } from '../list.js';
 import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
 import { IssueEstimate, IssuePriority, IssueTitle } from './issue.js';
@@ -176,60 +179,128 @@ function usableLabels(read: InverseRead, teamId: string, ids: readonly string[])
   });
 }
 
-/**
- * The `template.create` or `.update` fields that put `data` back, leaving out what the server
- * would refuse today (SPEC-044 AC-10): one stale value must not lose the whole template.
- */
-function restoreInput(read: InverseRead, teamId: string, data: TemplateData) {
-  const team = read.get('Team', teamId);
-  const isPrivate = team?.['private'] === true;
+/** Whether a public or `teamId`'s own private audience may be shown what `homeId` holds. */
+function sharedWith(read: InverseRead, teamId: string, homeId: string | undefined): boolean {
+  const home = homeId === undefined ? undefined : read.get('Team', homeId);
+  if (home === undefined) return false;
+  return (
+    home['private'] !== true ||
+    (homeId === teamId && read.get('Team', teamId)?.['private'] === true)
+  );
+}
 
-  const status = data.statusId === null ? undefined : read.get('WorkflowStatus', data.statusId);
-  const statusOk =
+/** As the server's `checkMentions`, on the replica: one that isn't held can't be vouched for. */
+function mentionUsable(read: InverseRead, teamId: string, mention: MentionRef): boolean {
+  if (mention.kind === 'user') return true;
+  if (mention.kind === 'document') return false;
+  const row = read.get(mention.kind === 'issue' ? 'Issue' : 'Project', mention.id);
+  if (row === undefined || flag(row, 'deletedAt')) return false;
+  return sharedWith(read, teamId, text(row, mention.kind === 'issue' ? 'teamId' : 'leadTeamId'));
+}
+
+function statusUsable(read: InverseRead, teamId: string, id: unknown): boolean {
+  const status = typeof id === 'string' ? read.get('WorkflowStatus', id) : undefined;
+  return (
     status !== undefined &&
     !flag(status, '$archived') &&
     !flag(status, 'archivedAt') &&
     status['category'] !== 'triage' &&
     status['category'] !== 'duplicate' &&
-    (text(status, 'teamId') ?? teamId) === teamId;
+    (text(status, 'teamId') ?? teamId) === teamId
+  );
+}
 
-  const user = data.assigneeId === null ? undefined : read.get('User', data.assigneeId);
-  const userOk =
+function assigneeUsable(read: InverseRead, teamId: string, id: unknown): boolean {
+  const user = typeof id === 'string' ? read.get('User', id) : undefined;
+  return (
     user !== undefined &&
     user['active'] !== false &&
-    (!isPrivate || read.find('TeamMembership', { teamId, userId: data.assigneeId }).length > 0);
+    (read.get('Team', teamId)?.['private'] !== true ||
+      read.find('TeamMembership', { teamId, userId: id }).length > 0)
+  );
+}
 
-  const project = data.projectId === null ? undefined : read.get('Project', data.projectId);
+function projectUsable(read: InverseRead, teamId: string, id: unknown): boolean {
+  const project = typeof id === 'string' ? read.get('Project', id) : undefined;
+  if (project === undefined || flag(project, 'deletedAt')) return false;
   const lead = text(project, 'leadTeamId');
-  const projectOk =
-    project !== undefined &&
-    !flag(project, 'deletedAt') &&
-    (lead === undefined ||
-      read.get('Team', lead)?.['private'] !== true ||
-      (isPrivate && lead === teamId));
+  return lead === undefined || sharedWith(read, teamId, lead);
+}
 
-  const scale = SCALES.find((s) => s === team?.['estimateScale']) ?? 'off';
-  const estimateOk =
-    data.estimate !== null &&
-    (team?.['estimateScale'] === undefined ||
-      isValidEstimate(
-        {
-          scale,
-          extended: team['estimateExtended'] === true,
-          allowZero: team['estimateAllowZero'] === true,
-        },
-        data.estimate,
-      ));
+function estimateUsable(read: InverseRead, teamId: string, estimate: unknown): boolean {
+  const team = read.get('Team', teamId);
+  if (typeof estimate !== 'number') return false;
+  if (team?.['estimateScale'] === undefined) return true;
+  const scale = SCALES.find((s) => s === team['estimateScale']) ?? 'off';
+  return isValidEstimate(
+    {
+      scale,
+      extended: team['estimateExtended'] === true,
+      allowZero: team['estimateAllowZero'] === true,
+    },
+    estimate,
+  );
+}
 
+const SINGLE = [
+  ['status', statusUsable, 'its status'],
+  ['assignee', assigneeUsable, 'its assignee'],
+  ['estimate', estimateUsable, 'its estimate'],
+  ['project', projectUsable, 'its project'],
+] as const;
+
+/**
+ * A `template.create` or `.update` input as the server would still take it (SPEC-044 AC-10): a
+ * value that can't be used any more is left out (an update clears it), and a mention becomes
+ * plain text. Read when undo runs, not when the entry is made: things change in between.
+ */
+function refitTemplate(input: unknown, read: InverseRead): Refitted {
+  if (typeof input !== 'object' || input === null) return { input, dropped: [] };
+  const fields: Record<string, unknown> = { ...input };
+  const teamId = text(read.get('Team', String(fields['team'])), 'id');
+  if (teamId === undefined) return { input, dropped: [] };
+  const clears = 'template' in fields;
+  const dropped: string[] = [];
+
+  for (const [key, usable, name] of SINGLE) {
+    const value = fields[key];
+    if (value === undefined || value === null || usable(read, teamId, value)) continue;
+    dropped.push(name);
+    if (clears) fields[key] = null;
+    else delete fields[key];
+  }
+  const labels = fields['labels'];
+  if (Array.isArray(labels)) {
+    const kept = usableLabels(read, teamId, labels.map(String));
+    const lost = labels.length - kept.length;
+    if (lost > 0) dropped.push(lost === 1 ? 'a label' : `${String(lost)} labels`);
+    fields['labels'] = kept;
+  }
+  const description = fields['description'];
+  if (isDoc(description)) {
+    const plain = plainMentions(description, (m) => mentionUsable(read, teamId, m));
+    if (plain.replaced > 0) {
+      dropped.push(plain.replaced === 1 ? 'a mention' : `${String(plain.replaced)} mentions`);
+      fields['description'] = plain.doc;
+    }
+  }
+  return { input: fields, dropped };
+}
+
+const isDoc = (value: unknown): value is DocNodeJSON =>
+  typeof value === 'object' && value !== null && 'type' in value && value.type === 'doc';
+
+/** The stored values as `template.create` or `.update` take them; `refit` drops the stale ones. */
+function restoreInput(data: TemplateData) {
   return {
     title: data.title,
     description: data.description,
-    status: statusOk ? data.statusId : null,
+    status: data.statusId,
     priority: data.priority,
-    assignee: userOk ? data.assigneeId : null,
-    labels: usableLabels(read, teamId, data.labelIds),
-    estimate: estimateOk ? data.estimate : null,
-    project: projectOk ? data.projectId : null,
+    assignee: data.assigneeId,
+    labels: [...data.labelIds],
+    estimate: data.estimate,
+    project: data.projectId,
   };
 }
 
@@ -239,24 +310,13 @@ function recreate(read: InverseRead, ref: string): readonly OperationCall[] | nu
   const teamId = text(row, 'teamId');
   const name = text(row, 'name');
   if (teamId === undefined || name === undefined) return null;
-  const fields = restoreInput(read, teamId, readTemplateData(row?.['data']));
+  const fields = restoreInput(readTemplateData(row?.['data']));
+  const set = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
   return [
     {
       op: 'template.create',
       freshId: 'id',
-      input: {
-        team: teamId,
-        name,
-        note: text(row, 'note') ?? '',
-        title: fields.title,
-        ...(fields.description === null ? {} : { description: fields.description }),
-        ...(fields.status === null ? {} : { status: fields.status }),
-        priority: fields.priority,
-        ...(fields.assignee === null ? {} : { assignee: fields.assignee }),
-        labels: fields.labels,
-        ...(fields.estimate === null ? {} : { estimate: fields.estimate }),
-        ...(fields.project === null ? {} : { project: fields.project }),
-      },
+      input: { team: teamId, name, note: text(row, 'note') ?? '', ...set },
     },
   ];
 }
@@ -284,7 +344,7 @@ export const templateGet = defineOperation({
   domain: 'template',
   summary: 'Get one issue template',
   description:
-    'Returns one issue template by id, or by name with team, with its description as Markdown and as editor JSON. To create an issue from it, pass its values to issue.create.',
+    'Returns one issue template by id, or by name with team, with its description as Markdown and as editor JSON. Ids are as saved, so one may be stale; issue.create refuses it and names it. To create an issue from it, pass its values to issue.create.',
   keywords: ['get template', 'read template', 'template details'],
   input: z.object({ template: TemplateRef, team: TeamRef.optional() }),
   output: TemplateDetailSchema,
@@ -318,6 +378,7 @@ export const templateCreate = defineOperation({
   output: TemplateSchema,
   permission: (p, refs) => p.admin() || p.teamMember(refs['team']),
   destructive: false,
+  refit: refitTemplate,
   examples: [{ team: 'ENG', name: 'Release checklist', title: 'Release', priority: 2 }],
   optimistic: (store, input) => {
     if (input.id === undefined) return;
@@ -394,12 +455,13 @@ export const templateUpdate = defineOperation({
       updatedAt: store.now.toISOString(),
     });
   },
+  refit: refitTemplate,
   inverse: (input, read) => {
     const row = read.get('Template', input.template);
     const id = text(row, 'id');
     const teamId = text(row, 'teamId');
     if (id === undefined || teamId === undefined) return null;
-    const before = restoreInput(read, teamId, readTemplateData(row?.['data']));
+    const before = restoreInput(readTemplateData(row?.['data']));
     const changed = Object.fromEntries(
       Object.entries(before).filter(([key]) => input[key as keyof typeof before] !== undefined),
     );

@@ -267,6 +267,11 @@ export class ComposerApp extends AppModel {
     const connection = this.#connection;
     const dispatched = this.dispatched;
     const rejections = this.rejections;
+    // What `inverse()` and `refit` read: the same rows, by model name.
+    const named = (name: string): { readonly id?: string }[] =>
+      [...byModel].flatMap(([model, rows]) =>
+        (model as { name: string }).name === name ? (rows() as { id?: string }[]) : [],
+      );
     this.#store = {
       status: 'ready',
       get connection() {
@@ -281,6 +286,14 @@ export class ComposerApp extends AppModel {
         get: (model: unknown, rowId: string) =>
           (byModel.get(model)?.() ?? []).find((row) => (row as { id?: string }).id === rowId),
       },
+      readView: () => ({
+        get: (model: string, ref: string) => named(model).find((row) => row.id === ref),
+        find: (model: string, fields: Record<string, unknown>) =>
+          named(model).filter((row) =>
+            Object.entries(fields).every(([key, v]) => (row as Record<string, unknown>)[key] === v),
+          ),
+        neighbour: () => undefined,
+      }),
       dispatch: (op: { name: string }, input: Record<string, unknown>) =>
         new Promise<MutationOutcome>((resolve) => {
           dispatched.push({ op: op.name, input, settle: resolve });

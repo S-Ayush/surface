@@ -24,6 +24,12 @@ export interface OperationCall {
   readonly freshId?: string;
 }
 
+/** An input after `refit`, and what was left out of it, in a note's words. */
+export interface Refitted {
+  readonly input: unknown;
+  readonly dropped: readonly string[];
+}
+
 /**
  * What `inverse()` reads: the store as it was before the action was dispatched (base plus the
  * mutations pending before it). Read-only; the same lookups as `optimistic()`'s store.
@@ -100,6 +106,12 @@ export interface OperationDef<
    * the operations in `UNDOABLE_OPERATIONS` (`lint.ts`) declare it (§11 rule 9).
    */
   inverse?(input: z.output<In>, read: InverseRead): readonly OperationCall[] | null;
+  /**
+   * Fits an input that undo or redo is about to send to the store as it is now: what the server
+   * would refuse is left out, so one stale value doesn't lose the rest (SPEC-044 AC-10).
+   * `dropped` names what was left out, for the toast. Pure.
+   */
+  refit?(input: unknown, read: InverseRead): Refitted;
   /**
    * The output holds a secret shown once, such as a link whose hash alone is stored. The executor
    * never stores it for an idempotent replay, and a repeated `clientMutationId` is refused with
