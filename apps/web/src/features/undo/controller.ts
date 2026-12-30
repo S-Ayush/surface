@@ -392,15 +392,20 @@ export class UndoController {
   #send(
     store: UndoSender,
     calls: readonly OperationCall[],
-  ): { readonly outcomes: Promise<MutationOutcome>[] } | undefined {
+  ): { readonly outcomes: Promise<MutationOutcome>[]; readonly dropped: string[] } | undefined {
     const outcomes: Promise<MutationOutcome>[] = [];
+    const dropped: string[] = [];
     for (const call of calls) {
       const op = this.#deps.operation(call.op);
       if (op === undefined) return undefined;
+      const read = op.refit === undefined ? undefined : store.readView?.();
+      const fitted = read === undefined ? undefined : op.refit?.(call.input, read);
+      dropped.push(...(fitted?.dropped ?? []));
+      const input = fitted === undefined ? call.input : fitted.input;
       try {
         // A refusal is said here, with what couldn't be undone, not by the shell's toast too.
         outcomes.push(
-          store.dispatch(op, call.input, { unrecorded: true, reportRejection: () => false }),
+          store.dispatch(op, input, { unrecorded: true, reportRejection: () => false }),
         );
       } catch (error) {
         this.#deps.say(
@@ -412,16 +417,17 @@ export class UndoController {
         return undefined;
       }
     }
-    return { outcomes };
+    return { outcomes, dropped };
   }
 
   /** The toast comes at once (the change shows at once); refused parts follow with the answer. */
   #say(
     verb: 'Undo' | 'Redo',
     label: string,
-    sent: { readonly outcomes: Promise<MutationOutcome>[] },
+    sent: { readonly outcomes: Promise<MutationOutcome>[]; readonly dropped: string[] },
   ): void {
-    this.#deps.say(`${verb} ${label}.`);
+    const left = sent.dropped.length === 0 ? '' : ` Dropped: ${sent.dropped.join(', ')}.`;
+    this.#deps.say(`${verb} ${label}.${left}`);
     this.#watchRefused(sent, verb, label);
   }
 

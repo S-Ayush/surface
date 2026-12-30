@@ -18,6 +18,8 @@ export const FAVORITE_TARGETS = [
   // M3 (SPEC-034 §4): a project and a cycle, each deleted through a logged delete.
   'project',
   'cycle',
+  // SPEC-043 §6.
+  'document',
 ] as const;
 export type FavoriteTarget = (typeof FAVORITE_TARGETS)[number];
 
@@ -43,6 +45,7 @@ export const Favorite = defineModel('Favorite', {
     tab: enumOf(VIEW_TABS).nullable(),
     projectId: uuid().nullable(),
     cycleId: uuid().nullable(),
+    documentId: uuid().nullable(),
     /** A fractional key: the user's order. */
     sortOrder: str(),
     createdAt: timestamp(),
@@ -57,6 +60,7 @@ export const Favorite = defineModel('Favorite', {
     'targetUserId',
     'projectId',
     'cycleId',
+    'documentId',
   ],
 });
 
@@ -69,7 +73,8 @@ export type FavoriteKey =
   | { readonly target: 'label'; readonly labelId: string }
   | { readonly target: 'user'; readonly targetUserId: string }
   | { readonly target: 'project'; readonly projectId: string }
-  | { readonly target: 'cycle'; readonly cycleId: string };
+  | { readonly target: 'cycle'; readonly cycleId: string }
+  | { readonly target: 'document'; readonly documentId: string };
 
 /** The columns of the key, all of them: the ones the target doesn't use are null. */
 export function favoriteColumns(key: FavoriteKey): {
@@ -82,6 +87,7 @@ export function favoriteColumns(key: FavoriteKey): {
   readonly tab: ViewTab | null;
   readonly projectId: string | null;
   readonly cycleId: string | null;
+  readonly documentId: string | null;
 } {
   return {
     target: key.target,
@@ -93,6 +99,7 @@ export function favoriteColumns(key: FavoriteKey): {
     tab: key.target === 'teamView' ? key.tab : null,
     projectId: key.target === 'project' ? key.projectId : null,
     cycleId: key.target === 'cycle' ? key.cycleId : null,
+    documentId: key.target === 'document' ? key.documentId : null,
   };
 }
 

@@ -128,7 +128,13 @@ function world() {
                 claims:
                   claim === undefined
                     ? []
-                    : [{ id: claim.id, issueId: operation.issue, uploaderId: UPLOADER }],
+                    : [
+                        {
+                          id: claim.id,
+                          owner: { kind: 'issue', id: operation.issue },
+                          uploaderId: UPLOADER,
+                        },
+                      ],
                 copies: [...sources].map((sourceId) => ({
                   sourceId,
                   file: {

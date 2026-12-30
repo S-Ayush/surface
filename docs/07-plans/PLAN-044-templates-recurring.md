@@ -42,7 +42,7 @@ Owns: `apps/web/src/features/templates/use/*`, `apps/web/src/features/issues/com
 
 ### S5: Close-out · S
 Leak sweep with templates in the sync property generators, a by-hand pass of §3, the docs edits of §12, "As built" notes. Needs: S3, S4.
-**Partly done (2026-12-30).** The §12 docs edits and the S3/S4 component tests are in. Left: templates in the sync property generators and the by-hand pass of §3 (E-6 through `Mod+K` included).
+**Partly done (2026-12-30).** The §12 docs edits and the S3/S4 component tests are in. E-6 through `Mod+K` was checked by hand (composer closed and open, typed title kept). Undo and Duplicate now fit stale values when they run (`refit`; mentions become plain words), and ADR-0043 is Accepted. Left: templates in the sync property generators and the rest of the by-hand pass of §3.
 
 ## 2. Shared-file hot spots
 

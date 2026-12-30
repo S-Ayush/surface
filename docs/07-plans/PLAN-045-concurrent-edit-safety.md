@@ -42,6 +42,8 @@ Owns: `apps/web/src/features/content/*` (new), `apps/web/src/features/issues/des
 `contentParent`, `optimistic`, the stale constant and the file claim on `project.updateOverview`; the overview as an autosaving editor; the textarea removed. Needs: S1, S4, PLAN-043 S2 (files owned by a project).
 Owns: `apps/web/src/features/planning/ProjectOverview.tsx`, `project.updateOverview` in `packages/operations/src/ops/project.ts` and `apps/server/src/handlers/projects/index.ts`.
 
+**Until S5 ships, files uploaded into a project overview are lost.** `project.updateOverview` claims no files, so an upload there stays unclaimed and the file clean-up deletes it 24 hours later (PLAN-043 S2 added `files.project_id`; only `issue.create`-style claims for documents and projects call `claimInlineFiles` so far). S5 must add the claim, and it must not be released without it.
+
 ### S6: Presence in the pages · M
 `PresenceAvatars` and `EditingNotice` with stories; wired into the issue page, peek and the project page. The document page (PLAN-043 S4) takes the same two components: whichever slice merges second wires them. Needs: S3, S5.
 Owns: `packages/ui/src/components/PresenceAvatars`, `EditingNotice`, `apps/web/src/features/content/usePagePresence.ts`; header lines in `IssuePage.tsx`, `Peek.tsx`, `ProjectPages.tsx`.

@@ -70,6 +70,9 @@ export const SEARCH_QUERIES: readonly { readonly query: string; readonly expect:
   // view
   { query: 'save a custom view', expect: 'view.create' },
   { query: 'list my views', expect: 'view.list' },
+  // document
+  { query: 'write a new document', expect: 'document.create' },
+  { query: 'add a link to a project', expect: 'resourceLink.create' },
   // personal
   { query: 'add an issue to my favorites', expect: 'favorite.add' },
   { query: 'change how a list is displayed', expect: 'viewPreference.set' },

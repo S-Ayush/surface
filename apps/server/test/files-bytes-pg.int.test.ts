@@ -226,7 +226,12 @@ describe('the byte protocol on Postgres (SPEC-014 §4.5, AC-14)', () => {
       insertCopies(
         tx,
         blobs,
-        { claims: [{ id: pasted.id, issueId, uploaderId: randomUUID() }], copies },
+        {
+          claims: [
+            { id: pasted.id, owner: { kind: 'issue', id: issueId }, uploaderId: randomUUID() },
+          ],
+          copies,
+        },
         silent,
       ),
     );
@@ -242,7 +247,10 @@ describe('the byte protocol on Postgres (SPEC-014 §4.5, AC-14)', () => {
       insertCopies(
         tx,
         blobs,
-        { claims: [{ id: pasted.id, issueId, uploaderId: ada }], copies },
+        {
+          claims: [{ id: pasted.id, owner: { kind: 'issue', id: issueId }, uploaderId: ada }],
+          copies,
+        },
         silent,
       ),
     );

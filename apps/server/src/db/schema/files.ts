@@ -9,7 +9,9 @@ import {
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import { documents } from './documents.js';
 import { issues } from './issues.js';
+import { projects } from './projects.js';
 import { instant, users } from './workspace.js';
 
 /**
@@ -53,6 +55,13 @@ export const files = pgTable(
      * purge deletes an issue's files under the byte protocol (SPEC-014 §4.7; PLAN-014 S4a).
      */
     issueId: uuid().references(() => issues.id, { onDelete: 'restrict' }),
+    /**
+     * The other owners of an `inline` file (SPEC-043 §4.2): a document, or a project (its
+     * overview). At most one of `issueId`, `documentId` and `projectId` is set; a file is
+     * unclaimed only when all three are null. RESTRICT, as `issueId`.
+     */
+    documentId: uuid().references(() => documents.id, { onDelete: 'restrict' }),
+    projectId: uuid().references(() => projects.id, { onDelete: 'restrict' }),
     /** `attachment` only: set when its Attachment is deleted; readable by nobody (§4.2). */
     detachedAt: instant(),
     /** Raster images only. */
@@ -73,16 +82,28 @@ export const files = pgTable(
     // SPEC-014 §4.2: a preview always names its source and nothing else does, and only an
     // attachment can be detached.
     check('files_preview_of_check', sql`(${t.purpose} = 'preview') = (${t.previewOf} IS NOT NULL)`),
+    check(
+      'files_owner_check',
+      sql`num_nonnulls(${t.issueId}, ${t.documentId}, ${t.projectId}) <= 1`,
+    ),
     check('files_detached_at_check', sql`${t.detachedAt} IS NULL OR ${t.purpose} = 'attachment'`),
     index('files_uploader_id_idx').on(t.uploaderId),
     // SPEC-014 §4.2: the byte protocol finds a key's rows (§4.5), purge an issue's files,
     // deleters a file's previews, and the upload route a user's unclaimed uploads (§4.6 caps).
     index('files_storage_key_idx').on(t.storageKey),
     index('files_issue_id_idx').on(t.issueId),
+    index('files_document_id_idx')
+      .on(t.documentId)
+      .where(sql`${t.documentId} IS NOT NULL`),
+    index('files_project_id_idx')
+      .on(t.projectId)
+      .where(sql`${t.projectId} IS NOT NULL`),
     index('files_preview_of_idx').on(t.previewOf),
     index('files_unclaimed_uploader_idx')
       .on(t.uploaderId)
-      .where(sql`${t.issueId} IS NULL AND ${t.purpose} IN ('attachment', 'inline')`),
+      .where(
+        sql`${t.issueId} IS NULL AND ${t.documentId} IS NULL AND ${t.projectId} IS NULL AND ${t.purpose} IN ('attachment', 'inline')`,
+      ),
   ],
 );
 

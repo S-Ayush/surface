@@ -52,7 +52,12 @@ export function attachmentAccess(ctx: HandlerContext): AttachmentAccess {
             eq(files.id, fileId),
             eq(files.purpose, 'attachment'),
             or(
-              and(isNull(files.issueId), eq(files.uploaderId, userId)),
+              and(
+                isNull(files.issueId),
+                isNull(files.documentId),
+                isNull(files.projectId),
+                eq(files.uploaderId, userId),
+              ),
               and(eq(files.issueId, issueId), isNotNull(files.detachedAt)),
             ),
           ),

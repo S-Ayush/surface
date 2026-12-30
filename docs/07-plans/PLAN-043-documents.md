@@ -21,16 +21,39 @@ S4 to S7 run in parallel once S3 is merged.
 All of this plan's storage: `documents`, `document_content`, `document_search_text`, `resource_links`, `files.document_id` and `files.project_id` with the owner check and the changed partial index, `favorites.document_id` with its checks and indexes. The domain rules, three models, groups builders and `SYNCED_MODELS` entries. Because the partial index changes here, S1 also changes every "unclaimed" condition to all three owners (SPEC-043 §4.2), so no commit leaves clean-up wrong. Needs: nothing.
 Owns: `packages/domain/src/document.ts`, `packages/domain/src/model/document-models.ts`, `packages/domain/src/model/favorite.ts` (the target), `apps/server/src/db/schema/documents.ts`, `files.ts`, `favorites.ts`, the migration, `apps/server/src/sync/models.ts`, and the "unclaimed" conditions in `apps/server/src/files/bytes.ts`, `store.ts` and `jobs/files.ts`.
 
+✅ Done 2026-12-30, **except the migration**.
+
+As built (2026-12-30):
+- Migration `0031_documents`, generated after templates (0030) reached `main`. Checked 2026-12-30 on an empty database and on one at 0030 with data: all apply, the existing rows are kept, and a document can then be created and claim an upload made before the upgrade.
+- Every "unclaimed file" check reads all three owners: `unownedFile()` in `files/bytes.ts` (clean-up selection, claim), `files/store.ts` (own upload, upload caps), `files/claim.ts` (`planClaims`), `handlers/attachment/access.ts` (`claimFile`), and the partial index in `db/schema/files.ts`. `jobs/files.ts` has no condition of its own. Tests: `test/files-owner.test.ts`.
+- Rolling back the image after this ships: an older server refuses to start on a migrated database (`docs/ops/upgrade.md`, "Migrations are forward-only"), so its clean-up can't treat document images as unclaimed. No change to the guide.
+
 ### S2: Files of documents and projects · M
 `ClaimTarget` by kind, copies per owner, and the visibility of a file through its document or project, with key narrowing. Existing issue callers pass `kind: 'issue'`. Needs: S1.
 Owns: `apps/server/src/files/claim.ts`, `store.ts`, `bytes.ts` (the claim part), and the call sites in `handlers/issues` and `handlers/comments`.
+
+✅ Done 2026-12-30.
+
+As built (2026-12-30):
+- `FileOwner {kind, id}` replaces the issue id in claims and copies; `executor/document-scope.ts` is the one key-narrowing condition.
+- `project.updateOverview` still claims no files (PLAN-045 S5): until it does, a file uploaded into an overview is unclaimed and clean-up removes it after 24 hours.
 
 ### S3: Operations · L
 Every operation of SPEC-043 §6 except `document.search`; `DocumentRef` and `ResourceLinkRef`; key narrowing; events; purge steps for documents and for projects; the rewrite in `project.addTeam`; `project.get`'s new fields; inverses. Leak tests for operations and refs. Needs: S2.
 Owns: `packages/operations/src/ops/document.ts`, `resource-link.ts`, `apps/server/src/handlers/documents/*`, `apps/server/src/jobs/document-expiry.ts`, `packages/domain/src/refs.ts`, `packages/sync-client/src/refs.ts`, `apps/server/src/executor/refs/*`, `executor/key-scope.ts`, and the project edits named above in `handlers/projects/index.ts`.
 For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`.
 
-**Open, from PLAN-071:** purging a document records `document.purged` (`ctx.audit` with `documentId` and the teams it touched). The event, its schema and its sentence exist; nothing calls it yet.
+✅ Done 2026-12-30.
+
+As built (2026-12-30):
+- Rules in `handlers/documents/core.ts` over a small store, SQL in `access.ts`. `documentSummaries(ctx, ids)` is exported for S6.
+- `document.get` of a document in a deleted project, and changing or removing one of its links, are `CONFLICT`; `document.delete` is allowed (spec §4.3 updated). SPEC-022 §4.3 lists the five new undoable operations.
+- Not run: `pnpm test:int` as a whole. With `0031_documents`, `document-leak.int.test.ts` and `audit-leak.int.test.ts` passed (2026-12-30), each on a throwaway database migrated by `surface migrate`.
+- `main` (64628592: inbox, backup, content presence, views and favorites) is merged. Documents have entries in the notification purge, the post-handler check, `notification.list` and its visibility filter. Document events create no notifications yet (S9).
+- Checked 2026-12-30 against a throwaway database at migration 0028 with these tables added by generated SQL that is not committed: create, claim, read, list, update, links, make public, the inbox, delete, restore, expiry, project purge, the leak test, and the file clean-up and sweep (files of a document, project and issue survive; an unused one goes). There is no move operation: a document's team and project never change.
+- S4 gets hydration, `/sync/content`, simultaneous-edit merging and presence for documents from the merge.
+- Bodies follow SPEC-041: Markdown links plain `@handle` and `ENG-42`, `document.get` labels mentions, the search text names people, and `document.updateBody` takes the overwrite guard. Left for S9: `data.mentioned` on `document.created` and `document.updated` (so a mention in a document subscribes and notifies nobody yet), and `document_content.body` among the documents a schema migration rewrites (ADR-0023). Mentions *of* documents are PLAN-041 S5.
+- The audit log (PLAN-071) records `document.purged` with the teams it touched, and hides a private team's documents and links, live and purged.
 
 ### S4: Document pages · L
 `/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.
@@ -75,21 +98,21 @@ One migration, all additive: four tables, two columns on `files`, one on `favori
 ## 4. Test plan
 
 | AC / E | Test |
-|---|---|
-| AC-1, E-1, E-9 | `document-ops.test.ts`, `document-page.test.tsx` |
-| AC-2, E-8 | `document-rules.test.ts`, `resource-link-ops.test.ts` |
-| AC-3 | `document-leak.int.test.ts` |
+| --- | --- |
+| AC-1, E-1, E-9 | `document-handlers.test.ts`, `document-access.test.ts`, `document-refs.test.ts`, `ops/document-optimistic.test.ts`; the page in `document-page.test.tsx` (S4, not written) |
+| AC-2, E-8 | `ops/document.test.ts`, `document-handlers.test.ts`; the database checks come with the migration |
+| AC-3 | `document-leak.int.test.ts`, `audit-leak.int.test.ts` |
 | AC-4 | `document-make-public.test.ts`, `document-leak.int.test.ts` |
-| AC-5 | `document-offline.test.ts` |
-| AC-6, E-2, E-3, E-7 | `document-lifecycle.test.ts`; the purge selection in `trash-purge.test.ts` |
-| AC-7 | `project-resources.test.tsx` |
-| AC-8, E-5 | `team-home.test.tsx` |
-| AC-9, E-4 | `favorite-document.test.ts`; `favorite-document-leak.int.test.ts` |
-| AC-10 | `document-search.test.ts`; `document-search-leak.int.test.ts` |
-| AC-11, AC-14 | `document-commands.test.ts` |
-| AC-12, E-6 | `document-files.test.ts`, `files-cleanup.test.ts`; `document-files-leak.int.test.ts` |
-| AC-13 | `document-key-scope.test.ts`, `document-leak.int.test.ts` |
-| AC-15 | `document-mentions.test.ts`; `document-notification-leak.int.test.ts` |
+| AC-5 | `document-offline.test.ts` (S4, not written) |
+| AC-6, E-2, E-3, E-7 | `document-handlers.test.ts`, `document-lifecycle.test.ts` |
+| AC-7 | `project-resources.test.tsx` (S5, not written) |
+| AC-8, E-5 | `team-home.test.tsx` (S5, not written) |
+| AC-9, E-4 | `favorite-document.test.ts`; `favorite-document-leak.int.test.ts` (S6, not written) |
+| AC-10 | `document-search.test.ts`; `document-search-leak.int.test.ts` (S7, not written) |
+| AC-11, AC-14 | `document-commands.test.ts` (S6, not written) |
+| AC-12, E-6 | `document-files.test.ts`, `files-owner.test.ts`, `document-leak.int.test.ts` |
+| AC-13 | `ops/document.test.ts`, `document-access.test.ts`, `document-refs.test.ts`, `document-leak.int.test.ts` |
+| AC-15 | `notification-cleanup.test.ts`, the inbox cases of `document-leak.int.test.ts`; mentions and notifications in `document-mentions.test.ts` (S9, not written) |
 | E-10 | Obligation recorded for the M7 plan |
 
 ## 5. Risks & mitigations
