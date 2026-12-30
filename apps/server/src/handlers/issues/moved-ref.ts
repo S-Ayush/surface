@@ -4,7 +4,7 @@
  * says where the issue went. Only for an actor who sees both the issue and the old status.
  */
 import { issueIdentifier, type Actor } from '@surface/domain';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import type { drizzle } from 'drizzle-orm/node-postgres';
 import { z } from 'zod';
 import { issueIdentifierAliases, issues, teams, workflowStatuses } from '../../db/schema/index.js';
@@ -39,6 +39,8 @@ export async function explainMovedIssue(
       and(
         eq(issues.id, edit.data.issue),
         eq(workflowStatuses.id, edit.data.status),
+        // Back in the status's team (A, B, A), a NOT_FOUND is about something else.
+        ne(issueIdentifierAliases.fromTeamId, issues.teamId),
         visibleTo(actor, issues.syncGroups, issues.teamId),
         visibleTo(actor, workflowStatuses.syncGroups, workflowStatuses.teamId),
       ),
