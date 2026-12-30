@@ -275,6 +275,7 @@ export function IssueList(props: IssueListProps) {
     if (nearEnd) onEndReached?.();
   }, [nearEnd, items.length, onEndReached]);
   const hover = usePrefetchOnHover();
+  const hoveredLine = useRef<string | null>(null);
 
   // Focus is an id, so it follows its issue across live re-sorts (E1) and, when the issue leaves,
   // moves to its neighbour (E2). Derived during render from the previous order, so the pinned row
@@ -1006,9 +1007,13 @@ export function IssueList(props: IssueListProps) {
             });
           }}
           onPointerEnter={() => {
+            hoveredLine.current = item.id;
             hover.enter(row.issueId);
           }}
-          onPointerLeave={hover.leave}
+          onPointerLeave={() => {
+            hoveredLine.current = null;
+            hover.leave();
+          }}
           onClickCapture={(event) => {
             if (drag.swallowClick()) {
               event.preventDefault();
@@ -1135,6 +1140,13 @@ export function IssueList(props: IssueListProps) {
       )}
       {archive === undefined && (
         <PeekHost
+          focusHovered={() => {
+            const id = hoveredLine.current;
+            if (id === null || id === focusedId || !ids.includes(id)) return false;
+            hasFocus.current = true;
+            setFocus({ id, order: ids });
+            return true;
+          }}
           onOpenPage={() => {
             if (focusedRow !== undefined) open(focusedRow);
           }}

@@ -140,6 +140,8 @@ export interface AddTarget {
     readonly priority?: number;
     readonly assigneeId?: string;
     readonly labelIds?: string[];
+    readonly projectId?: string;
+    readonly cycleId?: string;
   };
 }
 

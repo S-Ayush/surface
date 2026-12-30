@@ -55,15 +55,20 @@ export interface PeekSubject {
 export function PeekHost({
   subject,
   onOpenPage,
+  focusHovered,
 }: {
   subject: PeekSubject | undefined;
   /** Below 768 px `Space` opens the issue page instead (SPEC-022 §3.8 item 5). */
   onOpenPage?: () => void;
+  /** Focuses the row under the pointer, if it isn't the focused one (§3.8 item 1). */
+  focusHovered?: () => boolean;
 }) {
   const [open, setOpen] = useState(false);
   useCommand(
     'list:peek',
     () => {
+      // Peek follows focus, so moving to the hovered row shows that one.
+      const moved = focusHovered?.() === true;
       if (
         onOpenPage !== undefined &&
         typeof window.matchMedia === 'function' &&
@@ -72,7 +77,7 @@ export function PeekHost({
         onOpenPage();
         return;
       }
-      setOpen(!open);
+      setOpen(moved || !open);
     },
     // Space on a button inside a row presses the button (E20).
     { when: () => subject !== undefined && !(document.activeElement instanceof HTMLButtonElement) },

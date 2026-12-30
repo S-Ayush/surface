@@ -177,6 +177,10 @@ function refAdd(ref: GroupRefOf): Partial<AddTarget> {
     return { preset: { assigneeId: ref.user.id } };
   }
   if (ref.type === 'label' && ref.label !== null) return { preset: { labelIds: [ref.label.id] } };
+  if (ref.type === 'project' && ref.project !== null) {
+    return { preset: { projectId: ref.project.id } };
+  }
+  if (ref.type === 'cycle' && ref.cycle !== null) return { preset: { cycleId: ref.cycle.id } };
   return {};
 }
 
@@ -195,6 +199,7 @@ export function BoardView(props: BoardViewProps) {
   const grid = useRef<VirtualGridHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const hasFocus = useRef(true);
+  const hoveredCard = useRef<string | null>(null);
   const data = useBoardRows(scope, props.passes, viewState);
   const board = data?.board;
   const store = useSyncStore();
@@ -723,6 +728,12 @@ export function BoardView(props: BoardViewProps) {
         role="presentation"
         className={styles.cardFrame}
         data-card-key={key}
+        onPointerEnter={() => {
+          hoveredCard.current = key;
+        }}
+        onPointerLeave={() => {
+          hoveredCard.current = null;
+        }}
         data-shortcut-scope="issue"
         data-dragging={drag.dragging?.ids.has(row.issueId) === true || undefined}
         onPointerDown={(event) => {
@@ -815,6 +826,12 @@ export function BoardView(props: BoardViewProps) {
       {selected.ids.length > 0 && <SelectionTarget ids={selected.ids} />}
       {focusedRow !== undefined && (
         <PeekHost
+          focusHovered={() => {
+            const key = hoveredCard.current;
+            if (key === null || key === focusedKey || !rowByKey.has(key)) return false;
+            focusOn(key);
+            return true;
+          }}
           onOpenPage={() => {
             open(focusedRow);
           }}

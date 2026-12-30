@@ -33,10 +33,10 @@ const issue = (id: string, assigneeId: string) => ({
   archivedAt: null,
 });
 
-function fakeEnv(state: ViewState) {
+function fakeEnv(state: ViewState, issues = [issue('a', ADA), issue('b', BOB)]) {
   const sent: unknown[] = [];
   const rows = new Map<unknown, { id: string }[]>([
-    [Issue, [issue('a', ADA), issue('b', BOB)]],
+    [Issue, issues],
     [
       WorkflowStatus,
       [
@@ -96,5 +96,60 @@ describe('moving a selection across swimlanes', () => {
     runMove(env, { ...target!, items });
     expect(JSON.stringify(sent)).toContain(DONE);
     expect(JSON.stringify(sent)).not.toContain('assignee');
+  });
+});
+
+const from = { columnKey: `id:${TODO}`, laneKey: null };
+const to = { columnKey: `id:${DONE}`, laneKey: null };
+const flat: ViewState = { ...lanesByUser, subGrouping: 'none' };
+
+interface Sent {
+  readonly updates: readonly {
+    readonly issue: string;
+    readonly position?: { readonly after?: string; readonly before?: string };
+  }[];
+}
+
+const move = (ids: readonly string[], rows: readonly string[], line: number) => {
+  const { env, sent } = fakeEnv(
+    flat,
+    ids.map((id) => issue(id, ADA)),
+  );
+  runMove(env, {
+    to,
+    rows,
+    line,
+    destination: 'Done',
+    items: ids.map((id) => ({ id, identifier: id, from })),
+  });
+  return sent as Sent[];
+};
+
+describe('the block a selection lands as (AC-36)', () => {
+  it('never takes a selected row as an anchor', () => {
+    // Dropped between `x` and the selected `b`: the anchor below is the next one not moving.
+    const [first] = move(['a', 'b'], ['x', 'b', 'y'], 1);
+    expect(first?.updates.map((update) => update.position)).toEqual([
+      { after: 'x', before: 'y' },
+      { after: 'a', before: 'y' },
+    ]);
+  });
+
+  it('sends a block with nothing above or below it last chunk first, after its first issue', () => {
+    const ids = Array.from({ length: 600 }, (_, index) => `i${String(index)}`);
+    const sent = move(ids, [], 0);
+    expect(sent.map((chunk) => chunk.updates[0]?.issue)).toEqual(['i500', 'i250', 'i0']);
+    // The block's first issue keeps its key and is every earlier-sent chunk's anchor.
+    expect(sent.map((chunk) => chunk.updates[0]?.position)).toEqual([
+      { after: 'i0' },
+      { after: 'i0' },
+      undefined,
+    ]);
+    for (const chunk of sent) {
+      const own = new Set(chunk.updates.map((update) => update.issue));
+      for (const { position } of chunk.updates.slice(1)) {
+        expect(own.has(position?.after ?? '')).toBe(true);
+      }
+    }
   });
 });

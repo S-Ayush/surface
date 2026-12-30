@@ -457,7 +457,7 @@ The sync property suite is not held. **SPEC-022 D31 (the user, 2026-11-30):** is
 - **Covers:** AC-24, AC-25, AC-42, AC-26 (peek name), AC-27 (`Space`, `Esc`); E20, E21, E27, E40, E49.
 - **Docs:** shortcuts.md §3.3 (`Space`), design-system §3 Peek and §5 (`PeekPopover`) notes; "As built".
 
-**As built (2026-12-30):** `Space` works on list rows and board cards; the card sits top right at 416 px, with age in the meta line, Archived and Deleted badges, `content.peek` for rows the client doesn't hold, focus returned on close, an error boundary round `DocView`, and `Space` opening the page below 768 px. Not built from AC-24: `Space` on a hovered row moving focus, and hold-to-peek. Tests for AC-24 to AC-26 are not written.
+**As built (2026-12-30):** `Space` works on list rows and board cards; the card sits top right at 416 px, with age in the meta line, Archived and Deleted badges, `content.peek` for rows the client doesn't hold, focus returned on close, an error boundary round `DocView`, and `Space` opening the page below 768 px. `Space` moves focus to the hovered row or card first. **Missing from AC-24:** hold-to-peek (holding `Space` more than 300 ms shows peek only while held). Unit tests are in `apps/web/test/peek.test.tsx`; the story is not written.
 
 ### S28: The context-target registry and the context-menu rendering · L
 The one mechanism every menu of §3.11 uses; no item types yet beyond what exists.

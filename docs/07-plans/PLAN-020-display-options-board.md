@@ -417,7 +417,7 @@ The board on the web side, behind `IssueViewSurface` (S14).
 - **Covers:** AC-6, AC-7 (swimlane half), AC-18, AC-5 (the narrow-width half), E1, E16, E18, E19 (board), E27 (board).
 - **Docs:** none.
 
-**As built (2026-12-30):** `+` on team columns (status, status type, priority, assignee, label) and in each lane's header row, through `AddTarget.preset`; project and cycle columns have none (the composer has no such fields). Lanes have icons; collapsed lanes are kept in local storage. Cards hide the chip of the grouped property. A title's line count now weighs thin and wide glyphs (SPEC-020 §4.5). The card context menu belongs to the shared menu work, not here.
+**As built (2026-12-30):** `+` on team columns (status, status type, priority, assignee, label) and in each lane's header row, through `AddTarget.preset`; project and cycle columns and lanes pass their project or cycle to the composer. Lanes have icons; collapsed lanes are kept in local storage. Cards hide the chip of the grouped property. A title's line count now weighs thin and wide glyphs (SPEC-020 §4.5). The card context menu belongs to the shared menu work, not here.
 
 ### S19: Display options in the app: keys, persistence, My issues · L
 > **As built 2026-12-16, part 1 (PARTIAL: not Done, nothing run, not tried in a browser).** The Display button, popover and List/Board switch on the team tabs, saved team views and both My issues tabs (Reset only on My issues), through PLAN-021 S16's sender. **Left:** `Mod+B`, `Shift+V` and the other §3.11 keys, every §3.12 `Mod+K` command, Team grouping on multi-team views, focus kept across a layout switch, and every test listed here.
