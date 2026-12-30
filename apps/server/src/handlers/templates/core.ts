@@ -56,10 +56,14 @@ export interface TemplateAccess {
   lockTeam(teamId: string): Promise<TemplateTeam | undefined>;
   teamTemplates(teamId: string): Promise<readonly { id: string; name: string }[]>;
   lockTemplate(id: string): Promise<TemplateRow | undefined>;
-  status(id: string): Promise<{ teamId: string; category: StatusCategory } | undefined>;
+  status(
+    id: string,
+  ): Promise<{ teamId: string; category: StatusCategory; archived?: boolean } | undefined>;
   labels(ids: readonly string[]): Promise<readonly TemplateLabel[]>;
   isMember(teamId: string, userId: string): Promise<boolean>;
-  project(id: string): Promise<{ leadTeamId: string; leadPrivate: boolean } | undefined>;
+  project(
+    id: string,
+  ): Promise<{ leadTeamId: string; leadPrivate: boolean; deleted?: boolean } | undefined>;
   /** The team of an issue or project the writer can see (a project's lead team). */
   mentionHome(
     kind: 'issue' | 'project',
@@ -143,6 +147,7 @@ async function checkAudience(
     if (
       status === undefined ||
       status.teamId !== team.id ||
+      status.archived === true ||
       issueStatusProblem(status.category) !== undefined
     ) {
       throw invalid('status', TEMPLATE_MESSAGES.status);
@@ -180,6 +185,7 @@ async function checkAudience(
   if (change.projectId) {
     const project = await access.project(change.projectId);
     if (project === undefined) throw invalid('project', TEMPLATE_MESSAGES.privateProject);
+    if (project.deleted === true) throw invalid('project', TEMPLATE_MESSAGES.deletedProject);
     // A private project's id may only travel to the one team that sees it.
     if (project.leadPrivate && !(team.private && project.leadTeamId === team.id)) {
       throw invalid('project', TEMPLATE_MESSAGES.privateProject);

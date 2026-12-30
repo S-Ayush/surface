@@ -123,3 +123,37 @@ describe('template operations', () => {
     expect(templateCreate.input.safeParse(calls?.[0]?.input).success).toBe(true);
   });
 });
+
+describe('undo leaves out what can no longer be used (AC-10)', () => {
+  const gone = (n: number) => id(900 + n);
+
+  it('recreates a deleted template without its stale values', () => {
+    const { store, rows, others } = fakeStore();
+    others['Team'] = {
+      [TEAM]: { id: TEAM, key: 'ENG', private: true, estimateScale: 'linear' },
+    };
+    others['User'] = { ...others['User'], [gone(1)]: { id: gone(1), active: true } };
+    others['Label'] = {
+      [LABEL]: { id: LABEL, archivedAt: null },
+      [gone(2)]: { id: gone(2), archivedAt: NOW.toISOString() },
+    };
+    create(store, 10, 'Bug', { status: STATUS });
+    const row = rows.get(id(10));
+    if (row === undefined) throw new Error('no row');
+    rows.set(id(10), {
+      ...row,
+      data: {
+        ...EMPTY_TEMPLATE_DATA,
+        statusId: STATUS,
+        // A departed member of a private team, an archived label, an estimate off the scale.
+        assigneeId: gone(1),
+        labelIds: [LABEL, gone(2)],
+        estimate: 40,
+      },
+    });
+    const calls = templateDelete.inverse?.({ template: id(10) }, store);
+    expect(calls?.[0]?.input).toMatchObject({ status: STATUS, labels: [LABEL] });
+    expect(calls?.[0]?.input).not.toHaveProperty('assignee');
+    expect(calls?.[0]?.input).not.toHaveProperty('estimate');
+  });
+});

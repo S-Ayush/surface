@@ -36,6 +36,8 @@ describe('what a template may name', () => {
     ],
     ['an estimate off the scale', { estimate: 40 }, TEMPLATE_MESSAGES.estimate],
     ['a private project', { projectId: ids.secret }, TEMPLATE_MESSAGES.privateProject],
+    ['an archived status', { statusId: ids.oldStatus }, TEMPLATE_MESSAGES.status],
+    ['a deleted project', { projectId: ids.gone }, TEMPLATE_MESSAGES.deletedProject],
   ])('refuses %s in a public team', async (_name, change, message) => {
     await expect(make(ids.eng, change)).rejects.toThrow(message);
   });

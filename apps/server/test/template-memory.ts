@@ -22,6 +22,8 @@ export const ids = {
   open: '0192f0c1-7e5a-7b3c-9d4e-000000000013',
   engIssue: '0192f0c1-7e5a-7b3c-9d4e-000000000014',
   secIssue: '0192f0c1-7e5a-7b3c-9d4e-000000000015',
+  oldStatus: '0192f0c1-7e5a-7b3c-9d4e-000000000016',
+  gone: '0192f0c1-7e5a-7b3c-9d4e-000000000017',
 } as const;
 
 const estimate = { scale: 'linear' as const, extended: false, allowZero: false };
@@ -61,10 +63,20 @@ export function templateMemory() {
       ),
     teamTemplates: (teamId) => ok([...rows.values()].filter((r) => r.teamId === teamId)),
     lockTemplate: (id) => ok(rows.get(id)),
-    status: (id) => ok(statuses.get(id)),
+    status: (id) =>
+      ok(
+        id === ids.oldStatus
+          ? { teamId: ids.eng, category: 'unstarted' as const, archived: true }
+          : statuses.get(id),
+      ),
     labels: (wanted) => ok(labels.filter((l) => wanted.includes(l.id))),
     isMember: (teamId, userId) => ok(teamId === ids.sec && userId === ids.sam),
-    project: (id) => ok(projects.get(id)),
+    project: (id) =>
+      ok(
+        id === ids.gone
+          ? { leadTeamId: ids.eng, leadPrivate: false, deleted: true }
+          : projects.get(id),
+      ),
     mentionHome: (kind, id) => {
       if (kind === 'project') {
         const project = projects.get(id);

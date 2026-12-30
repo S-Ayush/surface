@@ -5,6 +5,8 @@
  */
 import {
   ISSUE_LABEL_LIMIT,
+  isValidEstimate,
+  type EstimateScale,
   LabelRef,
   ProjectRef,
   readTemplateData,
@@ -27,6 +29,8 @@ import { connectionOf, listInput } from '../list.js';
 import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
 import { IssueEstimate, IssuePriority, IssueTitle } from './issue.js';
 import { Timestamp } from './shared.js';
+
+const SCALES: readonly EstimateScale[] = ['off', 'linear', 'exponential', 'fibonacci', 'tshirt'];
 
 const Name = z
   .string()
@@ -153,19 +157,79 @@ const teamTemplates = (store: OptimisticStore, teamId: string) =>
     return id === undefined || name === undefined ? [] : [{ id, name }];
   });
 
-/** The `template.create` or `.update` fields that put `data` back, leaving out what is gone. */
-function restoreInput(read: InverseRead, data: TemplateData) {
-  const here = (model: string, id: string | null) =>
-    id !== null && read.get(model, id) !== undefined ? id : null;
+const flag = (row: StoreRow | undefined, field: string): boolean =>
+  row?.[field] !== undefined && row[field] !== null && row[field] !== false;
+
+/** The labels of `ids` the server would still take for `teamId`, one per exclusive group. */
+function usableLabels(read: InverseRead, teamId: string, ids: readonly string[]): string[] {
+  const groups = new Set<string>();
+  return ids.filter((id) => {
+    const label = read.get('Label', id);
+    if (label === undefined || flag(label, 'archivedAt') || label['isGroup'] === true) return false;
+    const own = text(label, 'teamId');
+    if (own !== undefined && own !== teamId) return false;
+    const parent = text(label, 'parentId');
+    if (parent === undefined || read.get('Label', parent)?.['exclusive'] !== true) return true;
+    if (groups.has(parent)) return false;
+    groups.add(parent);
+    return true;
+  });
+}
+
+/**
+ * The `template.create` or `.update` fields that put `data` back, leaving out what the server
+ * would refuse today (SPEC-044 AC-10): one stale value must not lose the whole template.
+ */
+function restoreInput(read: InverseRead, teamId: string, data: TemplateData) {
+  const team = read.get('Team', teamId);
+  const isPrivate = team?.['private'] === true;
+
+  const status = data.statusId === null ? undefined : read.get('WorkflowStatus', data.statusId);
+  const statusOk =
+    status !== undefined &&
+    !flag(status, '$archived') &&
+    !flag(status, 'archivedAt') &&
+    status['category'] !== 'triage' &&
+    status['category'] !== 'duplicate' &&
+    (text(status, 'teamId') ?? teamId) === teamId;
+
+  const user = data.assigneeId === null ? undefined : read.get('User', data.assigneeId);
+  const userOk =
+    user !== undefined &&
+    user['active'] !== false &&
+    (!isPrivate || read.find('TeamMembership', { teamId, userId: data.assigneeId }).length > 0);
+
+  const project = data.projectId === null ? undefined : read.get('Project', data.projectId);
+  const lead = text(project, 'leadTeamId');
+  const projectOk =
+    project !== undefined &&
+    !flag(project, 'deletedAt') &&
+    (lead === undefined ||
+      read.get('Team', lead)?.['private'] !== true ||
+      (isPrivate && lead === teamId));
+
+  const scale = SCALES.find((s) => s === team?.['estimateScale']) ?? 'off';
+  const estimateOk =
+    data.estimate !== null &&
+    (team?.['estimateScale'] === undefined ||
+      isValidEstimate(
+        {
+          scale,
+          extended: team['estimateExtended'] === true,
+          allowZero: team['estimateAllowZero'] === true,
+        },
+        data.estimate,
+      ));
+
   return {
     title: data.title,
     description: data.description,
-    status: here('WorkflowStatus', data.statusId),
+    status: statusOk ? data.statusId : null,
     priority: data.priority,
-    assignee: here('User', data.assigneeId),
-    labels: data.labelIds.filter((id) => here('Label', id) !== null),
-    estimate: data.estimate,
-    project: here('Project', data.projectId),
+    assignee: userOk ? data.assigneeId : null,
+    labels: usableLabels(read, teamId, data.labelIds),
+    estimate: estimateOk ? data.estimate : null,
+    project: projectOk ? data.projectId : null,
   };
 }
 
@@ -175,7 +239,7 @@ function recreate(read: InverseRead, ref: string): readonly OperationCall[] | nu
   const teamId = text(row, 'teamId');
   const name = text(row, 'name');
   if (teamId === undefined || name === undefined) return null;
-  const fields = restoreInput(read, readTemplateData(row?.['data']));
+  const fields = restoreInput(read, teamId, readTemplateData(row?.['data']));
   return [
     {
       op: 'template.create',
@@ -335,7 +399,7 @@ export const templateUpdate = defineOperation({
     const id = text(row, 'id');
     const teamId = text(row, 'teamId');
     if (id === undefined || teamId === undefined) return null;
-    const before = restoreInput(read, readTemplateData(row?.['data']));
+    const before = restoreInput(read, teamId, readTemplateData(row?.['data']));
     const changed = Object.fromEntries(
       Object.entries(before).filter(([key]) => input[key as keyof typeof before] !== undefined),
     );

@@ -44,10 +44,14 @@ export function templateAccess(ctx: HandlerContext): TemplateAccess {
     },
     async status(id) {
       const [row] = await tx
-        .select({ teamId: workflowStatuses.teamId, category: workflowStatuses.category })
+        .select({
+          teamId: workflowStatuses.teamId,
+          category: workflowStatuses.category,
+          archivedAt: workflowStatuses.archivedAt,
+        })
         .from(workflowStatuses)
         .where(eq(workflowStatuses.id, id));
-      return row;
+      return row && { teamId: row.teamId, category: row.category, archived: row.archivedAt !== null };
     },
     async labels(ids) {
       const rows = await tx
@@ -105,11 +109,21 @@ export function templateAccess(ctx: HandlerContext): TemplateAccess {
     },
     async project(id) {
       const [row] = await tx
-        .select({ leadTeamId: projects.leadTeamId, leadPrivate: teams.private })
+        .select({
+          leadTeamId: projects.leadTeamId,
+          leadPrivate: teams.private,
+          deletedAt: projects.deletedAt,
+        })
         .from(projects)
         .innerJoin(teams, eq(teams.id, projects.leadTeamId))
         .where(eq(projects.id, id));
-      return row;
+      return (
+        row && {
+          leadTeamId: row.leadTeamId,
+          leadPrivate: row.leadPrivate,
+          deleted: row.deletedAt !== null,
+        }
+      );
     },
   };
 }
