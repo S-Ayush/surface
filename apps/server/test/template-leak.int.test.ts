@@ -4,7 +4,7 @@
 // rows are logged to its group only, and bootstrap, catch-up and live deltas carry them to SEC's
 // members alone.
 import { randomUUID } from 'node:crypto';
-import type { Actor } from '@surface/domain';
+import { TEMPLATE_MESSAGES, type Actor } from '@surface/domain';
 import {
   decodeBootstrapFrame,
   decodeServerMessage,
@@ -60,6 +60,7 @@ beforeAll(async () => {
         email: `${name}@example.com`,
         name,
         displayName: name,
+        role: name === 'zoe' ? 'admin' : 'member',
         syncGroups: [],
       });
     }
@@ -127,6 +128,7 @@ beforeAll(async () => {
       resolveActor: headerActor({
         outsider: actorFor({ id: ana, memberships: eng }),
         member: samActor,
+        admin: actorFor({ id: zoe, role: 'admin', memberships: eng }),
       }),
       hub,
     },
@@ -141,8 +143,9 @@ afterAll(async () => {
   await h.close();
 });
 
-type Who = 'outsider' | 'member';
-const userOf = (who: Who) => (who === 'outsider' ? ana : sam);
+/** A Member and an Admin outside SEC, and SEC's member. */
+type Who = 'outsider' | 'admin' | 'member';
+const userOf = (who: Who) => ({ outsider: ana, admin: zoe, member: sam })[who];
 
 async function bootstrap(who: Who) {
   const res = await app.inject({
@@ -244,10 +247,12 @@ describe('a private team’s templates', () => {
     for (const row of rows) expect(row.groups).toEqual([`team:${h.teams.sec}`]);
   });
 
-  it('are in the member’s bootstrap and not an outsider’s', async () => {
-    const outsider = JSON.stringify(await bootstrap('outsider'));
-    expect(outsider).not.toContain(secTemplate);
-    expect(outsider).not.toContain('Canary');
+  it('are in the member’s bootstrap and no outsider’s, an Admin’s included', async () => {
+    for (const who of ['outsider', 'admin'] as const) {
+      const outsider = JSON.stringify(await bootstrap(who));
+      expect(outsider).not.toContain(secTemplate);
+      expect(outsider).not.toContain('Canary');
+    }
     const member = await bootstrap('member');
     expect(member.find((r) => r.m === 'Template' && r.d.id === secTemplate)).toBeDefined();
   });
@@ -258,10 +263,11 @@ describe('a private team’s templates', () => {
     );
     // From the start for the outsider; the member from their membership, which is after 0.
     const outsider = connect('outsider', 0);
+    const admin = connect('admin', 0);
     const member = connect('member', Number(joined.rows[0]?.id));
     try {
       const caughtUp = await head();
-      await eventually(() => outsider.reached(caughtUp) && member.reached(caughtUp));
+      await eventually(() => [outsider, admin, member].every((c) => c.reached(caughtUp)));
       expect(member.text()).toContain(secTemplate);
 
       const live = uuidv7();
@@ -281,12 +287,19 @@ describe('a private team’s templates', () => {
           actorFor({ id: ana, memberships: [{ teamId: h.teams.eng, private: false }] }),
         ),
       ).toMatchObject({ ok: true });
-      await eventually(() => outsider.text().includes(marker) && member.text().includes(live));
+      await eventually(
+        () =>
+          outsider.text().includes(marker) &&
+          admin.text().includes(marker) &&
+          member.text().includes(live),
+      );
       for (const hidden of ['Canary', secTemplate, live]) {
         expect(outsider.text()).not.toContain(hidden);
+        expect(admin.text()).not.toContain(hidden);
       }
     } finally {
       outsider.close();
+      admin.close();
       member.close();
     }
   });
@@ -325,6 +338,65 @@ describe('a private team’s templates', () => {
     expect(entries).toHaveLength(3);
     for (const entry of entries) {
       expect(entry).toMatchObject({ detailHidden: true, data: {} });
+    }
+  });
+
+  // SPEC-044 §5: the audience check of a description's mentions, on the real rows (`mentionHome`).
+  it('can’t be mentioned by a public team’s template, and read as unknown to an outsider', async () => {
+    const engOwn = [{ teamId: h.teams.eng, private: false }];
+    const both = actorFor({
+      id: sam,
+      memberships: [...engOwn, { teamId: h.teams.sec, private: true }],
+    });
+    const ids = { eng: uuidv7(), sec: uuidv7(), project: uuidv7(), trashed: uuidv7() };
+    for (const [op, input] of [
+      ['issue.create', { id: ids.eng, team: 'ENG', title: 'Public' }],
+      ['issue.create', { id: ids.sec, team: 'SEC', title: 'Hidden' }],
+      ['issue.create', { id: ids.trashed, team: 'ENG', title: 'Trashed' }],
+      ['issue.delete', { issue: ids.trashed }],
+      ['project.create', { id: ids.project, team: 'SEC', name: 'Hidden plan' }],
+    ] as const) {
+      expect(await executor.execute(op, input, both)).toMatchObject({ ok: true });
+    }
+    const create = (team: string, kind: string, id: string, actor: Actor) =>
+      executor.execute(
+        'template.create',
+        {
+          id: uuidv7(),
+          team,
+          name: `${kind} ${id}`,
+          description: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { kind, id } }] }],
+          },
+        },
+        actor,
+      );
+    const refused = {
+      ok: false,
+      error: { code: 'INVALID_INPUT', message: TEMPLATE_MESSAGES.mention },
+    };
+
+    expect(await create('ENG', 'issue', ids.eng, both)).toMatchObject({ ok: true });
+    expect(await create('SEC', 'issue', ids.sec, both)).toMatchObject({ ok: true });
+    expect(await create('SEC', 'project', ids.project, both)).toMatchObject({ ok: true });
+    for (const [kind, id] of [
+      ['issue', ids.sec],
+      ['project', ids.project],
+      ['issue', ids.trashed],
+    ] as const) {
+      expect(await create('ENG', kind, id, both)).toMatchObject(refused);
+    }
+    // Someone outside SEC gets the answer of an id that never existed.
+    for (const actor of outsiders.slice(0, 2)) {
+      for (const [kind, id] of [
+        ['issue', ids.sec],
+        ['project', ids.project],
+        ['issue', uuidv7()],
+        ['project', uuidv7()],
+      ] as const) {
+        expect(await create('ENG', kind, id, actor)).toMatchObject(refused);
+      }
     }
   });
 });
