@@ -1,12 +1,11 @@
 // One favorite in the sidebar, draggable to reorder (SPEC-021 §3.7 item 4; PLAN-021 S19). There is
 // no menu or keyboard way to reorder, as in Linear (D9). A drop is one `favorite.reorder`.
-import { favoriteRemove, favoriteReorder } from '@surface/operations';
+import { favoriteReorder } from '@surface/operations';
 import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { useRowTarget } from '../context-menu/row-commands.js';
-import { favoriteItems } from './favorite-items.js';
 import styles from '../../shell/Shell.module.css';
 
 const DRAG_TYPE = 'application/x-surface-favorite';

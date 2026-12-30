@@ -12,7 +12,6 @@ import {
   ROW_HEIGHT_COMPACT,
   StatusIcon,
   VirtualList,
-  toast,
   type IssueRowColumn,
   type VirtualItemProps,
   type VirtualListHandle,
@@ -33,12 +32,7 @@ import { useCommandContext } from '../../command-menu/context.js';
 import { BulkBar } from './BulkBar.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand, useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
-import { RESTORE_NEEDS_NETWORK, restoreIssue } from '../archive/restore-flow.js';
-import {
-  restorable,
-  useLifecycleCommands,
-  type LifecycleSubject,
-} from '../archive/useLifecycleCommands.js';
+import { useLifecycleCommands, type LifecycleSubject } from '../archive/useLifecycleCommands.js';
 import { announce } from './announcer.js';
 import { browserStorage, readCollapse, writeCollapse } from './collapse-state.js';
 import {
@@ -622,26 +616,6 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     },
     lifecycle: (issueId) => archive?.subjectOf(issueId),
   });
-
-  const restoreFromRow = (server: LifecycleSubject) => {
-    const store = app.readyStore;
-    if (store === null || server.identifier === null) return;
-    if (store.connection !== 'online') {
-      // §3.3 item 7: the archive page's restore never queues.
-      toast({ message: RESTORE_NEEDS_NETWORK });
-      return;
-    }
-    const identifier = server.identifier;
-    return restoreIssue(
-      store,
-      { id: server.id, identifier },
-      {
-        open: () => {
-          void navigate({ href: issuePath(identifier, '') });
-        },
-      },
-    );
-  };
 
   // The `+` shows once PLAN-012 S5's composer registers `issue:create` (no dead button before).
   const addAvailable = useObserved(

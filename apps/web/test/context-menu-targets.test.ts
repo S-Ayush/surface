@@ -18,7 +18,11 @@ import { COMMANDS, type CommandId } from '../src/commands/catalog.js';
 import { CommandRegistry } from '../src/commands/registry.js';
 import { OPERATION_COMMANDS, PROPERTY_COMMANDS } from '../src/features/commands.js';
 import { targeted } from '../src/features/context-menu/command-target.js';
-import { rowSource, setRowTarget, type RowAction } from '../src/features/context-menu/row-commands.js';
+import {
+  rowSource,
+  setRowTarget,
+  type RowAction,
+} from '../src/features/context-menu/row-commands.js';
 import { context, noBoost } from './command-fixtures.js';
 import { ENG, ME } from './issue-list-fixtures.js';
 import { IssueApp, issue } from './issue-list-harness.js';

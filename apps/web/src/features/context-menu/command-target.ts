@@ -1,7 +1,12 @@
 // Commands act on the target they are listed for (SPEC-022 §3.11, PLAN-022 S29's requirement), not
 // on whatever row has focus. While a command of a source is checked or run, its target is known
 // here; the feature hooks that register app commands read it in their `when` and `run`.
-import type { Command, CommandContext, CommandSource, CommandTarget } from '../../command-menu/model.js';
+import type {
+  Command,
+  CommandContext,
+  CommandSource,
+  CommandTarget,
+} from '../../command-menu/model.js';
 import type { UiContext } from '@surface/operations';
 
 let current: Exclude<CommandTarget, { readonly kind: 'global' }> | undefined;

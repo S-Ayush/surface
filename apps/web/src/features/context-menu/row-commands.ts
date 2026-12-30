@@ -150,8 +150,7 @@ export function useRowTarget(
 }
 
 const toCommand = (kind: RowKind, id: string, action: RowAction): Command => {
-  const applies = (ctx: CommandContext) =>
-    ctx.target.kind === kind && ctx.target.ids[0] === id;
+  const applies = (ctx: CommandContext) => ctx.target.kind === kind && ctx.target.ids[0] === id;
   const { choices, run } = action;
   return {
     id: action.id,
@@ -309,4 +308,3 @@ export function RowTarget({
 
 /** The team tab's row id. */
 export const teamTabId = (teamId: string, tab: BuiltInTab): string => `${teamId}:${tab}`;
-

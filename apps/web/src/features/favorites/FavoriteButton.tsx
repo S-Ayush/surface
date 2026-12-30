@@ -29,6 +29,11 @@ export type FavoritePageTarget =
  */
 export function IssueFavoriteCommand({ issueId }: { issueId: string | undefined }) {
   const app = useApp();
+  const favoriteIdOf = (id: string) =>
+    app.readyStore?.pool
+      .all(Favorite)
+      .find((f) => f.userId === app.session?.userId && f.target === 'issue' && f.issueId === id)
+      ?.id ?? null;
   const target = () => targetedIds('issue')?.[0] ?? issueId;
   useCommand(
     'issue:favorite',
@@ -40,11 +45,6 @@ export function IssueFavoriteCommand({ issueId }: { issueId: string | undefined 
     },
     { when: () => target() !== undefined && app.readyStore !== null },
   );
-  const favoriteIdOf = (id: string) =>
-    app.readyStore?.pool
-      .all(Favorite)
-      .find((f) => f.userId === app.session?.userId && f.target === 'issue' && f.issueId === id)
-      ?.id ?? null;
   return null;
 }
 

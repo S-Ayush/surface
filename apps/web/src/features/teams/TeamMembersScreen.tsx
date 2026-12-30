@@ -3,16 +3,7 @@
 // (optimistic); a refusal rolls back. The last member of a private team can't be removed
 // or leave (E12, D3). Leaving yourself works as everywhere else (useLeaveTeam).
 import { teamAddMember, teamRemoveMember } from '@surface/operations';
-import {
-  Avatar,
-  Button,
-  Dialog,
-  DialogClose,
-  Menu,
-  type MenuEntry,
-  SettingsGroup,
-  SettingsRow,
-} from '@surface/ui';
+import { Avatar, Button, Dialog, DialogClose, Menu, SettingsGroup, SettingsRow } from '@surface/ui';
 import { useId, useState } from 'react';
 import { useApp } from '../../app/context.js';
 import type { ScreenProps } from '../../app/screens.js';
