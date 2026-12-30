@@ -207,6 +207,32 @@ describe('surface restore', () => {
     await refused(made, /free space/);
   });
 
+  it('restores a backup whose manifest holds fields this version does not know', async () => {
+    const made = await archive();
+    await rewrite(made.path, (entries) =>
+      entries.map((e) => {
+        if (e.name !== 'manifest.json') return e;
+        const manifest = JSON.parse(String(e.content)) as { dump: object; uploads: object };
+        const later = {
+          ...manifest,
+          compression: 'zstd',
+          dump: { ...manifest.dump, blocks: 3 },
+          uploads: { ...manifest.uploads, previews: 1 },
+          skippedKeys: Array.from({ length: 500 }, () => made.keys[0]),
+        };
+        return { name: e.name, content: Buffer.from(JSON.stringify(later)) };
+      }),
+    );
+    const { deps: at } = server(made);
+    await expect(restoreBackup(at, made.path)).resolves.toMatchObject({ files: 1 });
+  });
+
+  it('says so when the format is newer, and which version to install', async () => {
+    const made = await archive();
+    await rewrite(made.path, manifestWith({ format: 2, version: '2.0.0', dump: 'elsewhere' }));
+    await refused(made, /uses backup format 2.*Surface 1\.2\.3 reads format 1.*2\.0\.0 or newer/);
+  });
+
   it('refuses a backup from a newer version', async () => {
     const made = await archive();
     await rewrite(made.path, manifestWith({ version: '1.9.0', migrations: ['0099_later'] }));

@@ -38,6 +38,7 @@ import {
   apiSettingsGet,
   apiSettingsUpdate,
 } from './api-key.js';
+import { systemGet, systemSendTestEmail } from './system.js';
 import {
   labelArchive,
   labelCreate,
@@ -152,6 +153,7 @@ export * from './invite.js';
 export * from './profile.js';
 export * from './session.js';
 export * from './api-key.js';
+export * from './system.js';
 export * from './status.js';
 export * from './label.js';
 export * from './issue.js';
@@ -216,6 +218,8 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   apiKeyListWorkspace,
   apiSettingsGet,
   apiSettingsUpdate,
+  systemGet,
+  systemSendTestEmail,
   // Revoke one, then the others, then change the password (which ends the others too): the
   // examples run in this order on one seed, and each needs the seed's second session first.
   sessionList,

@@ -5,6 +5,8 @@ import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useRef } from 'react';
 import { useApp, useObserved } from '../app/context.js';
 import { settingsNav } from '../app/settings.js';
+import { SYSTEM_PATH } from '../features/system/commands.js';
+import { useBackupAttention } from '../features/system/useBackupAttention.js';
 import { useShell } from './ShellContext.js';
 import styles from './Shell.module.css';
 
@@ -23,6 +25,7 @@ export function SettingsSidebar({ width, autoFocus }: { width: number; autoFocus
   const router = useRouter();
   const isAdmin = useObserved(useCallback(() => app.isAdmin(), [app]));
   const items = settingsNav(isAdmin);
+  const attention = useBackupAttention(isAdmin === true);
   // The drawer opens with focus inside it, on the first link (as in Sidebar).
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -76,6 +79,13 @@ export function SettingsSidebar({ width, autoFocus }: { width: number; autoFocus
                     activeOptions={{ exact: 'exact' in item }}
                   >
                     {item.title}
+                    {item.nav === SYSTEM_PATH && attention && (
+                      <span
+                        className={styles.attention}
+                        role="img"
+                        aria-label="Backups need attention"
+                      />
+                    )}
                   </Link>
                 </li>
               ))}

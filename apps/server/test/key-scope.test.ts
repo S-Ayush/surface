@@ -233,6 +233,8 @@ describe('what a key may run (AC-24, property)', () => {
     'session.list',
     'session.revoke',
     'session.revokeOthers',
+    'system.get',
+    'system.sendTestEmail',
     'team.addMember',
     'user.changePassword',
     'user.createResetLink',

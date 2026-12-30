@@ -54,6 +54,7 @@ A wrong value stops the start with: "BACKUP_SCHEDULE must be off or UTC times li
 `system_status`: `key` text primary key, `value` jsonb, `updated_at`. Keys:
 
 - `email` = `{ lastSuccessAt, lastFailureAt, lastErrorCode }`, written by the email worker. Never an address or server response text.
+- `testEmail:<user id>` = `{ at: [] }`: when that Admin asked for test emails in the last hour, for the limit of §6.
 - `restore`: `updated_at` is when a backup was last restored here (§4.6).
 - `relations`: what the migrations have made in `public`, as `kind:name` (table, view, materialized view, foreign table, sequence, function, type). Each migration records its own in its own transaction, so that an older version can restore over an upgrade that failed half way (§4.6 step 6).
 
@@ -64,6 +65,8 @@ A wrong value stops the start with: "BACKUP_SCHEDULE must be off or UTC times li
 1. `manifest.json`: `format: 1`, `createdAt`, `version`, `migrations` (tags applied), `postgres` (major), `databaseBytes`, `syncPosition`, `workspaceId` (null before setup), `skipped` (files left out), `skippedKeys` (their storage keys, at most 100; no names), `dump: { sha256, bytes }`, `uploads: { count, bytes }`.
 2. `database.dump`: `pg_dump --format=custom --no-owner --no-privileges --exclude-schema=pgboss`, with table data excluded for sessions, magic-link tokens, password-reset tokens, login attempts and `backup_runs`.
 3. `uploads/sha256/ab/cd/<hash>`: every file known to the database. No temporary files.
+
+`format` changes only when an older Surface could no longer restore the file correctly: restore ignores manifest fields it doesn't know, and refuses a newer `format` by saying which version to install.
 
 The file holds everything in the workspace, private teams included, plus password hashes, API key hashes and the token hashes of invites. Its checksums find damage, not tampering: restore only files you trust. The CLI says both. It never holds `SESSION_SECRET`, `DATABASE_URL`, `SMTP_URL`, `.env` or live sessions. The guide says: keep it as safe as the server, and copy it off the machine. A backup on the same disk doesn't survive that disk.
 
@@ -78,13 +81,13 @@ One function for the job and the CLI:
 5. Export a snapshot (a repeatable-read transaction, released once the dump is written and the reads of step 6 are made, before the archive is written; the server's `idle_in_transaction_session_timeout` and `transaction_timeout` are off inside it) and dump it (`pg_dump --snapshot`) to a temporary file. The password goes in `PGPASSWORD` in the child's environment, never in arguments. Check with `pg_restore --list`. Hash it.
 6. Read the list of files, the migrations and the sync position from that same snapshot, so a file deleted while the dump runs is still listed (its bytes stay: step 1), then write the tar to `<name>.tar.partial`. A missing blob, or one whose bytes no longer match its name, is left out, counted in the manifest, logged by its storage key, and doesn't stop the backup. An upload that arrives after the snapshot isn't included.
 7. `fsync`, rename, `fsync` the folder. Mark `succeeded`.
-8. Only now, only for `auto`, prune. Only `auto` files whose manifest names the current workspace are candidates. Of those, keep the newest `BACKUP_RETENTION` and the newest complete one (`skipped` 0), and delete the rest: a file that is gone for good can't fill the disk, and incomplete backups can't push out the last whole one. Never deleted: a `manual` file, another workspace's (a database set up again), one whose manifest can't be read, and one named later than the new one (which also holds no slot). Nothing is deleted when there is no workspace. Waiting for `LOCKS.backupFiles` (step 1) asks again every second, so a stopped backup leaves nothing queued on the server.
+8. Only now, only for `auto`, prune. Only `auto` files whose manifest names the current workspace are candidates. Of those, keep the newest `BACKUP_RETENTION` and the newest complete one (`skipped` 0), and delete the rest: a file that is gone for good can't fill the disk, and incomplete backups can't push out the last whole one. Never deleted: a `manual` file, another workspace's (a database set up again), one whose manifest can't be read, and one named later than the new one (which also holds no slot). Nothing is deleted when there is no workspace. The files it never deletes for their workspace or manifest take space for good: doctor warns with their count and size, and `NO_SPACE` names them. Waiting for `LOCKS.backupFiles` (step 1) asks again every second, so a stopped backup leaves nothing queued on the server.
 
 Any failure: delete the partial and temporary files, mark `failed` with an `error_code` (`BACKUP_RUNNING`, `NO_SPACE`, `POSTGRES_NEWER`, `DUMP_FAILED`, `WRITE_FAILED`, `ABORTED` for a run that was stopped, such as at shutdown, `INTERNAL`). Tool output is redacted for the connection string and password before it is logged.
 
 ### 4.5 Schedule
 
-The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed. Before the workspace is set up (or after the database was lost) no scheduled backup runs. If past runs can't be read, there is no catch-up. A start never waits for a lock and never fails because of backups.
+The `backup` pg-boss job runs in roles that run jobs, one at a time (`singletonKey`), with one retry after 15 minutes and a two-hour expiry. If the server was off at the time, it runs once at the next start. A backup is **overdue** when backups are on and the last success is older than the longest gap between times plus two hours (26 hours by default). A new install isn't overdue before its first time has passed. Before the workspace is set up (or after the database was lost) no scheduled backup runs. If past runs can't be read, there is no catch-up. A backup file counts as a past success, for the schedule and the System page, only if its manifest reads and names this workspace. A start never waits for a lock and never fails because of backups.
 
 ### 4.6 Restoring
 
@@ -111,7 +114,7 @@ Exit codes: 0 done, 1 failed with nothing changed, 2 failed after the database w
 
 - `surface backup [--json]`: a manual backup. Works while Surface runs. Prints the path and size.
 - `surface restore <file> [--replace] [--skip-space-check] [--json]`. No prompt, so scripts work.
-- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Fail also: the newest backup left files out; the first ten storage keys are listed. Warn: backups off, or less free space than the next backup needs (§4.4 step 3).
+- `surface doctor`: a **Backups** check. Fail: `/data/backups` isn't writable, or overdue. Fail also: the newest backup left files out; the first ten storage keys are listed. Warn: backups off, less free space than the next backup needs (§4.4 step 3), or automatic files that belong to another workspace or can't be read (their count and total size).
 
 ### 4.8 Upgrades
 
@@ -135,11 +138,11 @@ Secrets: `system.get` returns the SMTP **host, port and from address** only. No 
 | `system.get` | `{}` → below | Query, Admin, session, domain `platform` |
 | `system.sendTestEmail` | `{}` → `{ queued: true }` | Mutation, Admin, session. Goes only to the caller's own address. No SMTP: `CONFLICT` "Email isn't set up. Set SMTP_URL and restart." At most 5 an hour per person: `RATE_LIMITED` |
 
-`system.get` output: `version`, `commit`, `schema`, `startedAt`; `database: { ok, version, bytes }`; `email: { configured, host, port, from, lastSuccessAt, lastFailureAt, lastErrorCode }`; `backup: { schedule, retention, overdue, lastSuccess: { at, kind, fileName, bytes } | null, lastFailure: { at, errorCode } | null, running }`; `storage: { uploadsBytes, uploadsCount, backupsBytes, freeBytes }`.
+`system.get` output: `version`, `commit`, `schema`, `startedAt`; `database: { ok, version, bytes }`; `email: { configured, host, port, from, lastSuccessAt, lastFailureAt, lastErrorCode }`; `backup: { schedule, retention, overdue, lastSuccess: { at, kind, fileName, bytes, skipped } | null, lastFailure: { at, errorCode } | null, running }`; `storage: { uploadsBytes, uploadsCount, backupsBytes, freeBytes }`.
 
-Each part is read by itself. A part that fails is `null` and the rest is returned. Sizes are cached for 60 seconds.
+Each part is read by itself. A part that fails is `null` and the rest is returned (`schema` too). Sizes (database, uploads, backups, free space) are cached for 60 seconds. `lastSuccess` is the newest successful run, or a newer backup file of this workspace that no run records (after a restore); `skipped` above 0 means that backup is incomplete. `running` is whether a backup holds the lock, so a killed run doesn't show as running. An `SMTP_URL` that parses with credentials where the host belongs shows no host or port.
 
-`system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events.
+`system.sendTestEmail` queues the mail in its transaction with a sealed payload, like the other mails. No events. No audit entry either (SPEC-071 §4.2): it is session-only, so never `operation.executed`, it mails nobody but the caller and it changes no data or access.
 
 ## 7. UI
 
@@ -149,6 +152,7 @@ Each part is read by itself. A part that fails is `null` and the rest is returne
 - Email: "Send test email" → "Test email queued for you@…". The section refreshes after 5 s and shows the last result.
 - Backups: last success with relative time and size, schedule in UTC with local time, retention, next to it "Overdue" or the last failure with how to fix it. "Backups are stored on this server. Copy them to another machine."
 - "Copy details" copies version, schema, Postgres version and states. No host names or addresses.
+- A backup that left files out reads "The last backup is incomplete" and counts as failing.
 - While backups are overdue or failing, Admins see a warning dot at System in the settings navigation. No banner elsewhere.
 - Errors: "Couldn't load system status. Try again."
 
