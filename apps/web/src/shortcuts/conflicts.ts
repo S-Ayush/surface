@@ -89,6 +89,7 @@ const OVERLAPPING: ReadonlyArray<readonly [Scope, Scope]> = [
   ['issue-page', 'comment'],
   ['comment', 'issue'],
   ['comment', 'editor'],
+  ['template-editor', 'editor'],
 ];
 
 export function scopesOverlap(a: Scope, b: Scope): boolean {
@@ -155,6 +156,7 @@ const SPECIFICITY: Readonly<Record<Scope, number>> = {
   inbox: 1,
   triage: 1,
   'issue-page': 1,
+  'template-editor': 1,
   list: 2,
   issue: 2,
   comment: 2,

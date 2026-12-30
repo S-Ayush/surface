@@ -22,6 +22,8 @@ export type ScreenId =
   | 'settings/teams/workflow'
   | 'settings/teams/labels'
   | 'settings/labels'
+  | 'settings/teams/templates'
+  | 'settings/teams/template'
   | 'settings/teams/estimates'
   | 'settings/teams/automations'
   | 'settings/teams/cycles';

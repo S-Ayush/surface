@@ -17,6 +17,7 @@ export const SCOPES = [
   'comment',
   'filter-bar',
   'settings-row',
+  'template-editor',
   'modal',
   'picker',
 ] as const;
@@ -919,6 +920,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Issue page',
     milestone: 'M1',
   }),
+  // SPEC-044 §3.1: the template editor in team settings.
+  shortcut({
+    id: 'templateEditor.save',
+    keys: 'Mod+Enter',
+    scope: 'template-editor',
+    command: 'template-editor:save',
+    group: 'Templates',
+    milestone: 'M4',
+  }),
   shortcut({
     id: 'issuePage.saveDescription',
     keys: 'Mod+Enter',
@@ -1138,7 +1148,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'editor:toggle-checklist-item',
     group: 'Editor',
     milestone: 'M1',
-    shadows: ['issuePage.saveDescription', 'comment.sendMod'],
+    shadows: ['issuePage.saveDescription', 'comment.sendMod', 'templateEditor.save'],
   }),
   shortcut({
     id: 'editor.codeBlock',

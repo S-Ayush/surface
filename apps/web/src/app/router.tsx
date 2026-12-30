@@ -618,6 +618,16 @@ const routeTree = rootRoute.addChildren([
         }),
         createRoute({
           getParentRoute: () => teamsRoute,
+          path: '$key/templates',
+          component: settingsScreen(SETTINGS.teamTemplates),
+        }),
+        createRoute({
+          getParentRoute: () => teamsRoute,
+          path: '$key/templates/$templateId',
+          component: settingsScreen(SETTINGS.teamTemplate),
+        }),
+        createRoute({
+          getParentRoute: () => teamsRoute,
           path: '$key/estimates',
           component: settingsScreen(SETTINGS.teamEstimates),
         }),
