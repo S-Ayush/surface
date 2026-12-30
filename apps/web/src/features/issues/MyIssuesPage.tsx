@@ -25,7 +25,7 @@ import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
 import { myIssuesKey } from './focus-model.js';
 import { CreateIssueButton, ListSkeleton } from './ListParts.js';
-import type { ListScope } from './list-model.js';
+import { issueCount, type ListScope } from './list-model.js';
 import { myIssuesPath, rememberMyIssuesTab, type MyIssuesTab } from './my-issues-tab.js';
 import { useIssueRows } from './useIssueRows.js';
 import { isDefaultViewState } from './view-groups.js';
@@ -78,7 +78,7 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   const passes = filterBar.passes;
   const rows = useIssueRows(scope, 'active', passes, viewState);
-  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const count = rows.ready ? issueCount(rows.groups) : 0;
   const filter = useFilterControls({ bar: filterBar, lookups, teamIds: teamList, count, narrow });
   useEffect(() => {
     rememberMyIssuesTab(tab);

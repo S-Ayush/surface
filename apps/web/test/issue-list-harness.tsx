@@ -2,7 +2,15 @@
 // in MobX boxes (so a test can change them like a delta would), the page under the providers the
 // app gives it, and an issue route that shows the router state it was opened with. Not a test file.
 import { userActor, type Actor } from '@surface/domain';
-import { Issue, Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import {
+  Issue,
+  Label,
+  Team,
+  TeamMembership,
+  User,
+  ViewPreference,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import { OverlayProvider } from '@surface/ui';
 import { SyncStoreProvider } from '@surface/sync-react';
 import type { SyncStore } from '@surface/sync-client';
@@ -85,6 +93,8 @@ export class IssueApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
+  readonly displayChoices: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -115,8 +125,22 @@ export class IssueApp extends AppModel {
             createdAt: AT,
           })),
       ],
-      [Label, () => [{ id: uuid(1), name: 'Perf', color: 'blue', teamId: ENG }]],
+      [
+        Label,
+        () =>
+          ['Perf', 'Web'].map((name, index) => ({
+            id: uuid(index + 1),
+            name,
+            color: 'blue',
+            teamId: ENG,
+            parentId: null,
+            isGroup: false,
+            exclusive: false,
+            archivedAt: null,
+          })),
+      ],
       [Issue, () => this.issues.get()],
+      [ViewPreference, () => this.displayChoices],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;

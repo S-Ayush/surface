@@ -383,6 +383,14 @@ export function orderedIssueIds(groups: readonly ListGroup[]): string[] {
   return [...new Set(allGroups(groups).flatMap((group) => group.rows.map((row) => row.issueId)))];
 }
 
+/**
+ * The issues a list holds, each once: with sub-grouping a group's rows are in its sub-groups, and
+ * with label grouping one issue has a row per label (SPEC-020 §3.3).
+ */
+export function issueCount(groups: readonly ListGroup[]): number {
+  return orderedIssueIds(groups).length;
+}
+
 // ---- The archive page (SPEC-015 §3.3; PLAN-015 S4) ----
 
 /** An issue as `issue.list` and `issue.listDeleted` answer it: what an archive row reads. */
