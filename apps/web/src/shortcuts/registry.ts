@@ -999,6 +999,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'issue-page:next',
     group: 'Issue page',
     milestone: 'M1',
+    shadows: ['inbox.next'],
   }),
   shortcut({
     id: 'issuePage.previous',
@@ -1007,6 +1008,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'issue-page:previous',
     group: 'Issue page',
     milestone: 'M1',
+    shadows: ['inbox.previous'],
   }),
   shortcut({
     id: 'issuePage.saveDescription',

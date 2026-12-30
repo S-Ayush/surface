@@ -459,7 +459,9 @@ function IssueBody({
   const [editing, setEditing] = useState(() => !inside && !readOnly && wantsTitleEdit(routerState));
   const now = new Date();
 
-  usePageScope(inside ? null : 'issue-page');
+  // Embedded too, for the attach, link, comment and description keys. `J` and `K` are unavailable
+  // there, so they fall through to the list beside the page (SPEC-040 §7).
+  usePageScope('issue-page');
   useReadOnOpen(inside ? null : view.id);
   // The open issue is the target of the `issue` keys (shortcuts.md §3.4) wherever focus is: a
   // page load leaves it on the body. After `issue-page`, so this one is the more specific.
