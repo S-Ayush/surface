@@ -37,6 +37,8 @@ function issueRow(id: string, fields: Record<string, unknown> = {}) {
     startedAt: null,
     completedAt: null,
     canceledAt: null,
+    triagedAt: null,
+    snoozedUntil: null,
     archivedAt: null,
     deletedAt: null,
     deletedById: null,

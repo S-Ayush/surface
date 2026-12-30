@@ -10,6 +10,7 @@ import { applyLabelAdd, type LabelInfo } from './label.js';
 import { PRIORITIES, type Priority } from './priority.js';
 import { utf8Length } from './sha1.js';
 import { STATUS_CATEGORIES, type StatusCategory } from './status-category.js';
+import { triageOffMessage } from './triage-messages.js';
 import type { EstimateScale } from './workspace.js';
 
 export const ISSUE_TITLE_MAX_LENGTH = 255;
@@ -95,8 +96,17 @@ export interface CategoryTimestamps<T> {
   readonly canceledAt: T | null;
 }
 
-/** Why an issue can't be put in a status of `category`, or undefined if it can (Q2, §6.4). */
-export function issueStatusProblem(category: StatusCategory): string | undefined {
+/**
+ * Why an issue can't be put in a status of `category`, or undefined if it can (Q2, §6.4).
+ * `team` says whether triage is on (SPEC-042 §4.2); a caller that leaves it out offers no Triage.
+ */
+export function issueStatusProblem(
+  category: StatusCategory,
+  team?: { readonly key: string; readonly triageEnabled: boolean },
+): string | undefined {
+  if (category === 'triage' && team !== undefined) {
+    return team.triageEnabled ? undefined : triageOffMessage(team.key);
+  }
   return category === 'triage' || category === 'duplicate'
     ? 'Triage and Duplicate are set by their own actions.'
     : undefined;

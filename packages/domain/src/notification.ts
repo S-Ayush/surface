@@ -130,7 +130,8 @@ export function recipientsOf(
 
   for (const userId of mentionedIn(event)) add(userId, 'mentioned');
   add(newAssigneeOf(event), 'assigned');
-  if (isIssue && data['triage'] === true) {
+  // `returned`: back in Triage straight after leaving it, which its members already know.
+  if (isIssue && data['triage'] === true && data['returned'] !== true) {
     for (const userId of facts.triageMembers) add(userId, 'triage_new');
   }
   if (event.type === 'issue.triaged') add(facts.creatorId, 'triage_outcome');
@@ -175,6 +176,26 @@ export interface NotificationContent {
 }
 
 /**
+ * How long an action can be undone and done again, or an issue can be out of Triage and back,
+ * before it counts as news (SPEC-040 §4.3).
+ */
+export const TRIAGE_REPEAT_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Whether a triage entry only says again what the row just said (SPEC-042 §6): the same stay, or
+ * an action undone and done again, read or not. A different outcome is news.
+ */
+function repeatsTriage(row: NotificationContent, entry: NotificationEntry): boolean {
+  if (entry.type !== 'triage_new' && entry.type !== 'triage_outcome') return false;
+  const last = row.entries.findLast((old) => old.type === entry.type);
+  return (
+    last !== undefined &&
+    last.outcome === entry.outcome &&
+    Math.abs(Date.parse(entry.at) - Date.parse(last.at)) < TRIAGE_REPEAT_WINDOW_MS
+  );
+}
+
+/**
  * The row after `entry` (§4.4), or undefined when it changes nothing: a repeated mention. `row` is
  * the user's row for the record, or undefined for the first event.
  */
@@ -195,6 +216,7 @@ export function addEntry(
   ) {
     return undefined;
   }
+  if (row !== undefined && repeatsTriage(row, entry)) return undefined;
   const until = row?.snoozedUntil ?? null;
   // Events can arrive out of order (a retry): an older one joins the entries, but the row's
   // headline and time never move back.

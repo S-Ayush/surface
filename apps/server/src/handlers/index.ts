@@ -30,6 +30,8 @@ import teamUpdate from './teams/update.js';
 import teamSetDefaultStatus from './teams/set-default-status.js';
 import teamSetEstimates from './teams/set-estimates.js';
 import teamUpdateAutomations from './teams/update-automations.js';
+import teamUpdateTriage from './teams/update-triage.js';
+import { TRIAGE_HANDLERS } from './triage/index.js';
 import issueAutoArchive from './issues/auto-archive.js';
 import issueAutoClose from './issues/auto-close.js';
 import issueAutomate from './issues/automate.js';
@@ -183,6 +185,8 @@ export const HANDLERS: readonly Handler[] = [
   teamSetDefaultStatus,
   teamSetEstimates,
   teamUpdateAutomations,
+  teamUpdateTriage,
+  ...TRIAGE_HANDLERS,
   labelArchive,
   labelUnarchive,
   issueList,

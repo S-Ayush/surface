@@ -36,6 +36,7 @@ import type {
   SyncStorage,
   TeamRemoval,
 } from './types.js';
+import { decodeRecord, encodeRecord } from './row-storage.js';
 import type { ByteRules } from './bytes-plan.js';
 import { ByteLedger, RecordView, bytesOf, byteRules, emptyBytes, withBytes } from './bytes-plan.js';
 import {
@@ -264,7 +265,7 @@ export class IndexedDbStorage implements SyncStorage {
         const key = `${model}\u0000${row.id}`;
         ledger.replace(model, latest.get(key) ?? before[index], record);
         latest.set(key, record);
-        start(tx.objectStore(rowStore(model)).put(record));
+        start(tx.objectStore(rowStore(model)).put(encodeRecord(model, record)));
       });
       start(tx.objectStore(META_STORE).put(ledger.into(meta), META_KEY));
       await Promise.all([...started, tx.done]);
@@ -292,6 +293,7 @@ export class IndexedDbStorage implements SyncStorage {
     const last = keys.at(-1);
     const rows = values
       .filter(isStoredRecord)
+      .map((r) => decodeRecord(model, r))
       .flatMap((r) => (r.row ? [{ row: r.row, archived: r.archived }] : []));
     return { rows, next: keys.length === limit && typeof last === 'string' ? last : undefined };
   }
@@ -342,7 +344,7 @@ export class IndexedDbStorage implements SyncStorage {
         const record = recordFor(change, isStoredRecord(existing) ? existing : undefined);
         if (record) {
           ledger.replace(change.model, isStoredRecord(existing) ? existing : undefined, record);
-          await store.put(record);
+          await store.put(encodeRecord(change.model, record));
         }
       }
       await this.#dropContent(tx, gone, lastSyncId);
@@ -377,14 +379,15 @@ export class IndexedDbStorage implements SyncStorage {
       if (!contentRowIsNewer(write.version, isStoredRecord(existing) ? existing : undefined)) {
         continue;
       }
-      await store.put({ id: row.id, version: write.version, archived, row } satisfies StoredRecord);
+      const content: StoredRecord = { id: row.id, version: write.version, archived, row };
+      await store.put(encodeRecord(model, content));
     }
     for (const change of replayed(write.replay, parents, this.#contentByModel)) {
       const store = tx.objectStore(rowStore(change.model));
       const id = changedId(change);
       const existing: unknown = await store.get(id);
       const record = recordFor(change, isStoredRecord(existing) ? existing : undefined);
-      if (record) await store.put(record);
+      if (record) await store.put(encodeRecord(change.model, record));
     }
     for (const parent of parents) {
       const mark: HydratedMark = { id: parent, openedAt: write.openedAt };
@@ -410,8 +413,8 @@ export class IndexedDbStorage implements SyncStorage {
         .getAll(parent);
       for (const value of values) {
         if (!isStoredRecord(value) || value.row === null) continue;
-        const { version, archived, row } = value;
-        records.push({ model: ref.model, version, archived, row });
+        const { version, archived, row } = decodeRecord(ref.model, value);
+        if (row !== null) records.push({ model: ref.model, version, archived, row });
       }
     }
     await tx.done;
@@ -486,7 +489,7 @@ export class IndexedDbStorage implements SyncStorage {
       for (const { model, record } of puts) {
         ledger.replace(model, view.get(model, record.id), record);
         view.set(model, record);
-        await tx.objectStore(rowStore(model)).put(record);
+        await tx.objectStore(rowStore(model)).put(encodeRecord(model, record));
       }
       for (const issue of sweptIssues(write, puts)) {
         await tx.objectStore(HYDRATED_STORE).delete(issue);
@@ -805,7 +808,10 @@ async function readAll(tx: Tx, models: readonly string[]): Promise<ReadRecords> 
   const records = new Map<string, StoredRecord[]>();
   for (const model of models) {
     const values: unknown[] = await tx.objectStore(rowStore(model)).getAll();
-    records.set(model, values.filter(isStoredRecord));
+    records.set(
+      model,
+      values.filter(isStoredRecord).map((record) => decodeRecord(model, record)),
+    );
   }
   return (model) => records.get(model) ?? [];
 }

@@ -165,7 +165,13 @@ export const relationCreate = defineOperation({
         : [{ op: 'relation.delete', input: { issue: ref, type, target: input.target } }];
     }
     const targetId = canonical(read, found.targetId);
-    if (hasRelation(read, issueId, targetId, 'duplicate')) return [];
+    if (hasRelation(read, issueId, targetId, 'duplicate')) {
+      // Marked again from Triage: the link stays, and the status goes back (SPEC-042 §6).
+      const held = text(issue, 'statusId');
+      return held !== undefined && categoryOf(read, held) === 'triage'
+        ? [{ op: 'issue.update', input: { issue: issueId, status: held } }]
+        : [];
+    }
     const remove = { op: 'relation.delete', input: { issue: ref, type, target: targetId } };
     const before = duplicateOf(read, issueId);
     if (before !== undefined) {

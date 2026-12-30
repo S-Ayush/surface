@@ -158,7 +158,7 @@ describe('issue.list scope', () => {
     // deleted, not archived and the scope's own parenthesised OR. `or(visible, narrowed)` or a scope
     // that replaced visibility would give a different text and fail here.
     expect(whereOf(select)).toMatch(
-      /^ where \("issues"\."sync_groups" && \$1 and "issues"\."deleted_at" is null and "issues"\."archived_at" is null and \("issues"\."priority" = \$2::numeric OR "issues"\."team_id" = \$3::uuid\)\) order by /,
+      /^ where \("issues"\."sync_groups" && \$1 and "issues"\."deleted_at" is null and "issues"\."archived_at" is null and \(?NOT EXISTS [^)]*\)\)? and \("issues"\."priority" = \$2::numeric OR "issues"\."team_id" = \$3::uuid\)\) order by /,
     );
     expect(select.params[1]).toBe(1);
     expect(select.params[2]).toBe(PRIVATE_TEAM);

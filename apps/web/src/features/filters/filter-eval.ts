@@ -6,11 +6,13 @@ import {
   expandCycleWords,
   FilterError,
   filterIssues,
+  showsTriage,
   type CycleWordFacts,
   type Filter,
   type FilterContext,
   type IssueFilterRow,
   type StatusCategoryOf,
+  type TriageStatusFacts,
 } from '@surface/domain';
 
 /** What the list filters with. `undefined` (no filter at all) leaves the M1 list untouched. */
@@ -47,4 +49,16 @@ export function applyFilterPasses<Row extends IssueFilterRow>(
     throw error;
   }
   return { ok: true, rows: kept };
+}
+
+/**
+ * True when a filter of the page names Triage, so its issues are listed (SPEC-042 §4.6); else
+ * undefined, leaving the list's own rule. The completed window isn't the user's filter.
+ */
+export function passesShowTriage(
+  passes: FilterPasses | undefined,
+  statuses: readonly TriageStatusFacts[],
+): true | undefined {
+  if (passes === undefined || passes.kind !== 'ok') return undefined;
+  return passes.parts.some((part) => showsTriage(part, statuses)) ? true : undefined;
 }

@@ -26,6 +26,9 @@ describe('inverse and UNDOABLE_OPERATIONS', () => {
       'subscription.set',
       'template.delete',
       'template.update',
+      // SPEC-042 §6 (PLAN-042 S3).
+      'triage.accept',
+      'triage.decline',
     ]);
   });
 

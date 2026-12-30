@@ -26,6 +26,7 @@ export interface IssueTeam {
   readonly estimateScale: EstimateScale;
   readonly estimateExtended: boolean;
   readonly estimateAllowZero: boolean;
+  readonly triageEnabled: boolean;
 }
 
 export interface StatusFacts {
@@ -57,6 +58,8 @@ export interface IssueAccess extends HistoryAccess, UserNames {
   shareLabels(labelIds: readonly string[]): Promise<LabelRow[]>;
   /** Labels without a lock (the groups of labels being added). */
   readLabels(labelIds: readonly string[]): Promise<LabelRow[]>;
+  /** The team's statuses without a lock, in `position` order (the Triage one, the first Canceled). */
+  teamStatuses(teamId: string): Promise<StatusFacts[]>;
   /** A status's category without a lock (the issue's current status, for §4.6). */
   statusCategory(statusId: string): Promise<StatusCategory | undefined>;
   /** The team's next number and the new issue's sort key, under the counter lock (§4.5). */

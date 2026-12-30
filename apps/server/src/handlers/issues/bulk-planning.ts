@@ -109,6 +109,25 @@ export function bulkPlanning(ctx: HandlerContext): BulkHooks {
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${LOCKS.issueOrder}::bigint)`);
       if (inputs.some((i) => i.parentId !== undefined)) await lockIssueTree(ctx);
 
+      // SPEC-042 §5: a patch that sets the Triage status shares its team row before the issues.
+      const statusIds = unique(items.map((i) => i.statusId));
+      if (statusIds.length > 0) {
+        const entering = await tx
+          .select({ teamId: workflowStatuses.teamId })
+          .from(workflowStatuses)
+          .where(
+            and(inArray(workflowStatuses.id, statusIds), eq(workflowStatuses.category, 'triage')),
+          );
+        if (entering.length > 0) {
+          await tx
+            .select({ id: teams.id })
+            .from(teams)
+            .where(inArray(teams.id, unique(entering.map((s) => s.teamId))))
+            .orderBy(asc(teams.id))
+            .for('share');
+        }
+      }
+
       const projectIds = unique(inputs.map((i) => i.projectId));
       if (projectIds.length > 0) {
         // In ascending id, so two bulk calls never wait for each other in a ring.

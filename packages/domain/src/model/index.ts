@@ -1,6 +1,7 @@
 // Synced model definitions (SPEC-002 §5.3), exported as `@surface/domain/model`.
 export * from './fields.js';
 export * from './define-model.js';
+export * from './row-codec.js';
 export * from './debug-item.js';
 export * from './workspace-models.js';
 export * from './issue-models.js';

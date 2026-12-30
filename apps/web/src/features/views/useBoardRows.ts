@@ -6,7 +6,7 @@ import type { ReadonlyPool } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { cycleWordFacts, issueFilterRow, planningFilterFacts } from '../planning/planning-data.js';
-import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
+import { applyFilterPasses, passesShowTriage, type FilterPasses } from '../filters/filter-eval.js';
 import { useCompletedWindowClock } from '../issues/completed-window-clock.js';
 import {
   formatCreated,
@@ -100,7 +100,8 @@ export function useBoardRows(
         },
       ];
     });
-    const selected = selectIssues(scope, 'active', issues, lookups.statuses);
+    const triage = passesShowTriage(passes, lookups.statuses);
+    const selected = selectIssues(scope, 'active', issues, lookups.statuses, triage);
     const groups = groupIssues(selected, state, readGroupLookups(pool, scope), now);
     const key =
       typeof state.grouping === 'string'

@@ -214,6 +214,7 @@ export function memoryIssues(): MemoryIssues {
       estimateScale: 'off',
       estimateExtended: false,
       estimateAllowZero: false,
+      triageEnabled: false,
     };
     teams.set(id, row);
     return row;
@@ -276,6 +277,10 @@ export function memoryIssues(): MemoryIssues {
       calls.push(`shareStatus:${statusName(statusId)}`);
       const status = statuses.get(statusId);
       return Promise.resolve(status && facts(status));
+    },
+    teamStatuses(teamId) {
+      calls.push('teamStatuses');
+      return Promise.resolve([...statuses.values()].filter((s) => s.teamId === teamId).map(facts));
     },
     shareLabels(labelIds) {
       calls.push(`shareLabels:${labelIds.map(labelName).join(',')}`);
@@ -464,6 +469,8 @@ export function memoryIssues(): MemoryIssues {
         startedAt: null,
         completedAt: null,
         canceledAt: null,
+        triagedAt: null,
+        snoozedUntil: null,
         archivedAt: null,
         deletedAt: null,
         deletedById: null,

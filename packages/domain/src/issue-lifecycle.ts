@@ -359,6 +359,10 @@ export const ISSUE_LIFECYCLE_RULES: Readonly<Record<string, LifecycleRule>> = {
   // (PLAN-022 S9b, SPEC-015 §4.3).
   'issue.bulkUpdate': { ...EDIT, spec: 'SPEC-022' },
   'issue.updateDescription': { ...EDIT, spec: 'SPEC-011' },
+  // SPEC-042 §6: ordinary edits of a Triage issue.
+  'triage.accept': { ...EDIT, spec: 'SPEC-042' },
+  'triage.decline': { ...EDIT, spec: 'SPEC-042' },
+  'triage.snooze': { ...EDIT, spec: 'SPEC-042' },
   'comment.create': { ...EDIT, spec: 'SPEC-013' },
   'comment.update': { ...EDIT, spec: 'SPEC-013' },
   'comment.delete': { ...EDIT, spec: 'SPEC-013' },

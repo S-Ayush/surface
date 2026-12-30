@@ -61,6 +61,7 @@ describe('archive page, Issues tab', () => {
         team: 'ENG',
         limit: ARCHIVE_PAGE_SIZE,
         includeArchived: true,
+        includeTriage: true,
         filter: { field: 'archivedAt', op: 'exists', value: true },
         orderBy: { field: 'archivedAt', direction: 'desc' },
       },

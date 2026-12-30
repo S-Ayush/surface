@@ -188,6 +188,8 @@ function seeded(estimateScale = 'off'): Store {
     startedAt: null,
     completedAt: null,
     canceledAt: null,
+    triagedAt: null,
+    snoozedUntil: null,
     archivedAt: null,
     deletedAt: null,
     deletedById: null,
@@ -238,6 +240,8 @@ describe('issue.create optimistic (§6.2)', () => {
       startedAt: null,
       completedAt: null,
       canceledAt: null,
+      triagedAt: null,
+      snoozedUntil: null,
       archivedAt: null,
       deletedAt: null,
       groups: ['workspace'],
@@ -304,6 +308,8 @@ describe('issue.update optimistic (§6.2)', () => {
       startedAt: null,
       completedAt: AT,
       canceledAt: null,
+      triagedAt: null,
+      snoozedUntil: null,
       updatedAt: AT,
     });
   });

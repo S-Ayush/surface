@@ -134,7 +134,11 @@ describe('issue.create (AC-1, AC-3, AC-4)', () => {
     for (const name of ['Triage', 'Duplicate']) {
       const error = await failure(create(m, { statusId: m.status(m.eng, name).id }));
       expect(error.code).toBe('INVALID_INPUT');
-      expect(error.message).toBe('Triage and Duplicate are set by their own actions.');
+      expect(error.message).toBe(
+        name === 'Triage'
+          ? 'Triage is off for ENG. Turn it on in team settings, or pick another status.'
+          : 'Triage and Duplicate are set by their own actions.',
+      );
     }
     expect(m.writes).toEqual([]);
   });
@@ -280,7 +284,9 @@ describe('issue.update (AC-3, AC-4, AC-23, E8, E12)', () => {
     const reopened = await update(m, issue, { statusId: m.status(m.eng, 'Todo').id });
     expect(reopened.row).toMatchObject({ startedAt: NOW, completedAt: null, canceledAt: null });
     const error = await failure(update(m, issue, { statusId: m.status(m.eng, 'Triage').id }));
-    expect(error.message).toBe('Triage and Duplicate are set by their own actions.');
+    expect(error.message).toBe(
+      'Triage is off for ENG. Turn it on in team settings, or pick another status.',
+    );
   });
 
   it('merges label adds and removes; a label in both lists is refused', async () => {

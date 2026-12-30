@@ -20,7 +20,7 @@ import { buildViewGroups, isDefaultViewState, readGroupLookups } from './view-gr
 import { useApp, useObserved } from '../../app/context.js';
 import { fileUrl } from '../files/url.js';
 import { cycleWordFacts, issueFilterRow, planningFilterFacts } from '../planning/planning-data.js';
-import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js';
+import { applyFilterPasses, passesShowTriage, type FilterPasses } from '../filters/filter-eval.js';
 import {
   blockedText,
   buildGroups,
@@ -119,8 +119,9 @@ export function useIssueRows(
       cycleId: i.cycleId,
       projectMilestoneId: i.projectMilestoneId,
     }));
+    const triage = passesShowTriage(passes, lookups.statuses);
     if (custom === undefined) {
-      return { ready: true, groups: buildGroups(scope, variant, issues, lookups) };
+      return { ready: true, groups: buildGroups(scope, variant, issues, lookups, triage) };
     }
     // SPEC-030 §3: with "Show sub-issues" off, an issue whose parent this replica holds is left out.
     const shown = custom.showSubIssues
@@ -153,9 +154,17 @@ export function useIssueRows(
     return {
       ready: true,
       hiddenSubIssues:
-        selectIssues(scope, variant, kept, lookups.statuses).length -
-        selectIssues(scope, variant, shown, lookups.statuses).length,
-      groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
+        selectIssues(scope, variant, kept, lookups.statuses, triage).length -
+        selectIssues(scope, variant, shown, lookups.statuses, triage).length,
+      groups: buildViewGroups(
+        scope,
+        full,
+        lookups,
+        readGroupLookups(pool, scope),
+        custom,
+        now,
+        triage,
+      ),
     };
   }, [app, scope, variant, passes, custom, now, cycleId, source]);
   return useObserved(read);

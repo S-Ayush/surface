@@ -21,6 +21,8 @@ import {
   PARENT_MESSAGES,
   projectTeamId,
   PROJECT_MESSAGES,
+  TRIAGE_MESSAGES,
+  triageEntry,
   type StatusCategory,
 } from '@surface/domain';
 import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
@@ -63,6 +65,9 @@ export interface IssuePlan {
 }
 
 export const NO_PLAN: IssuePlan = { input: {} };
+
+/** An id no status has, for a lookup that should find nothing. */
+const NO_STATUS = '00000000-0000-0000-0000-000000000000';
 
 function invalid(field: string, message: string): SurfaceError {
   return new SurfaceError('INVALID_INPUT', message, { issues: [{ path: [field], message }] });
@@ -265,6 +270,11 @@ export interface PlanRequest {
   /** The new issue's id, for its sub-issue sort key. */
   readonly newId?: string | undefined;
   readonly statusId?: string | undefined;
+  /**
+   * The category the issue is leaving, when the caller's own rule fixes it (accept and decline
+   * require Triage under the issue lock): the issue is then not read before that lock.
+   */
+  readonly previousCategory?: StatusCategory | undefined;
   readonly input: PlanningInput;
 }
 
@@ -310,6 +320,12 @@ export async function planIssueWrite(
       .where(and(eq(projectTeams.projectId, parent.projectId), eq(projectTeams.teamId, teamId)));
     if (shared !== undefined) input = { ...input, projectId: parent.projectId };
   }
+  // SPEC-042 §5: a new issue, and any change that sets the Triage status, shares the team row
+  // first, so no issue enters Triage after `team.updateTriage` turned it off.
+  if (creating || (await categoryOf(ctx, request.statusId ?? NO_STATUS)) === 'triage') {
+    await ctx.tx.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for('share');
+  }
+
   let join: IssuePlan['join'];
   if (input.projectId !== undefined && input.projectId !== null) {
     if (await joinProject(ctx, input.projectId, teamId)) {
@@ -350,16 +366,24 @@ export async function planIssueWrite(
   const facts = teamCycles.map(cycleFacts);
 
   const [current] =
-    issueId === undefined
+    issueId === undefined || request.previousCategory !== undefined
       ? []
       : await ctx.tx
           .select({ statusId: issues.statusId })
           .from(issues)
           .where(eq(issues.id, issueId));
+  // A non-member's new issue goes to Triage whatever else the rules would pick (§4.2).
+  const member = ctx.actor.memberOf.includes(teamId);
+  const filed = creating && triageEntry({ triageEnabled: team.triageEnabled, member }) === 'triage';
   const statusId = request.statusId ?? current?.statusId ?? team.defaultStatusId;
-  const category = statusId === null ? undefined : await categoryOf(ctx, statusId);
+  const category = filed
+    ? 'triage'
+    : statusId === null
+      ? undefined
+      : await categoryOf(ctx, statusId);
   const previousCategory =
-    current === undefined ? undefined : await categoryOf(ctx, current.statusId);
+    request.previousCategory ??
+    (current === undefined ? undefined : await categoryOf(ctx, current.statusId));
 
   if (input.cycleId === undefined && parent !== undefined && creating && category !== undefined) {
     const parentCycle = facts.find((c) => c.id === parent.cycleId);
@@ -371,6 +395,9 @@ export async function planIssueWrite(
   // On a create `null` only says "don't inherit": the team's own auto-add still applies.
   if (creating && input.cycleId === null) input = { ...input, cycleId: undefined };
 
+  if (filed && typeof input.cycleId === 'string') {
+    throw invalid('cycle', TRIAGE_MESSAGES.cycleGiven(team.key));
+  }
   const decision = decideCycle({ input, team, teamCycles, category, previousCategory });
   let promoted: string | undefined;
   if (decision.promote) {
@@ -390,7 +417,8 @@ export async function planIssueWrite(
 /**
  * The cycle rules of one write (SPEC-032 §4.2): refuses a cycle that takes no issue, says whether
  * a Backlog issue moves on to the first unstarted status, and gives the rule that may move the
- * cycle when the input names none.
+ * cycle when the input names none. A Triage issue has no cycle (INV-14): naming one is refused,
+ * and entering Triage takes the held one away.
  */
 export function decideCycle(facts: {
   readonly input: PlanningInput;
@@ -404,6 +432,9 @@ export function decideCycle(facts: {
 }): { readonly promote: boolean; readonly cycleRule: IssuePlan['cycleRule'] } {
   const { input, team, teamCycles, category, previousCategory } = facts;
   let promote = false;
+  if (category === 'triage' && typeof input.cycleId === 'string') {
+    throw invalid('cycle', TRIAGE_MESSAGES.cycleOnTriage);
+  }
   if (input.cycleId !== undefined && input.cycleId !== null) {
     const target = teamCycles.find((c) => c.id === input.cycleId);
     if (target === undefined)
@@ -417,7 +448,9 @@ export function decideCycle(facts: {
   let cycleRule: IssuePlan['cycleRule'];
   const all = teamCycles.map(cycleFacts);
   const statusChanged = category !== undefined && category !== previousCategory;
-  if (input.cycleId === undefined && all.length > 0 && statusChanged) {
+  if (input.cycleId === undefined && statusChanged && category === 'triage') {
+    cycleRule = () => null;
+  } else if (input.cycleId === undefined && all.length > 0 && statusChanged) {
     cycleRule = (before) => {
       const held = all.find((c) => c.id === before?.cycleId);
       const open = category === 'backlog' || category === 'unstarted' || category === 'started';

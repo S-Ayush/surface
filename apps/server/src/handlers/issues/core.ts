@@ -18,6 +18,7 @@
  * `CONFLICT`, D3), claims the document's inline files and bumps the version.
  */
 import {
+  canTriage,
   DESCRIPTION_MESSAGES,
   DOC_MAX_BYTES,
   docJsonBytes,
@@ -32,6 +33,12 @@ import {
   normalizeTitle,
   sameDocJson,
   statusSideEffects,
+  TRIAGE_MESSAGES,
+  TRIAGE_REPEAT_WINDOW_MS,
+  triageEntry,
+  triageOutcome,
+  triageSideEffects,
+  type Actor,
   type DocNodeJSON,
   isDocJson,
   type IssueChangeSet,
@@ -120,7 +127,7 @@ function checkStatus(status: StatusFacts, team: IssueTeam, statusRef: string | u
       key: team.key,
     });
   }
-  const problem = issueStatusProblem(status.category);
+  const problem = issueStatusProblem(status.category, team);
   if (problem !== undefined) throw invalid(['status'], problem);
 }
 
@@ -264,6 +271,26 @@ export interface CreateIssueInput {
   readonly description?: DocNodeJSON | undefined;
 }
 
+/**
+ * SPEC-042 §4.2: the status a new issue must take. Someone who isn't a member of a team with
+ * triage on can only file into Triage. The caller holds the team row (E-2).
+ */
+async function entryStatus(
+  ctx: IssueWriteContext,
+  team: IssueTeam,
+  requested: string | undefined,
+): Promise<string | undefined> {
+  const member = ctx.actor.memberOf.includes(team.id);
+  if (triageEntry({ triageEnabled: team.triageEnabled, member }) !== 'triage') return requested;
+  const statuses = await ctx.access.teamStatuses(team.id);
+  const triage = statuses.find((s) => s.category === 'triage');
+  if (triage === undefined) throw new Error(`Team ${team.id} has no Triage status`);
+  if (requested !== undefined && requested !== triage.id) {
+    throw invalid(['status'], TRIAGE_MESSAGES.statusGiven(team.key));
+  }
+  return triage.id;
+}
+
 /** `issue.create` (AC-1, AC-2, AC-4, §4.6): returns the inserted row. */
 export async function createIssue(
   ctx: IssueWriteContext,
@@ -276,7 +303,8 @@ export async function createIssue(
   // Resolved and visible at step 7; gone only if deleted since, so it reads like an unknown team.
   if (team === undefined) throw refNotFound('TeamRef', input.teamRef, ['team']);
 
-  const status = await lockedStatus(access, input.statusId ?? team.defaultStatusId);
+  const statusId = await entryStatus(ctx, team, input.statusId);
+  const status = await lockedStatus(access, statusId ?? team.defaultStatusId);
   checkStatus(status, team, input.statusRef);
   const facts = await lockedLabels(access, input.labelIds, 'labels');
   checkNewLabels(input.labelIds, () => true, facts, team, 'labels');
@@ -330,6 +358,7 @@ export async function createIssue(
       teamId: row.teamId,
       number: row.number,
       assigneeId: row.assigneeId,
+      ...(status.category === 'triage' && { triage: true }),
       ...mentions.data,
     },
   });
@@ -351,6 +380,8 @@ export interface UpdateIssueInput {
   readonly dueDate?: string | null | undefined;
   readonly addLabelIds: readonly string[];
   readonly removeLabelIds: readonly string[];
+  /** A triage action (SPEC-042 §6): the issue must still be in Triage under its lock. */
+  readonly requireTriage?: boolean | undefined;
   /**
    * The resolved neighbours of `position` (SPEC-020 §4.3). Undefined when the input had no
    * `position`; an id is undefined when that neighbour didn't resolve (absent).
@@ -431,7 +462,7 @@ export interface UpdateCheck {
 
 /**
  * Step 3, `checkUpdate`: every rule of an edit, over the locked issue and the locked keys, with
- * **no write**. Order of refusals: the issue moved to another team, the issue named as its own
+ * **no write**. Moving into or out of Triage is for the team's reviewers (SPEC-042 §5). Order of refusals: the issue moved to another team, the issue named as its own
  * neighbour, the status, both label lists, the new labels, the label merge (INV-07), then the
  * estimate when it changes (E8). The issue's own archived or deleted `CONFLICT` came first, at the
  * lock (AC-23). Only a plain read of the groups of current labels happens here (§4.8).
@@ -442,10 +473,16 @@ export async function checkUpdate(
   issue: LockedIssue,
   keys: { readonly status: StatusFacts | undefined; readonly labels: Map<string, IssueLabelFacts> },
   input: UpdateIssueInput,
+  actor: Actor,
 ): Promise<UpdateCheck> {
   const { status, labels: facts } = keys;
   if (issue.teamId !== team.id) {
     throw new SurfaceError('CONFLICT', 'This issue moved to another team. Reload and try again.');
+  }
+  if (input.requireTriage === true) {
+    if ((await access.statusCategory(issue.statusId)) !== 'triage') {
+      throw new SurfaceError('CONFLICT', TRIAGE_MESSAGES.gone);
+    }
   }
   const { afterId, beforeId } = input.position ?? {};
   // Compared after resolution, so `ENG-42` and its UUID are the same issue (SPEC-020 §4.3 item 1).
@@ -456,6 +493,13 @@ export async function checkUpdate(
     );
   }
   if (status !== undefined) checkStatus(status, team, input.statusRef);
+  // With triage off no issue is in Triage (§4.5), so there is nothing to guard.
+  if (team.triageEnabled && status !== undefined && status.id !== issue.statusId) {
+    const from = await access.statusCategory(issue.statusId);
+    if ((from === 'triage' || status.category === 'triage') && !canTriage(actor, team.id)) {
+      throw new SurfaceError('FORBIDDEN', TRIAGE_MESSAGES.notReviewer(team.key));
+    }
+  }
   const both = input.addLabelIds.findIndex((id) => input.removeLabelIds.includes(id));
   if (both >= 0) {
     throw invalid(['addLabels', both], "A label can't be in both addLabels and removeLabels.");
@@ -514,8 +558,24 @@ export async function writeUpdate(
     ...(changes.dueDate && { dueDate: after.dueDate }),
     ...(sortOrder !== undefined && { sortOrder }),
   };
+  let triage: 'entered' | 'left' | undefined;
+  // Back into Triage straight after leaving it (an undo): no second notification (SPEC-040 §4.3).
+  let returned = false;
   if (status !== undefined && changes.statusId !== undefined) {
     const from = await access.statusCategory(issue.statusId);
+    if (from !== status.category) {
+      if (status.category === 'triage') triage = 'entered';
+      else if (from === 'triage') triage = 'left';
+    }
+    returned =
+      triage === 'entered' &&
+      issue.triagedAt !== null &&
+      now.getTime() - issue.triagedAt.getTime() < TRIAGE_REPEAT_WINDOW_MS;
+    if (triage !== undefined) {
+      const stamped = triageSideEffects<Date>(from ?? null, status.category, now, issue);
+      patch.triagedAt = stamped.triagedAt;
+      patch.snoozedUntil = stamped.snoozedUntil;
+    }
     const stamps = statusSideEffects<Date>(from ?? null, status.category, now, issue);
     checkInv20(stamps, status.category);
     if (stamps.startedAt !== issue.startedAt) patch.startedAt = stamps.startedAt;
@@ -527,7 +587,18 @@ export async function writeUpdate(
   await writeUpdatedHistory(historyContext(ctx), issue, changes, {
     defaultStatusId: team.defaultStatusId,
   });
-  ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: issue.id }, changes });
+  const subject = { type: 'issue', id: issue.id } as const;
+  ctx.emit({
+    type: 'issue.updated',
+    subject,
+    changes,
+    ...(triage === 'entered' && { data: { triage: true, ...(returned && { returned }) } }),
+    ...(triage === 'left' && { data: { triaged: true } }),
+  });
+  if (triage === 'left' && status !== undefined) {
+    const data = { outcome: triageOutcome(status.category) };
+    ctx.emit({ type: 'issue.triaged', subject, data });
+  }
   return row;
 }
 
@@ -575,7 +646,8 @@ export async function updateIssue(
   // whatever else the edit gets wrong, so the input checks run after the issue lock.
   const issue = await access.lockIssue(input.issueId, issueLockModeOf('issue.update'));
   // (3) Every rule, no write.
-  const check = await checkUpdate(access, team, issue, { status, labels: keys.labels }, input);
+  const keyed = { status, labels: keys.labels };
+  const check = await checkUpdate(access, team, issue, keyed, input, ctx.actor);
   // After the property checks (a refusal there writes nothing); undefined when both neighbours are
   // absent, which ignores `position` and applies the rest (SPEC-020 §4.3 item 2).
   const sortOrder = await placedKey(ctx, placement, plan);

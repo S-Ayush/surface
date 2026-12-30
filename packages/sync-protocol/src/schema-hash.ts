@@ -25,6 +25,8 @@ export interface SchemaHashField {
   /** Canonical type name, including anything that narrows it (e.g. enum members). */
   readonly type: string;
   readonly nullable: boolean;
+  /** Left off a row while null (ADR-0050): a client that doesn't know it can't read the row. */
+  readonly omitWhenNull?: boolean;
 }
 
 export interface SchemaHashModel {
@@ -62,7 +64,12 @@ export function computeSchemaHash(
     seen.add(model.name);
     const fields = Object.entries(model.fields)
       .sort(byKey)
-      .map(([name, field]) => [name, field.type, field.nullable] as const);
+      .map(([name, field]) =>
+        // Added only where set, so the hash of every other model's fields is unchanged.
+        field.omitWhenNull === true
+          ? ([name, field.type, field.nullable, 'omit'] as const)
+          : ([name, field.type, field.nullable] as const),
+      );
     // An eager model's canonical form is unchanged from before parents existed, so adding the
     // field changed no hash but the content models' (PLAN-011 S5a).
     const shape =

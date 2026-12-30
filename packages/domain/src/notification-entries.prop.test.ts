@@ -74,6 +74,12 @@ describe('addEntry', () => {
             row = { ...row, readAt: at(i) };
             unreadRun = 0;
           }
+          // A triage entry the row already holds says nothing new (SPEC-042 §6).
+          const triage = type === 'triage_new' || type === 'triage_outcome';
+          if (triage && row?.entries.some((old) => old.type === type)) {
+            expect(addEntry(row, entry(i, { type }))).toBeUndefined();
+            return;
+          }
           row = added(row, entry(i, { type }));
           unreadRun += 1;
           expect(row.eventCount).toBe(unreadRun);

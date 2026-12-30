@@ -15,6 +15,7 @@
  */
 import { utf8Length } from '@surface/domain';
 import type { ModelRow } from '@surface/domain/model';
+import { encodeStored } from './row-storage.js';
 import type { IssueShape, ReplicaBytes, StoredMeta, StoredRecord } from './types.js';
 import { teamOf } from './types.js';
 
@@ -63,7 +64,11 @@ interface Measure {
 
 function measure(model: string, record: StoredRecord | undefined, rules: ByteRules): Measure {
   if (record?.row == null || rules.content.has(model)) return { bytes: 0, team: undefined };
-  return { bytes: rowBytes(record.row), team: teamOfRow(model, record.row, rules) };
+  // As stored (ADR-0050), so a writer that holds the decoded row counts the same bytes.
+  return {
+    bytes: rowBytes(encodeStored(model, record.row)),
+    team: teamOfRow(model, record.row, rules),
+  };
 }
 
 /** The sizes a freshly cleared replica starts with. */

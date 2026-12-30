@@ -19,7 +19,10 @@ export function memberFilter(userId: string, tab: ProfileTab): Filter {
       {
         field: 'status.category',
         op: 'in',
-        value: STATUS_CATEGORIES.filter((c) => c !== 'completed' && c !== 'canceled'),
+        // Not `triage`: naming it would list those issues (SPEC-042 §4.6).
+        value: STATUS_CATEGORIES.filter(
+          (c) => c !== 'triage' && c !== 'completed' && c !== 'canceled',
+        ),
       },
     ],
   };
