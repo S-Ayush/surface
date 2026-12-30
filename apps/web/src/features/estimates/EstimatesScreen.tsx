@@ -8,6 +8,7 @@ import { SettingsGroup, SettingsRow, Switch, settingsHintId } from '@surface/ui'
 import { useId } from 'react';
 import { useApp } from '../../app/context.js';
 import type { ScreenProps } from '../../app/screens.js';
+import { SelectPill } from '../teams/SelectPill.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { TeamSettingsLayout } from '../teams/TeamSettingsLayout.js';
 import type { TeamDetails } from '../teams/useTeams.js';
@@ -30,7 +31,6 @@ function Estimates({ details }: { readonly details: TeamDetails }) {
   const { team, access } = details;
   const settings = useEstimates(team.id);
   const readOnly = !access.edit;
-  const scaleId = useId();
   const extendedId = useId();
   const zeroId = useId();
   const countId = useId();
@@ -58,25 +58,17 @@ function Estimates({ details }: { readonly details: TeamDetails }) {
           id="setting-estimation"
           label="Issue estimation"
           hint="The scale used to size issues."
-          controlId={scaleId}
         >
-          <select
-            id={scaleId}
-            aria-describedby={settingsHintId(scaleId)}
-            className={styles.select}
+          <SelectPill
+            label="Issue estimation"
             value={settings.scale}
+            options={SCALE_OPTIONS.map((option) => ({ id: option.scale, label: option.label }))}
             disabled={readOnly}
-            onChange={(event) => {
-              const option = SCALE_OPTIONS.find((o) => o.scale === event.target.value);
+            onChange={(id) => {
+              const option = SCALE_OPTIONS.find((o) => o.scale === id);
               if (option !== undefined) void save({ scale: option.scale });
             }}
-          >
-            {SCALE_OPTIONS.map((option) => (
-              <option key={option.scale} value={option.scale}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          />
         </SettingsRow>
         {on && (
           <>

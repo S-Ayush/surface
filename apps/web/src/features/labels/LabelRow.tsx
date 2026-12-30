@@ -177,16 +177,31 @@ export function LabelRow({
         {label.groupName === undefined ? label.name : `${label.groupName}/${label.name}`}
       </span>
       {label.isGroup && canEdit ? (
-        <select
-          className={styles.select}
-          aria-label={`Group type of ${label.name}`}
-          value={label.exclusive ? 'single' : 'multiple'}
-          tabIndex={-1}
-          onChange={(event) => onExclusive(event.target.value === 'single')}
-        >
-          <option value="single">Group type: Single</option>
-          <option value="multiple">Group type: Multiple</option>
-        </select>
+        <Menu
+          align="end"
+          trigger={
+            <button
+              type="button"
+              className={styles.groupType}
+              aria-label={`Group type of ${label.name}`}
+              tabIndex={-1}
+            >
+              Group type: {label.exclusive ? 'Single' : 'Multiple'}
+            </button>
+          }
+          items={[
+            {
+              type: 'radio',
+              label: 'Group type',
+              value: label.exclusive ? 'single' : 'multiple',
+              options: [
+                { value: 'single', label: 'Single' },
+                { value: 'multiple', label: 'Multiple' },
+              ],
+              onValueChange: (value) => onExclusive(value === 'single'),
+            },
+          ]}
+        />
       ) : label.isGroup ? (
         <span className={styles.meta}>{label.exclusive ? 'Single' : 'Multiple'}</span>
       ) : null}
