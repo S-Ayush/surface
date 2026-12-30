@@ -17,6 +17,7 @@ export type ScreenId =
   | 'settings/workspace'
   | 'settings/workspace/api'
   | 'settings/workspace/audit-log'
+  | 'settings/workspace/system'
   | 'settings/teams'
   | 'settings/teams/general'
   | 'settings/teams/members'

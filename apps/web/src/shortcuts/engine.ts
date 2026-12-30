@@ -281,8 +281,10 @@ export class ShortcutEngine {
       }
     }
     if (best.quiet === true) return false;
-    event.preventDefault();
     const reason = this.#deps.commands.reason?.(best.command);
+    // With no handler the keys stay the browser's; with one that says why, it is said.
+    if (best.quiet === 'unlessReason' && reason === undefined) return false;
+    event.preventDefault();
     if (reason === undefined) this.#deps.hints.unavailable(best);
     else this.#deps.hints.unavailable(best, reason);
     return true;

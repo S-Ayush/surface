@@ -211,6 +211,7 @@ export function MultiTeamView({ saved, team }: MultiTeamViewProps) {
           />
         ) : (
           <IssueViewSurface
+            scope={scope}
             rows={rows}
             ariaLabel={`Issues in ${name}`}
             viewKey={viewKey}

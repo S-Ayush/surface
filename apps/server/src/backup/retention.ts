@@ -61,3 +61,24 @@ export async function pruneBackups(
   for (const file of expired) await rm(path.join(dir, file), { force: true });
   return expired;
 }
+
+/**
+ * The automatic files pruning never deletes, whatever their age: another workspace's, and those
+ * whose manifest can't be read. They only take up space, so the operator is told about them.
+ * Without a `workspaceId`, only the unreadable ones can be told.
+ */
+export async function strandedBackups(
+  dir: string,
+  workspaceId: string | null | undefined,
+): Promise<{ count: number; bytes: number }> {
+  let count = 0;
+  let bytes = 0;
+  for (const file of await listBackups(dir)) {
+    if (file.kind !== 'auto') continue;
+    const manifest = await readManifest(path.join(dir, file.name));
+    if (manifest && (!workspaceId || manifest.workspaceId === workspaceId)) continue;
+    count++;
+    bytes += file.bytes;
+  }
+  return { count, bytes };
+}

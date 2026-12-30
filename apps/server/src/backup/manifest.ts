@@ -15,7 +15,12 @@ const count = z.number().int().nonnegative();
 /** How many left-out files a manifest names. */
 export const MAX_SKIPPED_KEYS = 100;
 
-export const manifestSchema = z.strictObject({
+/**
+ * Fields this version doesn't know are ignored: a later release may add some without changing
+ * `format`, and its backups must still restore here. `format` changes only when an older Surface
+ * could no longer restore the file correctly.
+ */
+export const manifestSchema = z.object({
   format: z.literal(1),
   createdAt: z.iso.datetime(),
   version: z.string().regex(/^[0-9A-Za-z.+-]{1,64}$/),
@@ -32,9 +37,9 @@ export const manifestSchema = z.strictObject({
   /** Uploads the database lists that are missing or damaged, so not in the file. */
   skipped: count,
   /** Their storage keys (content hashes, no names), the first `MAX_SKIPPED_KEYS`. */
-  skippedKeys: z.array(z.string().refine(isBlobKey)).max(MAX_SKIPPED_KEYS),
-  dump: z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), bytes: count }),
-  uploads: z.strictObject({ count, bytes: count }),
+  skippedKeys: z.array(z.string().refine(isBlobKey)),
+  dump: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), bytes: count }),
+  uploads: z.object({ count, bytes: count }),
 });
 
 export type Manifest = z.infer<typeof manifestSchema>;

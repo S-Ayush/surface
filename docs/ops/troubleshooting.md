@@ -1,5 +1,7 @@
 # Troubleshooting
 
+The commands that start with `docker compose` have not been run against the published image yet.
+
 Run the commands here in the `docker/` directory. With your own PostgreSQL, set
 `COMPOSE_FILE=docker-compose.external-db.yml` in `.env` (README step 4), so every `docker compose`
 command uses that file.
@@ -187,7 +189,7 @@ Database was migrated by a newer Surface (1.5.0). Restore a backup or upgrade.
 
 You started an older image on a database a newer one has migrated. Set `SURFACE_VERSION` to the
 version named in the message or newer, or restore a backup taken with the older one. See
-[upgrade.md](upgrade.md#rolling-back).
+[upgrade.md](upgrade.md#going-back-after-a-failed-upgrade).
 
 ### Migration … has changed since it was applied
 
@@ -203,7 +205,34 @@ in the same upgrade stay applied. Keep the log line and report it.
 - No `applied migration` lines before the failure: set `SURFACE_VERSION` back to the previous
   version and run `docker compose up -d`.
 - `applied migration` lines before it: the previous version will refuse the database. Restore the
-  backup taken before the upgrade ([upgrade.md](upgrade.md#rolling-back)), or wait for a fix.
+  backup taken before the upgrade ([upgrade.md](upgrade.md#going-back-after-a-failed-upgrade)), or wait for a fix.
+
+## Backups and restore
+
+**Settings → Workspace → System** and `docker compose exec app surface doctor` both say what is
+wrong with backups. The details are in the log: `docker compose logs app | grep -i backup`.
+
+| What you see | What to do |
+| --- | --- |
+| Overdue | Read the log, then run `docker compose exec app surface backup` and read what it prints. |
+| `NO_SPACE` | Free disk space, or lower `BACKUP_RETENTION`. A backup needs room for the database and all uploads, plus 1 GB. |
+| `POSTGRES_NEWER` | Your PostgreSQL is newer than the image's backup tools. Update Surface, or back up with your database's own tools. |
+| `DUMP_FAILED` | The database could not be read. Check that it is up and that `DATABASE_URL`'s user may read every table. |
+| `WRITE_FAILED` | The `backups` volume is full or not writable ([below](#data-directory-not-writable)). |
+| `BACKUP_RUNNING` | Another backup or restore is running. Wait for it. |
+| Incomplete, or files left out | Uploaded files are missing or damaged on disk. `surface doctor` lists them. Restore those files from an older backup copy, or accept the loss. |
+| Automatic backups from another workspace | Files from an earlier install. Surface never deletes them: move or delete them by hand. |
+
+A restore that refuses has changed nothing:
+
+- `Surface is running. Stop it first`: run `docker compose stop app`, then restore again.
+- `This database already has a workspace`: add `--replace` if it may be deleted.
+- `This backup was made by Surface …` or `uses backup format …`: install that version or newer.
+- Not enough disk space: free some, then restore again. `--skip-space-check` turns the check off;
+  use it only when you know the space is there.
+
+If a restore says the database was already replaced but a later step failed, run the command the
+message gives. Running the restore again is safe.
 
 ## Sign-in fails, or the page loads from the wrong address
 
@@ -256,7 +285,8 @@ compose files; startup checks `/data` and `/data/uploads`.
 - `… is not a directory. …`: `DATA_DIR`, or `uploads` inside it, is a file. Point `DATA_DIR` at a
   directory, or remove the file.
 
-Startup creates a missing `uploads` folder. `backups` isn't checked: the server doesn't write it.
+Startup creates a missing `uploads` folder. `backups` isn't checked at startup: a backup that can't
+write it fails with `WRITE_FAILED`, and `surface doctor` reports it.
 
 ### Low disk space
 

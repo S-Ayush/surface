@@ -130,9 +130,13 @@ function statusDrop(issue: DropIssue, to: ParsedGroupKey, lookups: DropLookups):
     const status = own.find(
       (candidate) => candidate.category === to.category && candidate.name === to.name,
     );
-    return status === undefined
-      ? refuse(`${teamKey(issue, lookups)} has no status named ${to.name}.`)
-      : done({ status: status.id });
+    if (status !== undefined) return done({ status: status.id });
+    const other = own.find((candidate) => candidate.name === to.name);
+    return refuse(
+      other === undefined
+        ? `${teamKey(issue, lookups)} has no status named ${to.name}.`
+        : `In ${teamKey(issue, lookups)}, ${to.name} is under ${CATEGORY_NAMES[other.category]}, not ${CATEGORY_NAMES[to.category]}. Set its status with S instead.`,
+    );
   }
   return refuse(GONE);
 }

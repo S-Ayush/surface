@@ -311,6 +311,26 @@ describe('the teams of referenced content (§5)', () => {
   });
 });
 
+describe('a removed personal row (§5)', () => {
+  it('names no record and no team, so there is nothing to hide', async () => {
+    // As `favorite.remove` leaves it: the row is gone, and its group is its owner's only.
+    const changes = (): RowChange[] => [
+      { action: 'D', model: 'Favorite', id: OTHER, groups: [`user:${ID}`] },
+    ];
+    const execute = vi.fn();
+    const operation = 'favorite.remove';
+    const entries = await withContentTeams(
+      { execute } as never,
+      operationEntries({ operation, lines: [], changes }, source('api')),
+      changes,
+    );
+    expect(entries).toMatchObject([
+      { targetType: null, targetId: null, teamIds: [], data: { operation, count: 1 } },
+    ]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
 describe('the address (§4.4)', () => {
   it.each([
     ['fe80::1%en0', 'fe80::1'],

@@ -72,6 +72,14 @@ export const SETTINGS = {
     group: 'Workspace',
     wide: true,
   },
+  system: {
+    screen: 'settings/workspace/system',
+    title: 'System',
+    description: 'Version, database, email, backups and storage of this installation.',
+    admin: true,
+    nav: '/settings/workspace/system',
+    group: 'Workspace',
+  },
   members: {
     screen: 'settings/members',
     title: 'Members',
@@ -160,6 +168,7 @@ const NAV = [
   SETTINGS.workspace,
   SETTINGS.api,
   SETTINGS.auditLog,
+  SETTINGS.system,
   SETTINGS.members,
   SETTINGS.labels,
   SETTINGS.teams,

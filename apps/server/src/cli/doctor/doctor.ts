@@ -3,17 +3,16 @@
  * wrong, report each item as ok / warning / problem / skipped, and exit 1 if
  * there is any problem. It runs next to a live server without disturbing it.
  */
-import path from 'node:path';
 import { pino } from 'pino';
 import { isOverdue, type BackupHistory } from '../../backup/schedule.js';
 import { SPACE_FLOOR_BYTES, spaceNeeded } from '../../backup/create.js';
-import { readManifest } from '../../backup/manifest-file.js';
+import { strandedBackups } from '../../backup/retention.js';
 import {
   backupHistory,
   backupsDir,
   listBackups,
   pgBackupDb,
-  stampTime,
+  newestOwnBackup,
   withFiles,
 } from '../../backup/store.js';
 import { buildInfo, type BuildInfo } from '../../build-info.js';
@@ -223,7 +222,9 @@ async function databaseFacts(config: Config, dir: string, now: Date) {
     workspaceCreatedAt: undefined,
   };
   let neededBytes: number | undefined;
+  let workspaceId: string | null | undefined;
   try {
+    workspaceId = await pgBackupDb(pool).workspaceId();
     history = await backupHistory(pool);
     neededBytes = spaceNeeded(await pgBackupDb(pool).sizes());
   } catch {
@@ -231,19 +232,20 @@ async function databaseFacts(config: Config, dir: string, now: Date) {
   } finally {
     await pool.end().catch(() => undefined);
   }
-  return { history: await withFiles(history, dir, now), neededBytes };
+  return { history: await withFiles(history, dir, now), neededBytes, workspaceId };
 }
 
 function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<CheckResult[]> {
   return group(['backups'], async (report) => {
     const dir = await dataDirFacts(backupsDir(config.dataDir));
     const readable = dir.state === 'writable';
-    const { history, neededBytes } = await databaseFacts(config, dir.path, now);
+    const { history, neededBytes, workspaceId } = await databaseFacts(config, dir.path, now);
     const files = readable ? await listBackups(dir.path) : [];
     const last = files.at(-1);
     // The newest file says what it left out, also where no run could be recorded.
-    const newest = files.filter((file) => stampTime(file.stamp) <= now).at(-1);
-    const manifest = newest && (await readManifest(path.join(dir.path, newest.name)));
+    const manifest = readable
+      ? (await newestOwnBackup(dir.path, history.workspaceId, now))?.manifest
+      : undefined;
     report(
       backupsCheck({
         times: config.backup.schedule,
@@ -252,6 +254,7 @@ function backupChecks(config: Config, disk: DiskProbe, now: Date): Promise<Check
         neededBytes: neededBytes ?? (last && last.bytes + SPACE_FLOOR_BYTES),
         lastSkipped: manifest?.skipped ?? history.lastSkipped,
         skippedKeys: manifest?.skippedKeys ?? [],
+        stranded: readable ? await strandedBackups(dir.path, workspaceId) : { count: 0, bytes: 0 },
         lastSuccess: history.lastSuccess,
         overdue: isOverdue(config.backup.schedule, history, now),
       }),

@@ -235,11 +235,13 @@ export async function checkArchive(
     throw damaged('the manifest cannot be read');
   }
   // Before the strict parse: a newer format must say so, not "damaged".
-  const format: unknown =
-    typeof json === 'object' && json !== null ? Reflect.get(json, 'format') : undefined;
+  const field = (name: string): unknown =>
+    typeof json === 'object' && json !== null ? Reflect.get(json, name) : undefined;
+  const format = field('format');
   if (typeof format === 'number' && format > 1) {
+    const by = manifestSchema.shape.version.safeParse(field('version')).data;
     throw new RestoreError(
-      `This backup was made by a newer Surface than ${version}. Upgrade, then restore. Nothing was changed.`,
+      `This backup uses backup format ${format}. Surface ${version} reads format 1. Install ${by ?? 'the version that made it'} or newer, then restore. Nothing was changed.`,
     );
   }
   const parsed = manifestSchema.safeParse(json);

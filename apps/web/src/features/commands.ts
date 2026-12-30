@@ -18,6 +18,7 @@ import { PLANNING_COMMANDS } from './planning/commands.js';
 import { LINK_PROPERTY_COMMANDS } from './planning/link-commands.js';
 import { TEAM_COMMANDS } from './teams/commands.js';
 import { SECURITY_COMMANDS } from './security/commands.js';
+import { SYSTEM_COMMANDS } from './system/commands.js';
 
 export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...TEAM_COMMANDS,
@@ -30,6 +31,7 @@ export const OPERATION_COMMANDS: Readonly<Record<string, OperationCommand>> = {
   ...ATTACHMENT_COMMANDS,
   ...PLANNING_COMMANDS,
   ...SECURITY_COMMANDS,
+  ...SYSTEM_COMMANDS,
   ...FAVORITE_COMMANDS,
 };
 

@@ -17,6 +17,8 @@ import {
 } from '../src/mail/job.js';
 import { emailSealKey, seal, unseal } from '../src/mail/seal.js';
 import type { Mailer, OutgoingEmail, SendOutcome } from '../src/mail/smtp.js';
+import { recordEmailIn } from '../src/mail/status.js';
+import { renderEmail } from '../src/mail/templates.js';
 import { captureLogs } from './helpers.js';
 import { startFakeSmtp, type FakeSmtp } from './fake-smtp.js';
 
@@ -286,5 +288,71 @@ describe('startEmailWorker', () => {
     const mail = await smtp.nextMessage();
     expect(mail.to).toEqual(['ada@example.com']);
     expect(mail.decoded).toContain(email.link);
+  });
+});
+
+describe('how the last email went (SPEC-072 §6)', () => {
+  const job = (queued: EmailJob) => ({
+    id: 'job-1',
+    data: { sealed: seal(key, JSON.stringify(queued)) },
+    retryCount: 0,
+  });
+  const run = async (outcome: SendOutcome, record: (attempt: unknown) => Promise<void>) => {
+    const { mailer, sent } = fakeMailer(outcome);
+    const log = pino({ level: 'silent' });
+    const result = await processEmailJob(job(email), { mailer, key, log, record });
+    return { result, sent };
+  };
+
+  it('records a success, and a failure by its code alone', async () => {
+    const recorded: unknown[] = [];
+    const record = (attempt: unknown) => Promise.resolve(void recorded.push(attempt));
+
+    await run({ ok: true, messageId: 'm1' }, record);
+    await run(
+      {
+        ok: false,
+        permanent: true,
+        failure: { code: 'EAUTH', message: 'bad password for ada@example.com' },
+      },
+      record,
+    );
+    await run({ ok: false, permanent: true, failure: { code: 'odd reply', message: 'x' } }, record);
+
+    expect(recorded).toEqual([
+      { ok: true },
+      { ok: false, code: 'EAUTH' },
+      { ok: false, code: 'UNKNOWN' },
+    ]);
+  });
+
+  it('sends the email once even when the status can’t be kept', async () => {
+    const { result, sent } = await run({ ok: true, messageId: 'm1' }, () =>
+      Promise.reject(new Error('database gone')),
+    );
+
+    expect(result).toEqual({ status: 'sent', messageId: 'm1' });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('merges into what is kept, so a success keeps the last failure', async () => {
+    const calls: unknown[][] = [];
+    const pool = { query: (...args: unknown[]) => Promise.resolve(void calls.push(args)) };
+    const record = recordEmailIn(pool as never, () => new Date('2026-12-30T10:00:00Z'));
+
+    await record({ ok: true });
+
+    expect(String(calls[0]?.[0])).toContain('system_status.value || excluded.value');
+    expect(calls[0]?.[1]).toEqual(['email', '{"lastSuccessAt":"2026-12-30T10:00:00.000Z"}']);
+  });
+
+  it('writes the test email to the person who asked', () => {
+    const { subject, text } = renderEmail({
+      template: 'test',
+      workspaceName: 'Acme',
+      link: 'https://surface.example.com/settings/workspace/system',
+    });
+    expect(subject).toBe('Test email from Acme');
+    expect(text).toContain('https://surface.example.com/settings/workspace/system');
   });
 });

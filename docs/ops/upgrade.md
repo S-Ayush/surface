@@ -4,6 +4,8 @@ An upgrade is a tag change: set the new version, pull, and recreate the containe
 its database migrations itself at startup (SPEC-004 §8). Expect under a minute of downtime, except for a release whose migration builds search
 indexes (see below).
 
+The commands that start with `docker compose` have not been run against the published image yet.
+
 **Migrations are forward-only.** Once a new version has migrated the database, an older version
 refuses to start on it. Rolling back means restoring the backup you take in step 1.
 
@@ -23,11 +25,20 @@ notes before skipping versions.
 
 Run these in the `docker/` directory.
 
-1. **Back up** the database and uploads ([backup-manual.md](backup-manual.md)).
+1. **Read the release notes** for every version between yours and the new one.
 
-2. **Set the new version** in `.env`, for example `SURFACE_VERSION=1.5.0`.
+2. **Back up**, while the old version is still set in `.env`:
 
-3. **Pull and restart:**
+   ```sh
+   docker compose run --rm app surface backup
+   ```
+
+   Note the file name it prints. If the command is unknown, your version is older than backups: see
+   [backup by hand](backup-manual.md#versions-without-surface-backup).
+
+3. **Set the new version** in `.env`, for example `SURFACE_VERSION=1.5.0`.
+
+4. **Pull and restart:**
 
    ```sh
    docker compose pull app
@@ -38,7 +49,7 @@ Run these in the `docker/` directory.
    `.env`). With your own database, `COMPOSE_FILE` in `.env` picks the right compose file (README
    step 4).
 
-4. **Watch it start:**
+5. **Watch it start:**
 
    ```sh
    docker compose logs -f app
@@ -47,7 +58,7 @@ Run these in the `docker/` directory.
    Look for `applied migration` (once per new migration), then `Surface is ready`. Press Ctrl-C to
    stop following the logs.
 
-5. **Check:**
+6. **Check:** open **Settings → Workspace → System** as an Admin, or run:
 
    ```sh
    docker compose exec app surface version
@@ -101,12 +112,12 @@ The migration lock makes replicas that start together take turns, so only one ap
 Once a newer replica has migrated, older ones answer `/readyz` with 503 (`"migrations": "failing"`)
 so the proxy stops sending them traffic. Replace all replicas promptly.
 
-## Rolling back
+## Going back after a failed upgrade
 
 What to do depends on whether the new version reached the database.
 
-**It failed before migrating** (for example a configuration error, or the database was unreachable):
-nothing has changed. Set `SURFACE_VERSION` back and run `docker compose up -d`.
+**It failed before migrating** (for example a configuration error, or the database was
+unreachable): nothing has changed. Set `SURFACE_VERSION` back and run `docker compose up -d`.
 
 **It migrated, and you need the old version:** the old version refuses to start with
 
@@ -115,14 +126,27 @@ Database was migrated by a newer Surface (1.5.0). Restore a backup or upgrade.
 ```
 
 The same happens when an upgrade applied some migrations and then failed on another: each
-migration commits on its own, so the ones before the failure stay applied. To go back:
+migration commits on its own, so the ones before the failure stay applied. Going back needs the old
+image **and** the backup from step 2:
 
 1. Set `SURFACE_VERSION` back to the version you backed up from.
-2. Restore the backup you took in step 1 ([backup-manual.md](backup-manual.md#restore)).
-3. `docker compose up -d`.
 
-Anything changed in Surface since that backup is lost. Prefer fixing forward when you can: report
-the problem and wait for a patch release.
+2. Stop Surface and restore that backup:
+
+   ```sh
+   docker compose stop app
+   docker compose run --rm app surface restore surface-manual-20261230T101500Z-v1.4.2.tar --replace
+   ```
+
+3. Start it:
+
+   ```sh
+   docker compose up -d
+   ```
+
+Anything changed in Surface since that backup is lost. Read what a restore brings back
+([backup-manual.md](backup-manual.md#restore)). Prefer fixing forward when you can: report the
+problem and wait for a patch release.
 
 ## The release that adds search
 
@@ -145,7 +169,7 @@ docker compose pull db
 docker compose up -d db
 ```
 
-A major PostgreSQL upgrade (17 → 18) can't reuse the data volume. Back up with `pg_dump`, start the
-new major version on a fresh volume, and restore ([backup-manual.md](backup-manual.md)). The
-`pg_dump` client in the Surface image is version 17, so dump a newer server with that server's own
-tools.
+A major PostgreSQL upgrade (17 → 18) can't reuse the data volume. Run `surface backup`, start the
+new major version on a fresh volume, and restore ([backup-manual.md](backup-manual.md#restore)).
+The backup tools in the Surface image are version 17 and refuse a newer server, so take that backup
+**before** the upgrade, or dump a newer server with its own tools.

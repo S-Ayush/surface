@@ -169,6 +169,7 @@ export function freshState(world: ComposerWorld, teamId: string, add?: AddTarget
     teamId,
     statusId,
     assigneeId: add?.assignToMe === true ? world.me : null,
+    ...add?.preset,
   };
 }
 
