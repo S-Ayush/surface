@@ -13,6 +13,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useApp } from '../../../app/context.js';
 import { useCommand } from '../../../shortcuts/ShortcutProvider.js';
 import { submitMutation, toastIfFailed } from '../../teams/submit.js';
+import { InlineField } from './InlineField.js';
 import { milestoneProgress } from './format.js';
 import { afterFor } from './milestone-order.js';
 import { DatePill } from './pills.js';
@@ -119,32 +120,25 @@ export function Milestones({
               <Diamond />
             </span>
             <div className={styles.milestoneText}>
-              <input
-                key={`name:${m.name}`}
+              <InlineField
                 className={styles.milestoneName}
-                aria-label={`Name of milestone ${m.name}`}
+                label={`Name of milestone ${m.name}`}
                 maxLength={120}
-                defaultValue={m.name}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
-                onBlur={(event) => {
-                  const value = event.target.value.trim();
-                  if (value !== '' && value !== m.name) update(m.id, { name: value });
-                  else event.target.value = m.name;
+                required
+                value={m.name}
+                onSave={(name) => {
+                  update(m.id, { name });
                 }}
               />
-              <textarea
-                key={`description:${m.description}`}
+              <InlineField
+                multiline
                 className={styles.milestoneDescription}
-                aria-label={`Description of milestone ${m.name}`}
+                label={`Description of milestone ${m.name}`}
                 placeholder="Add a description…"
                 maxLength={2000}
-                rows={1}
-                defaultValue={m.description}
-                onBlur={(event) => {
-                  const value = event.target.value.trim();
-                  if (value !== m.description) update(m.id, { description: value });
+                value={m.description}
+                onSave={(description) => {
+                  update(m.id, { description });
                 }}
               />
             </div>

@@ -23,7 +23,7 @@ export function useProjectsFilter({
   leads: readonly { id: string; displayName: string }[];
   /** Empty on a team's page: the team is already chosen. */
   teams: readonly Named[];
-}): { button: ReactNode; chips: ReactNode; open: () => void } {
+}): { button: ReactNode; chips: ReactNode; open: () => void; isOpen: boolean } {
   const [open, setOpen] = useState(false);
   const show = () => {
     setOpen(true);
@@ -136,6 +136,7 @@ export function useProjectsFilter({
 
   return {
     open: show,
+    isOpen: open,
     chips,
     button: (
       <Menu

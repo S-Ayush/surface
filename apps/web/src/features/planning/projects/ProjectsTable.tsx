@@ -5,6 +5,7 @@ import { Avatar, PriorityIcon, StatusIcon } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { useCommand } from '../../../shortcuts/ShortcutProvider.js';
+import { focusMemory } from '../../issues/focus-model.js';
 import { localToday } from '../../issues/useIssueRows.js';
 import type { ProjectListRow } from '../project-rows.js';
 import { dayLabel, priorityName, priorityValue, STATUS_GLYPHS } from './format.js';
@@ -35,7 +36,7 @@ export function ProjectsTable({
   properties,
   names,
   teamKeys,
-  filter,
+  listKey,
 }: {
   groups: readonly Group[];
   rows: readonly ProjectListRow[];
@@ -43,7 +44,8 @@ export function ProjectsTable({
   properties: readonly ProjectProperty[];
   names: Readonly<Record<string, string>>;
   teamKeys: Readonly<Record<string, string>>;
-  filter: () => void;
+  /** Where the focused row is remembered, to return to it from a project. */
+  listKey: string;
 }) {
   const table = useRef<HTMLDivElement>(null);
   const today = localToday();
@@ -62,7 +64,8 @@ export function ProjectsTable({
     const next = at === -1 ? 0 : Math.min(all.length - 1, Math.max(0, at + step));
     all[next]?.focus();
   };
-  const inTable = () => table.current?.contains(document.activeElement) === true;
+  // The page's list scope is the element around the table.
+  const inTable = () => table.current?.parentElement?.contains(document.activeElement) === true;
   useCommand(
     'list:next',
     () => {
@@ -77,17 +80,16 @@ export function ProjectsTable({
     },
     { when: inTable },
   );
-  useCommand(
-    'list:open',
-    () => {
-      if (document.activeElement instanceof HTMLAnchorElement) document.activeElement.click();
-    },
-    { when: inTable },
-  );
-  useCommand('filter:open', filter, { when: inTable });
-  // So J works right after the page opens; a focused control elsewhere keeps its focus.
+  const order = groups.flatMap((group) => group.rows.map((row) => row.id));
+  const remember = (id: string) => {
+    focusMemory.remember(listKey, { focusedId: id, order, scrollTop: 0 });
+  };
+  // Back from a project, focus is on the row that was opened.
   useEffect(() => {
-    if (document.activeElement === document.body) table.current?.focus({ preventScroll: true });
+    const id = focusMemory.restore(listKey, order);
+    if (id !== null) table.current?.querySelector<HTMLElement>(`a[data-id="${id}"]`)?.focus();
+    // On arrival only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cell = (row: ProjectListRow, column: ProjectProperty | 'issues') => {
@@ -118,14 +120,7 @@ export function ProjectsTable({
   };
 
   return (
-    <div
-      ref={table}
-      role="table"
-      aria-label="Projects"
-      tabIndex={-1}
-      data-shortcut-scope="list"
-      className={styles.table}
-    >
+    <div ref={table} role="table" aria-label="Projects" className={styles.table}>
       <div role="row" className={styles.headRow}>
         <span role="columnheader" className={styles.nameCell}>
           Name
@@ -154,7 +149,19 @@ export function ProjectsTable({
               <div key={id} role="row" className={styles.row}>
                 <span role="cell" className={styles.nameCell}>
                   <ProjectIcon icon={row.icon} color={row.color} />
-                  <Link to="/project/$id" params={{ id }} className={styles.rowLink} data-row="">
+                  <Link
+                    to="/project/$id"
+                    params={{ id }}
+                    className={styles.rowLink}
+                    data-row=""
+                    data-id={id}
+                    onFocus={() => {
+                      remember(id);
+                    }}
+                    onClick={() => {
+                      remember(id);
+                    }}
+                  >
                     {row.name}
                   </Link>
                 </span>

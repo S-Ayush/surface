@@ -13,11 +13,9 @@ import {
 import { completionRatio, issuePoints, progressTotals, type ProgressIssue } from '@surface/domain';
 import {
   projectAddMember,
-  projectAddTeam,
   projectDelete,
   projectProgress,
   projectRemoveMember,
-  projectRemoveTeam,
   projectRestore,
   projectUpdate,
 } from '@surface/operations';
@@ -36,6 +34,12 @@ import { useProgress, type Progress } from './ProgressPanel.js';
 import { ProjectIssues } from './projects/ProjectIssues.js';
 import { ProjectMain } from './projects/ProjectMain.js';
 import { ProjectSidebar } from './projects/ProjectSidebar.js';
+import {
+  makePublicChanges,
+  teamChanges,
+  type TeamChange,
+  type TeamChoice,
+} from './projects/team-change.js';
 import type { ProjectActions, ProjectFacts } from './projects/types.js';
 import styles from './projects/projects.module.css';
 
@@ -185,9 +189,16 @@ function ProjectBody({ project, tab }: { project: ProjectFacts; tab: ProjectTab 
   );
   const [deleting, setDeleting] = useState(false);
   /** The public team waiting for "make this project public" (SPEC-033 §5.2, AC-5). */
-  const [publishing, setPublishing] = useState<readonly { id: string; name: string }[]>([]);
+  const [publishing, setPublishing] = useState<readonly TeamChoice[]>([]);
   const [sidebar, setSidebar] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== 'hidden');
 
+  const sendTeams = (changes: readonly TeamChange[]) => {
+    const store = app.store;
+    if (store === null) return;
+    for (const { op, input } of changes) {
+      void submitMutation(store, op, input).then(toastIfFailed);
+    }
+  };
   const actions: ProjectActions = {
     update: (change) => {
       const store = app.store;
@@ -211,36 +222,14 @@ function ProjectBody({ project, tab }: { project: ProjectFacts; tab: ProjectTab 
       }
     },
     setTeams: (ids) => {
-      const store = app.store;
-      if (store === null) return;
-      const added = project.teams.filter(
-        (t) => ids.includes(t.id) && !project.teamIds.includes(t.id),
-      );
-      const needsConfirm = project.isPrivate ? added.filter((t) => !t.isPrivate) : [];
-      if (needsConfirm.length > 0) setPublishing(needsConfirm);
-      for (const team of added.filter((t) => !needsConfirm.includes(t))) {
-        void submitMutation(store, projectAddTeam, { project: projectId, team: team.id }).then(
-          toastIfFailed,
-        );
-      }
-      for (const team of project.teamIds.filter((id) => !ids.includes(id))) {
-        void submitMutation(store, projectRemoveTeam, { project: projectId, team }).then(
-          toastIfFailed,
-        );
-      }
+      const change = teamChanges(project, ids);
+      if (change.confirm.length > 0) setPublishing(change.confirm);
+      sendTeams(change.now);
     },
   };
 
   const makePublic = () => {
-    const store = app.store;
-    if (store === null) return;
-    for (const team of publishing) {
-      void submitMutation(store, projectAddTeam, {
-        project: projectId,
-        team: team.id,
-        confirmPublic: true,
-      }).then(toastIfFailed);
-    }
+    sendTeams(makePublicChanges(projectId, publishing));
     setPublishing([]);
   };
   const remove = () => {

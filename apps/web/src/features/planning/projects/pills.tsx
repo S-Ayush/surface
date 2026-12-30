@@ -268,3 +268,29 @@ export function DatePill(props: {
     />
   );
 }
+
+/** The one team that leads a new project. */
+export function LeadTeamPill(props: {
+  value: string;
+  teams: readonly Person[];
+  onChange: (team: string) => void;
+}) {
+  return (
+    <PickerPill
+      property="Lead team"
+      label="Change lead team"
+      value={props.teams.find((t) => t.id === props.value)?.name ?? null}
+      icon={<Users aria-hidden size={16} />}
+      picker={(close) => (
+        <PropertyPicker
+          mode="single"
+          label="Change lead team"
+          value={props.value}
+          options={props.teams.map((t) => ({ id: t.id, label: t.name }))}
+          onSelect={props.onChange}
+          onClose={close}
+        />
+      )}
+    />
+  );
+}

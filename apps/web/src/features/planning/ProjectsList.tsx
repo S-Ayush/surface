@@ -15,10 +15,11 @@ import { canonicalJson, viewCreate, viewDelete, viewUpdate } from '@surface/oper
 import { Button, EmptyState, IconButton, Menu } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { FolderKanban, MoreHorizontal, Plus } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { PageHeader } from '../../shell/PageHeader.js';
+import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import {
@@ -216,6 +217,27 @@ function ProjectsBody({
     teams: teamKey === null ? data.lookups.teams : [],
   });
 
+  // F and Enter work anywhere over the list, its empty states too (the `list` scope).
+  const content = useRef<HTMLDivElement>(null);
+  const inContent = () => content.current?.contains(document.activeElement) === true;
+  useCommand('filter:open', filters.open, { when: inContent });
+  useCommand(
+    'list:open',
+    () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLAnchorElement || active instanceof HTMLButtonElement) {
+        active.click();
+      }
+    },
+    { when: inContent },
+  );
+  // Focus lost to the page (arrival, a filtered-away row) comes back here.
+  useEffect(() => {
+    if (!filters.isOpen && document.activeElement === document.body) {
+      content.current?.focus({ preventScroll: true });
+    }
+  });
+
   return (
     <>
       <PageHeader
@@ -298,44 +320,46 @@ function ProjectsBody({
           </div>
         </div>
 
-        {scoped.length === 0 ? (
-          <EmptyState
-            icon={<FolderKanban />}
-            title="No projects yet"
-            description="Create one to group issues toward an outcome."
-          />
-        ) : shown === 0 ? (
-          <EmptyState
-            icon={<FolderKanban />}
-            title="No projects match these filters"
-            description={
-              filter === null
-                ? 'Every project here is completed or canceled.'
-                : 'No project fits all of the filters.'
-            }
-            action={
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  if (filter === null) setState({ ...state, showClosed: true });
-                  else setConditions(NO_CONDITIONS);
-                }}
-              >
-                {filter === null ? 'Show completed and canceled' : 'Clear filters'}
-              </Button>
-            }
-          />
-        ) : (
-          <ProjectsTable
-            groups={groups}
-            rows={scoped}
-            grouped={state.grouping !== 'none'}
-            properties={state.properties}
-            names={data.avatarNames}
-            teamKeys={data.teamKeys}
-            filter={filters.open}
-          />
-        )}
+        <div ref={content} tabIndex={-1} data-shortcut-scope="list" className={styles.content}>
+          {scoped.length === 0 ? (
+            <EmptyState
+              icon={<FolderKanban />}
+              title="No projects yet"
+              description="Create one to group issues toward an outcome."
+            />
+          ) : shown === 0 ? (
+            <EmptyState
+              icon={<FolderKanban />}
+              title="No projects match these filters"
+              description={
+                filter === null
+                  ? 'Every project here is completed or canceled.'
+                  : 'No project fits all of the filters.'
+              }
+              action={
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    if (filter === null) setState({ ...state, showClosed: true });
+                    else setConditions(NO_CONDITIONS);
+                  }}
+                >
+                  {filter === null ? 'Show completed and canceled' : 'Clear filters'}
+                </Button>
+              }
+            />
+          ) : (
+            <ProjectsTable
+              groups={groups}
+              rows={scoped}
+              grouped={state.grouping !== 'none'}
+              properties={state.properties}
+              names={data.avatarNames}
+              teamKeys={data.teamKeys}
+              listKey={`projects:${teamKey ?? saved?.id ?? 'all'}`}
+            />
+          )}
+        </div>
       </div>
     </>
   );

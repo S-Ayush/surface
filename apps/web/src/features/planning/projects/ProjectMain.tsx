@@ -1,57 +1,15 @@
 // The Overview tab (SPEC-033 §7): icon, title, summary, property pills, description, milestones.
 import { COLOR_HUES, projectNameSchema } from '@surface/domain';
 import { Popover, PopoverContent, PopoverTrigger, ViewIconPicker } from '@surface/ui';
-import { useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import { loadEmojiLazy } from '../../comments/editor-host.js';
 import { ProjectOverview } from '../ProjectOverview.js';
+import { InlineField } from './InlineField.js';
 import { Milestones } from './Milestones.js';
 import { DatePill, LeadPill, MembersPill, PriorityPill, StatusPill } from './pills.js';
 import { ProjectIcon } from './ProjectIcon.js';
 import styles from './projects.module.css';
 import type { ProjectActions, ProjectFacts } from './types.js';
-
-/** A borderless field that saves on Enter or blur; Esc puts the stored text back. */
-function InlineField({
-  value,
-  label,
-  placeholder,
-  maxLength,
-  className,
-  onSave,
-}: {
-  value: string;
-  label: string;
-  placeholder: string;
-  maxLength: number;
-  className: string | undefined;
-  onSave: (value: string) => void;
-}) {
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') event.currentTarget.blur();
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      event.currentTarget.value = value;
-      event.currentTarget.blur();
-    }
-  };
-  return (
-    <input
-      // A change from elsewhere starts the field again from the new text.
-      key={value}
-      className={className}
-      aria-label={label}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      defaultValue={value}
-      onKeyDown={onKeyDown}
-      onBlur={(event) => {
-        const next = event.target.value.trim();
-        if (next !== value) onSave(next);
-        else event.target.value = value;
-      }}
-    />
-  );
-}
 
 export function ProjectMain({
   project,
@@ -94,6 +52,7 @@ export function ProjectMain({
         maxLength={120}
         className={styles.titleInput}
         value={project.name}
+        required
         onSave={(value) => {
           const name = projectNameSchema.safeParse(value);
           if (name.success) actions.update({ name: name.data });
@@ -142,7 +101,7 @@ export function ProjectMain({
           }}
         />
       </div>
-      <ProjectOverview projectId={project.id} />
+      <ProjectOverview key={project.id} projectId={project.id} projectName={project.name} />
       <Milestones projectId={project.id} milestones={project.milestones} />
     </div>
   );

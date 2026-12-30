@@ -1,56 +1,126 @@
 // A project's description (SPEC-033 §7), in the issue description's editor. It is content, not
 // replica data, so it is read and saved through the operations endpoint and needs a connection.
-// Saved when focus leaves it and when the page closes; a stale save keeps the text (E-6).
+// Saved as the issue's description is: after 2 s without typing, on blur, and when the page is
+// hidden or closed. Unsaved text outlives the page (`overview-draft.ts`); a stale save keeps it.
 import { isDocJson, type DocNodeJSON } from '@surface/domain';
+import { docToMarkdown } from '@surface/editor/schema';
 import { projectGet, projectUpdateOverview } from '@surface/operations';
 import { Button, Skeleton, toast } from '@surface/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useApp } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { CommentEditor } from '../comments/editor-host.js';
 import { postOperation } from '../files/operation.js';
+import type { SavedDescription } from '../issues/description-save.js';
 import { docInput } from '../issues/draft-adapter.js';
+import { copyText } from '../members/reset-link.js';
+import {
+  copyTextToast,
+  heldOverviewDraft,
+  openOverviewDraft,
+  type OverviewDraft,
+  type OverviewDraftDeps,
+} from './projects/overview-draft.js';
 import styles from './projects/projects.module.css';
+
+/** A browser lets a request outlive its page only up to 64 KiB of body. */
+const KEEPALIVE_LIMIT = 60_000;
 
 const send = () =>
   csrfFetch(
-    (url, init) => window.fetch(url, init),
+    (url, init) =>
+      window.fetch(url, {
+        ...init,
+        keepalive: typeof init?.body === 'string' && init.body.length < KEEPALIVE_LIMIT,
+      }),
     () => document.cookie,
   );
 
-export function ProjectOverview({ projectId }: { projectId: string }) {
-  const [doc, setDoc] = useState<DocNodeJSON | null>(null);
+function copy(doc: DocNodeJSON): void {
+  void copyText(docToMarkdown(doc), navigator.clipboard).then((ok) => {
+    toast(
+      ok
+        ? { message: 'Your text was copied' }
+        : { tone: 'danger', message: "Couldn't copy your text. Select it and copy it." },
+    );
+  });
+}
+
+type Read =
+  | { readonly ok: true; readonly saved: SavedDescription }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+async function readOverview(projectId: string): Promise<Read> {
+  const answer = await postOperation(send(), projectGet, { project: projectId });
+  if (!answer.ok) return answer;
+  const json: unknown = answer.result.overview.json;
+  return isDocJson(json)
+    ? { ok: true, saved: { doc: json, version: answer.result.version } }
+    : { ok: false, code: 'UNREADABLE', message: "Couldn't load the description." };
+}
+
+const offlineOr = (read: { code: string; message: string }): string =>
+  read.code === 'UNREACHABLE' ? 'The description is available online' : read.message;
+
+export function ProjectOverview({
+  projectId,
+  projectName,
+}: {
+  projectId: string;
+  projectName: string;
+}) {
+  const app = useApp();
+  // The draft belongs to the session that typed it.
+  const [owner] = useState<object>(() => app.store ?? app);
+  const [draft, setDraft] = useState(() => heldOverviewDraft(owner, projectId));
   const [problem, setProblem] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
-  const [generation, setGeneration] = useState(0);
-  const version = useRef(1);
-  const draft = useRef<DocNodeJSON | null>(null);
-  const saving = useRef<Promise<void>>(Promise.resolve());
+
+  const deps = useCallback(
+    (): OverviewDraftDeps => ({
+      name: projectName,
+      alive: () => owner === app || app.store === owner,
+      send: ({ baseVersion, doc }) =>
+        postOperation(send(), projectUpdateOverview, {
+          project: projectId,
+          overview: docInput(doc),
+          baseVersion,
+        }),
+      copy,
+      toast: (options) => {
+        toast(options);
+      },
+    }),
+    // The name a draft was opened with is good enough for its toasts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [app, owner, projectId],
+  );
 
   useEffect(() => {
     let current = true;
     let retry: number | undefined;
+    const held = heldOverviewDraft(owner, projectId);
+    const restored = held?.saver.getState();
+    if (restored?.dirty === true) {
+      toast(copyTextToast(projectId, 'Your unsaved description was restored.', restored.doc, copy));
+    }
     const load = (left: number) => {
-      void postOperation(send(), projectGet, { project: projectId }).then((answer) => {
+      void readOverview(projectId).then((read) => {
         if (!current) return;
-        if (!answer.ok) {
+        if (!read.ok) {
           // A restore shows on screen before the server has applied it: ask again shortly.
-          if (answer.code === 'CONFLICT' && left > 0) {
+          if (read.code === 'CONFLICT' && left > 0) {
             retry = window.setTimeout(() => {
               load(left - 1);
             }, 1000);
             return;
           }
-          setProblem(
-            answer.code === 'UNREACHABLE' ? 'The description is available online' : answer.message,
-          );
+          setProblem(offlineOr(read));
           return;
         }
-        const json: unknown = answer.result.overview.json;
-        version.current = answer.result.version;
-        draft.current = null;
+        const opened = openOverviewDraft(owner, projectId, read.saved, deps());
         setProblem(null);
-        setConflict(false);
-        setDoc(isDocJson(json) ? json : null);
+        setDraft(opened);
+        if (held !== undefined) opened.saver.saveNow();
       });
     };
     load(3);
@@ -58,70 +128,89 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
       current = false;
       window.clearTimeout(retry);
     };
-  }, [projectId, generation]);
-
-  // One save at a time, each against the version the one before it made.
-  const save = useCallback(() => {
-    saving.current = saving.current.then(async () => {
-      const next = draft.current;
-      if (next === null) return;
-      draft.current = null;
-      const answer = await postOperation(send(), projectUpdateOverview, {
-        project: projectId,
-        overview: docInput(next),
-        baseVersion: version.current,
-      });
-      if (answer.ok) {
-        version.current = answer.result.version;
-        return;
-      }
-      draft.current ??= next;
-      if (answer.code === 'CONFLICT') setConflict(true);
-      else
-        toast(answer.code === 'UNREACHABLE' ? 'Connect to save the description' : answer.message);
-    });
-  }, [projectId]);
-  useEffect(() => save, [save]);
+  }, [projectId, owner, deps]);
 
   return (
     <section className={styles.block} aria-labelledby="project-description">
       <h2 className={styles.blockTitle} id="project-description">
         Description
       </h2>
-      {conflict && (
+      {draft !== undefined ? (
+        <OverviewEditor projectId={projectId} draft={draft} />
+      ) : problem !== null ? (
+        <p className={styles.muted}>{problem}</p>
+      ) : (
+        <Skeleton width="60%" />
+      )}
+    </section>
+  );
+}
+
+function OverviewEditor({ projectId, draft }: { projectId: string; draft: OverviewDraft }) {
+  const { saver } = draft;
+  // Detaching (leaving the page) saves what is unsaved.
+  useEffect(() => saver.attach(), [saver]);
+  useEffect(() => {
+    const flush = () => {
+      saver.saveNow();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') saver.saveNow();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [saver]);
+  const state = useSyncExternalStore(saver.subscribe, saver.getState, saver.getState);
+
+  const discard = () => {
+    // Read first: what to reload is what the server holds now.
+    void readOverview(projectId).then((read) => {
+      if (!read.ok) {
+        toast(offlineOr(read));
+        return;
+      }
+      draft.remote(read.saved);
+      saver.discardAndReload();
+    });
+  };
+
+  return (
+    <>
+      {state.conflict && (
         <div role="alert" className={styles.conflict}>
-          <span>Someone else changed the description. Copy your text, then reload.</span>
+          <span>Someone else changed this description since you opened it.</span>
           <Button
             size="sm"
             onClick={() => {
-              draft.current = null;
-              setDoc(null);
-              setGeneration((n) => n + 1);
+              copy(state.doc);
             }}
           >
+            Copy my text
+          </Button>
+          <Button size="sm" variant="primary" onClick={discard}>
             Discard and reload
           </Button>
         </div>
       )}
-      {problem !== null ? (
-        <p className={styles.muted}>{problem}</p>
-      ) : doc === null ? (
-        <Skeleton width="60%" />
-      ) : (
-        <CommentEditor
-          mode="description"
-          value={doc}
-          onChange={(next) => {
-            draft.current = next;
-          }}
-          onBlur={save}
-          placeholder="Add description…"
-          ariaLabel="Project description"
-          onError={(message) => {
-            toast({ tone: 'danger', message });
-          }}
-        />
-      )}
-    </section>
+      <CommentEditor
+        mode="description"
+        value={state.doc}
+        onChange={(doc) => {
+          saver.edit(doc);
+        }}
+        onBlur={() => {
+          saver.blur();
+        }}
+        placeholder="Add description…"
+        ariaLabel="Project description"
+        onError={(message) => {
+          toast({ tone: 'danger', message });
+        }}
+      />
+    </>
   );
 }

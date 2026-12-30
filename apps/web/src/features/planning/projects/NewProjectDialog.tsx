@@ -1,14 +1,14 @@
 // "New project" (SPEC-033 §3): name is the only required field; the lead team defaults to the
 // page's team.
 import { uuidv7, type ProjectStatus } from '@surface/domain';
-import { User } from '@surface/domain/model';
+import { Team, User } from '@surface/domain/model';
 import { projectCreate } from '@surface/operations';
 import { Button, Dialog, DialogClose } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useState, type FormEvent } from 'react';
 import { useApp, useObserved } from '../../../app/context.js';
 import { submitMutation, toastIfFailed } from '../../teams/submit.js';
-import { DatePill, LeadPill, PriorityPill, StatusPill, TeamsPill } from './pills.js';
+import { DatePill, LeadPill, LeadTeamPill, PriorityPill, StatusPill } from './pills.js';
 import styles from './projects.module.css';
 
 export function NewProjectDialog({
@@ -35,6 +35,11 @@ export function NewProjectDialog({
   );
   const users = JSON.parse(usersText) as { id: string; name: string }[];
   const teams = app.teams().map((t) => ({ id: t.id, name: t.name }));
+  // A team page's team leads even when the user isn't in it, and the pill has to name it.
+  const pageTeam = teamId === null ? undefined : app.readyStore?.pool.get(Team, teamId);
+  if (pageTeam !== undefined && !teams.some((t) => t.id === pageTeam.id)) {
+    teams.unshift({ id: pageTeam.id, name: pageTeam.name });
+  }
   const [name, setName] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState<ProjectStatus>('backlog');
@@ -105,15 +110,7 @@ export function NewProjectDialog({
           <StatusPill value={status} onChange={setStatus} />
           <PriorityPill value={priority} onChange={setPriority} />
           <LeadPill value={lead} users={users} onChange={setLead} />
-          <TeamsPill
-            values={leadTeam === '' ? [] : [leadTeam]}
-            teams={teams}
-            // One lead team: the last one picked wins; more teams are added on the project page.
-            onApply={(ids) => {
-              const next = ids.find((id) => id !== leadTeam) ?? ids[0];
-              if (next !== undefined) setLeadTeam(next);
-            }}
-          />
+          <LeadTeamPill value={leadTeam} teams={teams} onChange={setLeadTeam} />
           <DatePill property="Start date" value={startDate} onChange={setStartDate} />
           <DatePill property="Target date" value={targetDate} onChange={setTargetDate} />
         </div>

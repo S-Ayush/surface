@@ -61,9 +61,9 @@
   overflow-x: auto;
 }
 
-/* Focused only so that J and K work on arrival; it is no tab stop, so it draws no ring. */
-.table:focus,
-.table:focus-visible {
+/* Focused only so that the list's keys work; it is no tab stop, so it draws no ring. */
+.content:focus,
+.content:focus-visible {
   outline: none;
 }
 
@@ -94,8 +94,12 @@
   background: var(--bg-hover);
 }
 
-.row:focus-within {
-  background: var(--bg-selected);
+/* Keyboard focus, as an issue row draws it (IssueRow.module.css). */
+.row:has(.rowLink:focus-visible) {
+  background: var(--bg-active);
+  box-shadow:
+    inset var(--focus-bar-width) 0 0 var(--accent),
+    inset 0 0 0 var(--border-width) var(--focus-ring);
 }
 
 .groupRow {
@@ -140,11 +144,6 @@
 
 .rowLink:focus-visible {
   outline: none;
-}
-
-.rowLink:focus-visible::after {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
 .col_priority,
@@ -234,12 +233,12 @@
   font-size: var(--text-md-size);
 }
 
+/* The caret is the cue, as in the issue composer. */
 .titleInput:focus-visible,
 .summaryInput:focus-visible,
 .milestoneName:focus-visible,
 .milestoneDescription:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
+  outline: none;
 }
 
 /* The project page */
