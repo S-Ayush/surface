@@ -24,16 +24,16 @@ export interface OperationCall {
   readonly freshId?: string;
 }
 
-/**
- * What `inverse()` reads: the store as it was before the action was dispatched (base plus the
- * mutations pending before it). Read-only; the same lookups as `optimistic()`'s store.
- */
 /** An input after `refit`, and what was left out of it, in a note's words. */
 export interface Refitted {
   readonly input: unknown;
   readonly dropped: readonly string[];
 }
 
+/**
+ * What `inverse()` reads: the store as it was before the action was dispatched (base plus the
+ * mutations pending before it). Read-only; the same lookups as `optimistic()`'s store.
+ */
 export type InverseRead = Pick<OptimisticStore, 'get' | 'find' | 'neighbour'>;
 
 /**

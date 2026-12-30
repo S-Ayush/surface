@@ -192,19 +192,29 @@ describe('team template settings', () => {
           new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
         );
       });
-      const entry = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
-        m.textContent?.startsWith(item),
-      );
-      if (!entry) throw new Error(`no ${item}`);
+      // The menu opens and the dialog follows a render or two later, more under load.
+      const entry = await vi.waitFor(() => {
+        const found = [...document.querySelectorAll('[role="menuitem"]')].find((m) =>
+          m.textContent?.startsWith(item),
+        );
+        if (!found) throw new Error(`no ${item}`);
+        return found;
+      });
       await click(entry);
     };
     await menu('Duplicate');
+    await vi.waitFor(() => {
+      expect(app.dispatched).toHaveLength(1);
+    });
     expect(app.dispatched[0]).toMatchObject({
       op: 'template.create',
       input: { name: 'Bug report (copy)', title: 'Bug: ' },
     });
     await menu('Delete');
-    await click(buttonNamed('Delete template'));
+    await click(await vi.waitFor(() => buttonNamed('Delete template')));
+    await vi.waitFor(() => {
+      expect(app.dispatched).toHaveLength(2);
+    });
     expect(app.dispatched[1]).toMatchObject({
       op: 'template.delete',
       input: { template: BUG.id },
