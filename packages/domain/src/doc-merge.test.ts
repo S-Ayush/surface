@@ -125,4 +125,73 @@ describe('mergeDocs', () => {
     const result = mergeDocs(doc(...many), doc(p('mine'), ...many), doc(...many, p('theirs')));
     expect(parts(result)).toHaveLength(1);
   });
+
+  it.each([
+    ['both moved one block', ['A', 'B', 'C', 'D'], ['B', 'A', 'C', 'D'], ['B', 'C', 'A', 'D']],
+    [
+      'both added a line, one editing the next',
+      ['A', 'B'],
+      ['A', 'TODO', 'B'],
+      ['A', 'TODO', 'B2'],
+    ],
+    [
+      'both added at one place, one editing the next',
+      ['A', 'B'],
+      ['A', 'X', 'B'],
+      ['A', 'Y', 'B2'],
+    ],
+  ])('is a conflict when %s, either way round', (_case, ...texts) => {
+    const [was, one, two] = texts.map((list) => doc(...list.map(p)));
+    if (!was || !one || !two) throw new Error('three documents');
+    expect(mergeDocs(was, one, two).kind).toBe('conflict');
+    expect(mergeDocs(was, two, one).kind).toBe('conflict');
+    const items = texts.map((list) => doc(tasks(...list.map((t) => task(t)))));
+    const [wasList, oneList, twoList] = items;
+    if (!wasList || !oneList || !twoList) throw new Error('three documents');
+    expect(mergeDocs(wasList, oneList, twoList).kind).toBe('conflict');
+  });
+
+  it('keeps the same line both added in different places', () => {
+    const was = doc(p('A'), p('B'), p('C'));
+    expect(
+      mergeDocs(
+        was,
+        doc(p('TODO'), p('A'), p('B'), p('C')),
+        doc(p('A'), p('B'), p('C'), p('TODO')),
+      ),
+    ).toEqual({ kind: 'clean', doc: doc(p('TODO'), p('A'), p('B'), p('C'), p('TODO')) });
+  });
+
+  it('shows the whole stretch when text moved between its blocks', () => {
+    const was = doc(p('one two'), p('three'), p('four'));
+    const mine = doc(p('one'), p('two'), p('three four'));
+    const theirs = doc(p('one two'), p('THREE'), p('four'));
+    const found = parts(mergeDocs(was, mine, theirs));
+    expect(found).toEqual([
+      { kind: 'conflict', base: was.content, mine: mine.content, theirs: theirs.content },
+    ]);
+    expect(resolveMerge(found, ['theirs'])).toEqual(theirs);
+  });
+
+  it('keeps blank paragraphs and lists each item once in "Both"', () => {
+    const blank: DocNodeJSON = { type: 'paragraph' };
+    const lines = mergeDocs(doc(p('a')), doc(blank, p('x'), blank, p('y')), doc(blank, p('z')));
+    expect(resolveMerge(parts(lines))).toEqual(doc(blank, p('z'), blank, p('x'), blank, p('y')));
+    const lists = mergeDocs(
+      doc(tasks(task('a'), task('b'))),
+      doc(tasks(task('a'), task('m'))),
+      doc(tasks(task('a'), task('t'))),
+    );
+    expect(resolveMerge(parts(lists))).toEqual(doc(tasks(task('a'), task('t'), task('m'))));
+  });
+
+  it(`does not merge a list of more than ${DOC_MERGE_MAX_BLOCKS} items`, () => {
+    const many = Array.from({ length: DOC_MERGE_MAX_BLOCKS + 1 }, (_, i) => task(`i${i}`));
+    const result = mergeDocs(
+      doc(tasks(...many)),
+      doc(tasks(task('mine'), ...many)),
+      doc(tasks(...many, task('theirs'))),
+    );
+    expect(result.kind).toBe('conflict');
+  });
 });

@@ -43,12 +43,15 @@ The adapter tells a stale-version `CONFLICT` from any other by its message const
 `mergeDocs(base, mine, theirs)` in `packages/domain/src/doc-merge.ts` is pure and returns `{ kind: 'clean', doc }` or `{ kind: 'conflict', parts }`.
 
 - Documents are compared as lists of top-level blocks. Two blocks are equal when `sameDocJson` says so.
-- The changes base → mine and base → theirs are computed with a longest-common-subsequence diff over blocks. A change covers a range of base blocks; an insertion covers the empty range at its position.
-- Changes whose ranges neither overlap nor touch the same insertion point are both applied. The same change on both sides counts once.
-- When both sides changed one block, and base, mine and theirs are all the **same kind of list** (`bulletList`, `orderedList`, `taskList`) with equal attributes, the merge runs again on its items. So two people ticking different checklist items don't conflict.
-- Anything else is a conflict part `{ base, mine, theirs }` between merged stretches.
-- `resolveMerge(parts, choices)` builds the document for the dialog. "Both" is theirs, then mine, without repeating equal blocks.
-- A document with more than 2,000 blocks isn't diffed: it is one conflict part.
+*Rules below changed 2026-12-30, after review found merges that repeated or hid text.*
+
+- The changes base → mine and base → theirs are computed with a longest-common-subsequence diff over blocks. A change covers a range of base blocks; an insertion covers the empty range at its position. Neighbouring blocks changed together are one change, because text may have moved between them.
+- Two changes collide when their ranges overlap, when both insert at one point, or when one inserts right beside a change that also adds blocks. Changes that don't collide are both applied. The same change on both sides counts once.
+- A stretch both sides changed, where base, mine and theirs are equally long, is merged block by block: a block only one side changed is taken from it. When both changed one block and all three are the **same kind of list** (`bulletList`, `orderedList`, `taskList`) with equal attributes, the merge runs again on its items. So two people ticking different checklist items don't conflict.
+- Anything else is a conflict part `{ base, mine, theirs }` between merged stretches. It holds the whole stretch, so no choice drops text the dialog didn't show.
+- **No repeats.** A clean result may hold a non-blank block or list item (a list counts as its items) at most as often as the base does plus what each side added of it. So the same line added by both in different places stays, and a block both moved to different places doesn't: then the merge is a conflict (for one list, the list is the conflict; otherwise everything between the parts all three agree on at both ends).
+- `resolveMerge(parts, choices)` builds the document for the dialog. "Both" is theirs, then what mine holds beyond it: a block theirs already has isn't repeated, blank paragraphs are all kept, and two lists of one kind become one list with each item once.
+- A document with more than 2,000 blocks isn't diffed, and a list with more than 2,000 items isn't merged item by item: it is one conflict part.
 - Before it is saved, the result must pass the editor schema and the kind's size limit. Otherwise it is treated as a conflict and the dialog says why.
 
 The base is the document the user's text started from, which the saver already holds.

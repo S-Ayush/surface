@@ -25,4 +25,25 @@ describe('mergeDocs performance', () => {
     expect(Date.now() - start).toBeLessThan(50);
     expect(result.kind).toBe('clean');
   });
+
+  it('gives up on a list of 10,000 items at once', () => {
+    const item = (text: string): DocNodeJSON => ({
+      type: 'listItem',
+      content: [paragraph(text)],
+    });
+    const list = (items: DocNodeJSON[]): DocNodeJSON => ({
+      type: 'doc',
+      content: [{ type: 'bulletList', content: items }],
+    });
+    const items = Array.from({ length: 10_000 }, (_, i) => item(`${i}`));
+
+    const start = Date.now();
+    const result = mergeDocs(
+      list(items),
+      list([item('mine'), ...items]),
+      list([...items, item('theirs')]),
+    );
+    expect(Date.now() - start).toBeLessThan(200);
+    expect(result.kind).toBe('conflict');
+  });
 });
