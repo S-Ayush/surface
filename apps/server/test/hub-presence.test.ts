@@ -14,7 +14,7 @@ import pino from 'pino';
 import { Registry } from 'prom-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubMetrics, SyncHub, type HubSocket } from '../src/sync/hub.js';
-import type { PresenceAccess } from '../src/sync/presence.js';
+import { MAX_PRESENCE_CONNECTIONS_PER_USER, type PresenceAccess } from '../src/sync/presence.js';
 import { syncRegistry } from '../src/sync/registry.js';
 import { deferred, FakeLog } from './sync-fake-log.js';
 
@@ -53,11 +53,14 @@ let denied: Set<string>;
 let asked: string[];
 let gate: Promise<void> | undefined;
 
-const access: PresenceAccess = async (userId, subject) => {
-  asked.push(`${userId} ${subject}`);
-  const answer = !denied.has(`${userId} ${subject}`);
+let failing = false;
+
+const access: PresenceAccess = async (userIds, subject) => {
+  asked.push(`${userIds.join(',')} ${subject}`);
+  const allowed = userIds.filter((userId) => !denied.has(`${userId} ${subject}`));
   await gate;
-  return answer;
+  if (failing) throw new Error('database gone');
+  return allowed;
 };
 
 beforeEach(async () => {
@@ -68,6 +71,7 @@ beforeEach(async () => {
   denied = new Set();
   asked = [];
   gate = undefined;
+  failing = false;
   metrics = new Registry();
   hub = new SyncHub({
     source: log,
@@ -239,5 +243,105 @@ describe('presence in the hub', () => {
     const a = await join(ana);
     a.connection.receive(JSON.stringify({ t: 'presence', subject: 'team:x', state: 'viewing' }));
     expect(a.socket.closedWith).toBe(1008);
+  });
+
+  const change = (groups: readonly string[]) =>
+    log.write({ model: 'Issue', modelId: issue.slice('issue:'.length), groups: [...groups] });
+
+  async function pair() {
+    const a = await join(ana);
+    const l = await join(leo);
+    await a.say('viewing');
+    await l.say('viewing');
+    await listInterval();
+    return { a, l };
+  }
+
+  it('asks once for everyone, with one re-check running and one waiting', async () => {
+    const { a } = await pair();
+    asked = [];
+    const held = deferred<void>();
+    gate = held.promise;
+    for (const group of ['a', 'b', 'c', 'd']) {
+      change([group]);
+      await settle();
+    }
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`${ana},${leo}`);
+    gate = undefined;
+    held.resolve();
+    await listInterval();
+    expect(asked).toHaveLength(2);
+    expect(a.socket.users).toEqual([{ id: leo, state: 'viewing' }]);
+  });
+
+  it('says nothing about a subject while its check fails, and recovers', async () => {
+    const { a, l } = await pair();
+    const before = a.socket.lists.length;
+    failing = true;
+    change(['a']);
+    await settle();
+    await l.say('editing');
+    await listInterval();
+    expect(a.socket.lists).toHaveLength(before);
+    failing = false;
+    await settle(10_000);
+    // The client repeats its state, and the list is sent again.
+    await l.say('editing');
+    await listInterval();
+    expect(a.socket.users).toEqual([{ id: leo, state: 'editing' }]);
+  });
+
+  it('keeps someone present when the check of a repeat fails', async () => {
+    const { a, l } = await pair();
+    failing = true;
+    await l.say('viewing');
+    failing = false;
+    await a.say('editing');
+    await listInterval();
+    expect(l.socket.users).toEqual([{ id: ana, state: 'editing' }]);
+  });
+
+  it('admits a newcomer to a subject that changes all the time without moving', async () => {
+    const a = await join(ana);
+    await a.say('viewing');
+    change(['workspace']);
+    await listInterval();
+    const held = deferred<void>();
+    gate = held.promise;
+    const l = await join(leo);
+    await l.say('viewing');
+    change(['workspace']);
+    await settle();
+    gate = undefined;
+    held.resolve();
+    await listInterval();
+    expect(l.socket.users).toEqual([{ id: ana, state: 'viewing' }]);
+  });
+
+  it('sends the list again to a page switched away from and back while waiting', async () => {
+    const { a, l } = await pair();
+    const before = l.socket.lists.length;
+    const held = deferred<void>();
+    gate = held.promise;
+    await l.say('viewing');
+    await l.say('viewing', other);
+    await l.say('viewing');
+    gate = undefined;
+    held.resolve();
+    await listInterval();
+    expect(l.socket.lists).toHaveLength(before + 1);
+    expect(a.socket.users).toEqual([{ id: leo, state: 'viewing' }]);
+  });
+
+  it(`lets one user be present through ${MAX_PRESENCE_CONNECTIONS_PER_USER} connections`, async () => {
+    for (let i = 0; i < MAX_PRESENCE_CONNECTIONS_PER_USER; i += 1) {
+      await (await join(leo)).say('viewing');
+    }
+    asked = [];
+    const extra = await join(leo);
+    await extra.say('viewing', other);
+    expect(asked).toEqual([]);
+    expect(extra.socket.lists).toEqual([]);
   });
 });

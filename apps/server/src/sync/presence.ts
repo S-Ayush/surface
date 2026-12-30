@@ -5,9 +5,13 @@
  * - A connection has one subject. Each message is admitted only after the database says the user
  *   can see the subject now; anything else is ignored without an answer, so an unknown, an
  *   invisible and a deleted subject look alike (§5.3). One check runs at a time per connection,
- *   and only the newest waiting message is kept.
- * - When a delivery holds a row of a subject, everyone on it is checked again before anything
- *   more is sent about it.
+ *   and only the newest waiting message is kept. A user is present through at most 20
+ *   connections.
+ * - When a delivery changes a subject's groups or deletes it, everyone on it is checked again, in
+ *   one query, before anything more is sent about it. One re-check runs and at most one waits.
+ *   Edits that change neither can't change who sees it, so they start no check.
+ * - A check that fails or takes over 5 s decides nothing: nobody joins by it, and after a change
+ *   nothing is sent about the subject until a later check succeeds.
  * - A list holds everyone there but the receiver, a user once (`editing` wins), at most 50. A
  *   subject's lists go out at most once a second.
  */
@@ -30,32 +34,46 @@ import type { LogRow } from './delta-writer.js';
 import type { TeamQueryable } from './groups.js';
 import type { SyncModel, SyncRegistry } from './registry.js';
 
-/** Whether `userId` can see `subject` now. */
-export type PresenceAccess = (userId: string, subject: ContentParent) => Promise<boolean>;
+/** Which of `userIds` can see `subject` now. */
+export type PresenceAccess = (
+  userIds: readonly string[],
+  subject: ContentParent,
+) => Promise<readonly string[]>;
+
+/** Connections one user can be present through. */
+export const MAX_PRESENCE_CONNECTIONS_PER_USER = 20;
+/** A check still unanswered after this counts as failed. */
+export const PRESENCE_CHECK_TIMEOUT_MS = 5000;
+/** The first and the longest wait before a failed re-check is tried again. */
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
 
 /**
- * `PresenceAccess` over the database: the subject's row is not deleted and shares a group with
+ * `PresenceAccess` over the database: the user is active, and the subject's row is not deleted and shares a group with
  * everything the user may see now (`workspace`, their own group, every public team and the
  * private teams they are a member of). A kind without a registered model is never visible.
  */
 export function presenceAccess(db: TeamQueryable, registry: SyncRegistry): PresenceAccess {
   const tables = new Map<string, SyncModel>(registry.models.map((model) => [model.name, model]));
-  return async (userId, subject) => {
+  return async (userIds, subject) => {
     const { kind, id } = splitParent(subject);
     const model = tables.get(CONTENT_PARENT_MODELS[kind]);
-    if (model === undefined) return false;
+    if (model === undefined) return [];
     const deleted = model.columns.get('deletedAt');
-    const { rows } = await db.query(
-      `SELECT 1 FROM "${model.table}" r
-        WHERE r.id = $1::uuid${deleted === undefined ? '' : ` AND r."${deleted}" IS NULL`}
-          AND r.sync_groups && (ARRAY[$3::text, $4::text] || ARRAY(
-            SELECT $5::text || t.id::text FROM teams t
-             WHERE NOT t.private
-                OR EXISTS (SELECT 1 FROM team_memberships m
-                            WHERE m.team_id = t.id AND m.user_id = $2::uuid)))`,
-      [id, userId, WORKSPACE_GROUP, userGroup(userId), teamGroup('')],
+    const { rows } = await db.query<{ id: string }>(
+      `SELECT u.id::text AS id FROM unnest($2::uuid[]) AS u(id)
+         JOIN users v ON v.id = u.id AND v.active
+         JOIN "${model.table}" r ON r.id = $1::uuid${
+           deleted === undefined ? '' : ` AND r."${deleted}" IS NULL`
+         }
+        WHERE r.sync_groups && (ARRAY[$3::text, $4::text || u.id::text] || ARRAY(
+          SELECT $5::text || t.id::text FROM teams t
+           WHERE NOT t.private
+              OR EXISTS (SELECT 1 FROM team_memberships m
+                          WHERE m.team_id = t.id AND m.user_id = u.id)))`,
+      [id, userIds, WORKSPACE_GROUP, userGroup(''), teamGroup('')],
     );
-    return rows.length > 0;
+    return rows.map((row) => row.id);
   };
 }
 
@@ -85,9 +103,16 @@ interface Subject<C> {
   readonly connections: Set<C>;
   timer: NodeJS.Timeout | undefined;
   sentAt: number;
-  /** Access re-checks running: nothing is sent about the subject meanwhile. */
-  rechecks: number;
+  /** A re-check is running, or one is wanted after it, or the last one failed. */
+  checking: boolean;
+  pending: boolean;
+  failed: boolean;
+  retry: NodeJS.Timeout | undefined;
+  attempts: number;
 }
+
+/** Whether nothing may be sent about the subject. */
+const held = <C>(entry: Subject<C>) => entry.checking || entry.pending || entry.failed;
 
 /** An admission check in flight; `stale` when the subject's row changed meanwhile. */
 interface Check {
@@ -106,6 +131,8 @@ export class PresenceRegistry<C> {
   readonly #members = new Map<C, Member>();
   readonly #subjects = new Map<ContentParent, Subject<C>>();
   readonly #checks = new Set<Check>();
+  /** Per subject in use, the groups and deletion of its row as last delivered. */
+  readonly #seen = new Map<ContentParent, string>();
 
   constructor(host: PresenceHost<C>) {
     this.#host = host;
@@ -125,6 +152,12 @@ export class PresenceRegistry<C> {
       };
       this.#members.set(connection, member);
     }
+    const idle = member.subject === undefined && !member.checking;
+    if (idle && message.state !== 'left' && this.#presentFor(connection)) return;
+    // A page switched away and back while waiting: send its list again, the client dropped it.
+    if (member.waiting !== undefined && member.waiting.subject !== message.subject) {
+      member.sent = undefined;
+    }
     if (member.waiting?.state === 'left') member.mustLeave = true;
     member.waiting = message;
     if (!member.checking) void this.#process(connection, member);
@@ -138,12 +171,32 @@ export class PresenceRegistry<C> {
     this.#members.delete(connection);
   }
 
-  /** A delivery: everyone on a subject whose row is in it is checked again. */
+  /** Whether this connection's user is already present through as many as allowed. */
+  #presentFor(connection: C): boolean {
+    const user = this.#host.userId(connection);
+    let count = 0;
+    for (const [other, member] of this.#members) {
+      if (member.subject === undefined && !member.checking) continue;
+      if (this.#host.userId(other) === user) count += 1;
+    }
+    return count >= MAX_PRESENCE_CONNECTIONS_PER_USER;
+  }
+
+  /** A delivery: everyone on a subject whose visibility it may change is checked again. */
   delivered(rows: readonly LogRow[]): void {
     const changed = new Set<ContentParent>();
     for (const row of rows) {
       const kind = KINDS.get(row.model);
-      if (isKind(kind)) changed.add(contentParent(kind, row.modelId));
+      if (!isKind(kind)) continue;
+      const subject = contentParent(kind, row.modelId);
+      if (!this.#inUse(subject)) continue;
+      const visibility =
+        row.action === 'D'
+          ? 'purged'
+          : JSON.stringify([[...row.groups].sort(), row.data?.['deletedAt'] ?? null]);
+      if (this.#seen.get(subject) === visibility) continue;
+      this.#seen.set(subject, visibility);
+      changed.add(subject);
     }
     if (changed.size === 0) return;
     for (const check of this.#checks) {
@@ -151,13 +204,20 @@ export class PresenceRegistry<C> {
     }
     for (const subject of changed) {
       const entry = this.#subjects.get(subject);
-      if (entry !== undefined) void this.#recheck(subject, entry);
+      if (entry === undefined) continue;
+      if (entry.checking) entry.pending = true;
+      else void this.#recheck(subject, entry);
     }
+  }
+
+  #inUse(subject: ContentParent): boolean {
+    return this.#subjects.has(subject) || [...this.#checks].some((c) => c.subject === subject);
   }
 
   stop(): void {
     for (const connection of [...this.#members.keys()]) this.drop(connection);
     for (const subject of this.#subjects.values()) clearTimeout(subject.timer);
+    this.#seen.clear();
   }
 
   async #process(connection: C, member: Member): Promise<void> {
@@ -170,11 +230,10 @@ export class PresenceRegistry<C> {
         this.#leave(connection, member);
       }
       if (message.state === 'left') continue;
-      // A slow check mustn't let the entry it refreshes run out.
-      member.expiry?.refresh();
       const check: Check = { subject: message.subject, stale: false };
       this.#checks.add(check);
-      const allowed = await this.#allowed(this.#host.userId(connection), message.subject);
+      const userId = this.#host.userId(connection);
+      const allowed = await this.#ask([userId], message.subject);
       this.#checks.delete(check);
       if (this.#members.get(connection) !== member) return;
       if (check.stale) {
@@ -182,17 +241,38 @@ export class PresenceRegistry<C> {
         member.waiting ??= message;
         continue;
       }
-      if (allowed) this.#join(connection, member, message.subject, message.state);
-      else this.#leave(connection, member);
+      // A failed check changes nothing; the client repeats its state.
+      if (allowed?.has(userId)) {
+        this.#join(connection, member, message.subject, message.state);
+      } else if (allowed !== undefined) {
+        this.#leave(connection, member);
+      }
+      if (!this.#inUse(message.subject)) this.#seen.delete(message.subject);
     }
     member.checking = false;
   }
 
-  #allowed(userId: string, subject: ContentParent): Promise<boolean> {
-    return this.#host.access(userId, subject).catch((error: unknown) => {
-      this.#host.onError(error);
-      return false;
+  /** The users of `userIds` who see `subject`, or `undefined` when the check failed. */
+  async #ask(
+    userIds: readonly string[],
+    subject: ContentParent,
+  ): Promise<ReadonlySet<string> | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('presence check timed out')),
+        PRESENCE_CHECK_TIMEOUT_MS,
+      );
+      timer.unref();
     });
+    try {
+      return new Set(await Promise.race([this.#host.access(userIds, subject), timeout]));
+    } catch (error) {
+      this.#host.onError(error);
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   #join(connection: C, member: Member, subject: ContentParent, state: PresenceState): void {
@@ -200,14 +280,26 @@ export class PresenceRegistry<C> {
     member.expiry = setTimeout(() => this.#leave(connection, member), PRESENCE_EXPIRY_MS);
     member.expiry.unref();
     if (member.subject === subject) {
-      if (member.state === state) return;
-      member.state = state;
-      this.#changed(subject);
+      if (member.state !== state) {
+        member.state = state;
+        this.#changed(subject);
+      }
+      const same = this.#subjects.get(subject);
+      if (same && !held(same) && member.sent === undefined) this.#sendList(connection, subject);
       return;
     }
     let entry = this.#subjects.get(subject);
     if (entry === undefined) {
-      entry = { connections: new Set(), timer: undefined, sentAt: -Infinity, rechecks: 0 };
+      entry = {
+        connections: new Set(),
+        timer: undefined,
+        sentAt: -Infinity,
+        checking: false,
+        pending: false,
+        failed: false,
+        retry: undefined,
+        attempts: 0,
+      };
       this.#subjects.set(subject, entry);
       this.#host.onSubjects(this.#subjects.size);
     }
@@ -217,7 +309,7 @@ export class PresenceRegistry<C> {
     member.sent = undefined;
     this.#changed(subject);
     // A new one gets the list at once, whenever the others get theirs.
-    if (entry.rechecks === 0 && member.sent === undefined) this.#sendList(connection, subject);
+    if (!held(entry) && member.sent === undefined) this.#sendList(connection, subject);
   }
 
   #leave(connection: C, member: Member): void {
@@ -231,7 +323,9 @@ export class PresenceRegistry<C> {
     entry.connections.delete(connection);
     if (entry.connections.size === 0) {
       clearTimeout(entry.timer);
+      clearTimeout(entry.retry);
       this.#subjects.delete(subject);
+      if (!this.#inUse(subject)) this.#seen.delete(subject);
       this.#host.onSubjects(this.#subjects.size);
       return;
     }
@@ -241,7 +335,7 @@ export class PresenceRegistry<C> {
   /** Send the subject's lists now, or as soon as a second has passed since the last ones. */
   #changed(subject: ContentParent): void {
     const entry = this.#subjects.get(subject);
-    if (entry === undefined || entry.rechecks > 0 || entry.timer !== undefined) return;
+    if (entry === undefined || held(entry) || entry.timer !== undefined) return;
     const broadcast = () => {
       entry.timer = undefined;
       entry.sentAt = Date.now();
@@ -279,24 +373,36 @@ export class PresenceRegistry<C> {
   }
 
   async #recheck(subject: ContentParent, entry: Subject<C>): Promise<void> {
-    entry.rechecks += 1;
+    entry.checking = true;
     clearTimeout(entry.timer);
     entry.timer = undefined;
-    const users = new Set([...entry.connections].map((c) => this.#host.userId(c)));
-    const asked = new Set(entry.connections);
-    const denied = new Set<string>();
-    await Promise.all(
-      [...users].map(async (userId) => {
-        if (!(await this.#allowed(userId, subject))) denied.add(userId);
-      }),
-    );
-    entry.rechecks -= 1;
-    if (this.#subjects.get(subject) !== entry) return;
-    for (const connection of asked) {
-      const member = this.#members.get(connection);
-      if (member?.subject !== subject || !denied.has(this.#host.userId(connection))) continue;
-      this.#leave(connection, member);
+    clearTimeout(entry.retry);
+    do {
+      entry.pending = false;
+      const asked = [...entry.connections];
+      const users = [...new Set(asked.map((c) => this.#host.userId(c)))];
+      const allowed = await this.#ask(users, subject);
+      if (this.#subjects.get(subject) !== entry) return;
+      entry.failed = allowed === undefined;
+      if (allowed === undefined) break;
+      entry.attempts = 0;
+      for (const connection of asked) {
+        const member = this.#members.get(connection);
+        if (member?.subject !== subject || allowed.has(this.#host.userId(connection))) continue;
+        this.#leave(connection, member);
+      }
+      if (this.#subjects.get(subject) !== entry) return;
+    } while (entry.pending);
+    entry.checking = false;
+    if (!entry.failed) {
+      this.#changed(subject);
+      return;
     }
-    this.#changed(subject);
+    // Nothing goes out about the subject until a check succeeds.
+    entry.pending = false;
+    const wait = Math.min(RETRY_MIN_MS * 2 ** entry.attempts, RETRY_MAX_MS);
+    entry.attempts += 1;
+    entry.retry = setTimeout(() => void this.#recheck(subject, entry), wait);
+    entry.retry.unref();
   }
 }

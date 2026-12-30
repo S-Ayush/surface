@@ -32,6 +32,8 @@ import {
   SOCKET_PATH,
   computeSchemaHash,
   encodeSocketConnectParams,
+  CONTENT_PARENT_MODELS,
+  splitParent,
 } from '@surface/sync-protocol';
 import type { IObservableValue } from 'mobx';
 import { observable, reaction, runInAction } from 'mobx';
@@ -318,6 +320,7 @@ export class SyncStore {
     this.#presence = new PresenceClient({
       send: (message) => this.#socket.send(message),
       online: () => this.#socket.state === 'online',
+      holds: (subject) => this.#holdsSubject(subject),
       timers: this.#timers,
       visibility: documentVisibility(),
     });
@@ -523,6 +526,15 @@ export class SyncStore {
       open: (subject) => presence.open(subject),
       users: (subject) => presence.users(subject),
     };
+  }
+
+  /** Whether the replica shows a presence subject's row, not deleted. */
+  #holdsSubject(subject: PresenceSubject): boolean {
+    const { kind, id } = splitParent(subject);
+    const model = CONTENT_PARENT_MODELS[kind];
+    if (!this.#options.models.some((def) => def.name === model)) return false;
+    const row = this.#pool.get(model, id);
+    return row !== undefined && !row['deletedAt'];
   }
 
   /** Per-issue content: open, read and watch it (SPEC-011 §5.3, §5.4). */

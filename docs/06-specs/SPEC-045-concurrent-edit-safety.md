@@ -96,8 +96,10 @@ Presence is never stored and never in `sync_log`.
 - **Admission.** On every message the hub reads from the database whether the user can see the subject now (its `sync_groups` against the user's current visible groups, and not deleted). Unknown, invisible and deleted subjects are ignored alike, with no answer.
 - The server sends the list to every connection on the subject when it changes, and to a new one at once. A user in several tabs appears once; `editing` wins.
 - An entry ends on `left`, a new subject, socket close, a resync, or 75 s without a message.
-- **Losing access.** When a delivery contains a row of the subject itself, the hub checks access again for every connection on it before it sends more presence about it. A revoked session closes its socket, which ends its presence.
-- **Limits.** Presence doesn't use the subscription queue. A connection holds at most one waiting presence message, the newest. Lists go out at most once a second per subject. A list names at most 50 people.
+- **Losing access.** When a delivery changes the subject row's groups or deletes it, the hub checks access again for every connection on it, in one query, before it sends more presence about it; other edits can't change who sees it. One re-check runs and at most one waits. A revoked session closes its socket, which ends its presence. A deactivated user is never admitted. *(Changed 2026-12-30.)*
+- **A check that fails or takes over 5 s** decides nothing: nobody joins by it and nobody is dropped by it. After a change, nothing is sent about the subject until a check succeeds; it is retried after 1 s, doubling to 30 s. *(Added 2026-12-30.)*
+- **The viewer's own list.** The client drops it when the subject's row is deleted or leaves its replica, since the server says nothing more. *(Added 2026-12-30.)*
+- **Limits.** Presence doesn't use the subscription queue. A connection holds at most one waiting presence message, the newest. Lists go out at most once a second per subject. A list names at most 50 people. One user is present through at most 20 connections.
 - Presence is per server process. If the web role runs in several processes, each shows only its own connections. Conflict detection doesn't depend on it.
 - The server sends presence only to a connection that sent some, so a client without it is unaffected.
 

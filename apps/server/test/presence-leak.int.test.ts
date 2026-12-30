@@ -1,8 +1,9 @@
 // PLAN-045 S3 leak test (SPEC-045 §5.3 items 1 to 3, AC-9; permissions.md §5; CLAUDE.md rule 4;
 // not held, plans README §6). The hub over Postgres, with fake sockets: a non-member gets no
 // presence for a private team's issue or project and can't tell it from an unknown id; a member
-// who is removed gets nothing more and leaves the others' lists; an issue moved to a private team
-// stops presence for those who can't see it before the next list.
+// who is removed gets nothing more, on a new connection either; an issue moved to a private team
+// stops presence for those who can't see it before the next list; a deleted subject, an ended
+// session and a deactivated user end it too; no log line ties a subject to a person.
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@surface/domain';
 import {
@@ -13,22 +14,24 @@ import {
 } from '@surface/sync-protocol';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidv7 } from '../src/db/uuidv7.js';
 import type { Executor } from '../src/executor/execute.js';
-import { pgSyncLogSource } from '../src/sync/hub-source.js';
+import { createLogger } from '../src/logger.js';
+import { pgSyncLogSource, sessionCloser } from '../src/sync/hub-source.js';
 import { SyncHub, type HubConnection } from '../src/sync/hub.js';
 import { presenceAccess } from '../src/sync/presence.js';
 import { syncRegistry } from '../src/sync/registry.js';
 import { syncRepo, type Repo } from '../src/sync/repo.js';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
-import { actorFor } from './helpers.js';
+import { actorFor, captureLogs, testConfig } from './helpers.js';
 
 let h: ExecutorHarness;
 let executor: Executor;
 let hub: SyncHub;
 const registry = syncRegistry({ includeFixtures: true });
+const logs = captureLogs();
+const NAMES = new Map<string, string>();
 const ana = randomUUID(); // a Member of ENG only
 const leo = randomUUID(); // a Member of ENG only
 const sam = randomUUID(); // a member of private SEC and of ENG
@@ -38,6 +41,7 @@ let samActor: Actor;
 const secIssue = uuidv7();
 const engIssue = uuidv7();
 const secProject = uuidv7();
+const engProject = uuidv7();
 
 /** One committed transaction through the repo, as the executor runs it. */
 async function transaction(write: (repo: Repo) => Promise<unknown>): Promise<void> {
@@ -70,11 +74,12 @@ beforeAll(async () => {
       [leo, 'leo'],
       [sam, 'sam'],
     ] as const) {
+      NAMES.set(id, `Quill-${name}`);
       await repo.insert('User', {
         id,
         email: `${name}@example.com`,
-        name,
-        displayName: name,
+        name: `Quill-${name}`,
+        displayName: `Quill-${name}`,
         role: name === 'sam' ? 'admin' : 'member',
         syncGroups: [],
       });
@@ -108,13 +113,14 @@ beforeAll(async () => {
   await ok('issue.create', { id: secIssue, team: 'SEC', title: 'Secret' }, samActor);
   await ok('issue.create', { id: engIssue, team: 'ENG', title: 'Open' }, anaActor);
   await ok('project.create', { id: secProject, name: 'Nightjar', team: 'SEC' }, samActor);
+  await ok('project.create', { id: engProject, name: 'Open project', team: 'ENG' }, anaActor);
   hub = new SyncHub({
     source: pgSyncLogSource({
       pool: h.pool,
       listenClient: () => new pg.Client({ connectionString: h.db.url }),
     }),
     registry,
-    log: pino({ level: 'silent' }),
+    log: createLogger(testConfig({ logLevel: 'trace' }), logs.stream),
     presenceAccess: presenceAccess(h.pool, registry),
   });
   await hub.start();
@@ -133,17 +139,19 @@ async function eventually(check: () => boolean): Promise<void> {
   }
 }
 
-function join(userId: string, groups: readonly string[]) {
+function join(userId: string, groups: readonly string[], sessionId?: string) {
   const messages: ServerMessage[] = [];
+  let closed: number | undefined;
   const connection: HubConnection = hub.connect(
     {
       bufferedAmount: 0,
       send: (text) => messages.push(decodeServerMessage(text)),
-      close: () => undefined,
+      close: (code) => void (closed = code),
       terminate: () => undefined,
     },
     {
       userId,
+      ...(sessionId === undefined ? {} : { sessionId }),
       clientId: randomUUID(),
       groups: ['workspace', `user:${userId}`, ...groups],
       since: 0,
@@ -157,7 +165,7 @@ function join(userId: string, groups: readonly string[]) {
     lists()
       .at(-1)
       ?.users.map((user) => user.id);
-  return { connection, watch, lists, sees };
+  return { connection, watch, lists, sees, closedWith: () => closed };
 }
 
 /** A pause for what must not happen: the check and the list interval are well inside it. */
@@ -181,22 +189,60 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     outsider.connection.closed();
   });
 
-  it('stops for a member who is removed, and takes them off the others’ lists', async () => {
-    const subject = contentParent('issue', secIssue);
+  it('shows two members each other on a private project, as a control', async () => {
+    const one = join(sam, [`team:${h.teams.sec}`]);
+    const two = join(ana, [`team:${h.teams.sec}`]);
+    one.watch(contentParent('project', secProject));
+    two.watch(contentParent('project', secProject));
+    await eventually(() => one.sees()?.[0] === ana && two.sees()?.[0] === sam);
+    one.connection.closed();
+    two.connection.closed();
+  });
+
+  it('ends with the session, and never admits a deactivated user', async () => {
+    const subject = contentParent('project', engProject);
+    const stays = join(sam, []);
+    const goes = join(leo, [], 'session-leo');
+    stays.watch(subject);
+    goes.watch(subject);
+    await eventually(() => stays.sees()?.[0] === leo);
+    sessionCloser({ hub, pool: h.pool, log: createLogger(testConfig(), logs.stream) })([
+      'session-leo',
+    ]);
+    expect(goes.closedWith()).toBe(4001);
+    await eventually(() => stays.sees()?.length === 0);
+    await h.pool.query('UPDATE users SET active = false WHERE id = $1', [leo]);
+    const again = join(leo, []);
+    again.watch(subject);
+    await aWhile();
+    expect(again.lists()).toEqual([]);
+    expect(stays.sees()).toEqual([]);
+    await h.pool.query('UPDATE users SET active = true WHERE id = $1', [leo]);
+    stays.connection.closed();
+    again.connection.closed();
+  });
+
+  it.each([
+    ['issue', contentParent('issue', secIssue)],
+    ['project', contentParent('project', secProject)],
+  ])('stops for a member removed from the team of a private %s', async (_case, subject) => {
     const stays = join(sam, [`team:${h.teams.sec}`]);
     const goes = join(ana, [`team:${h.teams.sec}`]);
     stays.watch(subject);
     goes.watch(subject);
     await eventually(() => stays.sees()?.[0] === ana);
+    const before = goes.lists().length;
     await ok('team.removeMember', { team: 'SEC', user: ana }, samActor);
     await eventually(() => stays.sees()?.length === 0);
-    const before = goes.lists().length;
-    goes.watch(subject);
+    // The old connection must resync; a new one is refused by the access check itself.
+    const again = join(ana, []);
+    again.watch(subject);
     await aWhile();
     expect(goes.lists()).toHaveLength(before);
+    expect(again.lists()).toEqual([]);
     expect(stays.sees()).toEqual([]);
-    stays.connection.closed();
-    goes.connection.closed();
+    await ok('team.addMember', { team: 'SEC', user: ana }, samActor);
+    for (const each of [stays, goes, again]) each.connection.closed();
   });
 
   it('stops for those who can’t see an issue moved to a private team', async () => {
@@ -206,13 +252,43 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     stays.watch(subject);
     goes.watch(subject);
     await eventually(() => stays.sees()?.[0] === leo);
+    const before = goes.lists().length;
     await ok('issue.moveTeam', { issue: engIssue, team: 'SEC' }, samActor);
     await eventually(() => stays.sees()?.length === 0);
-    const before = goes.lists().length;
     const late = join(sam, [`team:${h.teams.sec}`]);
     late.watch(subject);
     await aWhile();
     expect(goes.lists()).toHaveLength(before);
-    for (const connection of [stays, goes, late]) connection.connection.closed();
+    for (const each of [stays, goes, late]) each.connection.closed();
+  });
+
+  it('ends for a deleted subject', async () => {
+    const subject = contentParent('issue', secIssue);
+    const one = join(sam, [`team:${h.teams.sec}`]);
+    const two = join(ana, [`team:${h.teams.sec}`]);
+    one.watch(subject);
+    two.watch(subject);
+    await eventually(() => one.sees()?.[0] === ana);
+    const before = [one.lists().length, two.lists().length];
+    await ok('issue.delete', { issue: secIssue }, samActor);
+    await aWhile();
+    one.watch(subject);
+    const late = join(sam, [`team:${h.teams.sec}`]);
+    late.watch(subject);
+    await aWhile();
+    expect([one.lists().length, two.lists().length]).toEqual(before);
+    expect(late.lists()).toEqual([]);
+    for (const each of [one, two, late]) each.connection.closed();
+  });
+
+  it('logs no line that ties a subject to a person (§5.3 item 5)', () => {
+    const subjects = [secIssue, engIssue, secProject, engProject];
+    for (const line of logs.lines.map((entry) => JSON.stringify(entry))) {
+      if (!subjects.some((id) => line.includes(id))) continue;
+      for (const [id, name] of NAMES) {
+        expect(line).not.toContain(id);
+        expect(line).not.toContain(name);
+      }
+    }
   });
 });

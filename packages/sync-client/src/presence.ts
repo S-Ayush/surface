@@ -16,7 +16,7 @@ import {
   type PresenceState,
   type PresenceUser,
 } from '@surface/sync-protocol';
-import { observable, runInAction } from 'mobx';
+import { observable, reaction, runInAction } from 'mobx';
 import type { Timers } from './socket.js';
 
 export type { PresenceState, PresenceUser };
@@ -53,6 +53,8 @@ export interface PresenceHost {
   send(message: ClientMessage): boolean;
   /** Observable: the connection is open. */
   online(): boolean;
+  /** Observable: the replica holds the subject's row and it isn't deleted. */
+  holds(subject: PresenceSubject): boolean;
   readonly timers: Timers;
   readonly visibility?: VisibilitySource | undefined;
 }
@@ -61,6 +63,8 @@ interface Page {
   readonly subject: PresenceSubject;
   state: PresenceState;
   idle: unknown;
+  /** Stops watching the subject's row. */
+  unwatch(): void;
 }
 
 const NOBODY: readonly PresenceUser[] = [];
@@ -90,6 +94,13 @@ export class PresenceClient {
       subject: subject.toLowerCase() as PresenceSubject,
       state: 'viewing',
       idle: undefined,
+      // Deleted, or this user lost it: the server says nothing more, so the list goes here.
+      unwatch: reaction(
+        () => this.#host.holds(subject),
+        (holds) => {
+          if (!holds) runInAction(() => this.#lists.delete(subject.toLowerCase()));
+        },
+      ),
     };
     this.#pages.push(page);
     this.#stopVisibility ??= this.#host.visibility?.subscribe(() => this.#announce(false));
@@ -109,6 +120,7 @@ export class PresenceClient {
         const at = this.#pages.indexOf(page);
         if (at === -1) return;
         this.#host.timers.clearTimeout(page.idle);
+        page.unwatch();
         this.#pages.splice(at, 1);
         this.#announce(false);
         if (this.#pages.length === 0) this.#unwatch();
@@ -130,7 +142,10 @@ export class PresenceClient {
   }
 
   close(): void {
-    for (const page of this.#pages.splice(0)) this.#host.timers.clearTimeout(page.idle);
+    for (const page of this.#pages.splice(0)) {
+      this.#host.timers.clearTimeout(page.idle);
+      page.unwatch();
+    }
     this.#unwatch();
     this.#host.timers.clearTimeout(this.#repeat);
     this.#told = undefined;

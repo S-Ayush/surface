@@ -17,13 +17,17 @@ let sent: string[];
 let hidden: boolean;
 let show: () => void;
 const online = observable.box(true);
+const held = observable.box(true);
 let client: PresenceClient;
 
 beforeEach(() => {
   vi.useFakeTimers();
   sent = [];
   hidden = false;
-  runInAction(() => online.set(true));
+  runInAction(() => {
+    online.set(true);
+    held.set(true);
+  });
   client = new PresenceClient({
     send: (message: ClientMessage) => {
       if (!online.get()) return false;
@@ -33,6 +37,7 @@ beforeEach(() => {
       return true;
     },
     online: () => online.get(),
+    holds: () => held.get(),
     timers: globalTimers,
     visibility: {
       hidden: () => hidden,
@@ -94,6 +99,13 @@ describe('presence on the client', () => {
     expect(client.users(issue)).toEqual([]);
     runInAction(() => online.set(true));
     page.close();
+    expect(client.users(issue)).toEqual([]);
+  });
+
+  it('drops the list when the subject is deleted or no longer held', () => {
+    client.open(issue);
+    client.receive({ t: 'presence', subject: issue, users: [leo] });
+    runInAction(() => held.set(false));
     expect(client.users(issue)).toEqual([]);
   });
 });

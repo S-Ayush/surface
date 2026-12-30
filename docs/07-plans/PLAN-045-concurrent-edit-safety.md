@@ -16,15 +16,21 @@ PLAN-043 S1 ─► PLAN-043 S2 ─────┘
 S1, S2 and S3 start at once. **PLAN-043 S4 waits for S1 and S4**, so build those two first.
 
 ### S1: Content parents of any kind · M
+
+✅ Done 2026-12-30. Not run: `project-content-leak.int.test.ts`.
 The parent-kind map and codec; the server groups parents by kind in one snapshot and one budget; the client takes the kind from the pool, applies the team rule to issues only, and names the parent in refusals. `project.updateOverview` is not touched here. Needs: nothing.
 Owns: `packages/sync-protocol/src/content.ts`, `apps/server/src/sync/content.ts`, `packages/sync-client/src/content.ts`, `packages/sync-react/src/hooks.ts` (a `useContent(parent)` beside `useIssueContent`).
 Note: `document` is in the map from the start. Until PLAN-043 S1 registers the model, it answers as an unknown parent.
 
 ### S2: Merge rules · M
+
+✅ Done 2026-12-30. Not run: `doc-merge.perf.test.ts`.
 `mergeDocs`, `resolveMerge`, property tests and the perf test. Needs: nothing.
 Owns: `packages/domain/src/doc-merge.ts` and its tests, one export line in `packages/domain/src/index.ts`.
 
 ### S3: Presence protocol · L
+
+✅ Done 2026-12-30. Not run: `presence-leak.int.test.ts`.
 The codecs, the hub's in-memory registry, the access check and re-check, throttling and expiry, the client's `presence` API, the `usePresence(subject, editing)` hook, the gauge and the leak test. Needs: nothing. It imports the kind map from S1; if S1 isn't merged, define `subject` with the same regular expression and swap it later.
 Owns: `packages/sync-protocol/src/socket.ts`, `apps/server/src/sync/presence.ts` (new), `apps/server/src/sync/hub.ts`, `apps/server/src/sync/socket-route.ts`, `packages/sync-client/src/socket.ts`, `packages/sync-client/src/presence.ts` (new), `packages/sync-react/src/presence.ts` (new).
 
@@ -55,6 +61,8 @@ Two-browser check by hand of AC-1, AC-2, AC-4, AC-7 and AC-11, the docs edits of
 ## 3. Migration & rollback
 
 No database change. Presence is a new message type that the server sends only to clients that use it. Rolling back a slice needs no data step.
+
+*Added 2026-12-30.* A server from before S3 doesn't know the `presence` message and closes the socket with `1008`. So once a page calls `usePresence` (S6), rolling the server back leaves tabs still running the newer web build reconnecting in a loop while such a page is open, until they are reloaded. The web build rolls back with the server (one image), but the `schemaHash` doesn't change, so say in the rollback notes that open tabs must be reloaded. No page sends presence until S6.
 
 ## 4. Test plan
 
@@ -87,3 +95,5 @@ No database change. Presence is a new message type that the server sends only to
 **S1 (2026-12-30).** `CONTENT_PARENT_MODELS`, `contentParent`, `splitParent` in `@surface/sync-protocol` (`parentIssueId` now reads the id of any kind). `/sync/content` groups parents by kind in one snapshot and budget; an issue-only request sends the same statements as before. The client takes the kind from the pool (an issue when no row holds the id), names "this project" or "this document" in refusals and resolves `ProjectRef` for `contentParent`. `useContent(id)` added. The rewrite of `ProjectContent` when groups change was already built (M3). `project.updateOverview` not touched. Unit tests run; `project-content-leak.int.test.ts` written, **not run**.
 
 **S3 (2026-12-30).** Codecs in `socket.ts`; `apps/server/src/sync/presence.ts` (`PresenceRegistry`, `presenceAccess`), wired into the hub and `server.ts`; gauge `surface_sync_presence_subjects`. Client: `store.presence.open(subject)` / `.users(subject)`, `PresenceClient` (several open pages: the last opened is announced), `usePresence(subject)` returning `{ users, changed }`. **Deviation from the slice text:** the hook takes no `editing` argument; the page calls `changed()` on each edit and the 10 s is kept in the client, which S6 should use. `socket-route.ts` needed no change. Unit tests run (`hub-presence.test.ts`, `presence-client.test.ts`, codec tests); `presence-leak.int.test.ts` written, **not run**.
+
+**After review (2026-12-30).** Merge: see S2. Presence: re-checks only when a delivery changes groups or deletion, one query per subject, one running and one waiting; a failed check is retried and holds the subject's lists; at most 20 connections per user; the client drops a list when the row goes (an archived issue's page shows nobody until the list next changes).

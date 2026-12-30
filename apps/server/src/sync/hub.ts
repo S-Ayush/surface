@@ -113,7 +113,7 @@ export interface HubOptions {
    */
   readonly teamAccess?: TeamAccess;
   /**
-   * Whether a user can see a presence subject now (`presenceAccess` over the database). Without
+   * Which users can see a presence subject now (`presenceAccess` over the database). Without
    * it, nobody is ever present.
    */
   readonly presenceAccess?: PresenceAccess;
@@ -220,7 +220,7 @@ export class SyncHub {
       drainPollMs: 20,
       retryDelayMs: 1000,
       teamAccess: IGNORE_EVERY_TEAM,
-      presenceAccess: () => Promise.resolve(false),
+      presenceAccess: () => Promise.resolve([]),
       maxPendingRequests: 32,
       ...options,
     };
