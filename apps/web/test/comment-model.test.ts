@@ -79,7 +79,10 @@ describe('the one-line summary and the empty check', () => {
     ).toBe(true);
     expect(hasContent({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(false);
     // SPEC-041 AC-9: a comment holding only a mention can be sent.
-    const mention = { type: 'mention', attrs: { kind: 'user', id: 'x' } };
+    const mention = {
+      type: 'mention',
+      attrs: { kind: 'user', id: '0190f3b2-7c1a-7d4e-9a1b-2c3d4e5f6a7b' },
+    };
     expect(hasContent({ type: 'doc', content: [{ type: 'paragraph', content: [mention] }] })).toBe(
       true,
     );
