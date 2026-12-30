@@ -7,7 +7,7 @@ import { rowTargetProps } from '../src/features/context-menu/row-commands.js';
 import { RemoveMemberDialog } from '../src/features/teams/RemoveMemberDialog.js';
 import { ENG } from './issue-list-fixtures.js';
 import { IssueApp, type Mounted } from './issue-list-harness.js';
-import { menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
+import { choose, menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class NoResize {
@@ -85,5 +85,38 @@ describe('removing a member from a team', () => {
     );
     await settle(() => confirm?.click());
     expect(removals()).toEqual([{ op: 'team.removeMember', input: { team: ENG, user: 'u-ada' } }]);
+  });
+});
+
+describe('leaving from a mounted team menu', () => {
+  const open = async (app: IssueApp) => {
+    mounted = await mountWithMenu(
+      app,
+      '/team/ENG/issues',
+      <button type="button" {...rowTargetProps('team', ENG)}>
+        Team row
+      </button>,
+    );
+    await rightClick(teamRow());
+  };
+  const left = (app: IssueApp) => app.dispatched.filter((call) => call.op === 'team.leave');
+
+  it('leaves the team the menu names', async () => {
+    const app = new IssueApp([]);
+    await open(app);
+    await choose('Leave team…');
+    await choose('Leave ENG');
+    expect(left(app)).toEqual([{ op: 'team.leave', input: { team: ENG } }]);
+  });
+
+  it('tells the last member of a private team why they can’t, and sends nothing', async () => {
+    const app = new IssueApp([]);
+    app.privateTeams.add(ENG);
+    await open(app);
+    await choose('Leave team…');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'A private team needs at least one member.',
+    );
+    expect(left(app)).toEqual([]);
   });
 });

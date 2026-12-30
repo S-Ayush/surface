@@ -317,8 +317,9 @@ class HarnessApp extends AppModel {
   override get session(): Session {
     return { userId: ME, workspaceId: 'w-1' };
   }
+  role: 'admin' | 'member' = 'member';
   override actor = (): Actor | null =>
-    userActor({ userId: ME, role: 'member', memberships: [{ teamId: TEAM, private: false }] });
+    userActor({ userId: ME, role: this.role, memberships: [{ teamId: TEAM, private: false }] });
 }
 
 const ALL_KEYS: readonly Shortcut[] = SHORTCUTS.map((binding) => ({
@@ -363,6 +364,7 @@ export async function mountComments(
     state?: 'loading' | 'ready' | 'offline';
     /** Hosts beside the page (the command menu), given the app and store the page has. */
     hosts?: (app: AppModel, store: SyncStore) => ReactNode;
+    role?: 'admin' | 'member';
   } = {},
 ): Promise<World> {
   installDomShims();
@@ -378,6 +380,7 @@ export async function mountComments(
     server.contentState.set(options.state ?? 'ready');
   });
   const app = new HarnessApp(server.asStore());
+  app.role = options.role ?? 'member';
   const rootRoute = createRootRoute();
   const route = createRoute({
     getParentRoute: () => rootRoute,

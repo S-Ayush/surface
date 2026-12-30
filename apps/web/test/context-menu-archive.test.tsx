@@ -5,7 +5,10 @@
 // doesn't hold is restored, deleted and copied from the menu and the keys.
 import { overlayManager } from '@surface/ui';
 import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppContext } from '../src/app/context.js';
+import { ArchiveBulkBar } from '../src/features/archive/ArchiveBulkBar.js';
 import { deleteIssues, deleteRequests } from '../src/features/issues/delete-flow.js';
 import { focusMemory } from '../src/features/issues/focus-model.js';
 import { summary } from './archive-fixtures.js';
@@ -100,5 +103,37 @@ describe('a selection on the archive page', () => {
     await settle(() => app.setOnline(false));
     deleteIssues(app.store, asked);
     expect(app.dispatched).toEqual([]);
+  });
+});
+
+describe('the archive selection bar offline (§3.7, D30)', () => {
+  it.each([
+    [true, ['Restore', 'Delete…']],
+    [false, ['Restore']],
+  ])('online %s offers %j', async (online, expected) => {
+    const app = new IssueApp([]);
+    app.setOnline(online);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <AppContext value={app}>
+          <ArchiveBulkBar
+            subjects={[
+              { id: first.id, identifier: 'ENG-7', title: 'Seven', lifecycle: 'archived' },
+            ]}
+            hasMore={false}
+            onClear={() => undefined}
+          />
+        </AppContext>,
+      );
+      await Promise.resolve();
+    });
+    const labels = [...host.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels.filter((l) => l === 'Restore' || l === 'Delete…')).toEqual(expected);
+    act(() => {
+      root.unmount();
+    });
   });
 });
