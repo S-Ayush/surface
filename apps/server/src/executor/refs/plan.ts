@@ -29,6 +29,9 @@ export const ELEMENT_REF_TYPES: ReadonlySet<RefType> = new Set([
   'StatusRef',
   'LabelRef',
   'UserRef',
+  'CycleRef',
+  'ProjectRef',
+  'MilestoneRef',
 ]);
 
 /**
@@ -400,8 +403,8 @@ function modeOf(
       if (type !== 'IssueRef' || many || scoped) {
         throw new RefPlanError(`${where}: orAbsent is for a single, unscoped IssueRef.`);
       }
-    } else if (type === 'IssueRef') {
-      throw new RefPlanError(`${where}: an IssueRef in an element is eachOrSkip or orAbsent.`);
+    } else if (type === 'IssueRef' && (many || scoped)) {
+      throw new RefPlanError(`${where}: elementFail is for a single, unscoped IssueRef.`);
     }
     return mode;
   }
