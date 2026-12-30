@@ -20,6 +20,7 @@ import { defineOperation } from '../define.js';
 import type { OptimisticStore } from '../optimistic.js';
 import { text } from './content-store.js';
 import { Timestamp } from './shared.js';
+import { connectionOf, listInput } from '../list.js';
 
 const NewId = z
   .uuid({ version: 'v7', error: 'Use a UUIDv7 for id, or leave it out and the server makes one' })
@@ -116,10 +117,10 @@ export const projectList = defineOperation({
   domain: 'project',
   summary: 'List projects',
   description:
-    'Lists the projects you can see, by name. With team, only those the team takes part in.',
+    'Lists the projects you can see, by name. With team, only those the team takes part in. Filter by name, status, priority, lead, member, team, creator, startDate or targetDate.',
   keywords: ['list projects', 'team projects', 'roadmap'],
-  input: z.object({ team: TeamRef.optional() }),
-  output: z.object({ projects: z.array(ProjectSchema) }),
+  input: z.object({ ...listInput, team: TeamRef.optional() }),
+  output: connectionOf(ProjectSchema),
   permission: (p) => p.any(),
   destructive: false,
   examples: [{}, { team: 'ENG' }],
