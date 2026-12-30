@@ -9,6 +9,12 @@ import { RELATION_HANDLERS } from '../src/handlers/relations/index.js';
 import * as lifecycle from '../src/issues/lifecycle.js';
 
 vi.mock('../src/issues/lifecycle.js', () => ({ lockIssueForWrite: vi.fn() }));
+vi.mock('../src/issues/numbering.js', () => ({
+  nextIssueNumber: () => Promise.resolve(7),
+  firstSortKey: () => Promise.resolve('a0'),
+}));
+vi.mock('../src/issues/planning-history.js', () => ({ writePlanningHistory: vi.fn() }));
+vi.mock('../src/issues/relations.js', () => ({ refreshSourceOpen: vi.fn() }));
 
 const ENG = '01930000-0000-7000-8000-00000000000e';
 const OPS = '01930000-0000-7000-8000-00000000000f';
@@ -21,6 +27,16 @@ const issueRow = {
   statusId: 's-triage',
   labelIds: [],
   estimate: null,
+  number: null,
+  assigneeId: null,
+  projectId: null,
+  cycleId: null,
+  triagedAt: null,
+  snoozedUntil: null,
+  startedAt: null,
+  completedAt: null,
+  canceledAt: null,
+  creatorId: 'u2',
   parentId: null,
   archivedAt: null,
   deletedAt: null,
@@ -52,27 +68,34 @@ const TABLES: Record<string, unknown[]> = {
   ],
 };
 
+/** Rows, or rows picked by the selected fields. */
+type Tables = Record<string, unknown[] | ((fields: object) => unknown[])>;
+
 /** `select().from(table)…` resolves to that table's rows, whatever the rest of the chain. */
-function scripted(tables: Record<string, unknown[]>) {
-  const chain = (rows: unknown[]): unknown =>
+function scripted(tables: Tables) {
+  const chain = (rows: unknown[], fields: object): unknown =>
     new Proxy(Promise.resolve(rows), {
       get: (promise, key) => {
         if (key === 'then') return promise.then.bind(promise);
-        if (key === 'from') return (table: Table) => chain(tables[getTableName(table)] ?? []);
-        return () => chain(rows);
+        if (key === 'from')
+          return (table: Table) => {
+            const found = tables[getTableName(table)] ?? [];
+            return chain(typeof found === 'function' ? found(fields) : found, fields);
+          };
+        return () => chain(rows, fields);
       },
     });
-  return { select: () => chain([]), execute: () => Promise.resolve() };
+  return { select: (fields: object = {}) => chain([], fields), execute: () => Promise.resolve() };
 }
 
-function context(tables: Record<string, unknown[]>, refs: object) {
+function context(tables: Tables, refs: object, memberOf: readonly string[] = [OPS]) {
   const writes = vi.fn(() => Promise.resolve());
   const ctx = {
     actor: {
       kind: 'user',
       userId: 'u1',
       role: 'member',
-      memberOf: [OPS],
+      memberOf,
       memberships: [],
       publicTeams: [ENG, OPS],
       syncGroups: [`team:${ENG}`],
@@ -86,6 +109,22 @@ function context(tables: Record<string, unknown[]>, refs: object) {
     enqueueIssueAutomation: writes,
   } as unknown as HandlerContext;
   return { ctx, writes };
+}
+
+/** `context` with each writer recorded apart. */
+function recording(tables: Tables, refs: object) {
+  const { ctx } = context(tables, refs, [ENG, OPS]);
+  const repo = {
+    insert: vi.fn(),
+    update: vi.fn(),
+    updateWhere: vi.fn(),
+    deleteWhere: vi.fn(),
+    moveIssue: vi.fn(),
+  };
+  const emit = vi.fn();
+  Object.assign(ctx, { repo, emit });
+  const events = () => emit.mock.calls.map(([event]) => event as { type: string; data?: object });
+  return { ctx, repo, events };
 }
 
 type Run = (ctx: HandlerContext, input: unknown) => Promise<unknown>;
@@ -129,5 +168,69 @@ describe('Triage and the other writers (SPEC-042 AC-3)', () => {
     const { ctx, writes } = context(tables, { issue: { id: SOURCE, teamId: ENG } });
     await expect((automate.run as Run)(ctx, {})).resolves.toEqual({ changed: 0 });
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["into the other team's Triage, with a new wait", true, 's-triage-OPS', null],
+    ['to the default status of a team without triage, as accepted', false, 's-back-OPS', 'date'],
+  ] as const)('moves a Triage issue for a member %s', async (_name, on, statusId, triagedAt) => {
+    vi.mocked(lifecycle.lockIssueForWrite).mockResolvedValue({
+      ...issueRow,
+      state: 'live',
+    } as never);
+    const teams = [team(ENG, 'ENG'), { ...team(OPS, 'OPS'), triageEnabled: on }];
+    const { ctx, repo, events } = recording(
+      { ...TABLES, teams, labels: [], issue_relations: [] },
+      { issue: { id: SOURCE }, team: { id: OPS } },
+    );
+    const move = MOVE_HANDLERS[1];
+    await (move.run as Run)(ctx, move.op.input.parse({ issue: SOURCE, team: 'OPS' }));
+    expect(repo.moveIssue).toHaveBeenCalledExactlyOnceWith(
+      SOURCE,
+      expect.objectContaining({
+        teamId: OPS,
+        statusId,
+        triagedAt: triagedAt === null ? null : ctx.now(),
+        snoozedUntil: null,
+      }),
+    );
+    const updated = events().find((e) => e.type === 'issue.updated');
+    expect(updated?.data).toEqual(on ? { triage: true } : { triaged: true });
+    expect(events().some((e) => e.type === 'issue.triaged')).toBe(!on);
+  });
+
+  it('lets a member mark a Triage issue as a duplicate, which accepts it out of the queue', async () => {
+    const found = RELATION_HANDLERS.find((h) => h.op.name === 'relation.create');
+    if (found === undefined) throw new Error('no handler');
+    vi.mocked(lifecycle.lockIssueForWrite).mockImplementation((_tx, id) =>
+      Promise.resolve({ ...issueRow, id, state: 'live' } as never),
+    );
+    const { ctx, repo, events } = recording(
+      {
+        ...TABLES,
+        issue_relations: [],
+        // The source's status is read for its category, then the team's Duplicate status by id.
+        workflow_statuses: (fields) => [
+          'category' in fields
+            ? status('s-triage', ENG, 'triage')
+            : status('s-dup', ENG, 'duplicate'),
+        ],
+      },
+      { issue: { id: SOURCE }, target: { id: TARGET } },
+    );
+    const input = found.op.input.parse({ issue: SOURCE, type: 'duplicate', target: TARGET });
+    await (found.run as Run)(ctx, input);
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith(
+      'Issue',
+      SOURCE,
+      expect.objectContaining({ statusId: 's-dup', triagedAt: ctx.now(), snoozedUntil: null }),
+    );
+    expect(repo.insert).toHaveBeenCalledExactlyOnceWith(
+      'IssueRelation',
+      expect.objectContaining({ type: 'duplicate', sourceId: SOURCE, targetId: TARGET }),
+    );
+    expect(events().find((e) => e.type === 'issue.triaged')?.data).toEqual({
+      outcome: 'duplicate',
+    });
   });
 });
