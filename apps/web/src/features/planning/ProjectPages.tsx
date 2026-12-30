@@ -359,7 +359,7 @@ function ProjectBody({ project, tab }: { project: ProjectFacts; tab: ProjectTab 
             if (!open) setPublishing([]);
           }}
           title="Make this project public?"
-          description={`Adding ${publishing.map((t) => t.name).join(', ')} makes the project's name, overview and milestones visible to everyone. It can't be made private again.`}
+          description={`Adding ${publishing.map((t) => t.name).join(', ')} makes the project's name, overview, milestones, documents and links visible to everyone. It can't be made private again.`}
           footer={
             <>
               <Button

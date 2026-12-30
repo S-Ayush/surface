@@ -106,6 +106,7 @@ export function teamIdOf(type: RefType, row: RefEntity): string | null {
     case 'MilestoneRef':
     case 'InitiativeRef':
     case 'DocumentRef':
+    case 'ResourceLinkRef':
     case 'ViewRef':
     case 'FavoriteRef':
     case 'RecentRef':

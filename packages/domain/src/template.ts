@@ -1,7 +1,14 @@
 // Issue templates (SPEC-044 §4): the limits, `TemplateData` and its tolerant reader. Pure, shared
 // by the operations, the server and the composer.
 import { z } from 'zod';
-import { docJsonBytes, isDocJson, type DocNodeJSON } from './doc.js';
+import {
+  docJsonBytes,
+  isDocJson,
+  MENTION_FALLBACK_LABEL,
+  MENTION_KINDS,
+  type DocNodeJSON,
+  type MentionRef,
+} from './doc.js';
 import { ISSUE_LABEL_LIMIT, ISSUE_TITLE_MAX_LENGTH } from './issue.js';
 
 export const TEMPLATE_NAME_MAX_LENGTH = 80;
@@ -102,4 +109,31 @@ export function copyTemplateName(name: string, taken: readonly string[]): string
     const candidate = `${name.slice(0, TEMPLATE_NAME_MAX_LENGTH - suffix.length).trimEnd()}${suffix}`;
     if (!used.has(candidate.toLowerCase())) return candidate;
   }
+}
+
+/**
+ * The document with each mention `usable` refuses turned into the words for its kind, which name
+ * nothing: the title of what it pointed at may be one the reader can't see (SPEC-044 §4).
+ */
+export function plainMentions(
+  doc: DocNodeJSON,
+  usable: (mention: MentionRef) => boolean,
+): { readonly doc: DocNodeJSON; readonly replaced: number } {
+  let replaced = 0;
+  const visit = (node: DocNodeJSON): DocNodeJSON => {
+    if (node.type === 'mention') {
+      const kind = MENTION_KINDS.find((k) => k === node.attrs?.['kind']);
+      const id = node.attrs?.['id'];
+      if (kind === undefined || typeof id !== 'string' || usable({ kind, id })) return node;
+      replaced += 1;
+      return {
+        type: 'text',
+        text: MENTION_FALLBACK_LABEL[kind],
+        ...(node.marks === undefined ? {} : { marks: node.marks }),
+      };
+    }
+    return node.content === undefined ? node : { ...node, content: node.content.map(visit) };
+  };
+  const out = visit(doc);
+  return { doc: replaced === 0 ? doc : out, replaced };
 }

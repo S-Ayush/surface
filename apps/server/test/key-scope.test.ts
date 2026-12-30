@@ -182,6 +182,8 @@ describe('keyScopeProblem', () => {
 // two drift, `key-permissions.test.ts` fails first.
 describe('what a key may run (AC-24, property)', () => {
   const READ_ONLY = new Set([
+    'document.get',
+    'document.list',
     'issue.lookup',
     'notification.list',
     'favorite.list',
@@ -243,6 +245,8 @@ describe('what a key may run (AC-24, property)', () => {
     'user.setRole',
   ]);
   const DESTRUCTIVE = new Set([
+    'document.delete',
+    'resourceLink.delete',
     'view.delete',
     'template.delete',
     'favorite.remove',

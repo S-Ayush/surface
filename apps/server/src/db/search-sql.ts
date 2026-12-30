@@ -37,5 +37,11 @@ export const TITLE_TSVECTOR_SQL = `to_tsvector('english'::regconfig, normalize(t
 /** Over `issue_search_text.description_text`: the stored generated column `search_vector`. */
 export const DESCRIPTION_TSVECTOR_SQL = `to_tsvector('english'::regconfig, ${searchableText('description_text')})`;
 
+/** Over `documents.title`: the expression GIN index `documents_title_tsv_idx` (SPEC-043 §4.2). */
+export const DOCUMENT_TITLE_TSVECTOR_SQL = TITLE_TSVECTOR_SQL;
+
+/** Over `document_search_text.body_text`: its stored generated column `search_vector`. */
+export const DOCUMENT_BODY_TSVECTOR_SQL = `to_tsvector('english'::regconfig, ${searchableText('body_text')})`;
+
 /** Over `comment_search_text.text`: the stored generated column `search_vector`. */
 export const COMMENT_TSVECTOR_SQL = `to_tsvector('english'::regconfig, ${searchableText('text')})`;

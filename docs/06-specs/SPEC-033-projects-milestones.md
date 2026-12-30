@@ -54,7 +54,7 @@ One private team at most for a private project, because with two, the Project ro
 ### 5.2 Transitions
 
 - Adding an issue to a project adds the issue's team to the project (INV-17) if the result is valid: any team may join a public project; only its own team's issues may join a private project. Otherwise `INVALID_INPUT` "This project is private to <Team>".
-- Adding a public team to a private project makes it public. It needs `confirmPublic: true` and the dialog says the name, overview and milestones become visible to everyone.
+- Adding a public team to a private project makes it public. It needs `confirmPublic: true` and the dialog says the name, overview, milestones, documents and links become visible to everyone.
 - Removing the last public team from a public project is refused: visibility never narrows.
 - A team can't be removed while the project has issues from it. Refused with the count the actor can see, or "issues you can't see".
 

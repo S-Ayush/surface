@@ -217,6 +217,17 @@ describe('the permission of every public operation that is not session-only (SPE
     // SPEC-023 §5.2: Write, and the user's own recents only (PLAN-023 S10; checked in PLAN-060 S7).
     'recent.record': 'write',
     'recent.remove': 'write',
+    // SPEC-043 §5.3: a limited key reads workspace documents and never writes them.
+    'document.create': 'write',
+    'document.delete': 'write',
+    'document.get': 'read',
+    'document.list': 'read',
+    'document.restore': 'write',
+    'document.update': 'write',
+    'document.updateBody': 'write',
+    'resourceLink.create': 'write',
+    'resourceLink.delete': 'write',
+    'resourceLink.update': 'write',
     // SPEC-040 §6 (PLAN-040 S4): the owner's own inbox.
     'notification.list': 'read',
     'notification.markRead': 'write',
@@ -379,6 +390,14 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     'view.delete': 'ViewRef',
     'favorite.reorder': 'FavoriteRef',
     'recent.remove': 'RecentRef',
+    // SPEC-043 §5.3: the lookup narrows team and project rows, and the permission refuses a
+    // write to a workspace document (`document.test.ts`).
+    'document.delete': 'DocumentRef',
+    'document.restore': 'DocumentRef',
+    'document.update': 'DocumentRef',
+    'document.updateBody': 'DocumentRef',
+    'resourceLink.delete': 'ResourceLinkRef',
+    'resourceLink.update': 'ResourceLinkRef',
   };
 
   const refTypesOf = (input: z.ZodType): Set<string> => {
@@ -413,6 +432,8 @@ describe('keys limited to some teams (SPEC-060 §5.3, AC-8)', () => {
     'ViewRef',
     'FavoriteRef',
     'RecentRef',
+    'DocumentRef',
+    'ResourceLinkRef',
   ]);
 
   it('leaves an operation to its reference only when it has that reference, and no team-bound one', () => {

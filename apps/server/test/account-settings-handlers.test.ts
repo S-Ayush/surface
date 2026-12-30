@@ -690,9 +690,11 @@ describe('SessionRef and FileRef (SPEC-003 §4; PLAN-001 S6)', () => {
     });
     const [text, params] = found.calls[0] ?? [];
     expect(text).toContain('JOIN files s ON s.id = coalesce(f.preview_of, f.id)');
-    expect(text).toContain('s.issue_id IS NULL AND s.uploader_id = $3');
+    expect(text).toContain(
+      's.issue_id IS NULL AND s.document_id IS NULL AND s.project_id IS NULL AND s.uploader_id = $3',
+    );
     // The file, the reader twice (uploader branches), and its groups (the issue branch, PLAN-014 S4a).
-    expect(params).toEqual([FILE, ADA, ADA, ['workspace']]);
+    expect(params).toEqual([FILE, ADA, ADA, ['workspace'], ['workspace'], ['workspace']]);
     // An avatar's FileRef never looks for a detached file (SPEC-014 D28): one query, then the
     // answer for an unknown id.
     const none = db([]);

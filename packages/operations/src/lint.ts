@@ -460,6 +460,11 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'relation.create',
   'relation.delete',
   'attachment.delete',
+  'document.update',
+  'document.delete',
+  'document.restore',
+  'resourceLink.update',
+  'resourceLink.delete',
   'template.update',
   'template.delete',
   // SPEC-040 §6: the opposite call.

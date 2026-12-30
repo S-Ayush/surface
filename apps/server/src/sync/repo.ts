@@ -84,7 +84,13 @@ export interface Repo {
   /** Inserts a row and returns it. A duplicate id is `CONFLICT` (SPEC-003 E7). */
   insert<M extends ModelName>(model: M, row: ModelInsert<M>): Promise<ModelRow<M>>;
   /** Applies a patch, sets `updatedAt`, and returns the full row. A missing row is `NOT_FOUND`. */
-  update<M extends ModelName>(model: M, id: string, patch: ModelPatch<M>): Promise<ModelRow<M>>;
+  update<M extends ModelName>(
+    model: M,
+    id: string,
+    patch: ModelPatch<M>,
+    /** `touchUpdatedAt: false` for a write nobody made: groups recomputed by a cascade. */
+    options?: { readonly touchUpdatedAt: boolean },
+  ): Promise<ModelRow<M>>;
   /**
    * Moves an issue to another team (SPEC-031 §5): the only write that may change an Issue's
    * `teamId`. The issue and every child row get the new team and its groups, each logged as `D`
@@ -220,7 +226,7 @@ export function syncRepo(
     id: string,
     action: 'U' | 'A' | 'V',
     patch: Record<string, unknown>,
-    moving = false,
+    { moving = false, touch = true } = {},
   ): Promise<ModelRow<M>> {
     const entry = SYNCED_MODELS[model];
     const { table, groupsOf } = entry;
@@ -268,7 +274,12 @@ export function syncRepo(
     let [row] = await db
       .update(table)
       // Reaction has no `updatedAt` (SPEC-013 §4.2): reactions are set and removed, never edited.
-      .set('updatedAt' in table ? { ...values, updatedAt: now } : values)
+      // Kept by assigning the column to itself, so an empty patch still has something to set.
+      .set(
+        'updatedAt' in table
+          ? { ...values, updatedAt: touch ? now : sql`${table.updatedAt}` }
+          : values,
+      )
       .where(eq(table.id, id))
       .returning();
     if (!row) throw new Error(`update of ${model} ${id} returned no row`);
@@ -332,7 +343,7 @@ export function syncRepo(
 
   return {
     async moveIssue(id, patch) {
-      const row = await change('Issue', id, 'U', patch, true);
+      const row = await change('Issue', id, 'U', patch, { moving: true });
       for (const model of ISSUE_CHILD_MODELS) await moveChildren(model, id, patch.teamId);
       return row;
     },
@@ -367,7 +378,8 @@ export function syncRepo(
       }
     },
 
-    update: (model, id, patch) => change(model, id, 'U', patch),
+    update: (model, id, patch, options) =>
+      change(model, id, 'U', patch, { touch: options?.touchUpdatedAt ?? true }),
     archive: (model, id) => change(model, id, 'A', { archivedAt: now }),
     unarchive: (model, id) => change(model, id, 'V', { archivedAt: null }),
 

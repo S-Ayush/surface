@@ -171,7 +171,7 @@ export function memoryComments(): MemoryComments {
     linkMentions: (doc) => linkMentions(doc, mentions.lookup),
     claimFiles(doc: DocNodeJSON, issue: LockedIssue) {
       calls.push('claimFiles');
-      return claimInlineFiles(claims, doc, issue, claimActor);
+      return claimInlineFiles(claims, doc, { kind: 'issue', id: issue.id }, claimActor);
     },
     reactionsOn(issueId, commentId) {
       calls.push(`reactionsOn:${commentId ?? issueId}`);

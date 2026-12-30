@@ -46,6 +46,11 @@ const SHRINKING: [string, DomainEvent, string[]][] = [
     ['Notification'],
   ],
   [
+    'document.delete',
+    { type: 'document.deleted', subject: { type: 'document', id: ISSUE } },
+    ['Notification'],
+  ],
+  [
     'project.update',
     { type: 'project.updated', subject: { type: 'project', id: ISSUE } },
     ['Notification'],
@@ -61,6 +66,28 @@ describe('cleanup after an operation', () => {
     for (const [, event] of SHRINKING.filter(([op]) => !op.endsWith('.delete'))) {
       await expect(run(event, false)).resolves.toMatchObject({ deleted: [] });
     }
+  });
+
+  it.each([
+    ['project.delete', 'project.deleted'],
+    ['project.update', 'project.updated'],
+  ])('takes the project’s documents’ rows too on %s (SPEC-040 §5.1)', async (_op, type) => {
+    const { statements } = await run({ type, subject: { type: 'project', id: ISSUE } });
+    const picked = statements.filter((s) => s.text.includes('from "notifications"'));
+    expect(
+      picked.some(
+        (s) =>
+          s.text.includes('"notifications"."document_id" in (select "id" from "documents"') &&
+          s.text.includes('"documents"."project_id"'),
+      ),
+    ).toBe(true);
+  });
+
+  it('takes the rows of a deleted document (document.delete)', async () => {
+    const event = { type: 'document.deleted', subject: { type: 'document', id: ISSUE } };
+    const { statements } = await run(event);
+    expect(statements.at(-1)?.text).toContain('"notifications"."document_id" in');
+    expect(statements.at(-1)?.params).toContain(ISSUE);
   });
 
   it('keeps the members of the team an issue moves into', async () => {

@@ -34,6 +34,32 @@ import { transactionRunner } from '../executor/transaction.js';
 import type { BlobStore } from './blob-store.js';
 import { TEMP_FILE_MAX_AGE_MS } from './limits.js';
 
+/** What owns an `inline` file: the thing whose saved document names it (SPEC-043 §4.2). */
+export interface FileOwner {
+  readonly kind: 'issue' | 'document' | 'project';
+  readonly id: string;
+}
+
+/** The owner column of each kind. */
+export const OWNER_FIELDS = {
+  issue: 'issueId',
+  document: 'documentId',
+  project: 'projectId',
+} as const satisfies Record<FileOwner['kind'], string>;
+
+/** The three owner fields of a new row: `owner`'s set, the others null. */
+export function ownerColumns(owner: FileOwner): {
+  readonly issueId: string | null;
+  readonly documentId: string | null;
+  readonly projectId: string | null;
+} {
+  return {
+    issueId: owner.kind === 'issue' ? owner.id : null,
+    documentId: owner.kind === 'document' ? owner.id : null,
+    projectId: owner.kind === 'project' ? owner.id : null,
+  };
+}
+
 export interface NewFile {
   readonly id: string;
   readonly storageKey: string;
@@ -44,6 +70,9 @@ export interface NewFile {
   readonly uploaderId: string;
   /** The owning issue; null or absent while unclaimed (SPEC-014 §4.2). */
   readonly issueId?: string | null;
+  /** The other owners (SPEC-043 §4.2); at most one of the three is set. */
+  readonly documentId?: string | null;
+  readonly projectId?: string | null;
   /** Raster images only. */
   readonly width?: number | null;
   readonly height?: number | null;
@@ -60,6 +89,17 @@ export interface FileKeyRow {
 /** A locked preview row, with the source it shows. */
 export interface PreviewKeyRow extends FileKeyRow {
   readonly previewOf: string;
+}
+
+/**
+ * The one definition of "unclaimed" (SPEC-043 §4.2): no issue, no document and no project owns
+ * the file. Clean-up, the upload caps, the uploader-only read and every claim use it; an owner
+ * left out here would delete people's images. `alias` is ours, never input.
+ */
+export function unownedFile(alias: '' | 'f.' | 's.' = ''): ReturnType<typeof sql> {
+  return sql.raw(
+    `${alias}issue_id IS NULL AND ${alias}document_id IS NULL AND ${alias}project_id IS NULL`,
+  );
 }
 
 /** Why `files-cleanup` deletes a row (SPEC-014 §4.6). */
@@ -86,11 +126,11 @@ export interface FileTx {
   /** The rows that exist among `ids`, locked in id order (`FOR UPDATE` or `FOR SHARE`). */
   lockFiles(ids: readonly string[], mode: 'update' | 'share'): Promise<FileKeyRow[]>;
   /**
-   * §4.3's claim: `id` becomes `issueId`'s if it is an unclaimed `inline` upload of
+   * §4.3's claim: `id` becomes `owner`'s if it is an unclaimed `inline` upload of
    * `uploaderId`. One conditional `UPDATE`; false when it matched no row (gone, claimed meanwhile,
    * someone else's, another purpose).
    */
-  claimInline(id: string, issueId: string, uploaderId: string): Promise<boolean>;
+  claimInline(id: string, owner: FileOwner, uploaderId: string): Promise<boolean>;
   /** The previews of `sourceIds`, locked `FOR UPDATE` in id order. */
   lockPreviews(sourceIds: readonly string[]): Promise<PreviewKeyRow[]>;
   insertFile(file: NewFile): Promise<void>;
@@ -150,10 +190,10 @@ export async function insertUpload(
   await tx.insertFile({ ...file, storageKey: temp.key });
 }
 
-/** A document's unclaimed `inline` upload, to be claimed by the document's issue (§4.3). */
+/** A document's unclaimed `inline` upload, to be claimed by what the document belongs to (§4.3). */
 export interface InlineClaim {
   readonly id: string;
-  readonly issueId: string;
+  readonly owner: FileOwner;
   /** The saving actor: only their own upload is claimed. */
   readonly uploaderId: string;
 }
@@ -193,7 +233,7 @@ export async function insertCopies(
   for (const id of [...claims.keys(), ...sources].sort()) {
     const claim = claims.get(id);
     if (claim !== undefined) {
-      if (!(await tx.claimInline(claim.id, claim.issueId, claim.uploaderId))) unusable.push(id);
+      if (!(await tx.claimInline(claim.id, claim.owner, claim.uploaderId))) unusable.push(id);
       continue;
     }
     const [source] = await tx.lockFiles([id], 'share');
@@ -440,6 +480,12 @@ export async function sweep(
 
 const dialect = new PgDialect();
 
+const OWNER_COLUMN_NAMES: Readonly<Record<FileOwner['kind'], string>> = {
+  issue: 'issue_id',
+  document: 'document_id',
+  project: 'project_id',
+};
+
 async function run<T extends object>(
   client: Pick<Queryable, 'query'>,
   statement: ReturnType<typeof sql>,
@@ -451,11 +497,12 @@ async function run<T extends object>(
 
 /** The SQL of `cleanupCandidates` (SPEC-014 §4.6 step 1), exported for its statement test. */
 export function cleanupCandidatesQuery(cutoff: Date, after: string | undefined, limit: number) {
-  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId"
+  return sql`SELECT f.id, f.purpose, f.issue_id AS "issueId", f.document_id AS "documentId",
+                    f.project_id AS "projectId"
                FROM files f
               WHERE (${after ?? null}::uuid IS NULL OR f.id > ${after ?? null}::uuid)
                 AND ((f.purpose IN ('attachment', 'inline')
-                      AND f.issue_id IS NULL
+                      AND ${unownedFile('f.')}
                       AND f.created_at < ${cutoff})
                   OR (f.purpose = 'attachment' AND f.detached_at < ${cutoff})
                   OR (f.purpose IN ('avatar', 'logo')
@@ -471,9 +518,13 @@ export function cleanupCandidatesQuery(cutoff: Date, after: string | undefined, 
 export function cleanupReason(row: {
   purpose: FilePurpose;
   issueId: string | null;
+  documentId: string | null;
+  projectId: string | null;
 }): CleanupReason {
   if (row.purpose === 'avatar' || row.purpose === 'logo') return 'unused';
-  return row.issueId === null ? 'unclaimed' : 'detached';
+  return row.issueId === null && row.documentId === null && row.projectId === null
+    ? 'unclaimed'
+    : 'detached';
 }
 
 /**
@@ -504,12 +555,12 @@ export function pgFileTx(client: PoolClient): FileTx {
              WHERE id = ANY(${sql.param([...ids])}::uuid[]) ORDER BY id ${lock}`,
       );
     },
-    async claimInline(id, issueId, uploaderId) {
+    async claimInline(id, owner, uploaderId) {
       // SPEC-014 §4.3: the check and the claim are one statement.
       const rows = await run<{ id: string }>(
         client,
-        sql`UPDATE files SET issue_id = ${issueId}
-             WHERE id = ${id} AND issue_id IS NULL AND uploader_id = ${uploaderId}
+        sql`UPDATE files SET ${sql.raw(OWNER_COLUMN_NAMES[owner.kind])} = ${owner.id}
+             WHERE id = ${id} AND ${unownedFile()} AND uploader_id = ${uploaderId}
                AND purpose = 'inline'
             RETURNING id`,
       );
@@ -553,10 +604,13 @@ export function pgFileTx(client: PoolClient): FileTx {
       return rows.length > 0;
     },
     async cleanupCandidates(cutoff, after, limit) {
-      const rows = await run<{ id: string; purpose: FilePurpose; issueId: string | null }>(
-        client,
-        cleanupCandidatesQuery(cutoff, after, limit),
-      );
+      const rows = await run<{
+        id: string;
+        purpose: FilePurpose;
+        issueId: string | null;
+        documentId: string | null;
+        projectId: string | null;
+      }>(client, cleanupCandidatesQuery(cutoff, after, limit));
       return rows.map((row) => ({ id: row.id, reason: cleanupReason(row) }));
     },
     async savepoint(fn) {
