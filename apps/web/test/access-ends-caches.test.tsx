@@ -5,7 +5,6 @@
 // mention chips, the search results and another member's profile rows (SPEC-045 E-6, permissions
 // §5). The issue page's own answers are in `issue-readonly.test.tsx`.
 import { PRODUCTION_MODELS } from '@surface/domain/model';
-import type { SyncStore } from '@surface/sync-client';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
