@@ -35,7 +35,9 @@ export function useViewMenu(view: MenuView, onDeleted?: () => void) {
   // The server decides; this only keeps the item out of the menu of someone it would refuse.
   const mayDelete = view.ownerId === app.session?.userId || app.isAdmin() === true;
 
-  const actions: RowAction[] = [{ id: 'view:edit', title: 'Edit view…', run: () => setDialog('edit') }];
+  const actions: RowAction[] = [
+    { id: 'view:edit', title: 'Edit view…', run: () => setDialog('edit') },
+  ];
   if (!view.project) {
     actions.push(
       { id: 'view:duplicate', title: 'Duplicate view…', run: () => setDialog('duplicate') },

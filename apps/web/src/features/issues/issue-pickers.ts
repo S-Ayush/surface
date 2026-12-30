@@ -64,6 +64,7 @@ export interface IssueFacts {
   readonly dueDate: string | null;
   /** SPEC-033, SPEC-031: the project and cycle the issue belongs to, if any. */
   readonly projectId?: string | null;
+  readonly milestoneId?: string | null;
   readonly cycleId?: string | null;
   readonly parentId?: string | null;
   readonly lifecycle: IssueLifecycle;
@@ -98,6 +99,7 @@ export function readIssueFacts(pool: ReadonlyPool, id: string): IssueFacts | und
     estimate: issue.estimate,
     dueDate: issue.dueDate,
     projectId: issue.projectId,
+    milestoneId: issue.projectMilestoneId,
     cycleId: issue.cycleId,
     parentId: issue.parentId,
     lifecycle: lifecycleOf(issue),

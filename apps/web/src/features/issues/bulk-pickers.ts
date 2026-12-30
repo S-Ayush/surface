@@ -376,7 +376,10 @@ export function bulkProjectMilestone(
 ): BulkPatch[] {
   return facts.flatMap((f): BulkPatch[] => {
     const moves = f.projectId !== project;
-    if (!moves && milestone === null) return [];
+    // "No milestone" clears one already there; a move to the project clears it by itself (INV-12).
+    if (!moves && milestone === null) {
+      return f.milestoneId == null ? [] : [{ issue: f.id, milestone: null }];
+    }
     return [
       {
         issue: f.id,

@@ -98,6 +98,21 @@ describe('project for a selection', () => {
   });
 });
 
+describe('“No milestone” in the second step', () => {
+  it('clears it for the issues already in the chosen project', () => {
+    const chosen = [
+      facts('a', 'eng', { projectId: 'p-web', milestoneId: 'm0' }),
+      facts('b', 'eng', { projectId: 'p-web', milestoneId: null }),
+      facts('c', 'eng'),
+    ];
+    expect(bulkProjectMilestone(chosen, 'p-web', null)).toEqual([
+      { issue: 'a', milestone: null },
+      // Moving to the project leaves the milestone empty by itself (INV-12).
+      { issue: 'c', project: 'p-web' },
+    ]);
+  });
+});
+
 describe('cycle for a selection', () => {
   it('lists the team’s cycles for one team', () => {
     const chosen = [facts('a', 'eng'), facts('b', 'eng')];
