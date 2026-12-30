@@ -250,6 +250,17 @@ function useIssueSource(issueRef: string) {
   } else if (deletedHere !== undefined && (replica !== undefined || deletedHere !== shownId)) {
     setDeletedHere(undefined);
   }
+  // SPEC-045 E-6, permissions §5: a team gone from the replica is access lost. Nothing kept from
+  // it stays on screen, not even while the server is asked, or when it can't be.
+  const keptTeam =
+    (lastView ?? (loadedHere?.kind === 'remote' ? loadedHere.view : undefined))?.teamId ?? null;
+  const teamGone = useObserved(
+    useCallback(() => {
+      const store = app.store;
+      if (keptTeam === null || store === null || store.status !== 'ready') return false;
+      return store.pool.get(Team, keptTeam) === undefined;
+    }, [app, keptTeam]),
+  );
   return {
     ready,
     refresh,
@@ -258,13 +269,16 @@ function useIssueSource(issueRef: string) {
       setLoaded(undefined);
       setAttempt((n) => n + 1);
     },
-    source: chooseIssueSource({
-      replica,
-      rejected,
-      last: lastView,
-      loaded: loadedHere,
-      deletedHere: deletedHere !== undefined && deletedHere === shownId,
-    }),
+    source:
+      teamGone && replica === undefined
+        ? ({ kind: 'not-found' } as const)
+        : chooseIssueSource({
+            replica,
+            rejected,
+            last: lastView,
+            loaded: loadedHere,
+            deletedHere: deletedHere !== undefined && deletedHere === shownId,
+          }),
   };
 }
 

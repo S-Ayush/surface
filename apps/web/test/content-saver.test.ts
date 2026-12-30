@@ -29,6 +29,7 @@ import {
   DESCRIPTION_ADAPTER,
   descriptionAbandonedMessage,
   descriptionConflictAfterCloseMessage,
+  descriptionLostMessage,
   descriptionNotSavedMessage,
   descriptionSendResult,
   ISSUE_DESCRIPTION_ADAPTER,
@@ -936,7 +937,7 @@ describe('merging a conflict', () => {
     // Deleted, archived, or access lost: the row goes.
     w.source.set({ saved: undefined });
     w.source.set({ saved: undefined });
-    expect(w.refused).toEqual([descriptionNotSavedMessage('ENG-42')]);
+    expect(w.refused).toEqual([descriptionLostMessage('ENG-42')]);
     expect(w.saver.getState().conflict).toBe(false);
     w.detach();
     await Promise.resolve();
@@ -961,7 +962,7 @@ describe('merging a conflict', () => {
     w.timers.advance(CONTENT_IDLE_MS);
     w.saver.saveNow();
     expect([w.refused, w.offered, w.sent]).toEqual([
-      [descriptionNotSavedMessage('ENG-42')],
+      [descriptionLostMessage('ENG-42')],
       [lines('A', 'b', 'c')],
       [],
     ]);
@@ -1009,6 +1010,30 @@ describe('merging a conflict', () => {
     expect(w.saver.overwrite()).toBeUndefined();
     expect(w.saver.resolve(lines('x'), 4)).toBe(false);
     expect([w.sent.length, w.saver.getState().doc]).toEqual([1, lines('A', 'b', 'c')]);
+  });
+
+  it('holds the text while the store reloads, then offers it if the issue is gone', () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.source.set({ unready: true, saved: undefined });
+    w.detach();
+    expect([w.sent, w.refused, w.saver.unsent, w.saver.watching]).toEqual([[], [], true, true]);
+    w.source.set({ unready: false, gone: true });
+    expect([w.sent, w.refused, w.offered]).toEqual([
+      [],
+      [descriptionLostMessage('ENG-42')],
+      [lines('A', 'b', 'c')],
+    ]);
+  });
+
+  it('sends what it held once the reloaded store still has the issue', () => {
+    const w = merging();
+    w.saver.edit(lines('A', 'b', 'c'));
+    w.source.set({ unready: true });
+    w.saver.saveNow();
+    expect(w.sent).toEqual([]);
+    w.source.set({ unready: false });
+    expect(w.sent).toEqual([{ baseVersion: 3, description: lines('A', 'b', 'c') }]);
   });
 
   it('asks when the merged text can’t be saved', async () => {

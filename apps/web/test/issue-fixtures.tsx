@@ -91,6 +91,7 @@ export const NO_PRESENCE = {
 };
 
 export class FakeApp extends AppModel {
+  readonly #teams: IObservableArray<Row>;
   readonly #store: SyncStore;
   /** The fake queue's last `seq`; tests pushing their own entries use 1000 and up. */
   #seq = 0;
@@ -162,10 +163,14 @@ export class FakeApp extends AppModel {
       options.issues.map((row) => observable({ ...row })),
       { deep: false },
     );
-    const teams = options.teams ?? [teamRow];
+    const teams = observable.array([...(options.teams ?? [teamRow])], { deep: false });
+    this.#teams = teams;
     const byModel = new Map<unknown, readonly Row[]>([
       [Team, teams],
-      [TeamMembership, teams.map((t) => ({ teamId: t['id'], userId: 'u-ada' }))],
+      [
+        TeamMembership,
+        (options.teams ?? [teamRow]).map((t) => ({ teamId: t['id'], userId: 'u-ada' })),
+      ],
       [
         User,
         [
@@ -256,6 +261,14 @@ export class FakeApp extends AppModel {
     const row = this.issues.find((r) => r['id'] === id);
     if (row === undefined) throw new Error('no such issue');
     runInAction(() => Object.assign(row, change));
+  }
+
+  /** Access to a private team is taken away: its rows and its issues leave the replica. */
+  loseTeam(teamId: string): void {
+    runInAction(() => {
+      this.#teams.replace(this.#teams.filter((team) => team['id'] !== teamId));
+      this.issues.replace(this.issues.filter((row) => row['teamId'] !== teamId));
+    });
   }
 
   /** The issue leaves the replica (a delete or archive packet, or an optimistic delete). */

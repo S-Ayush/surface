@@ -46,6 +46,8 @@ export interface ContentAdapter {
   /** A send that threw something without a message. */
   readonly failedMessage: string;
   notSaved(subject: string): string;
+  /** The subject can't be opened any more: says no more for lost access than for a delete. */
+  lost(subject: string): string;
   conflictAfterClose(subject: string): string;
   abandoned(subject: string): string;
   /** Whether a merged document may be saved. Without it, a conflict is never merged. */
@@ -114,6 +116,11 @@ export interface ContentSnapshot {
    * it, a missing row says so.
    */
   readonly gone?: boolean;
+  /**
+   * The store is reloading (access changed, a resync): rows may be missing and nothing can be
+   * sent, so the text waits.
+   */
+  readonly unready?: boolean;
   /**
    * The store the saver sends to is gone (the session changed, the store closed) or lost its
    * queue: a save in flight will never be answered, and nothing more can be sent.
@@ -216,6 +223,7 @@ export class ContentSaver {
   #merges = 0;
   /** The subject left while text was unsent: nothing can be saved, and the text was offered. */
   #gone = false;
+  #unready = false;
   #sent: DocNodeJSON | undefined = undefined;
   readonly #appliers = new Set<(doc: DocNodeJSON) => void>();
   #attached = false;
@@ -270,7 +278,7 @@ export class ContentSaver {
     if (this.#dead || this.#gone || !this.#dirty()) return false;
     if (this.#conflict || this.#stale !== undefined) return true;
     if (this.#inFlight) return this.#sent !== undefined && !sameDocJson(this.#doc, this.#sent);
-    return this.#queued && this.#blocked();
+    return this.#queued && (this.#blocked() || this.#unready);
   }
 
   /** **Overwrite**: the text is saved over the newer version, which is returned. */
@@ -327,6 +335,11 @@ export class ContentSaver {
     if (this.#dead || this.#gone || !this.#dirty()) return;
     // Read now: a page that closes because its subject left may do so before the store's read.
     const now = this.#deps.source.read();
+    this.#unready = now.unready === true;
+    if (now.abandoned !== true && this.#unready) {
+      this.#queued = true;
+      return;
+    }
     if (now.abandoned !== true && (now.gone ?? now.saved === undefined)) {
       this.#rowGone();
       if (this.#gone) return;
@@ -412,6 +425,8 @@ export class ContentSaver {
       this.#abandon();
       return;
     }
+    this.#unready = snapshot.unready === true;
+    if (this.#unready) return;
     this.#refusals = snapshot.refusals;
     this.#foreign = snapshot.changes.filter((key) => !this.#own.has(key));
     for (const key of this.#foreign) this.#seen.add(key);
@@ -661,7 +676,7 @@ export class ContentSaver {
     this.#gone = true;
     this.#queued = false;
     this.#clearTimer();
-    this.#report(this.#deps.adapter.notSaved(this.#subject()));
+    this.#report(this.#deps.adapter.lost(this.#subject()));
     this.#emit();
   }
 

@@ -16,7 +16,10 @@ import {
   DESCRIPTION_CONFLICT_MESSAGE,
   DESCRIPTION_OFFLINE_MESSAGE,
 } from '../src/features/issues/IssueDescription.js';
-import { descriptionAbandonedMessage } from '../src/features/issues/description-adapter.js';
+import {
+  descriptionAbandonedMessage,
+  descriptionLostMessage,
+} from '../src/features/issues/description-adapter.js';
 import { countFilePicker } from './attachments-page.js';
 import { docOfText, editorUploads } from './comment-editor-fake.js';
 import {
@@ -124,6 +127,30 @@ async function settle(): Promise<void> {
 }
 
 describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
+  it.each([
+    [
+      'the server says it doesn’t know it',
+      () => Promise.resolve({ ok: false, code: 'NOT_FOUND', message: 'No such issue.' }),
+    ],
+    ['the server can’t be asked', () => new Promise(() => undefined)],
+  ])('leaves nothing private on screen when access is lost and %s', async (_name, get) => {
+    const content = contentWorld('ready', 'Secret plans');
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await type('Secret plans, and my words');
+    await inAct(() => {
+      app.loseTeam(TEAM);
+      content.gone();
+    });
+    await settle();
+    expect(document.body.textContent).toContain("doesn't exist, or you don't have access");
+    expect(document.body.textContent).not.toContain('Secret plans');
+    expect(document.body.textContent).not.toContain('Login page flickers');
+    expect(editor()).toBeNull();
+    expect(saves(app)).toEqual([]);
+    expect(kept().map((t) => t.message)).toEqual([descriptionLostMessage('ENG-42')]);
+  });
+
   // First in the file: a saver an earlier test left holding text would answer for it.
   it('is still guarded under StrictMode, which detaches and attaches again', async () => {
     const content = contentWorld();

@@ -83,6 +83,7 @@ export function storeDescriptionSource(
     const issue = store.pool.get(Issue, issueId);
     return {
       saved: descriptionOf(store.content.rows(issueId)['IssueContent']),
+      unready: store.status !== 'ready',
       // Only a ready replica can say the issue left: while it reloads, rows are missing.
       gone:
         store.status === 'ready' &&

@@ -16,6 +16,11 @@ export function descriptionNotSavedMessage(subject: string): string {
   return `Your latest changes to the ${subject} description weren't saved. Open ${subject} and add them again.`;
 }
 
+/** The issue was deleted or archived, or the person can't see it any more (SPEC-045 E-6). */
+export function descriptionLostMessage(subject: string): string {
+  return `Your latest changes to the ${subject} description weren't saved. Copy them to keep them.`;
+}
+
 /** The detached conflict: someone else's save stands, so the text held wasn't sent. */
 export function descriptionConflictAfterCloseMessage(subject: string): string {
   return `Someone changed the ${subject} description, so your latest changes weren't saved. Open ${subject} and add them again.`;
@@ -61,6 +66,7 @@ export const DESCRIPTION_ADAPTER: ContentAdapter = {
   staleMessage: DESCRIPTION_MESSAGES.stale,
   failedMessage: "Couldn't save the description. Try again.",
   notSaved: descriptionNotSavedMessage,
+  lost: descriptionLostMessage,
   conflictAfterClose: descriptionConflictAfterCloseMessage,
   abandoned: descriptionAbandonedMessage,
 };
