@@ -3,8 +3,10 @@
 // of each property. It sits in a popover anchored to the Filter button (D28), or to a chip's values
 // when the chip is edited. It only builds chips; `FilterBarHost` owns the state.
 import type { Chip } from '@surface/domain';
-import { PropertyPicker, type PropertyPickerOption } from '@surface/ui';
+import { parseDueDate } from '@surface/domain';
+import { DatePicker, PropertyPicker, type PropertyPickerOption } from '@surface/ui';
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { localToday } from '../issues/useIssueRows.js';
 import { menuItems, type MenuContext, type MenuItem } from './filter-menu-model.js';
 import {
   PROPERTY_NAMES,
@@ -72,12 +74,21 @@ export function FilterMenuBody({ ctx, editing, onChip, onClose }: FilterMenuBody
     );
   }
   if (page.kind === 'custom-date') {
+    const today = localToday();
+    // The day the chip names now, if it names one: a date field stores a day or an instant.
+    const held =
+      previous?.kind === 'date' && previous.field === property && !isRelativeDate(previous.value)
+        ? previous.value
+        : null;
     return (
-      <TextPage
-        label={`${PROPERTY_NAMES[property]}: custom date`}
-        type="date"
-        initial=""
-        onApply={(day) => {
+      <DatePicker
+        label={PROPERTY_NAMES[property]}
+        clearable={false}
+        value={held === null || held.length === 10 ? held : localToday(new Date(held))}
+        today={today}
+        parse={(text) => parseDueDate(text, today)}
+        onChange={(day) => {
+          if (day === null) return;
           const value = customDateValue(property, day);
           if (value !== undefined && isDateProperty(property)) {
             onChip({
@@ -87,8 +98,8 @@ export function FilterMenuBody({ ctx, editing, onChip, onClose }: FilterMenuBody
               value,
             });
           }
-          onClose();
         }}
+        onClose={onClose}
       />
     );
   }
@@ -328,12 +339,10 @@ function DatePage({
 
 function TextPage({
   label,
-  type = 'text',
   initial,
   onApply,
 }: {
   label: string;
-  type?: 'text' | 'date';
   initial: string;
   onApply: (text: string) => void;
 }) {
@@ -348,10 +357,10 @@ function TextPage({
     >
       <input
         autoFocus
-        type={type}
+        type="text"
         aria-label={label}
         className={styles.search}
-        placeholder={type === 'text' ? `${label}…` : undefined}
+        placeholder={`${label}…`}
         value={text}
         onChange={(event) => {
           setText(event.target.value);

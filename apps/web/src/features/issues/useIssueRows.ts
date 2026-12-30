@@ -83,7 +83,9 @@ export function useIssueRows(
       // Only this page's issues are evaluated: a row is kept or dropped by itself, so narrowing to
       // the team first gives the same rows as `buildGroups` selecting them afterwards (the filter is
       // still resolved once per pass, so an unreadable one is an error whatever the rows).
-      const scoped = scope.kind === 'team' ? all.filter((i) => i.teamId === scope.teamId) : all;
+      const teamIds =
+        scope.kind === 'team' ? [scope.teamId] : scope.kind === 'teams' ? scope.teamIds : null;
+      const scoped = teamIds === null ? all : all.filter((i) => teamIds.includes(i.teamId));
       const facts = planningFilterFacts(pool);
       const rows = scoped.map((issue) => issueFilterRow(issue, facts));
       const outcome = applyFilterPasses(

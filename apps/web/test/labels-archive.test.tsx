@@ -145,8 +145,9 @@ describe('the Archived section (§3.2)', () => {
       (el) => el.textContent?.trim() === 'Edit label name',
     );
     await press(edit);
-    const select = document.querySelector<HTMLSelectElement>('form select');
-    expect(select?.selectedOptions[0]?.textContent).toBe('Retired (archived)');
+    expect(document.querySelector('form')?.textContent).toContain(
+      'Group: Retired (archived), change',
+    );
   });
 
   it('is not shown on a page with nothing archived', async () => {

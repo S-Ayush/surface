@@ -179,28 +179,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.select {
-  padding: var(--space-4) var(--space-8);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-sm-size);
-  background: var(--bg-panel);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-sm);
-}
-
-.select:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  color: var(--text-secondary);
-  font-size: var(--text-sm-size);
-}
-
 .menuButton,
 .menuSpace {
   display: inline-flex;
@@ -225,6 +203,24 @@
   color: var(--text-primary);
 }
 
+.groupType {
+  flex: none;
+  padding: var(--space-4) var(--space-8);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm-size);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.groupType:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.groupType:focus-visible,
 .menuButton:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
 }
@@ -282,7 +278,7 @@
     flex-wrap: wrap;
   }
 
-  .row .select {
+  .row .groupType {
     order: 1;
   }
 
