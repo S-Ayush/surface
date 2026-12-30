@@ -566,7 +566,8 @@ describe('rule 9: lenient references, both ways (PLAN-020 S7, SPEC-003 §4 and �
       // The unlisted markers fail either way; the whole list also reports entries with no operation.
       const unlisted = problems.filter((p) => p.message.includes('not in LENIENT_REF_OPERATIONS'));
       expect(unlisted).toHaveLength(2);
-      expect(problems.every((p) => p.rule === 9)).toBe(true);
+      // With wholeRegistry the checked ids of absent operations are reported too (rule 4).
+      expect(problems.filter((p) => p.rule !== 4).every((p) => p.rule === 9)).toBe(true);
     }
   });
 
@@ -598,10 +599,12 @@ describe('rule 4: the checked ids of ADR-0034', () => {
       .filter((p) => p.rule === 4)
       .map((p) => p.message);
 
-  it('has the fixed list: view.create and view.update, the two exact paths, inside the ADR’s four operations', () => {
+  it('has the fixed list: the ADR’s four operations and the two exact paths', () => {
     expect(CHECKED_ID_OPERATIONS).toEqual({
       'view.create': [GROUP, SUB],
       'view.update': [GROUP, SUB],
+      'view.setDefaultDisplay': [GROUP, SUB],
+      'viewPreference.set': [GROUP, SUB],
     });
     expect(CHECKED_ID_ADR_OPERATIONS).toEqual([
       'view.create',
@@ -615,8 +618,8 @@ describe('rule 4: the checked ids of ADR-0034', () => {
   });
 
   it('passes the real view operations with the real list, and finds both paths as raw uuids', () => {
-    const real = ALL_OPERATIONS.filter((o) => o.name === 'view.create' || o.name === 'view.update');
-    expect(real).toHaveLength(2);
+    const real = ALL_OPERATIONS.filter((o) => CHECKED_ID_ADR_OPERATIONS.includes(o.name));
+    expect(real).toHaveLength(4);
     expect(rule4(real, CHECKED_ID_OPERATIONS)).toEqual([]);
   });
 
@@ -685,6 +688,8 @@ describe('rule 4: the checked ids on a short list and on the whole registry', ()
     expect(rule4([teamUpdate], { wholeRegistry: true })).toEqual([
       'CHECKED_ID_OPERATIONS names view.create, but no operation is called that. Remove the entry, or add it with the operation',
       'CHECKED_ID_OPERATIONS names view.update, but no operation is called that. Remove the entry, or add it with the operation',
+      'CHECKED_ID_OPERATIONS names view.setDefaultDisplay, but no operation is called that. Remove the entry, or add it with the operation',
+      'CHECKED_ID_OPERATIONS names viewPreference.set, but no operation is called that. Remove the entry, or add it with the operation',
     ]);
   });
 

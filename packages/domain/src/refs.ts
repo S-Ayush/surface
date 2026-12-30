@@ -283,7 +283,7 @@ export const LabelRef = refString(
 
 export const IssueRef = refString(
   'IssueRef',
-  'Issue identifier like ENG-123 (old identifiers work after a team move), or an issue id',
+  'Issue identifier like ENG-123 (old ones work after a team move), or an issue id',
   parseIssueRef,
   'Use an issue identifier like ENG-123, or an issue id',
 );
@@ -398,7 +398,7 @@ export const CycleRef = z
   })
   .meta({
     [SURFACE_REF_KEY]: 'CycleRef',
-    description: 'Cycle number, "current", "next", "previous", or a cycle id. Scoped to the team',
+    description: 'Cycle number, current, next, previous, or a cycle id, in the team',
     [SURFACE_REF_SCOPE_KEY]: 'team',
   });
 

@@ -76,7 +76,7 @@ describe('issue.delete (§6.1, §6.2)', () => {
     expect(new Set(output.error?.issues.map((i) => i.path[0]))).toEqual(new Set(['issue']));
     expect(issueDelete.ui).toMatchObject({
       title: 'Delete issue',
-      contexts: ['issue'],
+      contexts: ['issue', 'issues'],
       shortcut: 'Mod+Backspace',
     });
   });
