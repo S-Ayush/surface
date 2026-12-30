@@ -27,7 +27,7 @@ import { fileJobs } from './files.js';
 import { pgPreviewDb, previewJobHandler } from './files-preview.js';
 import { AUTOMATION_QUEUE, createAutomationQueue } from './automation-queue.js';
 import { issueAutomationsHandler } from './issue-automations.js';
-import { notificationFanOutHandler } from './notification-fanout.js';
+import { NOTIFICATION_WORK, notificationFanOutHandler } from './notification-fanout.js';
 import { notificationPruneJob, pgNotificationPruneDb } from './notification-prune.js';
 import { createNotificationQueue, NOTIFICATION_QUEUE } from './notification-queue.js';
 import { createPreviewQueue, PREVIEW_QUEUE } from './preview-queue.js';
@@ -251,7 +251,7 @@ export async function registerJobs(
   // SPEC-040 §5.2: queued by the events that can notify, polled every second.
   await boss.work(
     NOTIFICATION_QUEUE.name,
-    { pollingIntervalSeconds: 1 },
+    NOTIFICATION_WORK,
     notificationFanOutHandler({ executor, log: jobLog }),
   );
   await registerDailyJob(

@@ -8,7 +8,7 @@ import { recordingDb } from './scripted-db.js';
 
 export function notificationDb(tables: Record<string, Record<string, unknown>[]> = {}) {
   const { db, statements } = recordingDb((text) => {
-    const match = /^select (.+?) from "(\w+)"/.exec(text);
+    const match = /^select ([\s\S]+?) from "(\w+)"/.exec(text);
     if (match?.[1] === undefined || match[2] === undefined) return [];
     const columns = match[1].split(', ').map((column) => {
       const name = [...column.matchAll(/"(\w+)"/g)].at(-1)?.[1] ?? column;

@@ -43,6 +43,8 @@ Owns: `packages/operations/src/ops/notification.ts`, `issue-lookup.ts` (new), `a
 
 **✅ Done 2026-12-30. As built:** `packages/operations/src/ops/notification.ts` and `handlers/notifications/*`. `notification.list` takes `listInput` for the registry's list rule but refuses `filter`, `orderBy` and `includeArchived`; naming rows returns snoozed ones too; a document row has no record yet, so it is not listed. The notification ids are added to ADR-0039. The seed fixture gained one notification for the operation examples. Not run: the registry contract, the list's SQL against Postgres and every `*.int.test.ts`.
 
+**Review fixes to S1–S4 (2026-12-30).** A category switched off no longer silences the next matching type; the fan-out queue takes 20 jobs at a time and one failing event does not stop the rest; the fan-out locks the issue or project `FOR NO KEY UPDATE`, and an event handled late never moves `lastEventAt` back; `subscription.set` refuses to subscribe to a deleted issue. Tests added for `notification.list` and the bulk statements, and `notification-leak.int.test.ts` now covers list, a limited key, bootstrap, catch-up, a private project and a deleted issue. That file was run on Postgres (12 pass; 3 fail with the list's visibility join removed); no other `*.int.test.ts` was run.
+
 ### S5: SplitView and the embedded issue page · M
 `SplitView` (list, resizable divider, detail, one column under 768 px, width kept per device), and `embedded` on `IssuePage`: no header, no page title, no `J`/`K`, optional scroll to a comment. With stories. Needs: nothing. **PLAN-042 S5 uses it too.**
 Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/features/issues/IssuePage.tsx`.

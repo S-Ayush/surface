@@ -8,6 +8,7 @@ import {
   issueIdentifier,
   normalizeRelation,
   relationHistorySides,
+  defineFilterFields,
   relationSyncGroups,
   RELATION_MESSAGES,
   statusSideEffects,
@@ -16,12 +17,13 @@ import {
   type RelationType,
 } from '@surface/domain';
 import * as ops from '@surface/operations';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { issueRelations, issues, teams, workflowStatuses } from '../../db/schema/index.js';
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
-import { visibleTo } from '../../executor/list.js';
+import { defineFilterModel } from '../../executor/filter-sql.js';
+import { defineListModel, visibleTo } from '../../executor/list.js';
 import { historyWriteContext, writeUpdatedHistory } from '../../issues/history.js';
 import { lockIssueForWrite, type LockedIssue } from '../../issues/lifecycle.js';
 import { writePlanningHistory } from '../../issues/planning-history.js';
@@ -46,7 +48,16 @@ async function relationList(ctx: HandlerContext, issueId: string) {
       ),
     )
     .orderBy(asc(issueRelations.createdAt), asc(issueRelations.id));
-  if (rows.length === 0) return { relations: [] };
+  return { relations: await relationOutputs(ctx, issueId, rows) };
+}
+
+/** The rows as the caller sees them; one whose other issue is hidden or deleted is left out. */
+async function relationOutputs(
+  ctx: HandlerContext,
+  issueId: string,
+  rows: readonly (typeof issueRelations.$inferSelect)[],
+) {
+  if (rows.length === 0) return [];
   const otherIds = [
     ...new Set(rows.map((r) => (r.sourceId === issueId ? r.targetId : r.sourceId))),
   ];
@@ -62,33 +73,31 @@ async function relationList(ctx: HandlerContext, issueId: string) {
       ),
     );
   const byId = new Map(others.map((o) => [o.id, o]));
-  return {
-    relations: rows.flatMap((row) => {
-      const fromSource = row.sourceId === issueId;
-      const other = byId.get(fromSource ? row.targetId : row.sourceId);
-      if (other === undefined || other.number === null) return [];
-      // A duplicate is listed on the duplicate itself; its canonical issue shows it as related.
-      const type: InputType =
-        row.type === 'blocks'
-          ? fromSource
-            ? 'blocks'
-            : 'blocked_by'
-          : row.type === 'duplicate' && fromSource
-            ? 'duplicate'
-            : 'related';
-      return [
-        {
-          id: row.id,
-          type,
-          issue: {
-            id: other.id,
-            identifier: issueIdentifier(other.key, other.number),
-            title: other.title,
-          },
+  return rows.flatMap((row) => {
+    const fromSource = row.sourceId === issueId;
+    const other = byId.get(fromSource ? row.targetId : row.sourceId);
+    if (other === undefined || other.number === null) return [];
+    // A duplicate is listed on the duplicate itself; its canonical issue shows it as related.
+    const type: InputType =
+      row.type === 'blocks'
+        ? fromSource
+          ? 'blocks'
+          : 'blocked_by'
+        : row.type === 'duplicate' && fromSource
+          ? 'duplicate'
+          : 'related';
+    return [
+      {
+        id: row.id,
+        type,
+        issue: {
+          id: other.id,
+          identifier: issueIdentifier(other.key, other.number),
+          title: other.title,
         },
-      ];
-    }),
-  };
+      },
+    ];
+  });
 }
 
 /** Both issue rows, locked in ascending id (§4.3). */
@@ -159,9 +168,35 @@ function orient<T extends { readonly id: string }>(input: InputType, issue: T, t
     : { type, source: to, target: from };
 }
 
-const list = handler(ops.relationList, (ctx) =>
-  relationList(ctx, resolved(ctx.refs['issue'], 'issue').id),
-);
+/**
+ * `relation.list`, filtered on both sides in SQL (the row's groups and team, and the other
+ * issue's), so a hidden relation takes no place in a page or a count (SPEC-030 §6).
+ */
+function relationListModel(actor: HandlerContext['actor'], issueId: string) {
+  return defineListModel({
+    table: issueRelations,
+    filter: defineFilterModel({
+      fields: defineFilterFields({ createdAt: { type: 'instant' } }),
+      columns: () => ({ createdAt: sql`${issueRelations.createdAt}` }),
+    }),
+    order: { createdAt: 'instant' },
+    defaultOrder: { field: 'createdAt', direction: 'asc' },
+    teamColumn: 'sourceTeamId',
+    scope: () => sql`(${issueRelations.sourceId} = ${issueId}::uuid
+        OR ${issueRelations.targetId} = ${issueId}::uuid)
+      AND EXISTS (SELECT 1 FROM ${issues}
+        WHERE ${issues.id} = CASE WHEN ${issueRelations.sourceId} = ${issueId}::uuid
+            THEN ${issueRelations.targetId} ELSE ${issueRelations.sourceId} END
+          AND ${issues.deletedAt} IS NULL AND ${issues.number} IS NOT NULL
+          AND ${visibleTo(actor, issues.syncGroups, issues.teamId) ?? sql`TRUE`})`,
+  });
+}
+
+const list = handler(ops.relationList, async (ctx, input) => {
+  const issueId = resolved(ctx.refs['issue'], 'issue').id;
+  const page = await ctx.query.list(relationListModel(ctx.actor, issueId), input);
+  return { ...page, nodes: await relationOutputs(ctx, issueId, page.nodes) };
+});
 
 const create = handler(ops.relationCreate, async (ctx, input) => {
   const locked = await lockBoth(ctx);
@@ -259,16 +294,12 @@ const create = handler(ops.relationCreate, async (ctx, input) => {
   if (type === 'duplicate') await refreshSourceOpen(ctx, source.id);
   await recordHistory(ctx, 'relation_added', type, source, target);
   // SPEC-040 §6: marking a duplicate closes the source issue, which its subscribers hear about.
-  if (statusChange === undefined || source.id !== locked.issue.id) {
-    ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id: locked.issue.id } });
-  }
-  if (statusChange !== undefined) {
-    ctx.emit({
-      type: 'issue.updated',
-      subject: { type: 'issue', id: source.id },
-      changes: { statusId: statusChange },
-    });
-  }
+  // For a duplicate the source is the issue the caller named, so one event says both things.
+  ctx.emit({
+    type: 'issue.updated',
+    subject: { type: 'issue', id: locked.issue.id },
+    ...(statusChange === undefined ? {} : { changes: { statusId: statusChange } }),
+  });
   return relationList(ctx, locked.issue.id);
 });
 

@@ -1,7 +1,7 @@
 // SPEC-040 E-2, E-4 (§5.2; PLAN-040 S3): running an event twice writes once, and the locks are
 // taken in the order that keeps cleanup and fan-out from missing each other.
 import { describe, expect, it } from 'vitest';
-import { runFanOut, userId, type World } from './support/fan-out-db.js';
+import { ISSUE, runFanOut, userId, type World } from './support/fan-out-db.js';
 
 const ada = userId(1);
 const bo = userId(2);
@@ -52,15 +52,40 @@ describe('notification.fanOut', () => {
     const { statements } = await runFanOut(world);
 
     const locks = statements
-      .map((s) => / from "(\w+)".* for (update|share)$/.exec(s.text))
+      .map((s) => / from "(\w+)".* for (update|share|no key update)$/.exec(s.text))
       .filter((match) => match !== null)
       .map((match) => `${match[1]} ${match[2]}`);
     expect(locks).toEqual([
       'event_outbox update',
       'teams share',
-      'issues share',
+      // One fan-out at a time per record: two would both try to insert the same row.
+      'issues no key update',
       'notifications update',
     ]);
+  });
+
+  it('falls back to the next match when a category is off (§4.3 rules 3 and 4)', async () => {
+    const { written } = await runFanOut({
+      ...world,
+      subscribers: [bo],
+      assigneeId: bo,
+      preferences: [{ id: bo, values: { notifications: { inbox: { assignments: false } } } }],
+      statuses: [
+        { id: userId(701), category: 'started' },
+        { id: userId(702), category: 'completed' },
+      ],
+      event: {
+        type: 'issue.updated',
+        subject: { type: 'issue', id: ISSUE },
+        data: {},
+        changes: {
+          assigneeId: { from: null, to: bo },
+          statusId: { from: userId(701), to: userId(702) },
+        },
+      },
+    });
+
+    expect(written.map((row) => [row.userId, row.type])).toContainEqual([bo, 'status_changed']);
   });
 
   it('never notifies the actor', async () => {

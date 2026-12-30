@@ -70,7 +70,7 @@ Anyone who can see a project can edit it (permissions §3.4). `project.delete` i
 
 | Operation | Notes |
 |---|---|
-| `project.list`, `project.get`, `project.progress` | Queries |
+| `project.list`, `project.get`, `project.progress` | Queries. *Changed 2026-12-30:* `project.list` is a `*.list` of SPEC-003 §7.1 (`nodes`, `pageInfo`, 25 by default; by name; the project view's filter fields and `name`) |
 | `project.create`, `project.update`, `project.updateOverview` | `updateOverview` takes `baseVersion`, as issue descriptions |
 | `project.delete`, `project.restore` | Soft delete, 30 days, `trash-purge` gains a project step |
 | `project.addTeam`, `project.removeTeam`, `project.addMember`, `project.removeMember` | §5.2 |

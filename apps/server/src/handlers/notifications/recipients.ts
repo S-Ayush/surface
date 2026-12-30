@@ -140,10 +140,11 @@ export async function recipients(
     ).map((row) => [row.id, row.values]),
   );
   return [...matched]
-    .filter(
-      ([userId, type]) =>
-        visible.has(userId) &&
-        readNotificationSettings(preferences.get(userId) ?? {}).inbox[NOTIFICATION_CATEGORY[type]],
-    )
+    .flatMap(([userId, types]): [string, NotificationType][] => {
+      if (!visible.has(userId)) return [];
+      const { inbox } = readNotificationSettings(preferences.get(userId) ?? {});
+      const type = types.find((candidate) => inbox[NOTIFICATION_CATEGORY[candidate]]);
+      return type === undefined ? [] : [[userId, type]];
+    })
     .sort(([a], [b]) => (a < b ? -1 : 1));
 }

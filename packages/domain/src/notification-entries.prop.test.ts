@@ -52,6 +52,17 @@ describe('addEntry', () => {
     expect(addEntry({ ...row, readAt: at(3) }, mention(4))).toBeDefined();
   });
 
+  it('keeps the newer headline and time when an older event arrives late', () => {
+    const row = added(undefined, entry(5));
+    const next = added(row, entry(2, { type: 'mentioned', actorId: 'dana' }));
+    expect([next.type, next.actorId, next.lastEventAt]).toEqual([row.type, row.actorId, at(5)]);
+    expect(next.entries.map((e) => e.at)).toEqual([at(2), at(5)]);
+    expect(next.eventCount).toBe(2);
+
+    const afterRead = added({ ...row, readAt: at(6) }, entry(3));
+    expect([afterRead.lastEventAt, afterRead.readAt]).toEqual([at(5), null]);
+  });
+
   it('follows the newest entry over any run of events and reads', () => {
     const step = fc.record({ type: fc.constantFrom(...NOTIFICATION_TYPES), read: fc.boolean() });
     fc.assert(

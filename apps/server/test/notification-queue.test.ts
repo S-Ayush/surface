@@ -40,6 +40,23 @@ describe('the notification-fanout producer', () => {
 });
 
 describe('the notification-fanout worker', () => {
+  it('runs the rest of a batch when one event throws', async () => {
+    const execute = vi.fn((_op: string, input: unknown) =>
+      (input as { event: string }).event === eventId(1)
+        ? Promise.reject(new Error('connection lost'))
+        : Promise.resolve({ ok: true as const, result: { notified: 1 } }),
+    );
+    const handle = notificationFanOutHandler({
+      executor: { execute },
+      log: { warn: vi.fn() },
+    });
+
+    await expect(
+      handle([{ data: { events: [eventId(1)] } }, { data: { events: [eventId(2)] } }]),
+    ).rejects.toThrow('1 of 2');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('runs every event, then fails the job when one failed', async () => {
     const execute = vi.fn((_op: string, input: unknown) =>
       Promise.resolve(
