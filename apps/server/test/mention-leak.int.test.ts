@@ -331,7 +331,7 @@ describe('/sync/content (AC-4, AC-5)', () => {
     try {
       const query = encodeContentQuery({
         parents,
-        userId: actor.userId,
+        userId: String(actor.userId),
         schemaHash: registry.schemaHash,
       });
       const response = await app.inject({
@@ -462,7 +462,12 @@ describe('a stored change replayed after access shrinks (SPEC-061 §4.7)', () =>
     const first = await executor.execute(operation, input(), reader(bothTeams), options);
     // The first answer holds the mention, so there is something a replay could give away.
     expect(JSON.stringify(first)).toContain(secIdentifier);
-    const again = await executor.execute(operation, input(), reader(bothTeams.slice(0, 1)), options);
+    const again = await executor.execute(
+      operation,
+      input(),
+      reader(bothTeams.slice(0, 1)),
+      options,
+    );
     expect(again).toMatchObject({ ok: true, replayed: true });
     const body = JSON.stringify(again);
     expect(body).toContain('access_changed');

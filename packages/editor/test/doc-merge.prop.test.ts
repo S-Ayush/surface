@@ -45,9 +45,7 @@ function mentioning(source: DocNodeJSON, at: number, node: DocNodeJSON): DocNode
 }
 
 const mentionsIn = (node: DocNodeJSON): string[] =>
-  node.type === 'mention'
-    ? [String(node.attrs?.['id'])]
-    : (node.content ?? []).flatMap(mentionsIn);
+  node.type === 'mention' ? [String(node.attrs?.['id'])] : (node.content ?? []).flatMap(mentionsIn);
 
 describe('mergeDocs on schema documents (property)', { timeout: 60_000 }, () => {
   it('keeps the mentions each side adds, and invents none (SPEC-041)', () => {
@@ -71,7 +69,6 @@ describe('mergeDocs on schema documents (property)', { timeout: 60_000 }, () => 
       propertyOptions,
     );
   });
-
 
   it('always gives a valid document', () => {
     fc.assert(
