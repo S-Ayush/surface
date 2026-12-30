@@ -34,6 +34,8 @@ export type { ListVariant };
 /** Whose issues the list holds. */
 export type ListScope =
   | { readonly kind: 'team'; readonly teamId: string }
+  /** A workspace or personal view: the issues of the teams it shows (SPEC-021 §5.4). */
+  | { readonly kind: 'teams'; readonly teamIds: readonly string[] }
   | { readonly kind: 'assigned'; readonly userId: string }
   | { readonly kind: 'created'; readonly userId: string };
 
@@ -197,6 +199,8 @@ export function selectIssues<I extends ListIssue>(
     switch (scope.kind) {
       case 'team':
         return issue.teamId === scope.teamId;
+      case 'teams':
+        return scope.teamIds.includes(issue.teamId);
       case 'assigned': {
         // Assigned holds open issues only (§3.9 item 2).
         const status = category.get(issue.statusId);

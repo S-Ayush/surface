@@ -32,7 +32,6 @@ export const LATER_RESERVED: readonly (readonly string[])[] = [
   ['G', 'N'],
   ['G', 'R'],
   ['O', 'C'],
-  ['O', 'V'],
   ['O', 'D'],
   ['O', 'N'],
   ['O', 'W'],

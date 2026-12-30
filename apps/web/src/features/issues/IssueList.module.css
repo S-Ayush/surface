@@ -1,6 +1,11 @@
 /* The issue lists (SPEC-012 §3.3). Tokens only. */
 
 /* The shell's card scrolls; the list scrolls itself, below the sticky page header. */
+.gap {
+  flex: none;
+  height: var(--space-8);
+}
+
 .area {
   display: flex;
   flex-direction: column;
