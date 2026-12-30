@@ -47,6 +47,8 @@ Owns: `packages/operations/src/ops/notification.ts`, `issue-lookup.ts` (new), `a
 `SplitView` (list, resizable divider, detail, one column under 768 px, width kept per device), and `embedded` on `IssuePage`: no header, no page title, no `J`/`K`, optional scroll to a comment. With stories. Needs: nothing. **PLAN-042 S5 uses it too.**
 Owns: `apps/web/src/shell/SplitView.tsx` and its CSS (new), `apps/web/src/features/issues/IssuePage.tsx`.
 
+**As built (2026-12-30):** `shell/SplitView.tsx` (list 280–480 px, default 360, resized by drag or the arrow, Home and End keys on the divider; `useSplitNarrow()` below 768 px) and `IssuePage embedded={{commentId}}`: no header (a link to the issue and the actions menu take its place), no `issue-page` shortcut scope, no address replacement, list stepping, `Esc` or title edit on open, and the properties in a drawer. Because `issue-page` is off, its attach and link-URL keys don't work when embedded; the menu items do.
+
 ### S6: Inbox page · L
 `/inbox`, rows and wording, server data for rows the replica lacks, read on show, actions and shortcuts, snooze menu, display menu, the sidebar item with its count, `G` `I`, commands and context menu. Reading the full issue page for 1 s marks its row read. Needs: S4, S5.
 Owns: `apps/web/src/features/inbox/*` (new), the `/inbox` route, the Inbox lines in `shell/Sidebar.tsx`, the `inbox` bindings.

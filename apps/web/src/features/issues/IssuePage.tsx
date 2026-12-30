@@ -62,6 +62,7 @@ import styles from '../../pages/Pages.module.css';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { openComposerWith } from './composer-request.js';
 import { IssueNotFound } from './IssueNotFound.js';
+import { ScrollToComment } from './ScrollToComment.js';
 import { useIssueApi } from './issue-api.js';
 import { COPY_ITEMS, planCopy, runCopy, type CopyKind } from './copy-actions.js';
 import { readListSource, wantsTitleEdit, withoutEditTitle } from './focus-model.js';
@@ -282,18 +283,36 @@ function useWindowFocusCount(): number {
   return count;
 }
 
-export function IssuePage({ issueRef }: { issueRef: string }) {
+/**
+ * The page inside another one (SPEC-040 §7, the Inbox's detail; PLAN-040 S5): no breadcrumb
+ * header, no page title, no stepping or `Esc` of its own, and the address is left alone.
+ */
+export interface Embedded {
+  /** Scrolled to once it has rendered. */
+  readonly commentId?: string | null;
+}
+
+export function IssuePage({ issueRef, embedded }: { issueRef: string; embedded?: Embedded }) {
   const { ready, source, retry, refresh, purged } = useIssueSource(issueRef);
 
   if (!ready) return null;
   switch (source.kind) {
     case 'loading':
-      return <IssueLoading />;
+      return <IssueLoading embedded={embedded !== undefined} />;
     case 'not-found':
-      return <IssueNotFound issueRef={issueRef} purged={purged} />;
+      return embedded === undefined ? (
+        <IssueNotFound issueRef={issueRef} purged={purged} />
+      ) : (
+        <Unavailable
+          embedded
+          title="This issue isn’t available"
+          description="It was deleted, or you no longer have access to it."
+        />
+      );
     case 'error':
       return (
         <Unavailable
+          embedded={embedded !== undefined}
           title="Couldn't load this issue"
           description="Something went wrong on our side. Try again in a moment."
           action={
@@ -305,11 +324,16 @@ export function IssuePage({ issueRef }: { issueRef: string }) {
       );
     case 'offline':
       return (
-        <Unavailable title="Available when online" description="Connect to open this issue." />
+        <Unavailable
+          embedded={embedded !== undefined}
+          title="Available when online"
+          description="Connect to open this issue."
+        />
       );
     case 'create-rejected':
       return (
         <Unavailable
+          embedded={embedded !== undefined}
           title={`This issue couldn't be created: ${source.message}`}
           description=""
           action={<RestoreInComposer issueRef={issueRef} />}
@@ -324,6 +348,7 @@ export function IssuePage({ issueRef }: { issueRef: string }) {
           view={source.view}
           readOnly={source.readOnly}
           refresh={refresh}
+          {...(embedded === undefined ? {} : { embedded })}
         />
       );
   }
@@ -355,10 +380,10 @@ function RestoreInComposer({ issueRef }: { issueRef: string }) {
   );
 }
 
-function IssueLoading() {
+function IssueLoading({ embedded }: { embedded: boolean }) {
   return (
     <>
-      <PageHeader crumbs={['Issue']} title="Issue" />
+      {!embedded && <PageHeader crumbs={['Issue']} title="Issue" />}
       <div className={pageStyles.loading} aria-busy="true" aria-label="Loading issue">
         <Skeleton width="60%" />
         <Skeleton />
@@ -372,14 +397,16 @@ function Unavailable({
   title,
   description,
   action,
+  embedded = false,
 }: {
+  embedded?: boolean;
   title: string;
   description: string;
   action?: ReactNode;
 }) {
   return (
     <>
-      <PageHeader crumbs={['Issue']} title="Issue" />
+      {!embedded && <PageHeader crumbs={['Issue']} title="Issue" />}
       <div className={styles.centered}>
         <EmptyState
           icon={<WifiOff />}
@@ -396,11 +423,14 @@ function IssueBody({
   view,
   readOnly,
   refresh,
+  embedded,
 }: {
   view: IssueView;
   readOnly: boolean;
   refresh: number;
+  embedded?: Embedded;
 }) {
+  const inside = embedded !== undefined;
   const app = useApp();
   // The read-only view's activity, comments and reactions: one server answer, kept in memory.
   const peek = useCallback(
@@ -413,16 +443,18 @@ function IssueBody({
   const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const routerState = useLocation({ select: (location) => location.state });
-  const mode = usePanelMode();
+  const windowMode = usePanelMode();
+  // Beside a list there is no room for the panel: it opens from the toolbar.
+  const mode = inside && windowMode === 'inline' ? 'drawer' : windowMode;
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Narrowing to one column drops an open drawer: the panel is on the page then, and widening
   // again must not bring a stale drawer back (SPEC-012 §7.3).
   if (mode === 'stacked' && drawerOpen) setDrawerOpen(false);
   // `Shift+R` on a list row opens the page with the title in edit mode (SPEC-012 §3.6).
-  const [editing, setEditing] = useState(() => !readOnly && wantsTitleEdit(routerState));
+  const [editing, setEditing] = useState(() => !inside && !readOnly && wantsTitleEdit(routerState));
   const now = new Date();
 
-  usePageScope('issue-page');
+  usePageScope(inside ? null : 'issue-page');
   // The open issue is the target of the `issue` keys (shortcuts.md §3.4) wherever focus is: a
   // page load leaves it on the body. After `issue-page`, so this one is the more specific.
   usePageScope('issue');
@@ -431,6 +463,7 @@ function IssueBody({
   // replaces made it (AC-13). Kept in a ref so a replace never re-renders or remounts the page.
   const address = useRef(pathname);
   useEffect(() => {
+    if (inside) return;
     const next = addressReplacement(
       address.current,
       { id: view.id, number: view.number, title: view.title },
@@ -442,9 +475,9 @@ function IssueBody({
       replaceAddress(window.history, next);
       address.current = next;
     }
-  }, [view.id, view.number, view.title, view.teamKey]);
+  }, [inside, view.id, view.number, view.title, view.teamKey]);
 
-  const source = readListSource(routerState);
+  const source = inside ? undefined : readListSource(routerState);
   const position = source === undefined ? undefined : stepInfo(source.issueIds, view.id);
   const userName = useObserved(
     useCallback(() => {
@@ -498,14 +531,22 @@ function IssueBody({
   // SPEC-012 §3.4 item 9, §4.2: Esc leaves a text field first (the field handles it), then goes back.
   useCommand('ui:escape', goBack, {
     level: 'fallback',
-    when: () => !isTypingTarget(document.activeElement),
+    when: () => !inside && !isTypingTarget(document.activeElement),
   });
-  useCommand('issue-page:next', () => {
-    step('next');
-  });
-  useCommand('issue-page:previous', () => {
-    step('previous');
-  });
+  useCommand(
+    'issue-page:next',
+    () => {
+      step('next');
+    },
+    { when: () => !inside },
+  );
+  useCommand(
+    'issue-page:previous',
+    () => {
+      step('previous');
+    },
+    { when: () => !inside },
+  );
   const editable = !readOnly && view.lifecycle === 'live' && view.teamId !== null;
   // For "Copy issue as Markdown" (§3.7), read when the copy runs: the replica's content on a live
   // page, the server's answer on a read-only one.
@@ -781,6 +822,61 @@ function IssueBody({
     </PropertiesPanel>
   );
 
+  const actions = (
+    <>
+      {position !== undefined && (
+        <span className={pageStyles.position}>
+          <span aria-live="polite">{`${position.position} / ${position.total}`}</span>
+          <IconButton
+            round
+            aria-label="Next issue"
+            icon={<ArrowDown />}
+            disabled={position.next === undefined}
+            onClick={() => {
+              step('next');
+            }}
+          />
+          <IconButton
+            round
+            aria-label="Previous issue"
+            icon={<ArrowUp />}
+            disabled={position.previous === undefined}
+            onClick={() => {
+              step('previous');
+            }}
+          />
+        </span>
+      )}
+      {view.lifecycle === 'live' && view.number !== null && (
+        <FavoriteButton target={{ issue: view.id }} />
+      )}
+      <IconButton round aria-label="Copy link" icon={<LinkIcon />} onClick={() => copyOf('url')} />
+      <IconButton round aria-label="Copy ID" icon={<Hash />} onClick={() => copyOf('id')} />
+      <IconButton
+        round
+        aria-label="Copy git branch name"
+        icon={<GitBranch />}
+        onClick={() => copyOf('branch')}
+      />
+      {mode === 'drawer' && (
+        <IconButton
+          round
+          aria-label="Properties"
+          aria-expanded={drawerOpen}
+          icon={<PanelRight />}
+          onClick={() => {
+            setDrawerOpen((open) => !open);
+          }}
+        />
+      )}
+      <Menu
+        align="end"
+        trigger={<IconButton round aria-label="More actions" icon={<MoreHorizontal />} />}
+        items={menu}
+      />
+    </>
+  );
+
   return (
     <>
       {position !== undefined && (
@@ -789,85 +885,41 @@ function IssueBody({
           {...(position.previous === undefined ? {} : { previous: position.previous })}
         />
       )}
-      <PageHeader
-        title={`${label} ${view.title}`}
-        crumbs={[
-          <Link key="team" to="/team/$key" params={{ key: view.teamKey }}>
-            {view.teamKey}
-          </Link>,
-          listCrumb ?? (
-            <Link key="issues" to="/team/$key" params={{ key: view.teamKey }}>
-              Issues
-            </Link>
-          ),
-          ...ancestors.map((ancestor) => (
-            <Link key={ancestor.id} to="/issue/$ref" params={{ ref: ancestor.identifier }}>
-              {`${ancestor.identifier} ${ancestor.title}`}
-            </Link>
-          )),
-          `${label} ${view.title}`,
-        ]}
-        actions={
-          <>
-            {position !== undefined && (
-              <span className={pageStyles.position}>
-                <span aria-live="polite">{`${position.position} / ${position.total}`}</span>
-                <IconButton
-                  round
-                  aria-label="Next issue"
-                  icon={<ArrowDown />}
-                  disabled={position.next === undefined}
-                  onClick={() => {
-                    step('next');
-                  }}
-                />
-                <IconButton
-                  round
-                  aria-label="Previous issue"
-                  icon={<ArrowUp />}
-                  disabled={position.previous === undefined}
-                  onClick={() => {
-                    step('previous');
-                  }}
-                />
-              </span>
-            )}
-            {view.lifecycle === 'live' && view.number !== null && (
-              <FavoriteButton target={{ issue: view.id }} />
-            )}
-            <IconButton
-              round
-              aria-label="Copy link"
-              icon={<LinkIcon />}
-              onClick={() => copyOf('url')}
-            />
-            <IconButton round aria-label="Copy ID" icon={<Hash />} onClick={() => copyOf('id')} />
-            <IconButton
-              round
-              aria-label="Copy git branch name"
-              icon={<GitBranch />}
-              onClick={() => copyOf('branch')}
-            />
-            {mode === 'drawer' && (
-              <IconButton
-                round
-                aria-label="Properties"
-                aria-expanded={drawerOpen}
-                icon={<PanelRight />}
-                onClick={() => {
-                  setDrawerOpen((open) => !open);
-                }}
-              />
-            )}
-            <Menu
-              align="end"
-              trigger={<IconButton round aria-label="More actions" icon={<MoreHorizontal />} />}
-              items={menu}
-            />
-          </>
-        }
-      />
+      {inside ? (
+        <div className={pageStyles.toolbar}>
+          <Link
+            to="/issue/$ref"
+            params={{ ref: label === 'New issue' ? view.id : label }}
+            className={pageStyles.toolbarLink}
+          >
+            {label}
+          </Link>
+          {actions}
+        </div>
+      ) : (
+        <PageHeader
+          title={`${label} ${view.title}`}
+          crumbs={[
+            <Link key="team" to="/team/$key" params={{ key: view.teamKey }}>
+              {view.teamKey}
+            </Link>,
+            listCrumb ?? (
+              <Link key="issues" to="/team/$key" params={{ key: view.teamKey }}>
+                Issues
+              </Link>
+            ),
+            ...ancestors.map((ancestor) => (
+              <Link key={ancestor.id} to="/issue/$ref" params={{ ref: ancestor.identifier }}>
+                {`${ancestor.identifier} ${ancestor.title}`}
+              </Link>
+            )),
+            `${label} ${view.title}`,
+          ]}
+          actions={actions}
+        />
+      )}
       {editable && <MoveToTeam issueId={view.id} />}
+      {embedded?.commentId != null && <ScrollToComment commentId={embedded.commentId} />}
       <div className={pageStyles.layout} data-shortcut-scope="issue">
         <article className={pageStyles.column}>
           {parent !== undefined && (
