@@ -34,7 +34,12 @@ describe('label.delete removes the label from issues, then deletes it (AC-12)', 
       'removeFromIssues:Bug',
       'visibleIssueCount',
     ]);
-    expect(m.writes.map((w) => w.action)).toEqual(['updateWhere', 'purge']);
+    expect(m.writes.map((w) => `${w.action} ${w.model}`)).toEqual([
+      'updateWhere Issue',
+      'deleteWhere Favorite',
+      'deleteWhere ViewPreference',
+      'purge Label',
+    ]);
   });
 
   it('locks the workspace row first for a workspace label', async () => {
@@ -79,9 +84,23 @@ describe('label.delete removes the label from issues, then deletes it (AC-12)', 
         fields: ['labelIds'],
         touchUpdatedAt: false,
       },
+      { action: 'deleteWhere', id: bug.id, model: 'Favorite', ids: [] },
+      { action: 'deleteWhere', id: bug.id, model: 'ViewPreference', ids: [] },
       { action: 'purge', id: bug.id, model: 'Label' },
     ]);
     expect(m.rows.has(bug.id)).toBe(false);
+  });
+
+  it("deletes every user's favorite and label-page display of the label, and no other's", async () => {
+    const m = memoryLabels();
+    const bug = m.add({ name: 'Bug' });
+    const ui = m.add({ name: 'UI' });
+    for (const table of [m.personal.Favorite, m.personal.ViewPreference]) {
+      table.set('ada', bug.id).set('sam', bug.id).set('other', ui.id);
+    }
+    await deleteLabel(m.access, m.repo, { label: ref(bug) });
+    expect([...m.personal.Favorite]).toEqual([['other', ui.id]]);
+    expect([...m.personal.ViewPreference]).toEqual([['other', ui.id]]);
   });
 
   it('refuses a group that still has labels before touching any issue', async () => {
@@ -158,6 +177,10 @@ async function runHandler(actor: Actor) {
       statements.push({ text: `repo.updateWhere ${model}`, params: [...ids] });
       return Promise.resolve([...ids]);
     },
+    deleteWhere: (model: string, field: string, ids: readonly string[]) => {
+      statements.push({ text: `repo.deleteWhere ${model} ${field}`, params: [...ids] });
+      return Promise.resolve([]);
+    },
     purge: (model: string, id: string) => {
       statements.push({ text: `repo.purge ${model}`, params: [id] });
       return Promise.resolve();
@@ -195,6 +218,12 @@ describe('the label.delete handler on SQL (AC-12, AC-21 reaching the bulk path)'
     expect(read).toBeGreaterThan(1);
     expect([read < bulk, bulk < count, count < purge]).toEqual([true, true, true]);
     expect(statements[bulk]?.params).toEqual(ISSUES);
+    // SPEC-021 §4.5: after the count, before the label row goes.
+    for (const model of ['Favorite', 'ViewPreference']) {
+      const at = texts.indexOf(`repo.deleteWhere ${model} labelId`);
+      expect([count < at, at < purge], model).toEqual([true, true]);
+      expect(statements[at]?.params).toEqual([LABEL]);
+    }
     expect(output.removedFromIssues).toBe(1);
   });
 

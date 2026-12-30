@@ -82,6 +82,7 @@ describe('settings pages render in the layout', () => {
       '/settings/account/security',
       '/settings/members',
       '/settings/workspace',
+      '/settings/workspace/audit-log',
       '/settings/labels',
       '/settings/teams',
       '/settings/teams/ENG/general',

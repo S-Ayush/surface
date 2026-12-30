@@ -168,7 +168,15 @@ describe('invite.create (SPEC-001 §3.4)', () => {
       },
     ]);
     // SPEC-001 §10: ids only, written once the attempt commits.
-    expect(audited).toEqual([{ event: 'user.invited', actorId: ADA, message: 'invite created' }]);
+    expect(audited).toEqual([
+      {
+        event: 'user.invited',
+        actorId: ADA,
+        inviteId: result.invite.id,
+        role: 'member',
+        message: 'invite created',
+      },
+    ]);
   });
 
   it('says it emailed nothing without SMTP or without an email, and still returns the link (AC-3)', async () => {
@@ -227,8 +235,9 @@ describe('invite.create (SPEC-001 §3.4)', () => {
 
 describe('invite.revoke (SPEC-001 §3.4 step 5)', () => {
   it('turns off a pending invite, under its row lock', async () => {
-    const { ctx, writes } = fakeCtx({ stored: inviteRow() });
+    const { ctx, writes, audited } = fakeCtx({ stored: inviteRow() });
     const result = await revoke.run(ctx, { invite: INVITE });
+    expect(audited).toMatchObject([{ event: 'invite.revoked', reason: 'revoked' }]);
     expect(result.status).toBe('revoked');
     expect(writes).toEqual(['lock update', 'update invite revokedAt']);
   });

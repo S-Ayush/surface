@@ -5,6 +5,7 @@ import { handler } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { seedTeamWorkflow, teamWorkflow } from './seed.js';
 import {
+  auditMembership,
   insertMembership,
   isUniqueViolation,
   keyProblem,
@@ -51,6 +52,9 @@ export default handler(teamCreate, async (ctx, input) => {
   await seedTeamWorkflow(ctx.repo, workflow);
   ctx.emit({ type: 'team.created', subject: { type: 'team', id }, data: { key } });
   // SPEC-001 §3.7: the creator becomes a member. The system actor belongs to no team.
-  if (userId !== undefined) await insertMembership(ctx, id, userId);
+  if (userId !== undefined) {
+    await insertMembership(ctx, id, userId);
+    auditMembership(ctx, 'team.member_added', team, userId);
+  }
   return teamOutput(team);
 });

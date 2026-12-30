@@ -142,6 +142,7 @@ export async function runExecute(ctx: ToolContext, raw: unknown): Promise<ToolRe
     const clientMutationId = typeof given === 'string' ? given : undefined;
     const executed = await ctx.executor.execute(args.operation, args.input, ctx.actor, {
       correlationId: ctx.correlationId,
+      ...(ctx.ip === undefined ? {} : { ip: ctx.ip }),
       ...(args.fields === undefined ? {} : { fields: args.fields }),
       ...(clientMutationId === undefined ? {} : { clientMutationId }),
     });

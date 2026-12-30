@@ -82,6 +82,7 @@ export function registerOpsRoutes(app: FastifyInstance, deps: OpsRoutesDeps): vo
     }
     const result = await deps.executor.execute(request.params.name, input, actor, {
       correlationId: request.id,
+      ip: request.ip,
       ...(fields === undefined ? {} : { fields }),
       ...(clientMutationId === undefined ? {} : { clientMutationId }),
       clientDocVersion: docVersionOf(request.headers[DOC_VERSION_HEADER]),

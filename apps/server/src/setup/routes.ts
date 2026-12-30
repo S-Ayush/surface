@@ -10,7 +10,7 @@
  * SPA-excluded `SERVER_PREFIXES` (`@surface/sync-protocol`): that would also exclude the page.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { audit } from '../auth/audit.js';
+import { logOnlyRecorder, type AuditRecorder } from '../audit/store.js';
 import { csrfCookie, csrfToken } from '../auth/csrf.js';
 import { sessionCookie } from '../auth/session.js';
 import { errorBody, ROUTE_ERROR_STATUS } from '../http/errors.js';
@@ -65,9 +65,12 @@ export interface SetupRouteDeps {
   readonly secureCookies: boolean;
   /** Signs the CSRF token set with the session (`auth/csrf.ts`). */
   readonly sessionSecret: string;
+  /** Logs and stores audit lines (SPEC-071 §4.4). Default: log only. */
+  readonly record?: AuditRecorder;
 }
 
 export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps): void {
+  const record = deps.record ?? logOnlyRecorder;
   app.addHook('onRequest', (request, reply) => guard(request, reply, deps));
 
   app.get(SETUP_STATUS_PATH, async (request, reply) => {
@@ -105,10 +108,11 @@ export function registerSetupRoutes(app: FastifyInstance, deps: SetupRouteDeps):
     }
     deps.gate.markComplete();
     // SPEC-001 §10: the first Admin joins through setup, and is signed in by it.
-    audit(
+    await record(
       request.log,
       'user.joined',
       {
+        via: 'setup',
         userId: outcome.userId,
         sessionId: outcome.session.id,
         ip: request.ip,

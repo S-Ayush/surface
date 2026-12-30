@@ -75,7 +75,12 @@ export function registerMutateRoute(app: FastifyInstance, deps: MutateRouteDeps)
         mutation.op,
         mutation.input,
         actor,
-        { clientId: batch.clientId, seq: mutation.seq, docVersion: mutation.docVersion },
+        {
+          clientId: batch.clientId,
+          seq: mutation.seq,
+          ip: request.ip,
+          docVersion: mutation.docVersion,
+        },
         { correlationId: request.id },
       );
       switch (outcome.kind) {

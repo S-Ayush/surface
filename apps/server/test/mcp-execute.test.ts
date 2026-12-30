@@ -134,7 +134,8 @@ describe('one call reaches the executor once, unchanged (AC-6)', () => {
   it('defaults input to an empty object and sends no options that were not given', async () => {
     await execute({ operation: 'workspace.get' });
     expect(k.executions[0]).toMatchObject({ name: 'workspace.get', input: {} });
-    expect(Object.keys(k.executions[0]?.options ?? {})).toEqual(['correlationId']);
+    // `ip` goes with every call, for the audit log (SPEC-071 §4.4).
+    expect(Object.keys(k.executions[0]?.options ?? {})).toEqual(['correlationId', 'ip']);
   });
 
   it('marks the actor read-only on /mcp/readonly, from the address alone', async () => {

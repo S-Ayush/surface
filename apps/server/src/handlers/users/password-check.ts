@@ -9,12 +9,13 @@
 //      then forgets the attempt. A wrong password counts against the lockout.
 //
 // A refusal rolls the operation back, and `ctx.audit` lines with it, so the refusals are written
-// at once through `audit(ctx.log, …)` (SPEC-001 §10; S9 security review L4), with the caller's
+// at once through `audit(ctx.log, …)` (SPEC-001 §10; S9 security review L4) and stored after the
+// rollback through `ctx.storeRefusal` (SPEC-071 §4.4), with the caller's
 // own method and wording, so a refused key creation never reads as a password change. Nothing
 // here logs or returns the password.
 import { eq } from 'drizzle-orm';
 import { accountKey } from '../../auth/attempts.js';
-import { audit } from '../../auth/audit.js';
+import { audit, type AuditFields } from '../../auth/audit.js';
 import { verifyPassword } from '../../auth/password.js';
 import { userCredentials } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
@@ -44,27 +45,27 @@ export interface PasswordCheck {
   readonly attempt: readonly number[];
 }
 
-type CheckContext = Pick<HandlerContext, 'actor' | 'attempts' | 'log' | 'now' | 'tx'>;
+type CheckContext = Pick<
+  HandlerContext,
+  'actor' | 'attempts' | 'log' | 'now' | 'storeRefusal' | 'tx'
+>;
 
 function refused(
-  ctx: Pick<CheckContext, 'actor' | 'log'>,
+  ctx: Pick<CheckContext, 'actor' | 'log' | 'storeRefusal'>,
   userId: string,
   method: PasswordCheckMethod,
   reason: 'incorrect' | 'locked',
   retryAfter?: number,
 ): void {
-  audit(
-    ctx.log,
-    'auth.login_failed',
-    {
-      userId,
-      ...(ctx.actor.sessionId === undefined ? {} : { sessionId: ctx.actor.sessionId }),
-      method,
-      reason,
-      ...(retryAfter === undefined ? {} : { retryAfter }),
-    },
-    REFUSED[method][reason],
-  );
+  const fields: AuditFields = {
+    userId,
+    ...(ctx.actor.sessionId === undefined ? {} : { sessionId: ctx.actor.sessionId }),
+    method,
+    reason,
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  };
+  audit(ctx.log, 'auth.login_failed', fields, REFUSED[method][reason]);
+  ctx.storeRefusal?.('auth.login_failed', fields, REFUSED[method][reason]);
 }
 
 /**

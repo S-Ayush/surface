@@ -124,6 +124,11 @@ export interface HandlerContext {
    * mutation, or a replay logs nothing (PLAN-001 S9). Ids only, never an email, password or token.
    */
   audit(event: AuditEvent, fields: AuditFields, message: string): void;
+  /**
+   * Stores a refusal's audit entry once the transaction has ended, rolled back or not
+   * (SPEC-071 §4.4). It doesn't log: call `audit(ctx.log, …)` for the line. Absent in fakes.
+   */
+  readonly storeRefusal?: (event: AuditEvent, fields: AuditFields, message: string) => void;
   /** One timestamp for the whole execution. */
   now(): Date;
   readonly log: Logger;
