@@ -25,7 +25,9 @@ const found: LookedUpIssue = {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function setup(answer: (ids: readonly string[]) => readonly LookedUpIssue[] | null) {
+type Answer = readonly LookedUpIssue[] | null;
+
+function setup(answer: (ids: readonly string[]) => Answer | Promise<Answer>) {
   const pool = mentionPool(new ObjectPool(PRODUCTION_MODELS));
   const state = { connection: 'online' as ResolverStore['connection'] };
   const store: ResolverStore = {
@@ -45,10 +47,52 @@ function setup(answer: (ids: readonly string[]) => readonly LookedUpIssue[] | nu
     autorun(() => seen.push(resolver.view({ kind: 'issue', id: target })));
     return () => seen.at(-1);
   };
-  return { resolver, asked, watch, state };
+  return { resolver, asked, watch, state, pool };
 }
 
 describe('MentionResolver', () => {
+  const leave = async (pool: ResolverStore['pool'], teamId: string) => {
+    (pool as ObjectPool).applyBase([{ kind: 'delete', model: 'Team', id: teamId }]);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it('forgets looked-up titles as soon as a team leaves the replica (SPEC-041 §5)', async () => {
+    let visible = true;
+    const { watch, asked, pool } = setup(() => (visible ? [found] : []));
+    const chip = watch(id(50));
+    await vi.advanceTimersByTimeAsync(LOOKUP_DELAY_MS);
+    expect(chip()).toMatchObject({ state: 'issue', title: 'Rotate the keys' });
+
+    visible = false;
+    await leave(pool, id(11));
+    expect(JSON.stringify(chip())).not.toContain('Rotate');
+    await vi.advanceTimersByTimeAsync(LOOKUP_DELAY_MS);
+    expect(chip()).toMatchObject({ state: 'inaccessible' });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('drops an answer that was on its way when the team left, and asks again', async () => {
+    const answers: (readonly LookedUpIssue[])[] = [[found], []];
+    let release: (() => void) | undefined;
+    const { watch, asked, pool } = setup(
+      () =>
+        new Promise<readonly LookedUpIssue[]>((resolve) => {
+          const answer = answers.shift() ?? [];
+          release = () => resolve(answer);
+        }),
+    );
+    const chip = watch(id(50));
+    await vi.advanceTimersByTimeAsync(LOOKUP_DELAY_MS);
+    await leave(pool, id(11));
+    release?.();
+    await vi.advanceTimersByTimeAsync(LOOKUP_DELAY_MS);
+    expect(chip()).toEqual({ state: 'loading', label: 'Issue' });
+    release?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(chip()).toMatchObject({ state: 'inaccessible' });
+    expect(asked).toHaveLength(2);
+  });
+
   it('reads people and issues the replica holds without asking the server', () => {
     const { resolver, asked } = setup(() => []);
     expect(resolver.view({ kind: 'user', id: id(1) })).toMatchObject({

@@ -73,6 +73,8 @@ export class MentionResolver {
   readonly #store: ResolverStore;
   readonly #me: string | null;
   readonly #lookup: LookupIssues;
+  /** Raised when answers are forgotten, so one still on its way is dropped. */
+  #generation = 0;
   /** Answers for the session. Null: not an issue this person can see. */
   readonly #answers = observable.map<string, LookedUpIssue | null>({}, { deep: false });
   /** Asked and not answered: shown as offline until something asks again. */
@@ -85,6 +87,22 @@ export class MentionResolver {
     this.#store = store;
     this.#me = me;
     this.#lookup = lookup;
+    store.pool.onRowChange((model, id) => {
+      if (model !== 'Team') return;
+      // The row is read after the change is done (`onRowChange`).
+      queueMicrotask(() => {
+        if (store.pool.get(Team, id) === undefined) this.#forget();
+      });
+    });
+  }
+
+  /** Access may be gone with the team: no looked-up title outlives it (§5). */
+  #forget(): void {
+    this.#generation += 1;
+    runInAction(() => {
+      this.#answers.clear();
+      this.#failed.clear();
+    });
   }
 
   view(mention: MentionRef): ChipView {
@@ -171,7 +189,15 @@ export class MentionResolver {
     for (const id of ids) this.#asking.add(id);
     for (let at = 0; at < ids.length; at += ISSUE_LOOKUP_LIMIT) {
       const batch = ids.slice(at, at + ISSUE_LOOKUP_LIMIT);
+      const generation = this.#generation;
       const found = await this.#lookup(batch).catch(() => null);
+      if (generation !== this.#generation) {
+        for (const id of batch) {
+          this.#asking.delete(id);
+          this.#ask(id);
+        }
+        continue;
+      }
       runInAction(() => {
         for (const id of batch) this.#asking.delete(id);
         if (found === null) {
