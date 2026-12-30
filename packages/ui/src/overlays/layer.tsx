@@ -28,12 +28,15 @@ type Handle = {
   outside: boolean;
   /** Focus already went back when the close began (exits keep the content mounted, PLAN-016 S2). */
   restored: boolean;
+  /** An anchored layer whose content is open now: a close reported late belongs to the last one. */
+  live: boolean;
 };
 
 const freshHandle = (returnFocus: HTMLElement | null = null): Handle => ({
   returnFocus,
   outside: false,
   restored: false,
+  live: false,
 });
 
 const focusable = (element: Element | null): HTMLElement | null =>
@@ -250,6 +253,12 @@ export function useAnchoredLayer(
   return {
     marker: <LayerMarker kind={kind} handleRef={handle} shouldRestore={shouldRestore} />,
     onCloseAutoFocus: (event) => {
+      // Radix reports a close from a timer after the content unmounts. Reopened before it fired:
+      // moving focus now would take it out of the new content, which dismisses it.
+      if (handle.current.live) {
+        event.preventDefault();
+        return;
+      }
       if (!shouldRestore()) {
         // The owner places focus itself (a chip removed from its own menu): Radix's own default
         // would focus a detached element, and ours would fall back to <main>.
@@ -295,9 +304,16 @@ export function LayerMarker({
         ? document.querySelector(`[aria-controls="${CSS.escape(container.id)}"]`)
         : null;
     const returnFocus = focusable(trigger) ?? focusable(document.activeElement);
-    if (handleRef !== undefined) handleRef.current = freshHandle(returnFocus);
     const record = { container, returnFocus };
-    let unregister: (() => void) | null = register(kind, record);
+    const open = () => {
+      if (handleRef !== undefined) handleRef.current = { ...freshHandle(returnFocus), live: true };
+      const remove = register(kind, record);
+      return () => {
+        if (handleRef !== undefined) handleRef.current.live = false;
+        remove();
+      };
+    };
+    let unregister: (() => void) | null = open();
     // Radix sets data-state on the content element itself.
     const observer = new MutationObserver(() => {
       if (container === null) return;
@@ -315,8 +331,7 @@ export function LayerMarker({
         // Reopened while it was still fading out: the node is reused, so Radix does not focus it.
         setInert(container, false);
         const refocus = handleRef?.current.restored === true;
-        if (handleRef !== undefined) handleRef.current = freshHandle(returnFocus);
-        unregister = register(kind, record);
+        unregister = open();
         if (refocus) focusInto(container);
       }
     });
