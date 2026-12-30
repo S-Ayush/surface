@@ -316,8 +316,10 @@ class HarnessApp extends AppModel {
   override get store(): SyncStore | null {
     return this.#store;
   }
-  override get session(): Session {
-    return { userId: ME, workspaceId: 'w-1' };
+  /** Null once signed out. */
+  userId: string | null = ME;
+  override get session(): Session | null {
+    return this.userId === null ? null : { userId: this.userId, workspaceId: 'w-1' };
   }
   role: 'admin' | 'member' = 'member';
   override actor = (): Actor | null =>
@@ -334,6 +336,8 @@ export interface World {
   readonly host: HTMLElement;
   readonly targets: TargetStore;
   readonly registry: CommandRegistry | undefined;
+  /** The session ends while the page is still up. */
+  endSession(): void;
   unmount(): Promise<void>;
 }
 
@@ -363,6 +367,8 @@ export async function mountComments(
     history?: readonly Row[];
     issue?: Row;
     hash?: string;
+    /** The signed-in user; `ME` by default. */
+    user?: string;
     /** The comment the page was opened for, as the Inbox gives it. */
     linked?: string;
     state?: 'loading' | 'ready' | 'offline';
@@ -385,6 +391,7 @@ export async function mountComments(
   });
   const app = new HarnessApp(server.asStore());
   app.role = options.role ?? 'member';
+  app.userId = options.user ?? ME;
   const rootRoute = createRootRoute();
   const route = createRoute({
     getParentRoute: () => rootRoute,
@@ -433,6 +440,9 @@ export async function mountComments(
     await Promise.resolve();
   });
   const world: World = {
+    endSession: () => {
+      app.userId = null;
+    },
     server,
     host,
     targets,

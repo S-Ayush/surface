@@ -544,6 +544,85 @@ describe('the display options and the keys', () => {
   });
 });
 
+describe('a list that changes under the person', () => {
+  const insert = (app: InboxApp) =>
+    act(async () => {
+      runInAction(() => app.rows.set([note('n0', 'i1', 50), ...app.rows.get()]));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  const openMenu = async (page: Awaited<ReturnType<typeof mount>>, id: string) => {
+    const row = page.host.querySelector<HTMLElement>(`[data-inbox-row="${id}"]`);
+    await act(async () => {
+      row?.focus();
+      row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await vi.advanceTimersByTimeAsync(50);
+    });
+  };
+  const choose = async (label: string) => {
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
+      entry.textContent?.startsWith(label),
+    );
+    expect(item).toBeDefined();
+    await act(async () => {
+      item?.click();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+  };
+
+  it('keeps focus and Backspace on the same notification when a row arrives above', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await page.press('j');
+    await page.press('j');
+    expect(page.focused()).toBe('n2');
+    await insert(app);
+
+    expect(page.focused()).toBe('n2');
+    await page.press('Backspace');
+    expect(app.dispatched.at(-1)).toEqual(['notification.delete', { notifications: ['n2'] }]);
+  });
+
+  it('runs the row menu on the row it opened on when a row arrives above', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await openMenu(page, 'n2');
+    await insert(app);
+    await choose('Delete notification');
+
+    expect(app.dispatched.at(-1)).toEqual(['notification.delete', { notifications: ['n2'] }]);
+    expect(page.ids()).toEqual(['n0', 'n1', 'n3']);
+    expect(page.focused()).toBe('n3');
+  });
+
+  it('keeps focus on the menu’s row once the menu closes', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await openMenu(page, 'n2');
+    await insert(app);
+    await choose('Mark as read');
+
+    expect(app.dispatched.at(-1)).toEqual([
+      'notification.markRead',
+      { notifications: ['n2'], read: true },
+    ]);
+    expect(page.focused()).toBe('n2');
+  });
+
+  it('does nothing, and says so, when the menu’s row has gone', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await openMenu(page, 'n2');
+    await act(async () => {
+      runInAction(() => app.rows.set(app.rows.get().filter((row) => row.id !== 'n2')));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await choose('Delete notification');
+
+    expect(app.dispatched).toEqual([]);
+    expect(document.body.textContent).toContain('no longer in the list');
+  });
+});
+
 describe('a long inbox', () => {
   it('renders only the rows in view, and keeps the focused one as it moves', async () => {
     const rows = Array.from({ length: 2000 }, (_, i) => ({

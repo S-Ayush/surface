@@ -418,7 +418,9 @@ export function useIssueCommands(
       if (facts === undefined) {
         // An archive row: the server holds it, so it needs a connection (D30).
         const row = menuSource().lifecycle?.(id);
-        if (row?.identifier == null || row.lifecycle !== 'archived') return undefined;
+        // Not on this device at all: left out, and said so (SPEC-040 §7).
+        if (row === undefined) continue;
+        if (row.identifier == null || row.lifecycle !== 'archived') return undefined;
         if (store.connection !== 'online') return undefined;
         targets.push({ issueId: id, identifier: row.identifier, title: row.title });
         continue;
@@ -471,7 +473,7 @@ export function useIssueCommands(
             !(subject()?.lifecycle === 'archived' && app.readyStore?.connection !== 'online'),
       reason: () =>
         selected().length > 0
-          ? 'Some of these issues are archived, deleted or have no number yet.'
+          ? 'Some of these issues are archived, deleted, not on this device or have no number yet.'
           : subject()?.identifier == null
             ? 'Wait a moment: ENG-… has no number yet.'
             : reason(),

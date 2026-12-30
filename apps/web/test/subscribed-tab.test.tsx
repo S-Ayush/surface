@@ -4,6 +4,7 @@
 import type { IssueSummary } from '@surface/operations';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deleteRequests } from '../src/features/issues/delete-flow.js';
 import { LookedUp, type LookupApi } from '../src/features/subscriptions/lookup.js';
 import { IssueApp, issue, mountLists, type Mounted } from './issue-list-harness.js';
 import { ME, uuid } from './issue-list-fixtures.js';
@@ -188,6 +189,15 @@ describe('a selection that holds an issue this device lacks', () => {
     const sent = app.dispatched.filter(({ op }) => op === 'subscription.set');
     expect(sent).toHaveLength(2);
     expect(sent.map(({ input }) => input)).toContainEqual({ issue: AWAY, subscribed: false });
+  });
+
+  it('deletes the ones it holds and says how many it skipped', async () => {
+    const { press } = await selectBoth();
+    await press('Backspace', { ctrlKey: true, code: 'Backspace' });
+
+    expect(deleteRequests.snapshot()?.issues).toHaveLength(1);
+    expect(document.body.textContent).toContain('1 of 2 issues skipped: not on this device');
+    deleteRequests.close();
   });
 
   it('says what a bulk change skipped, and why', async () => {

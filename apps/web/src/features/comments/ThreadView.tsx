@@ -3,12 +3,12 @@
 import { EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
 import { Button, Dialog, DialogClose } from '@surface/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useObserved } from '../../app/context.js';
+import { useApp, useObserved } from '../../app/context.js';
 import { CommentCard } from './CommentCard.js';
 import { commentMenu } from './CommentMenu.js';
 import { ComposerBox } from './ComposerBox.js';
 import { loadEmojiLazy, useEmojiNames } from './editor-host.js';
-import { readUnsent, writeUnsent } from './unsent.js';
+import { readUnsent, writeUnsent, type Unsent } from './unsent.js';
 import { useCommentsEnv } from './env.js';
 import {
   commentDomId,
@@ -75,6 +75,17 @@ interface EditState {
   readonly error?: string;
 }
 
+/** Keeps or removes unsent text for whoever is signed in at the time of the write. */
+function useKeepUnsent() {
+  const app = useApp();
+  return useCallback(
+    (name: string, value: Unsent | undefined) => {
+      writeUnsent(app.session?.userId ?? null, name, value);
+    },
+    [app],
+  );
+}
+
 function CommentItem({
   comment,
   thread,
@@ -97,13 +108,20 @@ function CommentItem({
       : { doc: kept.doc, initial: kept.initial, base: kept.base };
   });
   const [focusEditor, setFocusEditor] = useState(false);
+  const keepUnsent = useKeepUnsent();
+  // Only an edit this card had open may remove what is stored: a card that mounts without one
+  // (read-only, or in a second tab) leaves it alone.
+  const hadEdit = useRef(false);
   useEffect(() => {
-    if (editing === null) writeUnsent(env.me, editKey, undefined);
-    else if (!sameDoc(editing.doc, editing.initial)) {
-      const { doc, initial, base } = editing;
-      writeUnsent(env.me, editKey, { doc, initial, base });
-    } else writeUnsent(env.me, editKey, undefined);
-  }, [editing, env.me, editKey]);
+    if (editing === null) {
+      if (hadEdit.current) keepUnsent(editKey, undefined);
+      hadEdit.current = false;
+      return;
+    }
+    hadEdit.current = true;
+    const { doc, initial, base } = editing;
+    keepUnsent(editKey, sameDoc(doc, initial) ? undefined : { doc, initial, base });
+  }, [editing, keepUnsent, editKey]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -115,8 +133,14 @@ function CommentItem({
   const startEdit = useCallback(() => {
     if (!mine || deleted || env.readOnly) return;
     setFocusEditor(true);
-    setEditing({ doc: comment.body, initial: comment.body, base: comment.version });
-  }, [mine, deleted, env.readOnly, comment.body, comment.version]);
+    // Text kept since this card mounted (another tab's) is taken up, not written over.
+    const kept = readUnsent(env.me, `edit:${comment.id}`);
+    setEditing(
+      kept?.initial === undefined || kept.base === undefined
+        ? { doc: comment.body, initial: comment.body, base: comment.version }
+        : { doc: kept.doc, initial: kept.initial, base: kept.base },
+    );
+  }, [mine, deleted, env.readOnly, env.me, comment.id, comment.body, comment.version]);
 
   // A command acts on this card's own state (SPEC-013 §7: the `comment` context). `n` counts
   // requests, so each is taken once. State adjusted while rendering, not in an effect.
@@ -314,10 +338,17 @@ function ReplyBox({
   const env = useCommentsEnv();
   const replyKey = `reply:${rootId}`;
   const [doc, setDoc] = useState<DocNodeJSON>(() => readUnsent(env.me, replyKey)?.doc ?? EMPTY_DOC);
-  // Kept until sent or emptied, so the box comes back as it was.
+  // Kept until sent or emptied, so the box comes back as it was. A box nobody typed in stores and
+  // removes nothing.
+  const keepUnsent = useKeepUnsent();
+  const touched = useRef(false);
+  const change = (next: DocNodeJSON) => {
+    touched.current = true;
+    setDoc(next);
+  };
   useEffect(() => {
-    writeUnsent(env.me, replyKey, hasContent(doc) ? { doc } : undefined);
-  }, [doc, env.me, replyKey]);
+    if (touched.current) keepUnsent(replyKey, hasContent(doc) ? { doc } : undefined);
+  }, [doc, keepUnsent, replyKey]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -336,7 +367,7 @@ function ReplyBox({
 
   const send = () => {
     const sent = doc;
-    setDoc(EMPTY_DOC);
+    change(EMPTY_DOC);
     onClose();
     void env.actions.create({
       issueId: env.issueId,
@@ -345,7 +376,7 @@ function ReplyBox({
       // E2, E15, E17: a refused reply goes back into the box, if it is still there.
       restore: (text) => {
         if (!mounted.current) return 'copy';
-        setDoc(text);
+        change(text);
         onOpen();
         return 'restored';
       },
@@ -355,7 +386,7 @@ function ReplyBox({
   return (
     <ComposerBox
       value={doc}
-      onChange={setDoc}
+      onChange={change}
       onSubmit={send}
       onBlur={() => {
         if (!hasContent(doc)) onClose();

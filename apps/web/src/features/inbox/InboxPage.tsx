@@ -12,6 +12,7 @@ import {
   IconButton,
   Menu,
   Skeleton,
+  toast,
   VirtualList,
   type MenuEntry,
   type VirtualListHandle,
@@ -81,6 +82,14 @@ export function InboxPage() {
   const [focused, setFocused] = useState<string>();
   const [snoozing, setSnoozing] = useState<{ readonly id: string; readonly open: boolean }>();
   const [pinned, setPinned] = useState<Pinned>();
+  // The open row menu. The list reuses elements by index, so the menu is tied to the row's id.
+  const [menuRow, setMenuRow] = useState<{ readonly index: number; readonly id: string }>();
+  /**
+   * The row the last row menu acted on, or the one that replaced it. The menu gives focus back to
+   * the element it opened on, which may show another row by then; `closed` says to correct that,
+   * until the person does something else.
+   */
+  const afterMenu = useRef<{ id: string; closed: boolean } | null>(null);
 
   const selectedRow = rows?.find((entry) => entry.row.id === selected);
   if (selectedRow !== undefined && pinned?.id !== selected) {
@@ -250,6 +259,9 @@ export function InboxPage() {
   /** Delete and snooze: the next row is chosen, and focused, before this one goes (§7). */
   const leave = (id: string, act: () => void) => {
     const next = neighbourOf(ids, id);
+    if (afterMenu.current?.id === id) {
+      afterMenu.current = next === undefined ? null : { ...afterMenu.current, id: next };
+    }
     pendingFocus.current = next ?? '';
     act();
     setFocused(next);
@@ -318,28 +330,61 @@ export function InboxPage() {
     },
   );
 
-  const itemsFor = (entry: InboxEntry): MenuEntry[] => [
-    { type: 'item', label: 'Open', ...hint('inbox:open'), onSelect: () => openPage(entry) },
-    {
-      type: 'item',
-      label: entry.row.readAt === null ? 'Mark as read' : 'Mark as unread',
-      ...hint('inbox:toggle-read'),
-      onSelect: () => toggleRead(entry),
-    },
-    {
-      type: 'item',
-      label: 'Snooze…',
-      ...hint('inbox:snooze'),
-      onSelect: () => setSnoozing({ id: entry.row.id, open: true }),
-    },
-    { type: 'separator' },
-    {
-      type: 'item',
-      label: 'Delete notification',
-      ...hint('inbox:delete'),
-      onSelect: () => remove(entry.row.id),
-    },
-  ];
+  const gone = () => toast({ message: 'That notification is no longer in the list.' });
+  const itemsFor = (id: string): MenuEntry[] => {
+    const entry = entries.find((one) => one.row.id === id);
+    const run = (act: (entry: InboxEntry) => void) => () => {
+      if (entry === undefined) gone();
+      else act(entry);
+    };
+    return [
+      { type: 'item', label: 'Open', ...hint('inbox:open'), onSelect: run(openPage) },
+      {
+        type: 'item',
+        label: entry?.row.readAt === null ? 'Mark as read' : 'Mark as unread',
+        ...hint('inbox:toggle-read'),
+        onSelect: run(toggleRead),
+      },
+      {
+        type: 'item',
+        label: 'Snooze…',
+        ...hint('inbox:snooze'),
+        onSelect: run(() => setSnoozing({ id, open: true })),
+      },
+      { type: 'separator' },
+      {
+        type: 'item',
+        label: 'Delete notification',
+        ...hint('inbox:delete'),
+        onSelect: run(() => remove(id)),
+      },
+    ];
+  };
+
+  const onMenu = (index: number, id: string, open: boolean) => {
+    if (open) {
+      afterMenu.current = { id, closed: false };
+      setMenuRow({ index, id });
+      return;
+    }
+    setMenuRow(undefined);
+    if (afterMenu.current !== null) afterMenu.current.closed = true;
+  };
+
+  const onRowFocus = (id: string) => {
+    const wanted = afterMenu.current;
+    if (wanted?.closed === true && wanted.id !== id) {
+      const element = rowElement(wanted.id);
+      if (element !== null) {
+        element.focus();
+        return;
+      }
+    }
+    setFocused(id);
+  };
+  const forgetMenu = () => {
+    if (afterMenu.current?.closed === true) afterMenu.current = null;
+  };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -433,7 +478,10 @@ export function InboxPage() {
               return (
                 <div key={index} role="row" aria-rowindex={index + 1} style={style}>
                   <div role="gridcell" className={styles.cell}>
-                    <ContextMenu items={itemsFor(entry)}>
+                    <ContextMenu
+                      items={itemsFor(menuRow?.index === index ? menuRow.id : entry.row.id)}
+                      onOpenChange={(open) => onMenu(index, entry.row.id, open)}
+                    >
                       <InboxRow
                         entry={entry}
                         actor={
@@ -446,7 +494,7 @@ export function InboxPage() {
                         {...{ [ROW]: entry.row.id }}
                         aria-current={entry.row.id === selected ? 'true' : undefined}
                         tabIndex={tabIndex}
-                        onFocus={() => setFocused(entry.row.id)}
+                        onFocus={() => onRowFocus(entry.row.id)}
                         onClick={() => open(entry)}
                       />
                     </ContextMenu>
@@ -508,6 +556,8 @@ export function InboxPage() {
       <div
         ref={root}
         className={styles.root}
+        onKeyDownCapture={forgetMenu}
+        onPointerDownCapture={forgetMenu}
         onFocus={() => {
           hadFocus.current = true;
         }}
@@ -541,6 +591,10 @@ export function InboxPage() {
         onPick={(until) => {
           const id = snoozing?.id;
           if (id === undefined) return;
+          if (!ids.includes(id)) {
+            gone();
+            return;
+          }
           if (until === null) actions.snooze(id, null);
           else leave(id, () => actions.snooze(id, until));
         }}

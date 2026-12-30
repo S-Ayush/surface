@@ -12,9 +12,10 @@ export interface Unsent {
   readonly base?: number;
 }
 
-const key = (me: string | null, name: string) => `${PREFIX}${me ?? ''}.${name}`;
+const key = (me: string, name: string) => `${PREFIX}${me}.${name}`;
 
 export function readUnsent(me: string | null, name: string): Unsent | undefined {
+  if (me === null) return undefined;
   try {
     const stored = window.localStorage.getItem(key(me, name));
     if (stored === null) return undefined;
@@ -25,7 +26,9 @@ export function readUnsent(me: string | null, name: string): Unsent | undefined 
   }
 }
 
+/** Nothing is written without a session: signing out has just removed it all. */
 export function writeUnsent(me: string | null, name: string, value: Unsent | undefined): void {
+  if (me === null) return;
   try {
     if (value === undefined) window.localStorage.removeItem(key(me, name));
     else window.localStorage.setItem(key(me, name), JSON.stringify(value));
