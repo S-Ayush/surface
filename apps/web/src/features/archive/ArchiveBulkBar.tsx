@@ -1,12 +1,11 @@
 // The bar for a selection on the archive pages (SPEC-015 §3.3, SPEC-022 §3.3; PLAN-022 S16):
 // Restore for all of it, and Delete on the archived tab. The list behind it is read in pages, so
 // the bar says when there are more rows than the ones loaded and selectable.
-import { BulkActionBar, toast, type BulkAction } from '@surface/ui';
-import { useApp } from '../../app/context.js';
-import { dispatchBulkLifecycle } from '../issues/bulk-lifecycle.js';
+import { BulkActionBar, type BulkAction } from '@surface/ui';
+import { useCallback } from 'react';
+import { useApp, useObserved } from '../../app/context.js';
 import { askDelete } from '../issues/delete-flow.js';
-import { lifecycleEvents } from './lifecycle-events.js';
-import { RESTORE_NEEDS_NETWORK } from './restore-flow.js';
+import { restoreSelection } from './restore-selection.js';
 import type { LifecycleSubject } from './useLifecycleCommands.js';
 
 export interface ArchiveBulkBarProps {
@@ -28,29 +27,17 @@ export function ArchiveBulkBar({
   onOverlayClosed,
 }: ArchiveBulkBarProps) {
   const app = useApp();
+  const online = useObserved(
+    useCallback(() => app.readyStore?.connection === 'online', [app]),
+  );
   const restore = () => {
     const store = app.readyStore;
     if (store === null) return;
-    if (store.connection !== 'online') {
-      toast({ message: RESTORE_NEEDS_NETWORK });
-      return;
-    }
-    const ids = subjects.map((subject) => subject.id);
-    for (const issueId of ids) lifecycleEvents.emit({ kind: 'restoring', issueId });
-    const result = dispatchBulkLifecycle(store, 'restore', ids, (outcome) => {
-      const confirmed = new Set(outcome.confirmed.flat());
-      for (const issueId of ids) {
-        lifecycleEvents.emit({
-          kind: confirmed.has(issueId) ? 'confirmed' : 'refused',
-          op: 'restore',
-          issueId,
-        });
-      }
-      if (outcome.kind === 'none' && outcome.skipped.length === 0) return;
-      toast({ message: outcome.message, tone: outcome.kind === 'none' ? 'danger' : 'neutral' });
-    });
-    if ('refused' in result) toast({ tone: 'danger', message: result.refused });
-    onClear();
+    restoreSelection(
+      store,
+      subjects.map((subject) => subject.id),
+    );
+    if (store.connection === 'online') onClear();
   };
   const remove = () => {
     const issues = subjects.flatMap((s) =>
@@ -64,7 +51,8 @@ export function ArchiveBulkBar({
       ...(onOverlayClosed === undefined ? {} : { onClosed: onOverlayClosed }),
     });
   };
-  const deletable = subjects.every((subject) => subject.lifecycle === 'archived');
+  // Archived issues only, and never offline: the replica doesn't hold them (D30).
+  const deletable = online && subjects.every((subject) => subject.lifecycle === 'archived');
   const actions: BulkAction[] = [
     { id: 'restore', label: 'Restore', onAction: restore },
     ...(deletable ? [{ id: 'delete', label: 'Delete…', destructive: true, onAction: remove }] : []),

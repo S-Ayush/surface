@@ -324,7 +324,11 @@ export function useIssueCommands(
     for (const id of selected()) {
       const facts = readIssueFacts(store.pool, id);
       const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
-      if (facts === undefined) continue;
+      if (facts === undefined) {
+        const row = menuSource().lifecycle?.(id) ?? menuSource().row?.(id);
+        if (row !== undefined) targets.push({ identifier: row.identifier, title: row.title });
+        continue;
+      }
       targets.push({
         identifier:
           key === undefined || facts.number === null ? null : `${key}-${String(facts.number)}`,
@@ -395,8 +399,16 @@ export function useIssueCommands(
     const targets: { issueId: string; identifier: string; title: string }[] = [];
     for (const id of selected()) {
       const facts = readIssueFacts(store.pool, id);
+      if (facts === undefined) {
+        // An archive row: the server holds it, so it needs a connection (D30).
+        const row = menuSource().lifecycle?.(id);
+        if (row?.identifier == null || row.lifecycle !== 'archived') return undefined;
+        if (store.connection !== 'online') return undefined;
+        targets.push({ issueId: id, identifier: row.identifier, title: row.title });
+        continue;
+      }
       const key = facts === undefined ? undefined : store.pool.get(Team, facts.teamId)?.key;
-      if (facts === undefined || key === undefined || facts.number === null) return undefined;
+      if (key === undefined || facts.number === null) return undefined;
       if (facts.lifecycle !== 'live') return undefined;
       targets.push({
         issueId: id,
@@ -436,7 +448,10 @@ export function useIssueCommands(
       when: () =>
         selected().length > 0
           ? deletions() !== undefined
-          : deletable() && subject()?.identifier != null,
+          : deletable() &&
+            subject()?.identifier != null &&
+            // An archived issue the device doesn't hold can't be deleted offline (D30).
+            !(subject()?.lifecycle === 'archived' && app.readyStore?.connection !== 'online'),
       reason: () =>
         selected().length > 0
           ? 'Some of these issues are archived, deleted or have no number yet.'

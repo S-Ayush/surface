@@ -118,11 +118,13 @@ const NOTHING: readonly string[] = [];
 function ArchiveRowCommands({
   subject,
   onOverlayClosed,
+  selection,
 }: {
   subject: () => LifecycleSubject | undefined;
   onOverlayClosed: () => void;
+  selection: () => readonly string[];
 }) {
-  useLifecycleCommands(subject, { onOverlayClosed, needsNetwork: true });
+  useLifecycleCommands(subject, { onOverlayClosed, needsNetwork: true, selection });
   return null;
 }
 
@@ -818,6 +820,7 @@ export function IssueList({
             focusedRow === undefined ? undefined : archive.subjectOf(focusedRow.issueId)
           }
           onOverlayClosed={refocusRow}
+          selection={() => selected.ids}
         />
       )}
       {archive === undefined && (

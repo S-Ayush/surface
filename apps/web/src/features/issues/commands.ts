@@ -47,7 +47,14 @@ export const ISSUE_COMMANDS: Readonly<Record<string, OperationCommand>> = {
         ? `Delete ${String(ctx.target.ids.length)} issues…`
         : 'Delete issue',
   },
-  'issue.restore': { opens: 'issue:restore', refs: targetIssueRefs },
+  'issue.restore': {
+    opens: 'issue:restore',
+    refs: targetIssueRefs,
+    title: (ctx) =>
+      ctx.target.kind === 'issues' && ctx.target.ids.length > 1
+        ? `Restore ${String(ctx.target.ids.length)} issues`
+        : 'Restore issue',
+  },
   // Admin only (the pre-check hides it from Members); the dialog is PLAN-015 S4's.
   'issue.purge': { opens: 'issue:purge', refs: targetIssueRefs },
 };

@@ -13,6 +13,7 @@ import { menuSource } from '../context-menu/issue-menu.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askPurge } from './purge-flow.js';
 import { RESTORE_NEEDS_NETWORK, restoreIssue, type RestoreTarget } from './restore-flow.js';
+import { restoreSelection } from './restore-selection.js';
 
 export interface LifecycleSubject {
   readonly id: string;
@@ -47,7 +48,12 @@ export function restorable(subject: LifecycleSubject, now: Date = new Date()): b
  */
 export function useLifecycleCommands(
   focused: () => LifecycleSubject | undefined,
-  options: { readonly onOverlayClosed?: () => void; readonly needsNetwork?: boolean } = {},
+  options: {
+    readonly onOverlayClosed?: () => void;
+    readonly needsNetwork?: boolean;
+    /** The selected rows of a list: `#` then restores all of them (SPEC-022 §3.2 item 6). */
+    readonly selection?: () => readonly string[];
+  } = {},
 ): void {
   const app = useApp();
   const subject = (): LifecycleSubject | undefined => {
@@ -56,6 +62,17 @@ export function useLifecycleCommands(
     return id === undefined || own?.id === id ? own : menuSource().lifecycle?.(id);
   };
   const offline = () => options.needsNetwork === true && app.readyStore?.connection !== 'online';
+  /** The selection a command is for: a menu's own target, else the list's. */
+  const chosen = (): readonly string[] => {
+    const ids = targetedIds('issue', 'issues');
+    if (ids === undefined) return options.selection?.() ?? [];
+    return ids.length > 1 ? ids : [];
+  };
+  const allRestorable = (ids: readonly string[]) =>
+    ids.every((id) => {
+      const one = menuSource().lifecycle?.(id);
+      return one !== undefined && restorable(one);
+    });
   const navigate = useNavigate();
   const open = (issue: RestoreTarget) => {
     void navigate({ href: issuePath(issue.identifier, '') });
@@ -66,6 +83,11 @@ export function useLifecycleCommands(
     () => {
       const current = subject();
       const store = app.readyStore;
+      const ids = chosen();
+      if (ids.length > 0) {
+        if (store !== null && !offline() && allRestorable(ids)) restoreSelection(store, ids);
+        return;
+      }
       if (current?.identifier == null || store === null || !restorable(current) || offline()) {
         return;
       }
@@ -73,10 +95,11 @@ export function useLifecycleCommands(
     },
     {
       when: () => {
+        if (app.readyStore === null || offline()) return false;
+        const ids = chosen();
+        if (ids.length > 0) return allRestorable(ids);
         const current = subject();
-        return (
-          app.readyStore !== null && current !== undefined && restorable(current) && !offline()
-        );
+        return current !== undefined && restorable(current);
       },
       reason: () => {
         const current = subject();
