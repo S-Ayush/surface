@@ -8,12 +8,15 @@
 // - nothing stored outside SEC (documents, search text, history, events, sync rows) holds a SEC
 //   identifier, title or project name, even when a SEC member wrote it;
 // - the same holds through POST /api/ops and MCP with a key limited to ENG, in error bodies, in a
-//   replay after access shrank and after a private issue moves to a public team (E-10).
+//   replay after access shrank and after a private issue moves to a public team (E-10);
+// - `issue.lookup` leaves the private issue out like a deleted or made-up one, and `/sync/content`
+//   sends the documents with ids alone, a private parent answering like an unknown one.
 // The SEC member sees the names, so the answers come from visibility, not a broken path.
 // S6 adds the sync deltas, API search and notification sweeps.
 import { randomUUID } from 'node:crypto';
-import { teamGroup, type Actor } from '@surface/domain';
+import { DESCRIPTION_MESSAGES, DOC_SCHEMA_VERSION, teamGroup, type Actor } from '@surface/domain';
 import { ALL_OPERATIONS, createRegistry } from '@surface/operations';
+import { encodeContentQuery, type ContentParent } from '@surface/sync-protocol';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -23,6 +26,7 @@ import { Lifecycle } from '../src/lifecycle.js';
 import { createLogger } from '../src/logger.js';
 import { runExecute } from '../src/mcp/execute.js';
 import type { ToolContext } from '../src/mcp/tool-kit.js';
+import { syncRegistry } from '../src/sync/registry.js';
 import { syncRepo, type Repo } from '../src/sync/repo.js';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
 import { actorFor, captureLogs, headerActor, testConfig } from './helpers.js';
@@ -70,8 +74,24 @@ async function transaction(write: (repo: Repo) => Promise<unknown>): Promise<voi
   }
 }
 
+/** What a current web app sends; without it the old-tab guard answers first (SPEC-041 §4.5). */
+const CURRENT_APP = { clientDocVersion: DOC_SCHEMA_VERSION };
+
+async function readyApp(options: Partial<Parameters<typeof buildApp>[0]>) {
+  const lifecycle = new Lifecycle();
+  const app = await buildApp({
+    config: testConfig(),
+    lifecycle,
+    logger: createLogger(testConfig(), captureLogs().stream),
+    info: { version: '9.9.9', commit: 'test' },
+    ...options,
+  });
+  lifecycle.markReady();
+  return app;
+}
+
 async function ok<T>(operation: string, input: object, actor: Actor): Promise<T> {
-  const result = await executor.execute(operation, input, actor);
+  const result = await executor.execute(operation, input, actor, CURRENT_APP);
   if (!result.ok) throw new Error(`${operation}: ${result.error.message}`);
   return result.result as T;
 }
@@ -126,7 +146,7 @@ beforeAll(async () => {
   samActor = actorFor(samUser);
   samKeyActor = actorFor(samUser, {
     kind: 'api',
-    apiKey: { id: 'key-1', permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
+    apiKey: { id: randomUUID(), permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
   });
 
   executor = testExecutor(h.pool).executor;
@@ -274,13 +294,81 @@ describe('what is stored outside the private team (AC-5, AC-6)', () => {
   });
 });
 
+describe('issue.lookup (AC-5)', () => {
+  const asked = () => [secIssue, deletedIssue, madeUp, engIssue];
+  const found = async (actor: Actor) => {
+    const result = await ok<{ issues: { id: string }[] }>(
+      'issue.lookup',
+      { issues: asked() },
+      actor,
+    );
+    return { ids: result.issues.map((issue) => issue.id), body: JSON.stringify(result) };
+  };
+
+  it.each([
+    ['a Member outside SEC', () => anaActor],
+    ['an Admin outside SEC', () => zoeActor],
+    ['a SEC member through a key limited to ENG', () => samKeyActor],
+  ])('leaves a private issue out like a deleted or made-up one for %s', async (_, actor) => {
+    const { ids, body } = await found(actor());
+    expect(ids).toEqual([engIssue]);
+    expect(body).not.toContain('CANARY');
+    expect(body).not.toContain(secIdentifier);
+  });
+
+  it('gives the SEC member the private issue', async () => {
+    expect((await found(samActor)).ids).toContain(secIssue);
+  });
+});
+
+describe('/sync/content (AC-4, AC-5)', () => {
+  const registry = syncRegistry({ includeFixtures: false });
+
+  async function content(actor: Actor, parents: readonly ContentParent[]) {
+    const app = await readyApp({
+      sync: { pool: h.pool, registry, resolveActor: headerActor({ reader: actor }) },
+    });
+    try {
+      const query = encodeContentQuery({
+        parents,
+        userId: actor.userId,
+        schemaHash: registry.schemaHash,
+      });
+      const response = await app.inject({
+        url: `/sync/content?${query}`,
+        headers: { 'x-test-actor': 'reader' },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.body;
+    } finally {
+      await app.close();
+    }
+  }
+
+  it.each([
+    ['a Member outside SEC', () => anaActor],
+    ['an Admin outside SEC', () => zoeActor],
+  ])('sends the public documents with ids alone to %s', async (_, actor) => {
+    const body = await content(actor(), [`issue:${engIssue}`, `project:${engProject}`]);
+    // The documents did arrive, mentions and all.
+    expect(body).toContain(secIssue);
+    expect(body).toContain(secProject);
+    expect(body).not.toContain('CANARY');
+    expect(body).not.toContain(secIdentifier);
+    expect(body).not.toContain('claimed label');
+  });
+
+  it('answers a private parent like an unknown one', async () => {
+    const secret = await content(anaActor, [`issue:${secIssue}`, `project:${secProject}`]);
+    const unknown = await content(anaActor, [`issue:${madeUp}`, `project:${madeUp}`]);
+    expect(secret.replaceAll(secIssue, madeUp).replaceAll(secProject, madeUp)).toBe(unknown);
+    expect(await content(samActor, [`issue:${secIssue}`])).toContain('CANARY');
+  });
+});
+
 describe('a key limited to the public team (AC-5)', () => {
   it('reads the fallbacks through POST /api/ops', async () => {
-    const app = await buildApp({
-      config: testConfig(),
-      lifecycle: new Lifecycle(),
-      logger: createLogger(testConfig(), captureLogs().stream),
-      info: { version: '9.9.9', commit: 'test' },
+    const app = await readyApp({
       ops: {
         registry: createRegistry(ALL_OPERATIONS),
         resolveActor: headerActor({ key: samKeyActor }),
@@ -292,6 +380,7 @@ describe('a key limited to the public team (AC-5)', () => {
         ['issue.get', { issue: engIssue }],
         ['comment.list', { issue: engIssue }],
         ['project.get', { project: engProject }],
+        ['issue.lookup', { issues: [secIssue, engIssue] }],
       ] as const) {
         const response = await app.inject({
           method: 'POST',
@@ -300,7 +389,8 @@ describe('a key limited to the public team (AC-5)', () => {
           payload: { input },
         });
         expect(response.statusCode).toBe(200);
-        expect(response.body).toContain(`[Inaccessible issue](surface:issue/${secIssue})`);
+        if (operation === 'issue.lookup') expect(response.body).not.toContain(secIssue);
+        else expect(response.body).toContain(`[Inaccessible issue](surface:issue/${secIssue})`);
         expect(response.body).not.toContain('CANARY');
         expect(response.body).not.toContain(secIdentifier);
       }
@@ -333,17 +423,27 @@ describe('a key limited to the public team (AC-5)', () => {
 
 describe('error bodies (AC-5)', () => {
   it('name nothing private', async () => {
-    const refused: [string, object][] = [
-      ['issue.get', { issue: secIssue }],
-      ['comment.create', { issue: secIssue, body: mentions() }],
-      ['issue.updateDescription', { issue: engIssue, baseVersion: 99, description: mentions() }],
-      ['project.updateOverview', { project: engProject, baseVersion: 99, overview: mentions() }],
-      ['comment.create', { issue: engIssue, body: mentions().repeat(400) }],
+    const refused: [string, object, RegExp][] = [
+      ['issue.get', { issue: secIssue }, /NOT_FOUND/],
+      ['comment.create', { issue: secIssue, body: mentions() }, /NOT_FOUND/],
+      [
+        'issue.updateDescription',
+        { issue: engIssue, baseVersion: 99, description: mentions() },
+        new RegExp(DESCRIPTION_MESSAGES.stale),
+      ],
+      [
+        'project.updateOverview',
+        { project: engProject, baseVersion: 99, overview: mentions() },
+        /changed this overview/,
+      ],
+      ['comment.create', { issue: engIssue, body: mentions().repeat(400) }, /INVALID_INPUT/],
     ];
-    for (const [operation, input] of refused) {
-      const result = await executor.execute(operation, input, anaActor);
+    for (const [operation, input, why] of refused) {
+      const result = await executor.execute(operation, input, anaActor, CURRENT_APP);
       expect(result.ok).toBe(false);
       const body = JSON.stringify(result);
+      // The refusal under test, not an earlier check's.
+      expect(body).toMatch(why);
       expect(body).not.toContain('CANARY');
       expect(body).not.toContain(secIdentifier);
     }
@@ -355,19 +455,14 @@ describe('a stored change replayed after access shrinks (SPEC-061 §4.7)', () =>
     ['comment.create', () => ({ issue: engIssue, body: `see ${secIdentifier} ${mentions()}` })],
     ['issue.create', () => ({ team: 'ENG', title: 'Replayed', description: mentions() })],
   ])('shows no label of %s again', async (operation, input) => {
-    const key = (memberships: typeof bothTeams) =>
-      actorFor(
-        { id: sam, memberships, publicTeams: [h.teams.eng] },
-        {
-          kind: 'api',
-          apiKey: { id: 'key-2', permissions: null, teamIds: null, allowDestructive: true },
-        },
-      );
-    const options = { clientMutationId: `mention-${operation}` };
-    const first = await executor.execute(operation, input(), key(bothTeams), options);
-    // The first answer holds the label, so there is something a replay could give away.
+    // A session: an API key would need its row for the history it writes.
+    const reader = (memberships: typeof bothTeams) =>
+      actorFor({ id: sam, memberships, publicTeams: [h.teams.eng] });
+    const options = { clientMutationId: `mention-${operation}`, ...CURRENT_APP };
+    const first = await executor.execute(operation, input(), reader(bothTeams), options);
+    // The first answer holds the mention, so there is something a replay could give away.
     expect(JSON.stringify(first)).toContain(secIdentifier);
-    const again = await executor.execute(operation, input(), key(bothTeams.slice(0, 1)), options);
+    const again = await executor.execute(operation, input(), reader(bothTeams.slice(0, 1)), options);
     expect(again).toMatchObject({ ok: true, replayed: true });
     const body = JSON.stringify(again);
     expect(body).toContain('access_changed');
@@ -469,7 +564,8 @@ describe('a private issue moved to a public team (E-10, ADR-0036)', () => {
       { issue: movedIssue },
       anaActor,
     );
-    expect(issue.description.markdown).toBe(`@ana ${inaccessible()}`);
+    // The person stays a mention, readable by all; what SEC holds does not.
+    expect(issue.description.markdown).toBe(`[@ana](surface:user/${ana}) ${inaccessible()}`);
   });
 
   it('does not link its old identifier for someone outside the private team', async () => {
