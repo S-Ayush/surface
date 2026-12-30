@@ -1,6 +1,6 @@
-# ADR-0040: `audit.list` keeps its own page shape and a raw target id
+# ADR-0042: `audit.list` keeps its own page shape and a raw target id
 
-Status: **Accepted** · Date: 2026-12-30 · Two exceptions to [SPEC-003 §11](../../06-specs/SPEC-003-operation-registry-executor.md#11-registry-lint-ci) (rules 4 and 6); no ADR is superseded. It stands beside [ADR-0025](0025-opaque-draft-ids.md), which is not edited. (0039 is taken by another branch.)
+Status: **Accepted** · Date: 2026-12-30 · Two exceptions to [SPEC-003 §11](../../06-specs/SPEC-003-operation-registry-executor.md#11-registry-lint-ci) (rules 4 and 6); no ADR is superseded. It stands beside [ADR-0025](0025-opaque-draft-ids.md), which is not edited. (0039 to 0041 are taken by other branches.)
 
 ## Context
 SPEC-071 §6 gives `audit.list` the input `{actions, actor, actorKind, from, to, ip, target, cursor, limit ≤ 100, default 50}` and the output `{entries, nextCursor}`, newest first. Rule 6 wants every `*.list` to take `filter`, `orderBy` and `includeArchived` and answer a connection, none of which an append-only log has a use for. `target.id` names a record that may be purged, so a reference type, which fails on an unknown id, can't take it (rule 4).

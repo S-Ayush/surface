@@ -169,7 +169,7 @@ describe('rule 4: reference types', () => {
   });
 
   it('the allowlist is the two draft operations and audit.list, and they are the ones that use it', () => {
-    // Changing either list is a reviewed decision (ADR-0025, ADR-0040), so this test changes with it.
+    // Changing either list is a reviewed decision (ADR-0025, ADR-0042), so this test changes with it.
     expect(OPAQUE_ID_OPERATIONS).toEqual(['draft.save', 'draft.discard', 'audit.list']);
     expect(ALL_OPERATIONS.filter((op) => op.opaqueIds !== undefined).map((op) => op.name)).toEqual([
       'draft.save',

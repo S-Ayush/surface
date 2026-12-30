@@ -185,7 +185,7 @@ export async function addMember(
 }
 
 /** SPEC-071 §4.2: membership changes of private teams only; public ones give no access (D5). */
-function auditMembership(
+export function auditMembership(
   ctx: HandlerContext,
   event: 'team.member_added' | 'team.member_removed',
   team: TeamRefRow,

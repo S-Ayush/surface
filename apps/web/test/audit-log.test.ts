@@ -66,7 +66,7 @@ describe('sentences', () => {
 
   it('says a purged target is deleted, and shows an unknown action by its name (E-9)', () => {
     const target = { type: 'issue', id: ID, label: null } as const;
-    expect(say({ action: 'issue.purged', target })).toBe('Permanently deleted Deleted issue');
+    expect(say({ action: 'issue.purged', target })).toBe('Permanently deleted an issue');
     expect(say({ action: 'team.archived' })).toBe('team.archived');
   });
 

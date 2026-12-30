@@ -40,6 +40,6 @@
 | [0036](0036-server-only-identifier-aliases.md) | Identifier aliases are server-only |
 | [0037](0037-m3-job-queues.md) | M3 job queues (adds to the queue list of 0024) |
 | [0038](0038-project-visibility.md) | Project visibility |
-| [0040](0040-audit-list-registry-exceptions.md) | Audit list: own page shape and a raw target id |
+| [0042](0042-audit-list-registry-exceptions.md) | Audit list: own page shape and a raw target id |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.

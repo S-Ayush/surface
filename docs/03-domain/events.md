@@ -76,6 +76,7 @@ Consumer legend: **H** History · **S** Subscriptions · **N** Notifications · 
 - **Actor suppression:** the actor is never notified of their own event.
 - **Visibility:** notifications and webhook payloads are filtered by the recipient's visibility ([permissions](permissions.md) §2).
 - **MCP / API mutations** are always audit-logged (`actorKind = mcp | api`) as well as written to history.
+- **What the audit log stores** is the list in [SPEC-071 §4.2](../06-specs/SPEC-071-audit-log.md), which is wider than the A column above.
 - **Event names are a public contract** (webhooks), so renaming one requires a new ADR.
 - **Settings cascades emit no issue events.** A label delete that removes the label from issues emits no `issue.updated` and writes no history (SPEC-010 §4.2, SPEC-011 §4.9). Auto-close emits `issue.updated` like any status change.
 - **Comment and reaction payloads** carry ids and the actor, never the body. Comments write no history of their own (SPEC-013).

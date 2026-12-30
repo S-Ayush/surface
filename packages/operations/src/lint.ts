@@ -243,7 +243,7 @@ function optimisticForUi(op: AnyOperation, add: Add): void {
 export const OPAQUE_ID_OPERATIONS: readonly string[] = [
   'draft.save',
   'draft.discard',
-  // ADR-0040: the target of an entry may no longer exist.
+  // ADR-0042: the target of an entry may no longer exist.
   'audit.list',
 ];
 
@@ -554,7 +554,7 @@ const LIST_INPUT = toJsonSchema(z.object(listInput), 'input');
 const CONNECTION = toCompactSchema(connectionOf(z.object({})), 'output');
 
 /** §7.1: `*.list` queries spread `listInput` and return `connectionOf(node)`. */
-/** ADR-0040: lists with a page shape of their own, set by their spec. */
+/** ADR-0042: lists with a page shape of their own, set by their spec. */
 const OWN_PAGE_SHAPE_OPERATIONS: readonly string[] = ['audit.list'];
 
 function listConventions(op: AnyOperation, add: Add): void {

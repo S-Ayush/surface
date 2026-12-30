@@ -40,9 +40,7 @@ const role = (value: string | undefined) => (value === 'admin' ? 'an Admin' : 'a
 
 /** A purged record has no row left to name it (§4.3). */
 const purged = (said: Said, what: string): string =>
-  said.entry.target === null
-    ? `Permanently deleted ${what === 'issue' ? 'an' : 'a'} ${what}`
-    : `Permanently deleted ${label(said) ?? `Deleted ${what}`}`;
+  `Permanently deleted ${label(said) ?? `${what === 'issue' ? 'an' : 'a'} ${what}`}`;
 
 const keyed = (said: Said, verb: string): string => {
   const name = label(said);

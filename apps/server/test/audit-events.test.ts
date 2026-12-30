@@ -9,6 +9,8 @@ import {
   type AuditEntry,
 } from '../src/audit/store.js';
 import type { AuditEvent, AuditFields } from '../src/auth/audit.js';
+import type { HandlerContext } from '../src/executor/context.js';
+import createTeam from '../src/handlers/teams/create.js';
 import type { RowChange } from '../src/sync/repo.js';
 
 const ID = '01930000-0000-7000-8000-000000000001';
@@ -221,5 +223,41 @@ describe('a route’s entry (AC-10)', () => {
       expect.objectContaining({ action: 'auth.login' }),
       'could not store the audit entry',
     );
+  });
+});
+
+describe('team.create', () => {
+  /** A context that answers what the handler reads and keeps what it audits. */
+  function creating(isPrivate: boolean) {
+    const audit = vi.fn();
+    const ctx = {
+      actor: userActor({ userId: ID, role: 'admin', memberships: [] }),
+      tx: { select: () => ({ from: () => Promise.resolve([]) }) },
+      query: { get: () => Promise.resolve({ timezone: 'UTC' }) },
+      repo: {
+        insert: (model: string, row: object) =>
+          Promise.resolve({
+            ...row,
+            ...(model === 'Team' ? { private: isPrivate, createdAt: NOW, updatedAt: NOW } : {}),
+          }),
+      },
+      emit: () => undefined,
+      audit,
+    } as unknown as HandlerContext;
+    return { run: () => createTeam.run(ctx, { name: 'Security', key: 'SEC' }), audit };
+  }
+
+  // The input makes only public teams today; the creator of a private one must be recorded.
+  it('records the creator of a private team, and not of a public one (SPEC-071 §4.2)', async () => {
+    const closed = creating(true);
+    await closed.run();
+    expect(closed.audit).toHaveBeenCalledWith(
+      'team.member_added',
+      expect.objectContaining({ userId: ID, byAdmin: false }),
+      'member added',
+    );
+    const open = creating(false);
+    await open.run();
+    expect(open.audit).not.toHaveBeenCalled();
   });
 });

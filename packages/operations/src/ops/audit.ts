@@ -4,7 +4,7 @@
  *
  * It keeps SPEC-071's own page shape (`entries`, `nextCursor`, newest first) instead of the list
  * conventions, and takes a raw `target.id` the server never resolves, since the record may be
- * gone (ADR-0040, both exceptions).
+ * gone (ADR-0042, both exceptions).
  */
 import {
   AUDIT_ACTIONS,

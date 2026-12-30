@@ -87,7 +87,7 @@ Names are `AuditEvent` in `auth/audit.ts`. "Data" is the complete list of allowe
 
 Emails, including one typed at a failed login. Passwords, tokens, links, key names, key prefixes and hashes. Operation inputs and outputs. Titles, names, descriptions, comments, queries, file names. The writer checks `data` against the per-action schema and drops the whole `data` if it doesn't match, with a log error that names only the action.
 
-Names on the page come from the current rows at read time. A purged target shows "Deleted issue".
+Names on the page come from the current rows at read time. A sentence about a subject that is gone or hidden uses a noun with its article ("Permanently deleted an issue", "Revoked the API key" becomes "Revoked an API key", "Removed a member from a team"). The Target field of the opened entry shows "Deleted issue".
 
 ### 4.4 Writing
 
@@ -174,7 +174,7 @@ A filtered page takes under 200 ms with 1,000,000 rows (⏸ held).
 
 None that need the user.
 
-## 12. Changes to other docs (not applied)
+## 12. Changes to other docs (applied 2026-12-30)
 
 - `docs/03-domain/domain-model.md`: add `AuditEntry` (server-only) with §4.1. §7: `audit.list` is a query for Admins.
 - `docs/03-domain/permissions.md`: §3, add "Read the audit log: Admin". §5, add L1–L4.

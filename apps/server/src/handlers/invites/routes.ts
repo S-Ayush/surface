@@ -286,6 +286,15 @@ export function registerInviteRoutes(app: FastifyInstance, deps: InviteRouteDeps
       },
       'joined by invite',
     );
+    // SPEC-071 §4.2: access to a private team, however it was given.
+    for (const teamId of joined.member.privateTeamIds) {
+      await record(
+        request.log,
+        'team.member_added',
+        { teamId, userId: joined.member.userId, byAdmin: false, ip: request.ip },
+        'member added',
+      );
+    }
     return signedIn(reply, deps, joined.session, joined.member.userId);
   });
 }

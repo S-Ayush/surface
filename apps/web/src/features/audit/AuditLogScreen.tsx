@@ -312,7 +312,7 @@ function Details({ entry, nameOf }: { entry: AuditEntryOutput; nameOf: NameOfUse
   if (entry.ip !== null) rows.push(['IP address', entry.ip]);
   if (entry.apiKeyId !== null) rows.push(['API key id', entry.apiKeyId]);
   if (target !== null) {
-    const name = target.label ?? `Deleted ${target.type.replace('_', ' ')}`;
+    const name = target.label ?? `Deleted ${target.type === 'api_key' ? 'API key' : target.type}`;
     rows.push([
       'Target',
       href === undefined ? (

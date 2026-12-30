@@ -25,15 +25,15 @@ Needs: S1. `invite.revoked`, the invite id, `via`, `workspace.updated`, private 
 
 **As built (2026-12-30).**
 - Replacing a pending invite by inviting the same address again records only `user.invited`, so one request stays one entry.
-- `document.purged` has a schema and a sentence but no call site: there are no document operations yet.
-- Joining a private team through an invite, and the creator's membership from `team.create`, record no `team.member_added`.
+- **Open:** `document.purged` has a schema and a sentence but no call site. There are no document operations yet; [PLAN-043](PLAN-043-documents.md) S3 owns it.
+- Joining a private team through an invite records `team.member_added`, after the transaction like `user.joined`. `team.create` records it too, though its input makes only public teams today.
 
 ### S3: `audit.list` · M · ✅ Done 2026-12-30
 Needs: S1. Operation, handler, hidden details, leak tests.
 - Owns: `packages/operations/src/ops/audit.ts`, `handlers/audit/list.ts`, `apps/server/test/audit-leak.int.test.ts`.
 
 **As built (2026-12-30).**
-- [ADR-0040](../04-architecture/adr/0040-audit-list-registry-exceptions.md): the registry lint exceptions `audit.list` needs.
+- [ADR-0042](../04-architecture/adr/0042-audit-list-registry-exceptions.md): the registry lint exceptions `audit.list` needs.
 - A hidden entry also has no IP and no API key id, and the target filter never matches it.
 - `audit-leak.int.test.ts` is written and **not run**. The operations snapshot is not rewritten (that is a release step).
 
@@ -47,8 +47,8 @@ Needs: S3's operation definition; can start against its types.
 - `features/audit/`. The section is wider than other settings pages (`wide` in `app/settings.ts`). `DatePicker` has a new `inputLabel`. A typed day without a year means the last one, not the next.
 - "Web" in the Source filter doesn't include `anonymous` entries, such as a failed sign-in for an unknown address.
 - Checked by hand in Chrome, light and dark, on a database where the table was created by hand. Browser flow tests are held.
-- Not applied: the other-doc changes of SPEC-071 §12.
-- Not written: AC-8's "no mutation writes the table" registry test.
+- The other-doc changes of SPEC-071 §12 are applied.
+- AC-8's "no mutation writes the table" is `audit-writes.test.ts`, which reads the server's source.
 
 ## Migration and rollback
 

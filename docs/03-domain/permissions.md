@@ -65,7 +65,7 @@ A user can never act on something they cannot see.
 | Create / revoke invites | ❌ | ✅ |
 | Change roles, deactivate / reactivate users | ❌ | ✅ |
 | Update own profile and preferences | ✅ | ✅ |
-| View audit log, manage webhooks, view System page | ❌ | ✅ |
+| View audit log, manage webhooks, view System page | ❌ | ✅ *(SPEC-071 §5: with an API key, the owner must be an Admin and the key must have the Admin permission over all teams)* |
 | Create / revoke **own** API keys | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: Members create keys only while Member API keys is on; revoking their own always works)* | ✅ |
 | Revoke **any** API key | ❌ | ✅ *(Changed 2026-11-30, SPEC-060 §5.1, M6 gate; not built yet: an Admin also sees every key and the API settings. The Admin does not see which private teams a key reaches)* |
 
@@ -194,6 +194,10 @@ A user can never act on something they cannot see.
 - [ ] **Recents** (SPEC-023 §5.3 item 12, AC-28): a `Recent` row reaches only its owner (bootstrap, catch-up, deltas, an eviction's `D` included); `recent.record` of a private team's issue by a non-member (Member or Admin), of an unknown issue, and of another team's issue through a key with `teamIds=[A]` is `NOT_FOUND`, identical, and writes nothing; `recent.remove` with another user's `RecentRef` answers like an unknown id; purging an issue deletes every user's recents of it, each `D` only to its owner; a row never holds text (title, name or query). *Test: `recent-leak.int.test.ts`.*
 - [ ] **Private-team privacy flip** (SPEC-021 §5.3 item 7, an **M7 obligation of `team.setPrivacy`**, public to private): the team's own views (`scope = team`) and `ViewDefault` rows are in `workspace` while the team is public, so the flip must rewrite each through the repo in the same transaction (`D` with the old groups, then `U` with `team:<id>`), so every non-member loses them; their owners who aren't members keep the owner field. And shared rows that name the team, or its statuses or labels, by id or by `hiddenColumns` name (workspace views, other public teams' views and their defaults) would leak: M7 must refuse the flip while any exists, or rewrite them, dropping those ids and names, in the same transaction. A name still passes if another team the row's scope can see has a status or label of that name. Not built in M2.
 - [ ] **Old data on a device after a team turns private** (decided by the user on 2026-12-01: "Require it for M7 (Recommended)"; an **M7 obligation of `team.setPrivacy`**): "permissions.md would say this must be solved and tested before team.setPrivacy is released, including for people who left the team, plain HTTP, on-demand teams and other open tabs. M7's spec would also have to say what happens to unsent changes in a team someone can't see any more. You'd choose how it works when M7 is designed. This doesn't change the app now, and the current fix can merge after its last checks." The question was about old data staying in someone's browser after a team becomes private (PLAN-021 S11a, second correction).
+
+*Added 2026-12-30 (SPEC-071 §5), test names in `audit-leak.int.test.ts` (written, not run):*
+
+- [ ] **Audit log** (SPEC-071 L1 to L4): a content entry that touches a private team gives an Admin outside it no target, data, team or name, on any page or filter; filtering by a private issue's id answers like an unknown id; when a team becomes private its older entries are hidden too; a Member gets `FORBIDDEN` whatever the input.
 
 **Accepted exception (SPEC-001 D2, 2026-11-07):** team keys are unique across the workspace (INV-03), so a non-member can learn that a private team's key is taken (`team.create` answers `CONFLICT`, `team.suggestKey` skips the key). Nothing else about the team: the answer never carries its name or id. Every other reference to a private team by a non-member is `NOT_FOUND`, worded exactly as for a team that doesn't exist (`server/test/team-ops-leak.int.test.ts`).
 

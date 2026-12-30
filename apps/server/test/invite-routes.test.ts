@@ -64,6 +64,7 @@ class FakeInvites {
   created: NewMember[] = [];
   /** Throw this from createMember, as a unique index would in a race. */
   race: TakenError | undefined;
+  privateTeams = new Set<string>();
 
   constructor(readonly sessions: FakeAuthStore) {}
 
@@ -115,7 +116,9 @@ class FakeInvites {
       this.created.push(member);
       const userId = `user-${String(this.users.length + 1)}`;
       this.users.push({ id: userId, email: member.email, displayName: member.displayName });
-      return Promise.resolve({ userId, teamIds: [...member.invite.teamIds] });
+      const teamIds = [...member.invite.teamIds];
+      const privateTeamIds = teamIds.filter((id) => this.privateTeams.has(id));
+      return Promise.resolve({ userId, teamIds, privateTeamIds });
     },
     createSession: (_db, session) => this.sessions.createSession(session),
     endSessions: (_db, userId: string, which: SessionSelection) => {
@@ -496,5 +499,15 @@ describe('POST /api/invite/:token/accept (SPEC-001 §3.4 step 4)', () => {
     for (const secret of [TOKEN, 'zoe@example.com', PASSWORD]) {
       expect(logs.text()).not.toContain(secret);
     }
+  });
+
+  it('records joining a private team, and only those (SPEC-071 §4.2)', async () => {
+    const { accept, fake, logs } = await inviteApp();
+    fake.privateTeams.add('eng');
+    await accept(TOKEN, ZOE);
+    const added = logs.lines.filter((line) => line['event'] === 'team.member_added');
+    expect(added).toEqual([
+      expect.objectContaining({ teamId: 'eng', userId: 'user-3', byAdmin: false }),
+    ]);
   });
 });
