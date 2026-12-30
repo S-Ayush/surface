@@ -3,18 +3,21 @@
 import { chipsFromFilter, storedFilter, urlFilterFor, type Chip } from '@surface/domain';
 import { viewDelete, viewUpdate } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
-import { Button, Dialog, DialogClose, IconButton, Input, Menu, toast } from '@surface/ui';
+import { Button, Dialog, DialogClose, IconButton, Menu, toast } from '@surface/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../../app/context.js';
+import { EditViewDialog } from './EditViewDialog.js';
+import { cleanForSave, EMPTY_CONDITION_MESSAGE } from './view-cleanup.js';
 import type { SavedViewRef } from './saved-view.js';
 import { copyText } from '../members/reset-link.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
 
 export interface ViewActionsProps {
   readonly view: SavedViewRef;
-  readonly teamKey: string;
+  /** A team view's team; a workspace or personal view has none. */
+  readonly teamKey?: string | undefined;
   readonly chips: readonly Chip[];
   readonly setChips: (next: readonly Chip[]) => void;
   /** A chip the bar can't read: nothing is saved until it is gone. */
@@ -23,15 +26,12 @@ export interface ViewActionsProps {
   readonly onDuplicate: () => void;
 }
 
-const NAME_MAX = 80;
-
 export function ViewActions(props: ViewActionsProps) {
   const { view, chips } = props;
   const app = useApp();
   const store = useSyncStore();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
-  const [name, setName] = useState(view.name);
+  const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
   const changed = urlFilterFor(chips, view.filters) !== undefined;
   // The server decides; this only keeps the item out of the menu of someone it would refuse.
@@ -50,18 +50,6 @@ export function ViewActions(props: ViewActionsProps) {
     }
   };
 
-  const trimmed = name.trim();
-  const rename = () => {
-    if (trimmed === '') return;
-    if (
-      send(
-        () => store.dispatch(viewUpdate, { view: view.id, name: trimmed }),
-        'The view could not be renamed. Try again.',
-      )
-    ) {
-      setDialog(null);
-    }
-  };
   const remove = () => {
     if (
       send(
@@ -70,7 +58,8 @@ export function ViewActions(props: ViewActionsProps) {
       )
     ) {
       setDialog(null);
-      void navigate({ href: teamTabPath(props.teamKey, 'all'), replace: true });
+      const back = props.teamKey === undefined ? '/views' : teamTabPath(props.teamKey, 'all');
+      void navigate({ href: back, replace: true });
     }
   };
   const copyUrl = () => {
@@ -109,10 +98,18 @@ export function ViewActions(props: ViewActionsProps) {
               variant="primary"
               size="sm"
               onClick={() => {
-                send(
-                  () => store.dispatch(viewUpdate, { view: view.id, filters: storedFilter(chips) }),
+                const replica = app.readyStore;
+                if (replica === null) return;
+                const cleaned = cleanForSave(replica.pool, storedFilter(chips));
+                if (cleaned.blocked) {
+                  toast({ tone: 'danger', message: EMPTY_CONDITION_MESSAGE });
+                  return;
+                }
+                const sent = send(
+                  () => store.dispatch(viewUpdate, { view: view.id, filters: cleaned.filter }),
                   'The view could not be saved. Try again.',
                 );
+                if (sent && cleaned.note !== undefined) toast({ message: cleaned.note });
               }}
             >
               Save
@@ -126,10 +123,9 @@ export function ViewActions(props: ViewActionsProps) {
         items={[
           {
             type: 'item',
-            label: 'Rename…',
+            label: 'Edit view…',
             onSelect: later(() => {
-              setName(view.name);
-              setDialog('rename');
+              setDialog('edit');
             }),
           },
           {
@@ -154,36 +150,14 @@ export function ViewActions(props: ViewActionsProps) {
             : []),
         ]}
       />
-      <Dialog
-        open={dialog === 'rename'}
-        onOpenChange={(open) => {
-          if (!open) setDialog(null);
-        }}
-        title="Rename view"
-        size="sm"
-        footer={
-          <Button variant="primary" disabled={trimmed === ''} onClick={rename}>
-            Rename view
-          </Button>
-        }
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            rename();
+      {dialog === 'edit' && (
+        <EditViewDialog
+          viewId={view.id}
+          onClose={() => {
+            setDialog(null);
           }}
-        >
-          <Input
-            label="Name"
-            value={name}
-            maxLength={NAME_MAX}
-            autoFocus
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </form>
-      </Dialog>
+        />
+      )}
       <Dialog
         open={dialog === 'delete'}
         onOpenChange={(open) => {

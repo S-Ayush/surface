@@ -97,7 +97,7 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
             void sender.resetViewState(target);
             setOpen(false);
           }}
-          showSetDefault={teamId !== null}
+          showSetDefault={teamId !== null || 'view' in target}
           onSetDefault={() => {
             void sender.setViewStateDefault(target, state);
             setOpen(false);

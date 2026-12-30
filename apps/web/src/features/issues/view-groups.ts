@@ -41,7 +41,13 @@ export function isDefaultViewState(state: ViewState): boolean {
 }
 
 export function readGroupLookups(pool: ReadonlyPool, scope: ListScope): GroupLookups {
-  const teams = pool.all(Team).filter((t) => scope.kind !== 'team' || t.id === scope.teamId);
+  const teams = pool
+    .all(Team)
+    .filter((t) =>
+      scope.kind === 'team'
+        ? t.id === scope.teamId
+        : scope.kind !== 'teams' || scope.teamIds.includes(t.id),
+    );
   return {
     teamView: scope.kind === 'team',
     statuses: pool.all(WorkflowStatus).map((s) => ({

@@ -542,6 +542,8 @@ The client holds the live issues of the teams it subscribes to, plus the user's 
 13. **Offline** (D31). Pinned teams already held render as usual and work offline: their rows are in the replica. Pinned teams never loaded, and a server part never read, are named in a banner, "Issues from DES and OPS are available when online.", and the view shows the rows it holds. A server part read before the connection dropped stays shown under the banner "You're offline. Issues from DES and OPS may be out of date." **Issues the device doesn't hold are read-only offline:** a property key, menu action or drag on such a row shows "Available when online", and a bulk action whose selection includes **any** such issue is unavailable, with the same hint. Issues the device holds still queue as usual, and changes already sent before the connection dropped still finish. When the connection returns, the server part starts a new pass and the banner goes. A server error (not offline) keeps the rows it has and shows "Couldn't load issues from DES and OPS." with **Try again**.
 14. **Leaks:** §5.3 item 14.
 
+> *Interim, 2026-12-30 (PLAN-021 S18; until S11b, S12a and S12b are built):* a multi-team view shows the replica rows of the viewer's member teams only, pins nothing and reads no server part. When other visible teams exist, a line under the header names both: "Showing issues from your teams: ENG. Issues from OPS aren't included yet."
+
 A team view, a team tab and a team label page have no server part (item 5). Every list feature works the same on pinned teams as on member teams (filters, display options, drags, manual order, offline edits, 60 fps), because their rows are in the replica; the server part adds only items 7–13.
 
 ### 5.5 Offline

@@ -61,7 +61,15 @@ export function ViewsPage({ teamKey }: { teamKey?: string }) {
   if (read.state === 'missing') return <NotFoundPage />;
   return (
     <>
-      <PageHeader crumbs={[read.title]} title={read.title} />
+      <PageHeader
+        crumbs={[read.title]}
+        title={read.title}
+        actions={
+          <Link to={teamKey === undefined ? '/views/new' : `/views/new?team=${teamKey}`}>
+            New view
+          </Link>
+        }
+      />
       {read.rows.length === 0 ? (
         <div className={styles.empty}>
           <EmptyState

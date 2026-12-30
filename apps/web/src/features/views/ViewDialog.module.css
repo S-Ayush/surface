@@ -1,0 +1,32 @@
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.nameRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.name {
+  flex: 1;
+}
+
+.iconButton {
+  flex: none;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  line-height: var(--text-sm-line);
+}

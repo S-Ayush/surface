@@ -4,7 +4,7 @@
 // again whenever the session changes (followAuth, started by App.tsx).
 import { teamTabPath } from '../features/views/team-tab-paths.js';
 import { LabelPage } from '../features/labels/LabelPage.js';
-import { ViewPage } from '../features/views/ViewPage.js';
+import { NewViewPage, ViewPage } from '../features/views/ViewPage.js';
 import { ViewsPage } from '../features/views/ViewsPage.js';
 import {
   Outlet,
@@ -295,6 +295,12 @@ const viewRoute = createRoute({
   },
 });
 
+const newViewRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'views/new',
+  component: NewViewPage,
+});
+
 const viewsRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'views',
@@ -499,6 +505,7 @@ const routeTree = rootRoute.addChildren([
     teamBacklogRoute,
     viewRoute,
     viewsRoute,
+    newViewRoute,
     teamViewsRoute,
     teamLabelRoute,
     workspaceLabelRoute,

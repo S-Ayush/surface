@@ -215,6 +215,17 @@ export function useFilterBar(options: FilterBarOptions): FilterBarState {
     setNow(Date.now());
   }, []);
 
+  // Someone else edited the saved view while it is open (SPEC-021 E4): a bar with no changes of
+  // its own follows; a changed one keeps the user's chips, with Clear and Save.
+  const savedText = JSON.stringify(saved ?? null);
+  const [seen, setSeen] = useState({ text: savedText, filter: saved });
+  if (seen.text !== savedText) {
+    setSeen({ text: savedText, filter: saved });
+    if (urlFilterFor(chips, seen.filter) === undefined) {
+      setChipList(settleChips(chipsFromFilter(saved)));
+    }
+  }
+
   const add = useCallback(
     (chip: Chip | undefined) => {
       if (chip === undefined || !isFinished(chip)) return;
