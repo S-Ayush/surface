@@ -46,9 +46,7 @@ import {
 } from 'react';
 import { CommentEditor as LazyEditor } from '../comments/editor-host.js';
 import {
-  changeTeam,
   composerDescription,
-  droppedNote,
   type ComposerState,
   type ComposerWorld,
 } from './composer-model.js';
@@ -79,7 +77,8 @@ export interface ComposerProps {
   readonly onChange: (state: ComposerState) => void;
   /** "Dropped: …" under the header, from a team change or a restore. */
   readonly note: string | undefined;
-  readonly onNote: (note: string | undefined) => void;
+  /** Another team in the header's picker: the host applies the team-change rules. */
+  readonly onTeam: (teamId: string) => void;
   /** "Draft restored · Discard" shows while true. */
   readonly restored: boolean;
   readonly onDiscardDraft: () => void;
@@ -160,7 +159,7 @@ function ComposerForm({
   state,
   onChange,
   note,
-  onNote,
+  onTeam,
   restored,
   onDiscardDraft,
   titleError,
@@ -225,9 +224,7 @@ function ComposerForm({
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((t) => ({ id: t.id, label: t.name, keywords: t.key }))}
               onSelect={(id) => {
-                const changed = changeTeam(world, state, id);
-                onChange(changed.state);
-                onNote(droppedNote(changed.dropped));
+                onTeam(id);
               }}
               onClose={close}
             />

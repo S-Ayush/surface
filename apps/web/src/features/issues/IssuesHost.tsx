@@ -18,6 +18,7 @@ import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { announce } from './announcer.js';
 import { Composer, TITLE_REQUIRED } from './Composer.js';
 import {
+  changeTeam,
   composerDescription,
   createPayload,
   createProblem,
@@ -101,6 +102,25 @@ const ownContent = (session: Session) =>
       : removeTemplate(session.state, session.template),
   );
 
+/**
+ * The session for another team (SPEC-044 §3.1): what a template put in comes out first, then
+ * SPEC-012's team-change rules apply to the rest.
+ */
+function toTeam(world: ComposerWorld, session: Session, teamId: string): Session {
+  const own =
+    session.template === undefined
+      ? session.state
+      : removeTemplate(session.state, session.template, session.touched);
+  const changed = changeTeam(world, own, teamId);
+  return {
+    ...session,
+    state: changed.state,
+    template: undefined,
+    note: droppedNote(changed.dropped),
+    titleError: undefined,
+  };
+}
+
 /** The session with `template` filled in (or, for null, the current one taken out). */
 function withTemplate(world: ComposerWorld, session: Session, templateId: string | null): Session {
   const touched = session.touched ?? new Set<TemplateField>();
@@ -144,6 +164,7 @@ export function IssuesHost() {
     readonly question?: string;
     /** The replacement comes from a link, or restores a create that came from one. */
     readonly fromLink?: boolean;
+    readonly template?: AppliedTemplate | undefined;
   } | null>(null);
   /** The team whose saved draft **Save** would replace, while the replace prompt asks (§3.2). */
   const [clash, setClash] = useState<string | null>(null);
@@ -242,6 +263,7 @@ export function IssuesHost() {
           adjusted: { state: opened.state, dropped: [] },
           reshow: () => undefined,
           note: opened.note,
+          template: opened.template,
           question: REPLACE_FOR_LINK,
           fromLink: true,
         });
@@ -335,7 +357,14 @@ export function IssuesHost() {
       }
       const now = current.current;
       if (now !== null) {
-        show(withTemplate(w, now, templateId));
+        // E-6: a template of another team switches the composer to it; typed text stays.
+        const moved =
+          template.teamId === now.state.teamId ? now : toTeam(w, now, template.teamId);
+        const filled = withTemplate(w, moved, templateId);
+        const note = [moved === now ? undefined : moved.note, filled.note]
+          .filter((n) => n !== undefined)
+          .join(' ');
+        show({ ...filled, note: note === '' ? undefined : note });
         return;
       }
       const fresh = sessionOf(
@@ -443,6 +472,7 @@ export function IssuesHost() {
           : {
               ...next,
               state: refilled.state,
+              note: refilled.note,
               template: {
                 id: template?.id ?? '',
                 filled: { ...now.template?.filled, ...refilled.template.filled },
@@ -478,15 +508,6 @@ export function IssuesHost() {
           world={world}
           state={session.state}
           onChange={(state) => {
-            if (state.teamId !== session.state.teamId) {
-              // A template is its team's: a team change takes out what it put in.
-              const cleared =
-                session.template === undefined
-                  ? state
-                  : removeTemplate(state, session.template, session.touched);
-              show({ ...session, state: cleared, template: undefined, titleError: undefined });
-              return;
-            }
             const touched = new Set([
               ...(session.touched ?? []),
               ...touchedFields(session.state, state),
@@ -498,8 +519,8 @@ export function IssuesHost() {
             show(withTemplate(world, session, id));
           }}
           note={session.note}
-          onNote={(note) => {
-            show({ ...(current.current ?? session), note });
+          onTeam={(id) => {
+            show(toTeam(world, session, id));
           }}
           restored={session.draftTeamId !== undefined}
           onDiscardDraft={() => {
@@ -511,6 +532,8 @@ export function IssuesHost() {
               state: freshState(world, session.state.teamId),
               note: undefined,
               draftTeamId: undefined,
+              template: undefined,
+              touched: new Set(),
               focusTitle: session.focusTitle + 1,
             });
           }}
@@ -625,6 +648,7 @@ export function IssuesHost() {
                   show({
                     ...sessionOf(replacing.adjusted, undefined, replacing.fromLink === true),
                     note: replacing.note ?? droppedNote(replacing.adjusted.dropped),
+                    template: replacing.template,
                   });
                 }
                 setReplacing(null);
