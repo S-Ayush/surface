@@ -25,7 +25,7 @@
  * `normalize` validates first and throws on an invalid document. The output is valid and in
  * canonical JSON form.
  */
-import type { DocNodeJSON } from '@surface/domain';
+import { LITERAL_MARK, type DocNodeJSON } from '@surface/domain';
 import type { Delimiter, InlineItem } from './inline.js';
 import {
   contentFromItems,
@@ -127,7 +127,9 @@ function failingDelimiters(text: string, delimiters: readonly Delimiter[]): Deli
 
 /** Indexes where the block reads back differently, or null when it reads back the same. */
 function mismatches(items: readonly InlineItem[], text: string, heading: boolean): number[] | null {
-  const back = parseInline(text, heading ? 'heading' : 'paragraph');
+  const back = parseInline(text, heading ? 'heading' : 'paragraph', {
+    literalMark: items.some((item) => item.kind === 'char' && item.ch === LITERAL_MARK),
+  });
   if (back.length === items.length) {
     const differ = items.flatMap((item, i) => (sameItem(item, back[i]) ? [] : [i]));
     return differ.length > 0 ? differ : null;

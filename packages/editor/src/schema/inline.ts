@@ -438,17 +438,25 @@ export function serializeInline(
     for (const { mark } of toOpen) open(mark, i);
 
     if (item.kind === 'char') {
-      // Text that would be read back as a mention (SPEC-041 §4.3).
-      if (literal.has(i)) emit('\\');
-      emitChar(item.ch, () => {
-        let ahead = '';
-        for (let j = i + 1; j < items.length && ahead.length < 40; j++) {
+      const ahead = () => {
+        let text = '';
+        for (let j = i + 1; j < items.length && text.length < 40; j++) {
           const next = items[j];
           if (next?.kind !== 'char') break;
-          ahead += next.ch;
+          text += next.ch;
         }
-        return ahead;
-      });
+        return text;
+      };
+      if (item.ch === LITERAL_MARK && ahead().startsWith('@')) {
+        // The mark stands for the backslash of `\@ana`, which is written again once it is
+        // removed, so emphasis beside it flanks as beside punctuation, not as beside a letter.
+        // (An identifier is written without one, so its mark stays a letter.)
+        emit('\\');
+      } else {
+        // Text that would be read back as a mention (SPEC-041 §4.3).
+        if (literal.has(i)) emit('\\');
+        emitChar(item.ch, ahead);
+      }
     } else if (item.kind === 'break') {
       emit('\\\n');
     } else if (item.kind === 'mention') {
@@ -602,7 +610,12 @@ function linkMark(href: string): DocMarkJSON {
 }
 
 /** Parse one line of inline Markdown (no block syntax) to items. */
-export function parseInline(text: string, mode: 'paragraph' | 'heading'): InlinePiece[] {
-  const inline = md.parseInline(text, {})[0];
+export function parseInline(
+  text: string,
+  mode: 'paragraph' | 'heading',
+  options: { readonly literalMark?: boolean } = {},
+): InlinePiece[] {
+  const env = options.literalMark === true ? { literalMark: true } : {};
+  const inline = md.parseInline(text, env)[0];
   return piecesFromTokens(inline?.children ?? [], mode);
 }

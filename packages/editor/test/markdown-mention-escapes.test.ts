@@ -65,6 +65,21 @@ describe('plain text that looks like a mention', () => {
   });
 });
 
+/** As the server's linking leaves it: the marks gone, text with equal formatting joined again. */
+const unmarked = (node: DocNodeJSON): DocNodeJSON =>
+  JSON.parse(JSON.stringify(node).replaceAll(LITERAL_MARK, '')) as DocNodeJSON;
+
+describe('the escape mark and formatting', () => {
+  it.each(['**(**\\@ana', '*(*\\@ana', '~~(~~\\@ana', '**(**\\ENG-42', 'x **a.**\\@ana'])(
+    'keeps the formatting beside an escaped mention while linking reads it: %j',
+    (markdown) => {
+      expect(unmarked(markdownToDoc(markdown, { literalMark: true }))).toEqual(
+        markdownToDoc(markdown),
+      );
+    },
+  );
+});
+
 describe('round trip over mention-like text (SPEC-041 §4.3)', () => {
   const part = fc.constantFrom(...'@EeNn4- .\\/_*()![]:#&\n'.split(''), 'ENG-4', '@an');
   const run = fc.record({
@@ -79,7 +94,10 @@ describe('round trip over mention-like text (SPEC-041 §4.3)', () => {
     fc.assert(
       fc.property(content, (nodes) => {
         const source = normalize(doc(...nodes));
-        expect(markdownToDoc(docToMarkdown(source))).toEqual(source);
+        const markdown = docToMarkdown(source);
+        expect(markdownToDoc(markdown)).toEqual(source);
+        // The same document on the path linking reads, formatting included.
+        expect(unmarked(markdownToDoc(markdown, { literalMark: true }))).toEqual(source);
       }),
       propertyParameters({ seed: 20261230, numRuns: 20000 }),
     );
