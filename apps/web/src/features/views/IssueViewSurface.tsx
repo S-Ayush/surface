@@ -3,10 +3,13 @@
 import type { ViewState } from '@surface/domain';
 import type { ReactNode } from 'react';
 import { IssueList } from '../issues/IssueList.js';
+import type { ListScope } from '../issues/list-model.js';
 import type { IssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
 
 export interface IssueViewSurfaceProps {
+  /** The teams the view shows: what a drag or keyboard move resolves against. */
+  readonly scope: ListScope;
   readonly ariaLabel: string;
   /** Focus memory and collapse state live under this key: the view. */
   readonly viewKey: string;
@@ -24,7 +27,7 @@ const groupingKey = (state: ViewState): string =>
   JSON.stringify([state.grouping, state.subGrouping]);
 
 export function IssueViewSurface(props: IssueViewSurfaceProps) {
-  const { viewState, rows } = props;
+  const { scope, viewState, rows } = props;
   if (!rows.ready || rows.groups.length === 0) return props.fallback(rows);
   const custom = !isDefaultViewState(viewState);
   // Collapse choices belong to a view and a grouping (AC-7); the default keeps M1's key.
@@ -36,6 +39,7 @@ export function IssueViewSurface(props: IssueViewSurfaceProps) {
       listKey={listKey}
       href={props.href}
       groups={rows.groups}
+      move={{ scope, viewState }}
       {...(custom ? { columns: viewState.properties } : {})}
     />
   );

@@ -7,6 +7,8 @@ export type GroupHeaderProps = {
   /** The group's name ("In Progress"). */
   name: string;
   count: number;
+  /** How many of the group's issues are selected; shown while it is collapsed (SPEC-022 §3.1). */
+  selectedCount?: number;
   /**
    * 1 for a group, 2 for a sub-group (SPEC-020 §3.3). `aria-level` follows it; rows under a
    * sub-group are level 3. Default 1.
@@ -58,6 +60,7 @@ const plural = (count: number) => `${count} ${count === 1 ? 'issue' : 'issues'}`
 export function GroupHeader({
   name,
   count,
+  selectedCount = 0,
   level = 1,
   countMode = 'issues',
   estimateLabel,
@@ -84,7 +87,7 @@ export function GroupHeader({
       aria-level={level}
       data-row-key={rowKey}
       aria-expanded={!collapsed}
-      aria-label={`${name}, ${plural(count)}${showEstimate ? `, ${estimateLabel}` : ''}, ${collapsed ? 'collapsed' : 'expanded'}`}
+      aria-label={`${name}, ${plural(count)}${showEstimate ? `, ${estimateLabel}` : ''}, ${collapsed ? 'collapsed' : 'expanded'}${collapsed && selectedCount > 0 ? `, ${String(selectedCount)} selected` : ''}`}
       tabIndex={tabIndex}
       data-focused={focused || undefined}
       data-focus-visible={(focused && showFocus) || undefined}
@@ -117,6 +120,9 @@ export function GroupHeader({
           </button>
         ) : (
           <span className={styles.count}>{countText}</span>
+        )}
+        {collapsed && selectedCount > 0 && (
+          <span className={styles.count}>{`${String(selectedCount)} selected`}</span>
         )}
         {onAdd && (
           <button

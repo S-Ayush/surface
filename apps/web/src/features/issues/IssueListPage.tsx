@@ -395,6 +395,7 @@ function TeamIssueList({
         href={address}
         returning={returning}
         groups={rows.groups}
+        move={{ scope, viewState }}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
         {...(groupCount === undefined ? {} : { groupCount })}
       />

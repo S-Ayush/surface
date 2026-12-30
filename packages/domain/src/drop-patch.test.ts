@@ -98,6 +98,12 @@ describe('dropPatch', () => {
     );
   });
 
+  it('says which category the team’s status of that name is in', () => {
+    expect(dropPatch(issue(), 'status', 'none', 'status:completed:QA', lookups)).toEqual(
+      no('In DES, QA is under Started, not Completed. Set its status with S instead.'),
+    );
+  });
+
   it('a status type is the first status of that category by position, or refused', () => {
     expect(dropPatch(issue(), 'statusType', 'value:unstarted', 'value:started', lookups)).toEqual(
       ok({ status: DOING }),
