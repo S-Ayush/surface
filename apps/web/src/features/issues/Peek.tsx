@@ -27,6 +27,7 @@ import {
 import { useApp } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import type { ListRow } from './list-model.js';
+import { useRemoteDescription } from './peek-remote.js';
 import styles from './Peek.module.css';
 import { descriptionOf, useIssueContentView, useServerContent } from './server-issue.js';
 import { readIssueFacts } from './issue-pickers.js';
@@ -117,6 +118,8 @@ export interface PeekSubject {
   readonly title: string;
   /** The list's row: the meta line. */
   readonly row?: ListRow;
+  /** The replica doesn't hold it: its description comes from the server. */
+  readonly server?: boolean;
 }
 
 export function PeekHost({
@@ -182,16 +185,25 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
   const app = useApp();
   const ready = app.readyStore;
   const held = ready?.pool.get(Issue, subject.issueId);
-  // A row the replica doesn't hold is read from the server, and nothing is stored (§3.8 item 4).
+  // A search hit the replica doesn't hold has its description from `issue.get` (SPEC-023 §3.2).
+  const remote = useRemoteDescription(subject.server === true ? subject.identifier : undefined);
+  // Any other row it doesn't hold is read from the server, and nothing is stored (§3.8 item 4).
   const fetch = useCallback(
     (issueId: string) =>
       app.readyStore?.content.peek(issueId) ?? Promise.resolve({ state: 'offline' as const }),
     [app],
   );
-  const server = useServerContent(subject.issueId, held === undefined, fetch, 0);
+  const fetched = useServerContent(
+    subject.issueId,
+    held === undefined && subject.server !== true,
+    fetch,
+    0,
+  );
   const local = useIssueContentView(held === undefined ? '' : subject.issueId);
-  const content = server ?? local;
-  const description = descriptionOf(content.rows['IssueContent']);
+  const content = fetched ?? local;
+  const description =
+    remote === undefined ? descriptionOf(content.rows['IssueContent']) : remote.description;
+  const state = remote?.state ?? content.state;
   const text = description === undefined ? '' : docToText(description.doc).trim();
   const lifecycle =
     ready === null || held === undefined
@@ -242,16 +254,16 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
             </Suspense>
           </DocBoundary>
         </div>
-      ) : description !== undefined || content.state === 'ready' ? (
+      ) : description !== undefined || state === 'ready' ? (
         <p className={styles.text}>No description</p>
-      ) : content.state === 'loading' ? (
+      ) : state === 'loading' ? (
         <div aria-busy="true">
           <Skeleton width="80%" />
           <Skeleton width="60%" />
         </div>
       ) : (
         <p className={styles.text}>
-          {content.state === 'offline' ? 'Available when online' : "Couldn't load the description."}
+          {state === 'offline' ? 'Available when online' : "Couldn't load the description."}
         </p>
       )}
     </aside>

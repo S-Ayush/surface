@@ -29,7 +29,13 @@ export interface Config {
   /** Port and interface the HTTP server listens on inside the container. */
   port: number;
   host: string;
-  backup: { schedule: string | undefined; retention: string | undefined };
+  /**
+   * SPEC-072 §4.1. `schedule` holds the daily `HH:MM` times in UTC, in order; `null` when
+   * `BACKUP_SCHEDULE` is `off`. `retention` is how many automatic backups are kept.
+   */
+  backup: { schedule: readonly string[] | null; retention: number };
+  /** The `PATH` that `pg_dump`, `pg_restore` and `psql` are found on. */
+  toolPath: string;
   /** Directory holding the built web app; `undefined` = default location. */
   webDir: string | undefined;
   /** Writable data volume (uploads, backups); always absolute. */
@@ -112,6 +118,31 @@ function oneOf<const T extends readonly [string, ...string[]]>(
       return z.NEVER;
     });
 }
+
+const DEFAULT_BACKUP_TIME = '02:00';
+const BACKUP_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** SPEC-072 §4.1: `off`, or 1–4 different `HH:MM` times in UTC, separated by commas. */
+const backupSchedule = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return [DEFAULT_BACKUP_TIME];
+    if (value.toLowerCase() === 'off') return null;
+    const times = value.split(',').map((time) => time.trim());
+    if (
+      times.length <= 4 &&
+      times.every((time) => BACKUP_TIME.test(time)) &&
+      new Set(times).size === times.length
+    ) {
+      return times.sort();
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message: 'BACKUP_SCHEDULE must be off or UTC times like 02:00 or 02:00,14:00.',
+    });
+    return z.NEVER;
+  });
 
 function protocolOf(value: string): string | undefined {
   try {
@@ -217,8 +248,9 @@ const schema = z.object({
   TRUST_PROXY: bool('TRUST_PROXY', true),
   PORT: int('PORT', 3000, 1, 65_535),
   HOST: z.string().optional(),
-  BACKUP_SCHEDULE: z.string().optional(),
-  BACKUP_RETENTION: z.string().optional(),
+  BACKUP_SCHEDULE: backupSchedule,
+  BACKUP_RETENTION: int('BACKUP_RETENTION', 14, 1, 365),
+  PATH: z.string().optional(),
   SURFACE_WEB_DIR: z.string().optional(),
   DATA_DIR: z.string().optional(),
   NODE_ENV: oneOf('NODE_ENV', ['production', 'development', 'test'], 'production'),
@@ -286,6 +318,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv = process.env): Config {
     port: e.PORT,
     host: e.HOST ?? '0.0.0.0',
     backup: { schedule: e.BACKUP_SCHEDULE, retention: e.BACKUP_RETENTION },
+    toolPath: e.PATH ?? '/usr/local/bin:/usr/bin:/bin',
     webDir: e.SURFACE_WEB_DIR,
     // The image sets /data (SPEC-004 §5); a relative path is resolved once, here.
     dataDir: path.resolve(e.DATA_DIR ?? '/data'),

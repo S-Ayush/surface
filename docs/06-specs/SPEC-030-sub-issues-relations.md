@@ -79,7 +79,7 @@ History for a relation is written only on issues whose entire audience can see t
 | `issue.create`, `issue.update`, `issue.bulkUpdate` | New field `parent: IssueRef \| null`. Inverse restores the previous parent and sort key (ADR-0030) |
 | `issue.bulkCreate` | ≤ 50 issues, one team, optional shared `parent`, `status`, `priority`, `assignee`, `cycle` and `project` (_added 2026-12-30_), one transaction, consecutive numbers. Optional `ids`: one client UUIDv7 per title, in order; the web app sends them, and undo needs them. Inverse: `issue.bulkDelete` of `ids` (none without them) |
 | `relation.create`, `relation.delete` | Inverse of each other. `type: duplicate` also sets the status |
-| `relation.list` | By issue; filtered by the actor's groups and a key's `teamIds` on **both** sides |
+| `relation.list` | By issue; filtered by the actor's groups and a key's `teamIds` on **both** sides. *Changed 2026-12-30:* a `*.list` of SPEC-003 §7.1 (`nodes`, `pageInfo`; oldest first; filter and order by `createdAt`), filtered in SQL so pages are full. `relation.create` and `relation.delete` still answer `relations` |
 | `issue.delete` | Deletes descendants the actor can see, sets their `deletedWithId`. Descendants it can't see are detached (`parentId = null`). `issue.restore` of the root restores exactly the rows with its `deletedWithId` |
 | `team.updateAutomations` | New: `parentAutoComplete`, `autoCloseParent`, `autoCloseSubIssues`, all off by default |
 

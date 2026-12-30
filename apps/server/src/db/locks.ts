@@ -20,6 +20,15 @@ export const LOCKS = {
    * re-space, always until the transaction ends.
    */
   issueOrder: key(3),
+  /** One backup or restore at a time (SPEC-072 §4.4 step 1). */
+  backup: key(4),
+  /**
+   * The uploads volume's deletes: `files-cleanup` and `files-sweep` hold it shared while they run,
+   * a backup takes it exclusive, so no file listed in the dump is unlinked before it is copied
+   * (SPEC-072 AC-10). Separate from `backup`, so a running file job is waited for, not mistaken
+   * for another backup.
+   */
+  backupFiles: key(5),
   /** Serialises CREATE DATABASE in the integration-test harness. */
   testDatabases: key(100),
 } as const;

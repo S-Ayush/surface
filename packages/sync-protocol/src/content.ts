@@ -20,28 +20,55 @@ export const CONTENT_PATH = '/sync/content';
 /** At most this many parents per request (SPEC-011 §5.2). */
 export const MAX_CONTENT_PARENTS = 50;
 
-/** The one parent kind in v0.7: an issue (`issue:<uuid>`). */
-export const ISSUE_PARENT_PREFIX = 'issue:';
+/**
+ * The kinds of content parent and the model of each (SPEC-045 §5.1). Presence subjects use the
+ * same kinds (§5.2). A kind whose model the server doesn't register answers as an unknown parent.
+ */
+export const CONTENT_PARENT_MODELS = {
+  issue: 'Issue',
+  project: 'Project',
+  document: 'Document',
+} as const;
+
+export type ContentParentKind = keyof typeof CONTENT_PARENT_MODELS;
 
 /**
- * A content parent on the wire: `issue:<uuid>`, lower-cased, so the answer's `parents` (ids as
+ * A content parent on the wire: `<kind>:<uuid>`, lower-cased, so the answer's `parents` (ids as
  * Postgres prints them) match what the client asked for.
  */
-export type ContentParent = `issue:${string}`;
+export type ContentParent = `${ContentParentKind}:${string}`;
 
-/** The parent key of an issue: `issue:<id>`, lower-cased. */
-export function issueParent(issueId: string): ContentParent {
-  return `${ISSUE_PARENT_PREFIX}${issueId.toLowerCase()}`;
+/** The parent key of a row: `<kind>:<id>`, lower-cased. */
+export function contentParent(kind: ContentParentKind, id: string): ContentParent {
+  return `${kind}:${id.toLowerCase()}`;
 }
 
-/** The issue id of a parent key. */
-export function parentIssueId(parent: ContentParent): string {
-  return parent.slice(ISSUE_PARENT_PREFIX.length);
+/** The parent key of an issue: `issue:<id>`. */
+export function issueParent(issueId: string): ContentParent {
+  return contentParent('issue', issueId);
+}
+
+/** The row id of a parent key. */
+export function parentIssueId(parent: string): string {
+  return parent.slice(parent.indexOf(':') + 1);
+}
+
+const isKind = (kind: string): kind is ContentParentKind =>
+  Object.hasOwn(CONTENT_PARENT_MODELS, kind);
+
+/** The kind and row id of a parent key. */
+export function splitParent(parent: ContentParent): { kind: ContentParentKind; id: string } {
+  const kind = parent.slice(0, parent.indexOf(':'));
+  // The type already says so; a key built by hand falls back to the issue kind.
+  return { kind: isKind(kind) ? kind : 'issue', id: parentIssueId(parent) };
 }
 
 export const contentParentSchema = z
-  .templateLiteral([ISSUE_PARENT_PREFIX, z.uuid()])
-  .transform((parent) => issueParent(parentIssueId(parent)));
+  .templateLiteral([z.enum(['issue', 'project', 'document']), ':', z.uuid()])
+  .transform((parent): ContentParent => {
+    const { kind, id } = splitParent(parent);
+    return contentParent(kind, id);
+  });
 
 const parentsSchema = z.string().transform((list, ctx) => {
   const parts = list === '' ? [] : list.split(',');
@@ -56,7 +83,8 @@ const parentsSchema = z.string().transform((list, ctx) => {
   const parents: ContentParent[] = [];
   for (const [index, part] of parts.entries()) {
     const parsed = contentParentSchema.safeParse(part);
-    if (!parsed.success) return fail('Each parent must be issue:<uuid>', index);
+    if (!parsed.success)
+      return fail('Each parent must be issue:<uuid>, project:<uuid> or document:<uuid>', index);
     if (parents.includes(parsed.data)) return fail('A parent is listed twice', index);
     parents.push(parsed.data);
   }

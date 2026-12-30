@@ -43,12 +43,17 @@ The adapter tells a stale-version `CONFLICT` from any other by its message const
 `mergeDocs(base, mine, theirs)` in `packages/domain/src/doc-merge.ts` is pure and returns `{ kind: 'clean', doc }` or `{ kind: 'conflict', parts }`.
 
 - Documents are compared as lists of top-level blocks. Two blocks are equal when `sameDocJson` says so.
-- The changes base → mine and base → theirs are computed with a longest-common-subsequence diff over blocks. A change covers a range of base blocks; an insertion covers the empty range at its position.
-- Changes whose ranges neither overlap nor touch the same insertion point are both applied. The same change on both sides counts once.
-- When both sides changed one block, and base, mine and theirs are all the **same kind of list** (`bulletList`, `orderedList`, `taskList`) with equal attributes, the merge runs again on its items. So two people ticking different checklist items don't conflict.
-- Anything else is a conflict part `{ base, mine, theirs }` between merged stretches.
-- `resolveMerge(parts, choices)` builds the document for the dialog. "Both" is theirs, then mine, without repeating equal blocks.
-- A document with more than 2,000 blocks isn't diffed: it is one conflict part.
+*Rules below changed 2026-12-30, after review found merges that repeated or hid text.*
+
+- The changes base → mine and base → theirs are computed with a longest-common-subsequence diff over blocks. A change covers a range of base blocks; an insertion covers the empty range at its position. Neighbouring blocks changed together are one change, because text may have moved between them.
+- Two changes collide when their ranges overlap, when both insert at one point, or when one inserts right beside a change that also adds blocks. Changes that don't collide are both applied. The same change on both sides counts once.
+- **List items added at one place** (changed 2026-12-30). When both sides only added items at the same point of one list (bullet, numbered, task), both are kept without a question: theirs first, then mine (AC-2). A run of identical items both additions start with is listed once; blank items all stay. Any other item in common makes the list a conflict, since listing it once would drop or reorder one side's. This applies to the lists directly in the document. Paragraphs added at one place stay a conflict (E-4).
+- A stretch both sides changed, where base, mine and theirs are equally long, is merged block by block: a block only one side changed is taken from it. When both changed one block and all three are the **same kind of list** (`bulletList`, `orderedList`, `taskList`) with equal attributes, the merge runs again on its items. So two people ticking different checklist items don't conflict.
+- Anything else is a conflict part `{ base, mine, theirs }` between merged stretches. It holds the whole stretch, so no choice drops text the dialog didn't show.
+- **Moved and rewritten** (changed 2026-12-30). A block moved and edited can't be told from one removed and another added. So when both sides removed one text (more of it than they added in common) and each added text the other didn't, the merge is a conflict.
+- **Nothing comes back or doubles** (changed 2026-12-30). A clean result holds each non-blank text block, at any depth, at most as often as the two edits leave of it: what the base had, plus what each side added, less what each side removed (what both removed counts once). So the same line added by both in different places stays, while a block one side moved and the other edited or deleted, or one both moved to different places (another list or another parent item included), makes the merge a conflict (for one list, the list is the conflict; otherwise everything between the parts all three agree on at both ends).
+- `resolveMerge(parts, choices)` builds the document for the dialog. "Both" is theirs, then what mine holds beyond it: a block theirs already has isn't repeated, blank paragraphs are all kept, and two lists of one kind become one list with each item once.
+- A document with more than 2,000 blocks isn't diffed, and a list with more than 2,000 items isn't merged item by item: it is one conflict part.
 - Before it is saved, the result must pass the editor schema and the kind's size limit. Otherwise it is treated as a conflict and the dialog says why.
 
 The base is the document the user's text started from, which the saver already holds.
@@ -93,8 +98,11 @@ Presence is never stored and never in `sync_log`.
 - **Admission.** On every message the hub reads from the database whether the user can see the subject now (its `sync_groups` against the user's current visible groups, and not deleted). Unknown, invisible and deleted subjects are ignored alike, with no answer.
 - The server sends the list to every connection on the subject when it changes, and to a new one at once. A user in several tabs appears once; `editing` wins.
 - An entry ends on `left`, a new subject, socket close, a resync, or 75 s without a message.
-- **Losing access.** When a delivery contains a row of the subject itself, the hub checks access again for every connection on it before it sends more presence about it. A revoked session closes its socket, which ends its presence.
-- **Limits.** Presence doesn't use the subscription queue. A connection holds at most one waiting presence message, the newest. Lists go out at most once a second per subject. A list names at most 50 people.
+- **Losing access.** When a delivery changes the subject row's groups or deletes it, the hub checks access again for every connection on it, in one query, before it sends more presence about it; other edits can't change who sees it. One re-check runs and at most one waits. A revoked session closes its socket, which ends its presence. A deactivated user is never admitted. *(Changed 2026-12-30.)*
+- **A check that fails or takes over 5 s** decides nothing: nobody joins by it and nobody is dropped by it. After a change, nothing is sent about the subject until a check succeeds; it is retried after 1 s, doubling to 30 s. *(Added 2026-12-30.)*
+- **The pool is shared.** At most 3 checks run at once in the process (the pool holds 10 connections), each under a 2 s statement timeout. A check waiting for its turn counts against its 5 s. *(Added 2026-12-30.)*
+- **The viewer's list.** When the replica stops holding the subject of the open page, the client drops the list, sends `left` and announces the page again. Who can still see the subject (it was archived) gets a new list; the server answers nobody else. *(Added 2026-12-30.)*
+- **Limits.** Presence doesn't use the subscription queue. A connection holds at most one waiting presence message, the newest. Lists go out at most once a second per subject. A list names at most 50 people. One user is present through at most 20 connections.
 - Presence is per server process. If the web role runs in several processes, each shows only its own connections. Conflict detection doesn't depend on it.
 - The server sends presence only to a connection that sent some, so a client without it is unaffected.
 
@@ -124,7 +132,7 @@ No new operations and no events. `issue.updateDescription`, `project.updateOverv
 - **E-1** The same user edits in two tabs: no presence for oneself, but the merge works the same.
 - **E-2** Both make the identical change: clean, saved once.
 - **E-3** One deletes a paragraph the other edits: a conflict part with an empty side, shown as "Deleted".
-- **E-4** Both add a paragraph at the same place: a conflict part, "Both" by default.
+- **E-4** Both add a paragraph at the same place: a conflict part, "Both" by default. Both add an item at the same place in one list: no question, both kept, theirs first (unless the additions share an item other than at their start) (changed 2026-12-30).
 - **E-5** An hour offline, then many conflicts: one banner and one dialog with every part.
 - **E-6** The issue or document is deleted while the banner is up: the refusal toast with Copy text wins, and the banner goes.
 - **E-7** An undo (`Mod+Z`) right after an automatic merge undoes only the user's own typing. The other person's change stays.

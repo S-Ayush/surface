@@ -11,6 +11,7 @@ import {
   takeComposerRequest,
   type ComposerRequest,
 } from '../src/features/issues/composer-request.js';
+import type * as ViewGroups from '../src/features/issues/view-groups.js';
 import { announcer } from '../src/features/issues/announcer.js';
 import { bulkSingleChoice } from '../src/features/issues/bulk-pickers.js';
 import { sendBulk } from '../src/features/issues/bulk-send.js';
@@ -48,7 +49,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 /** `ListGroup.dropKey` is optional; the builders set it, so a test takes it away. */
 const noDropKeys = vi.hoisted(() => ({ on: false }));
 vi.mock('../src/features/issues/view-groups.js', async (original) => {
-  const real = await original<typeof import('../src/features/issues/view-groups.js')>();
+  const real = await original<typeof ViewGroups>();
   return {
     ...real,
     buildViewGroups: (...args: Parameters<typeof real.buildViewGroups>) => {

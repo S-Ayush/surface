@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { defineOperation, type InverseRead } from '../define.js';
 import type { OptimisticStore, StoreRow } from '../optimistic.js';
 import { text } from './content-store.js';
+import { connectionOf, listInput } from '../list.js';
 
 /** As written by a caller: `blocked_by` is a `blocks` row read from its target. */
 export const RELATION_INPUT_TYPES = ['blocks', 'blocked_by', 'related', 'duplicate'] as const;
@@ -122,8 +123,8 @@ export const relationList = defineOperation({
   description:
     'Lists the issues this issue blocks, is blocked by, is related to or is a duplicate of, as far as you can see them.',
   keywords: ['issue relations', 'blocking issues', 'related issues', 'duplicates'],
-  input: z.object({ issue: IssueRef }),
-  output: RelationListSchema,
+  input: z.object({ ...listInput, issue: IssueRef }),
+  output: connectionOf(RelationSchema),
   permission: (p) => p.any(),
   destructive: false,
   examples: [{ issue: 'ENG-1' }],
