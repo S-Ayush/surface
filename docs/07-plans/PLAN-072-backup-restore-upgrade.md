@@ -66,9 +66,29 @@ Needs: S1.
 Needs: S1's tables. Operations, email result, page.
 - Owns: `packages/operations/src/ops/system.ts`, `handlers/system/*`, `mail/job.ts`, `apps/web/src/features/system/*`.
 
+**As built (2026-12-30).**
+
+- Built: `system.get`, `system.sendTestEmail`, `handlers/system/*` (`ctx.system`), `mail/status.ts` (the email worker records how each send went), the `test` email, `/settings/workspace/system`, "Open system status" and "Send test email" in the menu, and the dot in the settings navigation.
+- Added to the spec: `lastSuccess.skipped`, and the `testEmail:<user id>` rows of `system_status`.
+- The dot is read when the settings sidebar appears, and again when the System page loads; it is not live.
+- **Seen in a browser** (development server, both themes): never backed up, failed, overdue, email off and failing, a test email queued from the page and from the menu. Running and incomplete have unit tests only. No mail was delivered: the SMTP address had no server.
+
+**As built (2026-12-30), after review.**
+
+- A backup file counts as a success (System page, schedule, `doctor`) only if its manifest reads and names this workspace.
+- `ctx.system` runs on the operation's own connection, a savepoint per part, and calls at once share one read, so they can't use up the pool. The test email count is part of the operation's transaction.
+- A running backup no longer hides "failed", "overdue" or "incomplete".
+- `test/docs-links.test.ts` fails on a link to a heading that doesn't exist.
+
 ### S5: Guides · S
 Needs: S2, S3.
 - Owns: `docs/ops/backup-manual.md`, `docs/ops/upgrade.md`, `docs/ops/troubleshooting.md`.
+
+**As built (2026-12-30).**
+
+- `backup-manual.md` is now "Backup and restore"; `upgrade.md` follows SPEC-072 §4.8 and §3 item 4; `troubleshooting.md` has a backups section. `cli/run.ts` exports `CLI_COMMANDS` for the AC-17 test (`test/docs-commands.test.ts`).
+- **Open:** `system.get` reads the newest backup file twice per call, and `readManifest` walks the whole archive (about 0.3 s at 20,000 uploads); cache the manifest by name, size and mtime. No `docker compose` command of the guides has been tried yet.
+- **Untried with the Docker image: no `docker compose` command in these guides has been run.** `surface backup`, `restore` (refused without `--replace`, with it, and into a new database), `doctor` and `version` were run from source with PostgreSQL 17 tools on throwaway databases. Before a release, the trial must cover `docker compose cp` of backups out of the volume, writing a copy back with `docker compose run … 'cat > …'` (so that uid 10001 can read it), and both restore paths.
 
 **Parallel:** S2, S3 and S4 after S1.
 

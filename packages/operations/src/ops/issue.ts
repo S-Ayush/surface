@@ -85,6 +85,7 @@ const DueDate = z.iso.date('Due date must be a calendar date, like 2026-11-30');
 
 // The same field schemas for `issue.bulkUpdate`'s patches (issue-bulk.ts), so the messages match.
 export { Priority as IssuePriority, Estimate as IssueEstimate, DueDate as IssueDueDate };
+export { IssueTitle };
 
 const NewId = z
   .uuid({

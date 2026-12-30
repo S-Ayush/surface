@@ -284,6 +284,7 @@ describe('what an API key can run, see and be told about (SPEC-060 §5.2)', () =
       .list()
       .filter((op) => op.keyPermission === 'admin' && op.sessionOnly !== true);
     expect(adminOps.map((op) => op.name).sort()).toEqual([
+      'audit.list',
       'invite.list',
       'invite.revoke',
       'issue.purge',

@@ -45,6 +45,8 @@ describe('navigation commands', () => {
       'Open view…',
       'Open project…',
       'Go to current cycle',
+      // SPEC-072 §7: Admins only (`when`).
+      'Open system status',
       'Search',
       'Go to My issues',
       'Go to inbox',

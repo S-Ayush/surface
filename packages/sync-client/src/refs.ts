@@ -47,6 +47,7 @@ export const REF_MODELS = {
   ViewRef: 'CustomView',
   FavoriteRef: 'Favorite',
   RecentRef: 'Recent',
+  TemplateRef: 'Template',
   CycleRef: 'Cycle',
   ProjectRef: 'Project',
   MilestoneRef: 'ProjectMilestone',
@@ -124,6 +125,16 @@ export function createClientRefResolver(
         case 'RecentRef': {
           const ref = parseIdRef(value);
           return found(ref?.by === 'id' ? byId(REF_MODELS.RecentRef, ref.id) : undefined);
+        }
+        // By id, or by name within the team (PLAN-044 S2).
+        case 'TemplateRef': {
+          const ref = parseNamedRef(value);
+          if (ref?.by === 'id') return found(byId(REF_MODELS.TemplateRef, ref.id));
+          if (ref?.by !== 'name') return NOT_FOUND;
+          const inTeam = rows(REF_MODELS.TemplateRef).filter(
+            (row) => row.teamId === options.scopeTeamId,
+          );
+          return pick(sameName(inTeam, 'name', ref.name), (row) => row.name === ref.name);
         }
         // Invites are never in the replica: the server resolves them (PLAN-001 S5).
         case 'InviteRef':

@@ -68,6 +68,18 @@ const COMMANDS = {
 
 type CommandName = keyof typeof COMMANDS;
 
+/** What the guides may name (SPEC-072 AC-17): each command and the flags it takes. */
+export const CLI_COMMANDS: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries<CommandSpec>(COMMANDS).map(([name, spec]) => [
+    name,
+    [
+      ...(spec.json ? ['--json'] : []),
+      ...(spec.replace ? ['--replace'] : []),
+      ...(spec.skipSpaceCheck ? ['--skip-space-check'] : []),
+    ],
+  ]),
+);
+
 function isCommand(name: string): name is CommandName {
   return Object.hasOwn(COMMANDS, name);
 }

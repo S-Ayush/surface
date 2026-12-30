@@ -14,4 +14,5 @@ export * from './recent.js';
 export * from './relation-models.js';
 export * from './cycle-models.js';
 export * from './project-models.js';
+export * from './template-models.js';
 export * from './notification-models.js';

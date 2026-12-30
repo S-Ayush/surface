@@ -1,6 +1,6 @@
 # M1 dogfood demo script
 
-Status: **Pending the user's run** · Written 2026-11-24 for [PLAN-012 S7b](PLAN-012-issue-page-list-view.md#s7b-m1-dogfood-demo-and-milestone-switch--s) · Specs: SPEC-012 (D21, AC-14, AC-23), SPEC-013, SPEC-014, SPEC-015
+Status: **Pending the user's run** · Written 2026-11-24 for [PLAN-012 S7b](PLAN-012-issue-page-list-view.md#s7b-m1-dogfood-demo-and-milestone-switch--s---done-2026-11-24-code-the-by-hand-demo-is-pending) · Specs: SPEC-012 (D21, AC-14, AC-23), SPEC-013, SPEC-014, SPEC-015
 
 E2E tests are on hold ([README §6](README.md)), so this script is the M1 acceptance run. Do it by hand, keyboard only unless a step says otherwise. Every step has an expected result and a checkbox. Where this script says "check what happens and note it", the specs don't fix the behaviour: write down what you saw.
 

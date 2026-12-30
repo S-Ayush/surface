@@ -55,6 +55,7 @@ export const REF_TYPES = [
   'AttachmentRef',
   'FavoriteRef',
   'RecentRef',
+  'TemplateRef',
 ] as const;
 
 export type RefType = (typeof REF_TYPES)[number];
@@ -84,6 +85,7 @@ export const AVAILABLE_REF_TYPES: ReadonlySet<RefType> = new Set([
   'AttachmentRef',
   'FavoriteRef',
   'RecentRef',
+  'TemplateRef',
 ]);
 
 /** First milestone where an unavailable reference type can be resolved. */
@@ -107,6 +109,7 @@ export const REF_AVAILABLE_FROM: Readonly<Record<RefType, string>> = {
   AttachmentRef: 'M1',
   FavoriteRef: 'M2',
   RecentRef: 'M2',
+  TemplateRef: 'M4',
 };
 
 /**
@@ -423,6 +426,15 @@ export const MilestoneRef = refString(
 export const InitiativeRef = namedRef('InitiativeRef', 'initiative');
 export const DocumentRef = namedRef('DocumentRef', 'document');
 export const ViewRef = namedRef('ViewRef', 'view');
+
+/** An issue template, by id or by its name in the team named in `team` (SPEC-044 §6). */
+export const TemplateRef = refString(
+  'TemplateRef',
+  'Template id, or its exact name in the team',
+  parseNamedRef,
+  'Use a template name or a template id',
+  { [SURFACE_REF_SCOPE_KEY]: 'team' },
+);
 
 /**
  * Re-scopes a scoped reference to another input field, e.g. a status that belongs to the

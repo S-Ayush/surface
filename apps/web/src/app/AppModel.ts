@@ -148,6 +148,15 @@ export class AppModel {
     return actor === null ? undefined : actor.role === 'admin';
   };
 
+  /** The signed-in user's own address, once the store has their row. */
+  myEmail = (): string | undefined => {
+    const store = this.#ready();
+    const session = this.session;
+    return store === null || session === null
+      ? undefined
+      : store.pool.get(User, session.userId)?.email;
+  };
+
   teams = (): TeamSummary[] => {
     const store = this.#ready();
     const session = this.session;

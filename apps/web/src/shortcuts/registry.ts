@@ -17,6 +17,7 @@ export const SCOPES = [
   'comment',
   'filter-bar',
   'settings-row',
+  'template-editor',
   'modal',
   'picker',
 ] as const;
@@ -146,6 +147,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'General',
     milestone: 'M0',
     quiet: true,
+  }),
+  // SPEC-044 §3.1. Not while typing: Alt+C types a character on macOS.
+  shortcut({
+    id: 'global.createFromTemplate',
+    keys: 'Alt+C',
+    scope: 'global',
+    command: 'issue:create-from-template',
+    group: 'Issues',
+    milestone: 'M4',
+    whileTyping: false,
   }),
   shortcut({
     id: 'global.notifications',
@@ -1066,6 +1077,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     milestone: 'M1',
     shadows: ['inbox.previous'],
   }),
+  // SPEC-044 §3.1: the template editor in team settings.
+  shortcut({
+    id: 'templateEditor.save',
+    keys: 'Mod+Enter',
+    scope: 'template-editor',
+    command: 'template-editor:save',
+    group: 'Templates',
+    milestone: 'M4',
+  }),
   shortcut({
     id: 'issuePage.saveDescription',
     keys: 'Mod+Enter',
@@ -1285,7 +1305,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     command: 'editor:toggle-checklist-item',
     group: 'Editor',
     milestone: 'M1',
-    shadows: ['issuePage.saveDescription', 'comment.sendMod'],
+    shadows: ['issuePage.saveDescription', 'comment.sendMod', 'templateEditor.save'],
   }),
   shortcut({
     id: 'editor.codeBlock',
