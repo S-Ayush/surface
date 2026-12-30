@@ -198,6 +198,7 @@ describe('what a key may run (AC-24, property)', () => {
     'issue.groupBy',
     'issue.list',
     'issue.listDeleted',
+    'issue.search',
     'label.list',
     'label.usage',
     'status.list',

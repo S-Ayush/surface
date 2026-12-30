@@ -14,6 +14,8 @@ Prerequisites on main: PLAN-020 (grouping), PLAN-021 (filters, views), PLAN-022 
 ### S2: Model, settings and property · L
 Migration (`cycles`, `issues.cycle_id`, team columns), Cycle sync model, `team.updateCycleSettings` with generate and disable, `cycle` on issue operations with the `FOR SHARE` rule, Backlog promotion, inverse, history. Needs: S1.
 
+> **As built (2026-12-30).** `issue.bulkUpdate` takes `cycle` (SPEC-032 §6) with `issue.update`’s rules through `planIssueWrite`/`applyIssuePlan`: a refused element is skipped, parents are re-checked just before each write (no loop inside one call, each sub-issue its own place), a project’s team is added once and only when an element is applied, and a status change also refreshes `sourceOpen` and queues the automations (bulk did neither before). The prediction now moves a Backlog issue put in a cycle to the first unstarted status, so undo restores it. Unit tests pass; `bulk-planning.int.test.ts` not run. No web UI.
+
 ### S3: The tick · L
 `cycles-tick` job: close, batched roll, finish, activate, generate. Fake-clock and fault-injection tests. Needs: S2.
 

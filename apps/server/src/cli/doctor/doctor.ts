@@ -15,6 +15,7 @@ import { EXIT, type CliIo } from '../io.js';
 import {
   CHECKS,
   collationsCheck,
+  encodingCheck,
   configCheck,
   databaseCheck,
   dataDirCheck,
@@ -32,6 +33,7 @@ import {
 } from './checks.js';
 import {
   collationProblem,
+  encodingProblem,
   diskFacts,
   extensionFacts,
   migrationFacts,
@@ -98,7 +100,7 @@ function databaseChecks(
   collations: readonly string[],
 ): Promise<CheckResult[]> {
   return group(
-    ['database', 'postgres', 'collations', 'extensions', 'migrations'],
+    ['database', 'postgres', 'collations', 'encoding', 'extensions', 'migrations'],
     async (report) => {
       const location = databaseLocation(config.databaseUrl);
       // One connection, no retries: doctor reports the state now (unlike startup's E1 wait).
@@ -109,7 +111,13 @@ function databaseChecks(
         } catch (error) {
           const why = 'skipped: needs a database connection';
           report(databaseCheck(location, error));
-          for (const id of ['postgres', 'collations', 'extensions', 'migrations'] as const) {
+          for (const id of [
+            'postgres',
+            'collations',
+            'encoding',
+            'extensions',
+            'migrations',
+          ] as const) {
             report(skip(id, why));
           }
           return;
@@ -121,7 +129,7 @@ function databaseChecks(
         report(postgres);
         if (postgres.status === 'fail') {
           const why = 'skipped: needs a supported PostgreSQL version';
-          for (const id of ['collations', 'extensions', 'migrations'] as const) {
+          for (const id of ['collations', 'encoding', 'extensions', 'migrations'] as const) {
             report(skip(id, why));
           }
           return;
@@ -133,6 +141,8 @@ function databaseChecks(
             collationsCheck(collations, await collationProblem(pool, collations)),
           ),
         );
+
+        report(await attempt('encoding', async () => encodingCheck(await encodingProblem(pool))));
 
         report(
           await attempt('extensions', async () => extensionsCheck(await extensionFacts(pool))),

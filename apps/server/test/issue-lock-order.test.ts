@@ -94,6 +94,9 @@ const writers = mutations.filter(
   (h) =>
     !NO_ISSUE_ROW.has(h.op.name) &&
     !TWO_ISSUE_ROWS.has(h.op.name) &&
+    // `favorite.*` and `recent.*` name an issue but write no issue or child row: they hold it
+    // `FOR KEY SHARE` through `lockOwnerAndTarget` (`lock-target.test.ts`).
+    h.op.domain !== 'personal' &&
     (ISSUE_DOMAINS.has(h.op.domain) || refPlan(h.op).some((ref) => ISSUE_REFS.has(ref.type))),
 );
 /** A row lock on a row that comes before the issue rows in the global order (§4.8). */

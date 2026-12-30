@@ -423,6 +423,9 @@ function IssueBody({
   const now = new Date();
 
   usePageScope('issue-page');
+  // The open issue is the target of the `issue` keys (shortcuts.md §3.4) wherever focus is: a
+  // page load leaves it on the body. After `issue-page`, so this one is the more specific.
+  usePageScope('issue');
 
   // The address the page is at: the router's location when it opened, then what the two
   // replaces made it (AC-13). Kept in a ref so a replace never re-renders or remounts the page.

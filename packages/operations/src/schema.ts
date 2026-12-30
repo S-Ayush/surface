@@ -37,17 +37,31 @@ export const COMPACT_ROOT_KEY = '$';
  * Flat field map for MCP and `GET /api/ops` (SPEC-003 §10). It drops validation detail
  * (patterns, lengths) that JSON Schema spells out, so a typical operation stays under the
  * 400-token budget (AC-10). Nested objects flatten to dot-paths, and each object or array
- * also gets its own entry so an optional parent is visible.
+ * also gets its own entry so an optional parent is visible. A reference type's description is
+ * given on its first field only: the type name on the later ones says they take the same.
  */
 export function toCompactSchema(schema: z.ZodType, io: SchemaIo = 'input'): CompactSchema {
   const root = toJsonSchema(schema, io);
   const out: CompactSchema = {};
   if (objectProperties(root)) {
     flatten(root, '', out);
+    describeReferencesOnce(out);
   } else {
     out[COMPACT_ROOT_KEY] = compactField(root, true);
   }
   return out;
+}
+
+/** Drops a reference type's description where an earlier field of that type gave the same one. */
+function describeReferencesOnce(fields: CompactSchema): void {
+  const given = new Set<string>();
+  for (const field of Object.values(fields)) {
+    const type = field.type.replace(/\|null$/, '');
+    if (!type.endsWith('Ref') || field.description === undefined) continue;
+    const key = `${type}\n${field.description}`;
+    if (given.has(key)) delete field.description;
+    else given.add(key);
+  }
 }
 
 /**

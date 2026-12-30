@@ -34,6 +34,11 @@ export interface PartialLoading {
   readonly issue: string;
   /** Eager children (`ISSUE_CHILDREN` in production). */
   readonly children: readonly IssueChildRef[];
+  /**
+   * Models held by their `groups`, not by one issue (IssueRelation, SPEC-030 §5.1): a partial
+   * answer brings a team's rows, and they leave when no kept group is left.
+   */
+  readonly relations?: readonly string[];
 }
 
 /** Production: Team, TeamMembership, Issue. */
@@ -42,6 +47,7 @@ export const ISSUE_PARTIAL_LOADING: PartialLoading = {
   membership: 'TeamMembership',
   issue: 'Issue',
   children: ISSUE_CHILDREN,
+  relations: ['IssueRelation'],
 };
 
 /** On-demand public teams a tab follows at most (SPEC-011 §5.7). */
@@ -79,12 +85,18 @@ export function partialRules(
   need(chosen.membership, ['teamId', 'userId']);
   need(chosen.issue, ['teamId', 'groups', 'archivedAt', 'deletedAt']);
   for (const child of chosen.children) need(child.model, [child.field]);
+  // The default names only the models this store has.
+  const relations = (chosen.relations ?? []).filter(
+    (model) => config !== undefined || byName.has(model),
+  );
+  for (const model of relations) need(model, ['groups']);
   const content = models
     .filter((def) => def.parent?.model === chosen.issue)
     .map((def): IssueChildRef => ({ model: def.name, field: String(def.parent?.field) }));
   return {
     ...chosen,
-    shape: { issue: chosen.issue, children: chosen.children, content },
+    relations,
+    shape: { issue: chosen.issue, children: chosen.children, content, relations },
   };
 }
 
@@ -142,7 +154,11 @@ export async function fetchPartial(options: PartialRequest): Promise<PartialAnsw
       response.status,
     );
   }
-  const allowed = new Set([rules.issue, ...rules.children.map((c) => c.model)]);
+  const allowed = new Set([
+    rules.issue,
+    ...rules.children.map((c) => c.model),
+    ...(rules.relations ?? []),
+  ]);
   const decoder = new NdjsonDecoder();
   let meta: BootstrapMeta | undefined;
   let ended = false;

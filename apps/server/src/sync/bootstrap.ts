@@ -41,7 +41,7 @@ export interface BootstrapOptions {
    * client would drop the user's own issue on unsubscribe (SPEC-011 §5.7).
    */
   readonly cutTo?: readonly string[];
-  /** Only the Issue rows and eager issue children (a partial bootstrap). */
+  /** Only the Issue rows, eager issue children and relations (a partial bootstrap). */
   readonly partial?: boolean;
   readonly now: () => Date;
 }
@@ -176,6 +176,7 @@ export function rowsWhere(model: SyncModel): string {
   const inGroups = 'sync_groups && $1::text[]';
   switch (model.issueRows) {
     case undefined:
+    case 'relation':
       return inGroups;
     case 'issue':
       return `${inGroups} AND ${LIVE_ISSUE}`;

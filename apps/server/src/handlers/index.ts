@@ -60,6 +60,7 @@ import issueDelete from './issues/delete.js';
 import issueRestore from './issues/restore.js';
 import issuePurge from './issues/purge.js';
 import issueListDeleted from './issues/list-deleted.js';
+import issueSearch from './issues/search.js';
 import issueUpdateDescription from './issues/update-description.js';
 import {
   countHandler as issueCount,
@@ -179,6 +180,7 @@ export const HANDLERS: readonly Handler[] = [
   issueRestore,
   issuePurge,
   issueListDeleted,
+  issueSearch,
   issueAutoArchive,
   issueAutoClose,
   issueAutomate,

@@ -667,10 +667,11 @@ export class TeamSubscriptions {
           .map((r) => r.row.id),
       );
       const parentOf = new Map(rules.children.map((c) => [c.model, c.field]));
+      const relations = new Set(rules.relations ?? []);
       const rows = answer.rows.filter((r) =>
         r.model === rules.issue
           ? issues.has(r.row.id)
-          : issues.has(String(r.row[parentOf.get(r.model) ?? ''])),
+          : relations.has(r.model) || issues.has(String(r.row[parentOf.get(r.model) ?? ''])),
       );
       const changes: BaseChange[] = [];
       const answered = new Set(rows.map((r) => key(r.model, r.row.id)));
@@ -681,7 +682,8 @@ export class TeamSubscriptions {
         newer(rules.issue, id) ? pool.baseOf(rules.issue, id) !== undefined : issues.has(id);
       for (const { model, row, archived } of rows) {
         if (newer(model, row.id)) continue;
-        if (model !== rules.issue && !issueStays(String(row[parentOf.get(model) ?? '']))) continue;
+        const field = parentOf.get(model);
+        if (field !== undefined && !issueStays(String(row[field]))) continue;
         changes.push({ kind: archived ? 'archive' : 'unarchive', model, row });
       }
       const swept = new Set<string>();
@@ -691,6 +693,15 @@ export class TeamSubscriptions {
         }
         swept.add(row.id);
         changes.push({ kind: 'delete', model: rules.issue, id: row.id });
+      }
+      // A relation of these teams that the answer lacks was removed while not followed.
+      const teamGroups = new Set(still.map((team) => `team:${team}`));
+      for (const model of relations) {
+        for (const { row } of pool.baseRows(model)) {
+          if (!meetsGroups(row, teamGroups)) continue;
+          if (answered.has(key(model, row.id)) || newer(model, row.id)) continue;
+          changes.push({ kind: 'delete', model, id: row.id });
+        }
       }
       const parents = new Set([...issues, ...swept]);
       for (const child of rules.shape.children) {
@@ -976,6 +987,12 @@ export class TeamSubscriptions {
           pool.baseOf(rules.issue, issue) === undefined &&
           this.#loading.has(teamOf(row) ?? '');
         if (!loading) changes.push({ kind: 'delete', model: child.model, id: row.id });
+      }
+    }
+    // Relations no followed team holds (their groups name teams only).
+    for (const model of rules.relations ?? []) {
+      for (const { row } of pool.baseRows(model)) {
+        if (!meetsGroups(row, keep)) changes.push({ kind: 'delete', model, id: row.id });
       }
     }
     if (changes.length > 0) this.#host.applyBase(changes);

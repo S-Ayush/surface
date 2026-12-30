@@ -15,6 +15,7 @@
  * so the client predicts what the server commits, apart from the number and `sortOrder` (§6.2).
  */
 import {
+  cyclePromotesStatus,
   DESCRIPTION_MESSAGES,
   descriptionInputBytes,
   DOC_MAX_BYTES,
@@ -259,6 +260,16 @@ function findStatus(store: OptimisticStore, teamId: string, ref: string): StoreS
   const id = text(row, 'id');
   const category = text(row, 'category');
   return id !== undefined && isStatusCategory(category) ? { id, category } : undefined;
+}
+
+function firstUnstarted(store: OptimisticStore, teamId: string): StoreStatus | undefined {
+  const position = (row: StoreRow) => text(row, 'position') ?? '';
+  const row = store
+    .find('WorkflowStatus', { teamId })
+    .filter((r) => r['category'] === 'unstarted')
+    .sort((a, b) => (position(a) < position(b) ? -1 : position(a) > position(b) ? 1 : 0))[0];
+  const id = text(row, 'id');
+  return id === undefined ? undefined : { id, category: 'unstarted' };
 }
 
 function categoryOf(store: OptimisticStore, statusId: string): StatusCategory | undefined {
@@ -732,6 +743,17 @@ export function predictIssueUpdateOutcome(
     }
   }
   if ('projectId' in changes && input.milestone === undefined) set('projectMilestoneId', null);
+  // SPEC-032 §4.2: a Backlog issue put in a cycle moves to the team's first unstarted status.
+  if (typeof input.cycle === 'string' && store.get('Cycle', input.cycle) !== undefined) {
+    const category = status?.category ?? fromCategory;
+    if (category !== undefined && cyclePromotesStatus(category)) {
+      const first = firstUnstarted(store, teamId);
+      if (first !== undefined) {
+        status = first;
+        set('statusId', first.id);
+      }
+    }
+  }
   const sortOrder =
     input.position === undefined ? undefined : predictedKey(store, id, input.position);
   // A no-op writes nothing and moves no updatedAt (E12).

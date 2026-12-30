@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   collationsCheck,
+  encodingCheck,
   configCheck,
   databaseCheck,
   dataDirCheck,
@@ -19,11 +20,15 @@ import {
   type ExtensionFacts,
 } from '../src/cli/doctor/checks.js';
 import { doctorExitCode, formatReport, scrub, secretsOf } from '../src/cli/doctor/doctor.js';
-import { smtpTarget } from '../src/cli/doctor/probes.js';
+import { encodingProblem, smtpTarget } from '../src/cli/doctor/probes.js';
+import type { Pool } from '../src/db/pool.js';
 import { REDACTED } from '../src/logger.js';
 import { testConfig } from './helpers.js';
 
 const MiB = 1024 ** 2;
+/** A pool whose only answer is the server encoding (a fake query result, no database). */
+const fakeDb = (encoding: string): Pool =>
+  ({ query: () => Promise.resolve({ rows: [{ encoding }], rowCount: 1 }) }) as unknown as Pool;
 const pgError = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 describe('doctor verdicts', () => {
@@ -102,6 +107,19 @@ describe('doctor verdicts', () => {
         status: 'ok',
         message: 'und-x-icu available',
       });
+    });
+
+    it('fails with the message startup reported for a database that is not UTF8', async () => {
+      const problem = await encodingProblem(fakeDb('SQL_ASCII'));
+      expect(problem).toBe(
+        "The PostgreSQL database uses the SQL_ASCII encoding, but Surface needs UTF8 for search. Create the database with ENCODING 'UTF8' (the bundled postgres:17 image does), then restore your data into it with pg_dump and pg_restore.",
+      );
+      expect(encodingCheck(problem)).toEqual({ id: 'encoding', status: 'fail', message: problem });
+    });
+
+    it('passes a UTF8 database', async () => {
+      expect(await encodingProblem(fakeDb('UTF8'))).toBeUndefined();
+      expect(encodingCheck(undefined)).toEqual({ id: 'encoding', status: 'ok', message: 'UTF8' });
     });
 
     const trgm = (facts: Partial<ExtensionFacts>): ExtensionFacts => ({

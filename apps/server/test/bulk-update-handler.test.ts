@@ -483,3 +483,36 @@ describe('issue.bulkUpdate: its SQL (the real access over a recording connection
     expect(params[0]).toEqual(ids);
   });
 });
+
+describe('issue.bulkUpdate hooks (planning fields)', () => {
+  it('skips an element its plan refuses, before the keys are laid out, and writes the others', async () => {
+    const { m, issues } = await workspace();
+    const [a, b] = issues as [IssueRow, IssueRow, IssueRow];
+    const after: number[] = [];
+    const done = await applyBulkUpdate(
+      m.ctx,
+      [item(0, a, { priority: 1 }), item(1, b, { priority: 2 })],
+      [],
+      {
+        lock: () => Promise.resolve([]),
+        load: () => Promise.resolve(),
+        plan: (element) => {
+          if (element.index === 0) {
+            throw new SurfaceError('INVALID_INPUT', 'That would make a loop.');
+          }
+          return element;
+        },
+        accept: () => undefined,
+        finish: () => Promise.resolve(),
+        written: (element) => {
+          after.push(element.index);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(skipOf(done.skipped, 0).message).toBe('That would make a loop.');
+    expect(done.updated.map((u) => u.identifier)).toEqual(['ENG-2']);
+    expect(writesOf(m)).toEqual([`update:${b.id}`]);
+    expect(after).toEqual([1]);
+  });
+});

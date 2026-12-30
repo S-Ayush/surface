@@ -2,7 +2,9 @@
  * Per-element reference resolution for bulk operations (PLAN-022 S4, SPEC-022 §6.2 item 2).
  *
  * A call with up to 250 elements resolves in a FIXED number of queries (at most 9: issues 2,
- * users 3, statuses 2, labels 2), never one per element or per label. Names are matched by SQL
+ * users 3, statuses 2, labels 2), never one per element or per label. Cycles, projects and
+ * milestones are the exception: one lookup for each DISTINCT value (and team, for a cycle), by the
+ * same function a single lookup uses; a bulk change names one value for all its issues. Names are matched by SQL
  * (`unnest(...) WITH ORDINALITY`, `lower()`), each request carries its own team, and the rows are
  * chosen and worded by the same functions a single lookup uses (`pickUser`, `pickStatus`,
  * `pickLabel`), so the two paths cannot disagree.
@@ -31,6 +33,7 @@ import {
   groupsFilter,
   isElementFailure,
   isIssueNumberInRange,
+  lookup,
   meRequiresUser,
   pickLabel,
   pickStatus,
@@ -75,6 +78,13 @@ export interface ElementHooks {
 
 type Path = readonly (string | number)[];
 
+interface Element {
+  readonly group: string;
+  readonly index: number;
+  readonly scope: RefLocation;
+  readonly raw: unknown;
+}
+
 interface Pending {
   readonly location: RefLocation;
   readonly rel: string;
@@ -107,12 +117,6 @@ export async function resolveElementRefs(
   }
 
   // The elements of every group, with the values each location reads from them.
-  interface Element {
-    readonly group: string;
-    readonly index: number;
-    readonly scope: RefLocation;
-    readonly raw: unknown;
-  }
   const elements: Element[] = [];
   for (const [group, locations] of groups) {
     const scope = locations.find((l) => l.mode === 'eachOrSkip');
@@ -186,12 +190,17 @@ export async function resolveElementRefs(
   for (const { element, team } of live) {
     const pending: Pending[] = [];
     for (const location of groups.get(element.group) ?? []) {
-      if (location === element.scope || location.type === 'IssueRef') continue;
+      if (location === element.scope) continue;
+      // An `elementFail` issue (a new parent) was fetched in step 1; step 4 picks it from there.
+      if (location.type === 'IssueRef' && location.mode !== 'elementFail') continue;
       const value = valueOf(element, location);
       if (value === undefined || value === null) continue;
       const rel = relKey(location);
       const values = location.many ? (Array.isArray(value) ? value : []) : [value];
-      values.forEach((item: unknown, index) => {
+      values.forEach((given: unknown, index) => {
+        // A cycle may be given by its number (`CycleRef`); a single lookup reads it as text too.
+        const item =
+          location.type === 'CycleRef' && typeof given === 'number' ? String(given) : given;
         if (typeof item !== 'string') throw new Error(`${def.name}: ${location.key} must be text`);
         pending.push({ location, rel, value: item, ...(location.many ? { index } : {}) });
         if (usable(item)) register(requests, location.type, item, team.id, actor.userId);
@@ -200,6 +209,7 @@ export async function resolveElementRefs(
     todo.set(element, pending);
   }
   const found = await runGroups(db, actor, requests);
+  const singles = await lookupSingles(db, actor, live, todo);
 
   // 4. Each element's references, in plan order; the first marked failure is its result.
   for (const { element, team } of live) {
@@ -223,8 +233,13 @@ export async function resolveElementRefs(
         ...(item.index === undefined ? [] : [item.index]),
       ];
       try {
+        const resolve = (): RefEntity => {
+          if (SINGLE_LOOKUP.has(item.location.type)) return takeSingle(singles, item, team, path);
+          if (item.location.type === 'IssueRef') return pickIssue(issues, item.value, path);
+          return pick(found, item, team, path, actor);
+        };
         const row = usable(item.value)
-          ? pick(found, item, team, path, actor)
+          ? resolve()
           : (() => {
               throw refNotFound(item.location.type, item.value, path, scopeOf(item.location, team));
             })();
@@ -514,6 +529,62 @@ async function runGroups(db: Queryable, actor: ResolveActor, requests: Requests)
     labels.name = byPos(rows);
   }
   return { users, statuses, labels, requests };
+}
+
+/** Types with no grouped query: looked up once per distinct value (and team, for a cycle). */
+const SINGLE_LOOKUP: ReadonlySet<RefType> = new Set(['CycleRef', 'ProjectRef', 'MilestoneRef']);
+
+/** A lookup's row, or the element failure it threw, which every element naming that value takes. */
+type Single = { readonly row: RefEntity } | { readonly error: SurfaceError };
+
+const singleKey = (item: Pending, team: RefEntity): string =>
+  [item.location.type, item.value, item.location.type === 'CycleRef' ? team.id : ''].join('\0');
+
+async function lookupSingles(
+  db: Queryable,
+  actor: ResolveActor,
+  live: readonly { element: Element; team: RefEntity }[],
+  todo: ReadonlyMap<Element, readonly Pending[]>,
+): Promise<ReadonlyMap<string, Single>> {
+  const out = new Map<string, Single>();
+  for (const { element, team } of live) {
+    for (const item of todo.get(element) ?? []) {
+      const { type, allowInactive } = item.location;
+      if (!SINGLE_LOOKUP.has(type) || !usable(item.value)) continue;
+      const key = singleKey(item, team);
+      if (out.has(key)) continue;
+      try {
+        const scope = type === 'CycleRef' ? { scopeTeam: team } : {};
+        const path = item.location.element?.rel ?? [];
+        out.set(key, {
+          row: await lookup(type, item.value, { db, actor, path, allowInactive, ...scope }),
+        });
+      } catch (error) {
+        // Anything but an element failure (a database error, a bug) fails the whole call.
+        if (!isElementFailure(error)) throw error;
+        out.set(key, { error });
+      }
+    }
+  }
+  return out;
+}
+
+function takeSingle(
+  singles: ReadonlyMap<string, Single>,
+  item: Pending,
+  team: RefEntity,
+  path: Path,
+): RefEntity {
+  const single = singles.get(singleKey(item, team));
+  if (single === undefined) throw refNotFound(item.location.type, item.value, path);
+  if ('error' in single) throw single.error;
+  return single.row;
+}
+
+function pickIssue(issues: ReadonlyMap<string, IssueRow>, value: string, path: Path): RefEntity {
+  const row = issues.get(issueKey(value));
+  if (row === undefined) throw refNotFound('IssueRef', value, path);
+  return row;
 }
 
 /** The row a reference names, chosen like a single lookup; throws the marked element failure. */

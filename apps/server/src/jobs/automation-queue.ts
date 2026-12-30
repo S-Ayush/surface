@@ -26,13 +26,29 @@ export const AutomationPayload = z.object({ issueId: z.uuid() });
 
 export interface AutomationOutbox {
   enqueue(client: PoolClient, issueId: string): Promise<void>;
+  /** One job per issue, in one insert. */
+  enqueueMany(client: PoolClient, issueIds: readonly string[]): Promise<void>;
 }
 
-export function automationOutbox(sender: () => JobSender | undefined): AutomationOutbox {
+export function automationOutbox(
+  sender: () => (JobSender & Pick<PgBoss, 'insert'>) | undefined,
+): AutomationOutbox {
+  const started = () => {
+    const boss = sender();
+    if (boss === undefined) throw new Error('The automations queue has not started yet');
+    return boss;
+  };
   return {
+    async enqueueMany(client, issueIds) {
+      if (issueIds.length === 0) return;
+      await started().insert(
+        AUTOMATION_QUEUE.name,
+        issueIds.map((issueId) => ({ data: AutomationPayload.parse({ issueId }) })),
+        { db: { executeSql: (text, values) => client.query(text, values) } },
+      );
+    },
     async enqueue(client, issueId) {
-      const boss = sender();
-      if (boss === undefined) throw new Error('The automations queue has not started yet');
+      const boss = started();
       await boss.send(AUTOMATION_QUEUE.name, AutomationPayload.parse({ issueId }), {
         db: { executeSql: (text, values) => client.query(text, values) },
       });
@@ -41,4 +57,7 @@ export function automationOutbox(sender: () => JobSender | undefined): Automatio
 }
 
 /** Queues nothing: for executors built without a job queue (tests). */
-export const NO_AUTOMATIONS: AutomationOutbox = { enqueue: () => Promise.resolve() };
+export const NO_AUTOMATIONS: AutomationOutbox = {
+  enqueue: () => Promise.resolve(),
+  enqueueMany: () => Promise.resolve(),
+};

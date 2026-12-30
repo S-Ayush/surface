@@ -57,7 +57,12 @@ const run = (store: OptimisticStore, input: unknown) =>
 describe('readPreferences', () => {
   it('gives the defaults for an empty row: system theme, default size, My issues', () => {
     expect(readPreferences({})).toEqual(DEFAULT_PREFERENCES);
-    expect(DEFAULT_PREFERENCES).toEqual({ theme: 'system', fontSize: 'default', homeTeamId: null });
+    expect(DEFAULT_PREFERENCES).toEqual({
+      theme: 'system',
+      fontSize: 'default',
+      homeTeamId: null,
+      teamOrder: [],
+    });
   });
 
   it('reads each field on its own, so one bad value keeps the others', () => {
@@ -65,6 +70,7 @@ describe('readPreferences', () => {
       theme: 'dark',
       fontSize: 'default',
       homeTeamId: ENG,
+      teamOrder: [],
     });
     expect(readPreferences({ theme: 'sepia', homeTeamId: 'ENG' })).toEqual(DEFAULT_PREFERENCES);
   });
