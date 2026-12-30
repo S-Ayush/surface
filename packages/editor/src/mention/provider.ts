@@ -22,7 +22,9 @@ export interface MentionDisplay {
 export interface MentionProvider {
   /**
    * Every candidate the user may mention here for `query` (empty right after `@`), each kind in
-   * its own rank order. The editor groups them by kind and cuts each group.
+   * its own rank order. The editor groups them by kind and cuts each group. People match by
+   * display name, then name; issues, projects and documents by title (issues by identifier too).
+   * The query may hold spaces; answering nothing closes the list.
    */
   search(query: string): readonly MentionCandidate[] | Promise<readonly MentionCandidate[]>;
   /** What a chip says now, or null for anything the user can't see or doesn't exist. */

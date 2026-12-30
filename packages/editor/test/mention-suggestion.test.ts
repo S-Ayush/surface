@@ -36,8 +36,19 @@ describe('the @ list', () => {
     expect(arrangeCandidates(many, '')).toHaveLength(2);
   });
 
-  it.each(['a@ana', 'x @nobody', '@ana '])('is closed for %j', (text) => {
+  it.each(['a@ana', 'x @nobody', '@ ana', '@ana can you look'])('is closed for %j', (text) => {
     expect(isSuggestionOpen(typed(text).editor)).toBe(false);
+  });
+
+  it.each([
+    ['@Ana Ru', ANA],
+    ['@Fix log', ISSUE],
+  ])('stays open over the space in %j while something matches', (text, id) => {
+    const harness = typed(text);
+    expect(ids(harness)).toEqual([id]);
+    press(harness.editor, { key: 'Enter' });
+    expect(paragraph(harness)?.[0]?.attrs).toMatchObject({ id });
+    expect(paragraph(harness)).toHaveLength(2);
   });
 
   it('picks by the arrow keys and Enter without sending the comment', () => {

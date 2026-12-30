@@ -24,8 +24,14 @@ export function arrangeCandidates(
   );
 }
 
-/** `@` at the start of a word, then the query, up to the cursor. */
-const TRIGGER = /(?<![\p{L}\p{N}_@./\\-])@([^\s@￼]{0,64})$/u;
+/**
+ * `@` at the start of a word, then the query, up to the cursor. The query may hold spaces, for a
+ * full name or a title: the list stays while something matches and closes when nothing does
+ * (§7). It can't start with one.
+ */
+const TRIGGER = /(?<![\p{L}\p{N}_@./\\-])@((?:[^\s@￼][^@￼]{0,63})?)$/u;
+/** The `@`, the longest query and the character before. */
+const TRIGGER_REACH = 66;
 
 export function matchMentionTrigger(state: EditorState): SuggestionMatch | null {
   const { selection } = state;
@@ -36,7 +42,12 @@ export function matchMentionTrigger(state: EditorState): SuggestionMatch | null 
   if ($from.marks().some((mark) => mark.type.name === 'code' || mark.type.name === 'link')) {
     return null;
   }
-  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
+  const before = $from.parent.textBetween(
+    Math.max(0, $from.parentOffset - TRIGGER_REACH),
+    $from.parentOffset,
+    undefined,
+    '￼',
+  );
   const match = TRIGGER.exec(before);
   if (match === null) return null;
   const query = match[1] ?? '';
