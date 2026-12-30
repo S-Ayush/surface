@@ -193,7 +193,35 @@ function countLeaves(
 }
 
 /**
- * Whether `merged` holds some text more often than the two edits leave of it (SPEC-045 §4.2):
+ * Whether both sides removed more of one text than they added in common, and each added text the
+ * other didn't. A block moved and edited looks like one removed and another added, so there is no
+ * telling whether the two new ones are that block: the user says.
+ */
+function rewrittenTwice(
+  base: ReadonlyMap<string, number>,
+  mine: ReadonlyMap<string, number>,
+  theirs: ReadonlyMap<string, number>,
+): boolean {
+  let removed = 0;
+  let shared = 0;
+  let onlyMine = false;
+  let onlyTheirs = false;
+  for (const key of new Set([...base.keys(), ...mine.keys(), ...theirs.keys()])) {
+    const was = base.get(key) ?? 0;
+    const ours = (mine.get(key) ?? 0) - was;
+    const other = (theirs.get(key) ?? 0) - was;
+    if (ours < 0 && other < 0) removed += Math.min(-ours, -other);
+    if (ours > 0 && other > 0) shared += Math.min(ours, other);
+    if (ours > Math.max(other, 0)) onlyMine = true;
+    if (other > Math.max(ours, 0)) onlyTheirs = true;
+  }
+  return removed > shared && onlyMine && onlyTheirs;
+}
+
+/**
+ * Whether `merged` can't be trusted with the text (SPEC-045 §4.2). Either both sides removed one
+ * text and each added its own, which may be one block both moved and edited differently; or it
+ * holds some text more often than the two edits leave of it:
  * what the base had, plus what each side added, less what each side removed (what both removed
  * counts once). So a block one side moved can't come back after the other edited or deleted it,
  * and one both moved to different places isn't there twice. Counted, not aligned: a move looks
@@ -206,6 +234,7 @@ function misplaces(
   theirs: readonly DocNodeJSON[],
 ): boolean {
   const [b, m, t] = [countLeaves(base), countLeaves(mine), countLeaves(theirs)];
+  if (rewrittenTwice(b, m, t)) return true;
   return [...countLeaves(merged)].some(([key, count]) => {
     const was = b.get(key) ?? 0;
     const ours = m.get(key) ?? 0;
@@ -262,9 +291,27 @@ function mergeStretch(
   return out;
 }
 
-/** Theirs, then the items of mine theirs doesn't have: an identical one is listed once. */
-function keepBoth(mine: readonly DocNodeJSON[], theirs: readonly DocNodeJSON[]): DocNodeJSON[] {
-  return [...theirs, ...mine.filter((item) => !theirs.some((other) => sameDocJson(other, item)))];
+/**
+ * The items both sides added at one place: theirs, then mine. A run of identical items both
+ * start with is listed once; a blank item always stays. `undefined` when they share an item
+ * otherwise: listing it once would drop or reorder one side's, and twice may repeat it.
+ */
+function keepBoth(
+  mine: readonly DocNodeJSON[],
+  theirs: readonly DocNodeJSON[],
+): DocNodeJSON[] | undefined {
+  if (sameDocJson(mine, theirs)) return [...theirs];
+  let run = 0;
+  for (const item of mine) {
+    if (isBlank(item) || !sameDocJson(item, theirs[run])) break;
+    run += 1;
+  }
+  const rest = mine.slice(run);
+  const after = theirs.slice(run);
+  const shared = rest.some(
+    (item) => !isBlank(item) && after.some((other) => sameDocJson(other, item)),
+  );
+  return shared ? undefined : [...theirs, ...rest];
 }
 
 /** `items`: the blocks are one list's items, so two insertions at one place are both kept. */
@@ -303,10 +350,10 @@ function mergeBlocks(
     const other = apply(base, cluster, 'theirs', start, end);
     if (cluster.every((change) => change.side === 'mine')) merged.push(...ours);
     else if (cluster.every((change) => change.side === 'theirs')) merged.push(...other);
-    else if (items && cluster.every(inserts)) merged.push(...keepBoth(ours, other));
     else {
       const original = base.slice(start, end);
-      const both = mergeStretch(original, ours, other);
+      const added = items && cluster.every(inserts) ? keepBoth(ours, other) : undefined;
+      const both = added ?? mergeStretch(original, ours, other);
       if (both !== undefined) merged.push(...both);
       else {
         flush();

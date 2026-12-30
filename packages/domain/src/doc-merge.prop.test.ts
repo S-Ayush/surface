@@ -85,6 +85,49 @@ describe('mergeDocs (property)', { timeout: 60_000 }, () => {
   });
 });
 
+// Repeated and blank items added at one place (E-4): nothing lost, neither side's order changed.
+describe('items added at one place (property)', { timeout: 60_000 }, () => {
+  const added = fc.array(fc.constantFrom('x', 'y', ''), { maxLength: 4 });
+  const toList = (texts: readonly string[]): DocNodeJSON => ({
+    type: 'doc',
+    content: [
+      {
+        type: 'bulletList',
+        content: ['start', ...texts].map((t) => ({
+          type: 'listItem',
+          content: [
+            t === ''
+              ? { type: 'paragraph' }
+              : { type: 'paragraph', content: [{ type: 'text', text: t }] },
+          ],
+        })),
+      },
+    ],
+  });
+  const textsOf = (node: DocNodeJSON) =>
+    (node.content?.[0]?.content ?? [])
+      .slice(1)
+      .map((i) => i.content?.[0]?.content?.[0]?.text ?? '');
+  const inOrder = (side: readonly string[], out: readonly string[]) => {
+    let at = 0;
+    for (const t of out) if (t === side[at]) at += 1;
+    return at === side.length;
+  };
+
+  it('keeps every item of each side, in its order', () => {
+    fc.assert(
+      fc.property(added, added, (mine, theirs) => {
+        const result = mergeDocs(toList([]), toList(mine), toList(theirs));
+        if (result.kind !== 'clean') return;
+        const out = textsOf(result.doc);
+        expect(inOrder(mine, out), 'mine').toBe(true);
+        expect(inOrder(theirs, out), 'theirs').toBe(true);
+      }),
+      parameters,
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Known edits on blocks and items with unique ids, so what a merge must hold is known exactly.
 

@@ -14,7 +14,7 @@ import {
 } from '@surface/sync-protocol';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { uuidv7 } from '../src/db/uuidv7.js';
 import type { Executor } from '../src/executor/execute.js';
 import { createLogger } from '../src/logger.js';
@@ -125,6 +125,14 @@ beforeAll(async () => {
   });
   await hub.start();
 }, 120_000);
+/** Every connection a test opened: closed after it, so a failed one leaves nobody on a page. */
+const opened: HubConnection[] = [];
+// Each case starts with everyone active and ana in SEC, however the last one ended.
+afterEach(async () => {
+  for (const connection of opened.splice(0)) connection.closed();
+  await h.pool.query('UPDATE users SET active = true');
+  await ok('team.addMember', { team: 'SEC', user: ana }, samActor);
+});
 afterAll(async () => {
   await hub?.stop();
   await h?.close();
@@ -169,6 +177,7 @@ async function join(userId: string, groups: readonly string[], sessionId?: strin
       schemaHash: registry.schemaHash,
     },
   );
+  opened.push(connection);
   const lists = () => messages.flatMap((m) => (m.t === 'presence' ? [m] : []));
   const watch = (subject: ContentParent) =>
     connection.receive(JSON.stringify({ t: 'presence', subject, state: 'viewing' }));
@@ -196,8 +205,6 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     await aWhile();
     expect(outsider.lists()).toEqual([]);
     expect(member.sees() ?? []).toEqual([]);
-    member.connection.closed();
-    outsider.connection.closed();
   });
 
   it('shows two members each other on a private project, as a control', async () => {
@@ -206,8 +213,6 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     one.watch(contentParent('project', secProject));
     two.watch(contentParent('project', secProject));
     await eventually(() => one.sees()?.[0] === ana && two.sees()?.[0] === sam);
-    one.connection.closed();
-    two.connection.closed();
   });
 
   it('ends with the session, and never admits a deactivated user', async () => {
@@ -228,16 +233,15 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     await aWhile();
     expect(again.lists()).toEqual([]);
     expect(stays.sees()).toEqual([]);
-    await h.pool.query('UPDATE users SET active = true WHERE id = $1', [leo]);
-    stays.connection.closed();
-    again.connection.closed();
   });
 
   it.each([
     ['issue', contentParent('issue', secIssue)],
     ['project', contentParent('project', secProject)],
   ])('stops for a member removed from the team of a private %s', async (_case, subject) => {
-    const stays = await join(sam, [`team:${h.teams.sec}`]);
+    // Without the team's group: removing ana would resync sam's connection too, ending his
+    // presence. Who may be present is read from the database, not from a connection's groups.
+    const stays = await join(sam, []);
     const goes = await join(ana, [`team:${h.teams.sec}`]);
     stays.watch(subject);
     goes.watch(subject);
@@ -252,8 +256,6 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     expect(goes.lists()).toHaveLength(before);
     expect(again.lists()).toEqual([]);
     expect(stays.sees()).toEqual([]);
-    await ok('team.addMember', { team: 'SEC', user: ana }, samActor);
-    for (const each of [stays, goes, again]) each.connection.closed();
   });
 
   it('stops for those who can’t see an issue moved to a private team', async () => {
@@ -270,7 +272,6 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     late.watch(subject);
     await aWhile();
     expect(goes.lists()).toHaveLength(before);
-    for (const each of [stays, goes, late]) each.connection.closed();
   });
 
   it('ends for a deleted subject', async () => {
@@ -289,7 +290,6 @@ describe('presence and private teams (SPEC-045 AC-9)', () => {
     await aWhile();
     expect([one.lists().length, two.lists().length]).toEqual(before);
     expect(late.lists()).toEqual([]);
-    for (const each of [one, two, late]) each.connection.closed();
   });
 
   it('logs no line that ties a subject to a person (§5.3 item 5)', () => {

@@ -108,7 +108,10 @@ describe('mergeDocs', () => {
     ['orderedList', 'listItem'],
     ['taskList', 'taskItem'],
   ])('keeps both items added at one place of a %s, theirs first (AC-2, E-4)', (kind, type) => {
-    const li = (text: string): DocNodeJSON => ({ type, content: [p(text)] });
+    const li = (text: string): DocNodeJSON => ({
+      type,
+      content: [text === '' ? { type: 'paragraph' } : p(text)],
+    });
     const list = (texts: readonly string[]) => doc({ type: kind, content: texts.map(li) });
     for (const [was, mine, theirs, merged] of [
       [['a'], ['a', 'm'], ['a', 't'], ['a', 't', 'm']],
@@ -120,13 +123,28 @@ describe('mergeDocs', () => {
       ],
       // An item both added is listed once.
       [['a'], ['a', 'same', 'm'], ['a', 'same', 't'], ['a', 'same', 't', 'm']],
-      [['a'], ['a', 'm', 'same'], ['a', 'same'], ['a', 'same', 'm']],
+      [['a'], ['a', 'same', 'm'], ['a', 'same'], ['a', 'same', 'm']],
+      [['a'], ['a', 'x', 'x'], ['a', 'x'], ['a', 'x', 'x']],
+      [['a'], ['a', '', 'm'], ['a', '', 't'], ['a', '', 't', '', 'm']],
     ] as const) {
       expect(mergeDocs(list(was), list(mine), list(theirs))).toEqual({
         kind: 'clean',
         doc: list(merged),
       });
     }
+  });
+
+  it.each([
+    [['s1', 's2'], ['s2']],
+    [['m', 'same'], ['same']],
+    [
+      ['x', 'y'],
+      ['y', 'x'],
+    ],
+  ])('asks when the items added at one place overlap other than at the start: %j', (one, two) => {
+    const list = (texts: readonly string[]) => doc(tasks(...['a', ...texts].map((t) => task(t))));
+    expect(mergeDocs(list([]), list(one), list(two)).kind).toBe('conflict');
+    expect(mergeDocs(list([]), list(two), list(one)).kind).toBe('conflict');
   });
 
   const bullet = (text: string, ...sub: DocNodeJSON[]): DocNodeJSON => ({
@@ -156,6 +174,18 @@ describe('mergeDocs', () => {
       doc(tasks(task('a'), task('b'), task('c'))),
       doc(tasks(task('b'), task('c'), task('a'))),
       doc(tasks(task('b'), task('a', true), task('c'))),
+    ],
+    [
+      'both moved one block and edited it differently',
+      doc(A, B, C),
+      doc(B, C, p('A1')),
+      doc(B, C, p('A2')),
+    ],
+    [
+      'both moved one item and edited it differently',
+      doc(tasks(task('a'), task('b'), task('c'))),
+      doc(tasks(task('b'), task('c'), task('a1'))),
+      doc(tasks(task('b'), task('a2'), task('c'))),
     ],
     ['one moved a block the other deleted', doc(A, B, C), doc(B, C, A), doc(B, C)],
     [

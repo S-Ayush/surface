@@ -276,7 +276,10 @@ export class PresenceRegistry<C> {
       if (check.stale) {
         // Read before the change: ask again, unless a newer message is waiting anyway.
         member.waiting ??= message;
-        this.#forget(message.subject);
+        // Asking about the same subject again keeps what was seen of it: forgotten, every write
+        // would look like a change, and a busy subject would never admit a newcomer.
+        const again = member.waiting.subject === message.subject && member.waiting.state !== 'left';
+        if (!again) this.#forget(message.subject);
         continue;
       }
       // A failed check changes nothing; the client repeats its state.

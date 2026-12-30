@@ -418,4 +418,21 @@ describe('presence in the hub', () => {
     const [late] = await viewers(1);
     expect(late?.socket.lists).toHaveLength(1);
   });
+
+  it('admits a newcomer alone on a subject that keeps being written', async () => {
+    let held = deferred<void>();
+    gate = held.promise;
+    const a = await join(ana);
+    await a.say('viewing');
+    for (let i = 0; i < 6; i += 1) {
+      change(['workspace']);
+      await settle();
+      const answering = held;
+      held = deferred<void>();
+      gate = held.promise;
+      answering.resolve();
+      await settle();
+    }
+    expect(a.socket.users).toEqual([]);
+  });
 });
