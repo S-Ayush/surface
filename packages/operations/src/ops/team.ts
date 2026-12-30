@@ -581,3 +581,37 @@ export const teamUpdateAutomations = defineOperation({
     store.patch('Team', teamId, { ...changes, updatedAt: store.now.toISOString() });
   },
 });
+
+export const TRIAGE_RESPONSIBLE_MAX = 50;
+
+export const teamUpdateTriage = defineOperation({
+  name: 'team.updateTriage',
+  kind: 'mutation',
+  domain: 'team',
+  summary: 'Turn triage on or off and choose who is notified',
+  description:
+    'enabled turns a team’s Triage on or off. Turning it off moves every issue in Triage to the default status (archived and deleted ones too) without notifications. responsible replaces the members notified about new triage issues; each must be a member of the team.',
+  keywords: ['enable triage', 'disable triage', 'triage responsible', 'triage settings'],
+  input: z
+    .object({
+      team: TeamRef,
+      enabled: z.boolean().optional(),
+      responsible: z
+        .array(UserRef)
+        .max(TRIAGE_RESPONSIBLE_MAX, `Name at most ${TRIAGE_RESPONSIBLE_MAX} members.`)
+        .optional(),
+    })
+    .refine((v) => v.enabled !== undefined || v.responsible !== undefined, {
+      message: 'Give enabled or responsible',
+      path: ['enabled'],
+    }),
+  output: z.object({
+    triageEnabled: z.boolean(),
+    responsible: z.array(z.uuid()),
+    /** How many issues left Triage because it was turned off. */
+    moved: z.int().min(0),
+  }),
+  permission: (p, { team }) => p.admin() || p.teamMember(team),
+  destructive: false,
+  examples: [{ team: 'ENG', enabled: true, responsible: ['me'] }],
+});

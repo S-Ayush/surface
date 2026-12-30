@@ -13,6 +13,8 @@ const WRITERS: Readonly<Record<string, 'applies' | { readonly exempt: RegExp }>>
   // relation.create {type: duplicate}; unmarking only ever leaves a Duplicate status.
   'handlers/relations/index.ts': 'applies',
   'handlers/issues/move-team.ts': 'applies',
+  // Turning triage off (SPEC-042 §4.5): the cascade stamps `triagedAt` itself.
+  'handlers/teams/update-triage.ts': { exempt: /triagedAt: ctx\.now\(\),\s*snoozedUntil: null,/ },
   // issue.automate skips Triage issues.
   'handlers/issues/automate.ts': { exempt: /if \(from === 'triage'\) return false;/ },
   // issue.autoClose takes open categories only.

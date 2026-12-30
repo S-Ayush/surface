@@ -457,6 +457,9 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'attachment.delete',
   // SPEC-040 §6: the opposite call.
   'subscription.set',
+  // SPEC-042 §6: the Triage status is set back.
+  'triage.accept',
+  'triage.decline',
 ];
 
 function inverseOnlyWhereListed(op: AnyOperation, add: (rule: LintRule, message: string) => void) {

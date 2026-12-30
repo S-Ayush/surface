@@ -22,7 +22,9 @@ import {
   teamSetDefaultStatus,
   teamSetEstimates,
   teamUpdateAutomations,
+  teamUpdateTriage,
 } from './team.js';
+import { triageAccept, triageDecline, triageList, triageSnooze } from './triage.js';
 import { userCreateResetLink } from './account.js';
 import { userGet, userList, userSetRole } from './member.js';
 import { workspaceGet, workspaceUpdate } from './workspace.js';
@@ -349,6 +351,11 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   notificationFanOut,
   notificationPrune,
   subscriptionSet,
+  teamUpdateTriage,
+  triageList,
+  triageAccept,
+  triageDecline,
+  triageSnooze,
 ];
 
 /** The registry the executor, the HTTP surfaces and the client dispatch read from. */

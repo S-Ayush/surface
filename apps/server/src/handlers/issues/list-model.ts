@@ -142,3 +142,24 @@ export const deletedIssueListModel = defineListModel({
   scope: (now) =>
     sql`(${issues.deletedAt} IS NOT NULL AND ${issues.deletedAt} > ${now.toISOString()}::timestamptz - make_interval(hours => ${RETENTION_HOURS}))`,
 });
+
+/**
+ * The queue behind `triage.list` (SPEC-042 §6): newest first. `triageQueueModel` leaves out the
+ * issues snoozed past `now` (§4.4); the handler narrows both to a team's Triage status.
+ */
+export const triageListModel = defineListModel({
+  table: issues,
+  filter: issueFilter,
+  filterRefs: issueFilterRefs,
+  order: { createdAt: 'instant' },
+  defaultOrder: { field: 'createdAt', direction: 'desc' },
+  teamColumn: 'teamId',
+  archivedColumn: 'archivedAt',
+  deletedColumn: 'deletedAt',
+});
+
+export const triageQueueModel = defineListModel({
+  ...triageListModel,
+  scope: (now) =>
+    sql`(${issues.snoozedUntil} IS NULL OR ${issues.snoozedUntil} <= ${now.toISOString()}::timestamptz)`,
+});

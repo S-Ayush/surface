@@ -175,6 +175,16 @@ export interface NotificationContent {
 }
 
 /**
+ * Whether a triage entry only says again what the row already says (SPEC-042 §6): an undone and
+ * redone action, read or not. A different outcome is news.
+ */
+function repeatsTriage(row: NotificationContent, entry: NotificationEntry): boolean {
+  if (entry.type !== 'triage_new' && entry.type !== 'triage_outcome') return false;
+  const last = row.entries.findLast((old) => old.type === entry.type);
+  return last !== undefined && last.outcome === entry.outcome;
+}
+
+/**
  * The row after `entry` (§4.4), or undefined when it changes nothing: a repeated mention. `row` is
  * the user's row for the record, or undefined for the first event.
  */
@@ -195,6 +205,7 @@ export function addEntry(
   ) {
     return undefined;
   }
+  if (row !== undefined && repeatsTriage(row, entry)) return undefined;
   const until = row?.snoozedUntil ?? null;
   // Events can arrive out of order (a retry): an older one joins the entries, but the row's
   // headline and time never move back.
