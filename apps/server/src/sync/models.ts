@@ -36,6 +36,7 @@ import {
   ViewPreference,
   Favorite,
   Recent,
+  Template,
   Notification,
   Subscription,
   WorkflowStatus,
@@ -72,6 +73,7 @@ import {
   viewPreferences,
   favorites,
   recents,
+  templates,
   notifications,
   subscriptions,
   workflowStatuses,
@@ -613,6 +615,15 @@ export const SYNCED_MODELS = {
     groupsOf: groupsOfProjectChild,
     groupFields: ['projectId'],
     teamColumn: null,
+  },
+  // PLAN-044 S1 (SPEC-044 §5): the team's groups, as its statuses.
+  Template: {
+    table: templates,
+    def: Template,
+    fixture: false,
+    groupsOf: groupsOfTeamRow,
+    groupFields: ['teamId'],
+    teamColumn: templates.teamId,
   },
   // PLAN-040 S1 (SPEC-040 §4.1): only its owner sees a subscription or a notification.
   Subscription: {

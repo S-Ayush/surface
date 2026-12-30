@@ -120,6 +120,18 @@ export const SETTINGS = {
     description: 'Labels only this team uses.',
     admin: false,
   },
+  teamTemplates: {
+    screen: 'settings/teams/templates',
+    title: 'Templates',
+    description: 'Starting points for new issues in this team.',
+    admin: false,
+  },
+  teamTemplate: {
+    screen: 'settings/teams/template',
+    title: 'Templates',
+    description: 'Starting points for new issues in this team.',
+    admin: false,
+  },
   teamEstimates: {
     screen: 'settings/teams/estimates',
     title: 'Estimates',

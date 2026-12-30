@@ -175,6 +175,7 @@ export function PropertyPicker(props: PropertyPickerProps) {
         </span>
         {option.icon !== undefined && <span className={styles.icon}>{option.icon}</span>}
         <span className={styles.label}>{option.label}</span>
+        {option.detail !== undefined && <span className={styles.detail}>{option.detail}</span>}
         {mixed && <VisuallyHidden>(mixed)</VisuallyHidden>}
         {showHints && option.quickKey !== undefined && (
           <Kbd keys={option.quickKey} className={styles.hint} aria-hidden="true" />

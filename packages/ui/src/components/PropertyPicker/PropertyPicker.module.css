@@ -89,6 +89,16 @@
   white-space: nowrap;
 }
 
+.detail {
+  overflow: hidden;
+  min-width: 0;
+  margin-left: var(--space-8);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .hint {
   margin-left: var(--space-8);
 }

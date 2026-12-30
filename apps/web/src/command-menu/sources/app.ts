@@ -28,6 +28,12 @@ const MENU_COMMANDS: readonly {
   { id: 'toggle:theme', section: 'settings', keywords: ['dark mode', 'light mode', 'appearance'] },
   { id: 'toggle:sidebar', section: 'settings', keywords: ['hide sidebar', 'show sidebar'] },
   { id: 'help:shortcuts', section: 'help', keywords: ['keyboard', 'keys', 'hotkeys'] },
+  // The Inbox (SPEC-040 §7): offered while its page is open, on the focused or open row.
+  { id: 'inbox:toggle-read', section: 'settings', keywords: ['inbox', 'unread', 'mark'] },
+  { id: 'inbox:snooze', section: 'settings', keywords: ['inbox', 'remind later'] },
+  { id: 'inbox:delete', section: 'settings', keywords: ['inbox', 'dismiss', 'remove'] },
+  { id: 'inbox:read-all', section: 'settings', keywords: ['inbox', 'clear'] },
+  { id: 'inbox:delete-read', section: 'settings', keywords: ['inbox', 'clean up'] },
   // The list context (PLAN-021 S13, SPEC-021 §3.10): offered while the filter bar's page is open.
   { id: 'filter:open', section: 'settings', keywords: ['filter', 'add filter', 'narrow'] },
   { id: 'filter:remove-all', section: 'settings', keywords: ['clear filters', 'reset filters'] },

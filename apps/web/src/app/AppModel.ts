@@ -3,6 +3,7 @@ import { sidebarTeams } from '@surface/domain';
 // has opened it, and live read models over it. Everything reads MobX observables, so a reaction
 // (the command menu, E4) or an observing component updates when a delta lands.
 import { clearRecentSearches } from '../search/recent-searches.js';
+import { clearUnsent } from '../features/comments/unsent.js';
 import type { Actor } from '@surface/domain';
 import { Team, TeamMembership, User, UserPreferences, Workspace } from '@surface/domain/model';
 import {
@@ -108,6 +109,7 @@ export class AppModel {
     await this.auth.logout();
     // SPEC-023 E39: the searches kept on this device go with the replica.
     clearRecentSearches(session.userId);
+    clearUnsent();
     try {
       if (store === null) await this.#deleteReplica(name);
       else await store.destroy();

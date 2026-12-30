@@ -20,7 +20,7 @@ import {
   type PickerKind,
 } from './issue-pickers.js';
 import { bulkAssignToMe, isBulkKind } from './bulk-pickers.js';
-import { sendBulk } from './bulk-send.js';
+import { noteUnheld, sendBulk } from './bulk-send.js';
 import { bulkPickerBody, pickerBody } from './pickers/menu-page.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
@@ -247,6 +247,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
           chosen.store,
           bulkAssignToMe(readComposerWorld(chosen.store.pool, me, null, []), chosen.facts),
         );
+        noteUnheld(selectionIds(ctx)?.length ?? 0, chosen.facts.length);
         return;
       }
       const found = currentIssue(ctx);
@@ -335,6 +336,7 @@ export const ISSUE_PROPERTY_COMMANDS: readonly PropertyCommand[] = [
             .filter((f) => f.dueDate !== null)
             .map((f) => ({ issue: f.id, dueDate: null })),
         );
+        noteUnheld(selectionIds(ctx)?.length ?? 0, chosen.facts.length);
         return;
       }
       const found = currentIssue(ctx);

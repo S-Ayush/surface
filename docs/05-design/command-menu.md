@@ -112,6 +112,7 @@ Navigation also gains **Go to archive** and **Go to recently deleted** (M1, SPEC
 **Context menus** *(M2, SPEC-022 §3.11, FR-NAV-11)*: the right-click menu of an item lists the same commands as `Mod+K` for that item's context, **outside the Navigation source and the `global` context**. No menu has an item of its own. The contexts are `issue`, `issues` (a selection), `team` (a sidebar team), `favorite`, `view`, `teamTab`, `group` (a list group, board column or swimlane), `comment`, `attachment`, `draft`, `status`, `label` and `member`, plus `list` for a list or board page (SPEC-020 §3.12). Destructive commands come last. The other sidebar items (pages) have no commands, so they show the browser's own menu.
 
 ### 3.4 Execution
+- *M4 (SPEC-044 §7):* **Create issue from template…** (`Alt+C`) opens a page of templates, the current team's first and then the user's other teams', each with its team key; in a team's context **New template** opens the editor.
 - A selected command calls `dispatch(op, input)` (the same path as any UI control), then closes the menu. *Changed (M2, SPEC-022 D7, Q6):* a change to one issue shows no toast, and a bulk change shows a toast with **Undo** ("Updated 12 issues"). **Undo** and **Redo** are commands titled with the entry ("Undo set status of ENG-42 to Todo"), unavailable when the stack is empty; their toast reads "Undo set status of ENG-42 to Todo." (`Mod+Z`, shortcuts §3.1).
 - Commands that open a UI (e.g. "Create issue") close the menu and open that UI.
 - Errors show as a toast. The menu does not reopen.

@@ -19,14 +19,8 @@ export const PREFILL_URL_MAX_LENGTH = 8000;
 /** The longest description a link may carry in; more is dropped with the note, not cut. */
 export const PREFILL_DESCRIPTION_MAX_LENGTH = 50_000;
 
-/** What a link may set. `cycle`, `project`, `projectMilestone`, `template` and `links` wait for M3/M4. */
-export const PREFILL_IGNORED_PARAMS = [
-  'cycle',
-  'project',
-  'projectMilestone',
-  'template',
-  'links',
-] as const;
+/** What a link may set. `cycle`, `project`, `projectMilestone`, and `links` wait for later milestones. */
+export const PREFILL_IGNORED_PARAMS = ['cycle', 'project', 'projectMilestone', 'links'] as const;
 
 const PRIORITY_NAMES: Readonly<Record<string, number>> = {
   none: 0,
@@ -88,6 +82,8 @@ export interface PrefillValues {
 }
 
 export interface PrefillResult extends PrefillValues {
+  /** `template=`: an id or a name, for the caller to look up (SPEC-044 §3.1). */
+  readonly template: string | null;
   /** What didn't apply, as `assignee "bob"`, for the note "Not applied from the link: …". */
   readonly dropped: readonly string[];
 }
@@ -380,6 +376,7 @@ export function parsePrefillParams(
     assigneeId,
     estimate,
     labelIds,
+    template: first(params, 'template') ?? null,
     dropped,
   };
 }

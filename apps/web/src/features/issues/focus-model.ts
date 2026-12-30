@@ -61,7 +61,7 @@ export const focusMemory = new FocusMemory();
 
 /** The memory key of a list: the route, plus the tab on My issues. */
 export const teamListKey = (teamKey: string) => `team:${teamKey.toUpperCase()}`;
-export const myIssuesKey = (tab: 'assigned' | 'created') => `my-issues:${tab}`;
+export const myIssuesKey = (tab: 'assigned' | 'created' | 'subscribed') => `my-issues:${tab}`;
 
 /**
  * The list an issue was opened from, put in router state on `Enter` or a click (§3.4 item 1): the

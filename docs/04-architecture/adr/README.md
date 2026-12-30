@@ -44,5 +44,6 @@
 | [0040](0040-m4-job-queues.md) | M4 job queues (adds to the queue list of 0024 and 0037) |
 | [0041](0041-restore-unlogged.md) | A restore replaces synced tables without logging the rows |
 | [0042](0042-audit-list-registry-exceptions.md) | Audit list: own page shape and a raw target id |
+| [0043](0043-template-documents-in-migrations.md) | Template descriptions in document migrations (proposed) |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.
