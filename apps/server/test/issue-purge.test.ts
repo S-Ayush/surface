@@ -122,7 +122,9 @@ describe('issue.purge on a deleted issue (AC-4)', () => {
       // client drops them even if it missed the Issue's.
       const relation = write.model === 'IssueRelation';
       // Favorites, recents, notifications and subscriptions are eager rows too.
-      const log = !['Reaction', 'Comment', 'IssueHistory', 'IssueContent'].includes(String(write.model));
+      const log = !['Reaction', 'Comment', 'IssueHistory', 'IssueContent'].includes(
+        String(write.model),
+      );
       expect(write).toMatchObject({
         ids: [issue.id],
         ...(relation ? {} : { fields: ['issueId'] }),
