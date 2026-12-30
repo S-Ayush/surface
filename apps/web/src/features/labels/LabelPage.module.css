@@ -1,0 +1,12 @@
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.dot {
+  flex: none;
+  width: var(--dot-size);
+  height: var(--dot-size);
+  border-radius: var(--radius-full);
+}

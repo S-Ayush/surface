@@ -24,7 +24,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { observable, runInAction } from 'mobx';
-import { act, useEffect , type ReactNode } from 'react';
+import { act, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';

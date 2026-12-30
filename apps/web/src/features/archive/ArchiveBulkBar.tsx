@@ -27,9 +27,7 @@ export function ArchiveBulkBar({
   onOverlayClosed,
 }: ArchiveBulkBarProps) {
   const app = useApp();
-  const online = useObserved(
-    useCallback(() => app.readyStore?.connection === 'online', [app]),
-  );
+  const online = useObserved(useCallback(() => app.readyStore?.connection === 'online', [app]));
   const restore = () => {
     const store = app.readyStore;
     if (store === null) return;

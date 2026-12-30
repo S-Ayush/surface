@@ -5,7 +5,8 @@
 // chosen, as a user does it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { focusMemory } from '../src/features/issues/focus-model.js';
-import { ENG_TODO } from './issue-list-fixtures.js';
+import { DEFAULT_VIEW_STATE } from '@surface/domain';
+import { ENG, ENG_TODO, ME } from './issue-list-fixtures.js';
 import { IssueApp, issue, type Mounted } from './issue-list-harness.js';
 import { choose, menuItems, menus, mountWithMenu, rightClick, settle } from './menu-harness.js';
 
@@ -115,7 +116,45 @@ describe('a built-in tab', () => {
     const tab = [...document.querySelectorAll('nav a')].find((a) => a.textContent === 'All issues');
     if (tab === undefined) throw new Error('No tab');
     await rightClick(tab);
-    await choose('Set display as default');
+    await choose('Set display as default for everyone');
     expect(app.dispatched.map((call) => call.op)).toEqual(['view.setDefaultDisplay']);
+  });
+});
+
+describe('a saved view’s tab', () => {
+  it('has the view’s commands in the table’s order, and asks before deleting', async () => {
+    const app = new IssueApp([todo, other]);
+    app.setViews([
+      {
+        id: 'view-quiet',
+        model: 'issue',
+        name: 'Quiet',
+        description: '',
+        icon: null,
+        color: null,
+        scope: 'team',
+        teamId: ENG,
+        ownerId: ME,
+        creatorId: ME,
+        filters: { and: [{ field: 'priority', op: 'in', value: [1] }] },
+        display: DEFAULT_VIEW_STATE,
+      },
+    ]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    const tab = [...document.querySelectorAll('nav a')].find((a) => a.textContent === 'Quiet');
+    if (tab === undefined) throw new Error('No tab');
+    await rightClick(tab);
+    const labels = [...(menus()[0]?.querySelectorAll('[role="menuitem"] [class*="label"]') ?? [])];
+    expect(labels.map((l) => l.textContent)).toEqual([
+      'Edit view…',
+      'Duplicate view…',
+      'Copy view URL',
+      'Add to favorites',
+      'Set display as default for everyone',
+      'Delete view…',
+    ]);
+    await choose('Delete view…');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Quiet');
+    expect(app.dispatched).toEqual([]);
   });
 });

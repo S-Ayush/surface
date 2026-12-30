@@ -4,25 +4,13 @@
 import { Avatar, Badge } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
 import { useRowTarget } from '../context-menu/row-commands.js';
-import { useFavorite } from '../favorites/FavoriteButton.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import type { DirectoryMember } from './model.js';
 import styles from './ProfileHeader.module.css';
 
 export function ProfileHeader({ member }: { member: DirectoryMember }) {
-  const favorite = useFavorite({ user: member.id });
-  const contextMenu = useRowTarget(
-    'member',
-    member.name,
-    [
-      {
-        id: 'member:favorite',
-        title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
-        run: favorite.toggle,
-      },
-    ],
-    member.id,
-  );
+  // Add to favorites and Remove favorite are the favorite operations' own commands.
+  const contextMenu = useRowTarget('member', member.name, [], member.id);
   return (
     <header className={styles.header} tabIndex={0} aria-label={member.name} {...contextMenu}>
       <Avatar

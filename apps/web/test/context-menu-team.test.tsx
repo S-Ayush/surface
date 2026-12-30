@@ -48,7 +48,9 @@ describe('removing a member from the team menu', () => {
     );
     await settle(() => person?.click());
     expect(app.dispatched).toEqual([]);
-    const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Remove');
+    const confirm = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Remove',
+    );
     await settle(() => confirm?.click());
     expect(app.dispatched).toEqual([
       { op: 'team.removeMember', input: { team: ENG, user: 'u-ada' } },

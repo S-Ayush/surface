@@ -13,7 +13,6 @@ import { Button, Dialog, DialogClose, Input } from '@surface/ui';
 import { useCallback, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { useRowTarget, type RowAction } from '../context-menu/row-commands.js';
-import { useFavorite } from '../favorites/FavoriteButton.js';
 import { submitMutation, toastIfFailed, useShowsRejection } from '../teams/submit.js';
 import { deleteLabelText } from './model.js';
 import { useLabels } from './useLabels.js';
@@ -32,7 +31,6 @@ export function LabelPageTitle({
   onReset?: (() => void) | undefined;
 }) {
   const app = useApp();
-  const favorite = useFavorite({ label: id });
   const showsRejection = useShowsRejection();
   const facts = useObserved(
     useCallback(() => {
@@ -106,11 +104,6 @@ export function LabelPageTitle({
       run: ask('move'),
     });
   }
-  actions.push({
-    id: 'label:favorite',
-    title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
-    run: favorite.toggle,
-  });
   if (onReset !== undefined) {
     actions.push({ id: 'label:reset-display', title: 'Reset display to default', run: onReset });
   }

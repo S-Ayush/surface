@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-// PLAN-010 S4, SPEC-010 §3.3: the estimates page. The select offers the five scales with their
+// PLAN-010 S4, SPEC-010 §3.3: the estimates page. The picker offers the five scales with their
 // value lists (D12); with the scale off the toggles are hidden and the note says the stored
 // values are kept (E5, D21); every change saves at once, as one `team.setEstimates` with only
 // that field; and a non-member sees the controls disabled with the reason.
@@ -49,17 +49,26 @@ async function mount(app: EstimateApp, page: () => ReactNode): Promise<void> {
 }
 
 const page = () => <EstimatesScreen params={{ key: 'ENG' }} />;
-const select = () => document.querySelector<HTMLSelectElement>('select');
+const scalePill = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((el) =>
+    el.textContent?.startsWith('Issue estimation: '),
+  );
+const scaleShown = () => scalePill()?.textContent ?? '';
 const switches = () => [...document.querySelectorAll<HTMLElement>('[role="switch"]')];
 const labelsOf = () =>
   switches().map((el) => document.querySelector(`label[for="${el.id}"]`)?.textContent);
 
-async function choose(value: string): Promise<void> {
-  const el = select();
-  if (el === null) throw new Error('no select');
+async function choose(label: string): Promise<void> {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(el, value);
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    scalePill()?.click();
+    await Promise.resolve();
+  });
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+    el.textContent?.startsWith(label),
+  );
+  if (option === undefined) throw new Error(`no option ${label}`);
+  await act(async () => {
+    option.click();
     await Promise.resolve();
   });
 }
@@ -90,7 +99,7 @@ describe('model', () => {
 describe('Settings → Team → Estimates', () => {
   it('hides the toggles while estimates are off, and says the values are kept (E5)', async () => {
     await mount(new EstimateApp([ENG]), page);
-    expect(select()?.value).toBe('off');
+    expect(scaleShown()).toContain('Not in use');
     expect(switches()).toHaveLength(0);
     expect(document.body.textContent).toContain('Values already set on issues are kept.');
   });
@@ -100,7 +109,7 @@ describe('Settings → Team → Estimates', () => {
       new EstimateApp([ENG], { estimateScale: 'fibonacci', estimateAllowZero: true }),
       page,
     );
-    expect(select()?.value).toBe('fibonacci');
+    expect(scaleShown()).toContain('Fibonacci');
     expect(labelsOf()).toEqual([
       'Extended',
       'Allow zero estimates',
@@ -113,10 +122,16 @@ describe('Settings → Team → Estimates', () => {
     ]);
   });
 
+  it('describes the scale control with its hint', async () => {
+    await mount(new EstimateApp([ENG]), page);
+    const hint = document.getElementById(scalePill()?.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBeTruthy();
+  });
+
   it('saves a new scale at once, as a team.setEstimates with only the scale', async () => {
     const app = new EstimateApp([ENG]);
     await mount(app, page);
-    await choose('tshirt');
+    await choose('T-Shirt');
     expect(app.dispatched).toEqual([
       { op: 'team.setEstimates', input: { team: 'ENG', scale: 'tshirt' } },
     ]);
@@ -139,14 +154,14 @@ describe('Settings → Team → Estimates', () => {
     const app = new EstimateApp([ENG]);
     app.failure.message = 'That change could not be saved. Try again.';
     await mount(app, page);
-    await choose('linear');
+    await choose('Linear');
     expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(app.dispatched).toEqual([]);
   });
 
   it('disables the controls for a non-member and says who may change them', async () => {
     await mount(new EstimateApp([], { estimateScale: 'linear' }), page);
-    expect(select()?.disabled).toBe(true);
+    expect(scalePill()?.disabled).toBe(true);
     expect(switches().every((s) => s.hasAttribute('disabled'))).toBe(true);
     expect(document.body.textContent).toContain(
       'Only members of ENG and Admins can change these settings.',

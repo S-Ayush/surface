@@ -2,7 +2,7 @@
 // an element and choose an item as a user does. Not a test file.
 import { act, type ReactNode } from 'react';
 import { CommandMenuProvider } from '../src/command-menu/CommandMenuProvider.js';
-import { IssueApp, mountLists, type Mounted } from './issue-list-harness.js';
+import { mountLists, type IssueApp, type Mounted } from './issue-list-harness.js';
 
 export async function mountWithMenu(
   app: IssueApp,

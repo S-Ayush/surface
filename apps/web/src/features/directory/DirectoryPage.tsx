@@ -34,7 +34,6 @@ import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { keyShowsFocus, resolveFocus } from '../issues/focus-model.js';
 import { useRowTarget } from '../context-menu/row-commands.js';
-import { useFavorite } from '../favorites/FavoriteButton.js';
 import styles from './directory.module.css';
 import {
   directoryItems,
@@ -439,21 +438,13 @@ function DirectoryRowMenu({
   onOpen?: () => void;
   children: (attributes: ReturnType<typeof useRowTarget>) => ReactNode;
 }) {
-  const favorite = useFavorite({ user: member.id });
   return children(
     useRowTarget(
       'member',
       member.name,
-      [
-        ...(onOpen === undefined
-          ? []
-          : [{ id: 'member:open-profile', title: 'Open profile', run: onOpen }]),
-        {
-          id: 'member:favorite',
-          title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
-          run: favorite.toggle,
-        },
-      ],
+      onOpen === undefined
+        ? []
+        : [{ id: 'member:open-profile', title: 'Open profile', run: onOpen }],
       member.id,
     ),
   );

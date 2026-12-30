@@ -3,7 +3,6 @@
 import { uuidv7, type BuiltInTab } from '@surface/domain';
 import { Favorite } from '@surface/domain/model';
 import { favoriteAdd, favoriteRemove } from '@surface/operations';
-import { useSyncStore } from '@surface/sync-react';
 import { IconButton, Tooltip, toast } from '@surface/ui';
 import { Star } from 'lucide-react';
 import type { SyncStore } from '@surface/sync-client';
@@ -11,6 +10,7 @@ import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { targetedIds, targetsAnother } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { favoriteAdded, favoriteRefused } from './favorite-cap.js';
 
 export type FavoritePageTarget =
   | { readonly view: string }
@@ -41,7 +41,7 @@ export function IssueFavoriteCommand({ issueId }: { issueId: string | undefined 
       const id = target();
       const store = app.readyStore;
       if (id !== undefined && store !== null)
-        toggleFavorite(store, favoriteIdOf(id), { issue: id });
+        toggleFavorite(store, app.session?.userId, favoriteIdOf(id), { issue: id });
     },
     { when: () => target() !== undefined && app.readyStore !== null },
   );
@@ -49,26 +49,35 @@ export function IssueFavoriteCommand({ issueId }: { issueId: string | undefined 
 }
 
 /** Adds `target` to the favorites, or removes the favorite `id`. */
-function toggleFavorite(store: SyncStore, id: string | null, target: FavoritePageTarget): void {
+function toggleFavorite(
+  store: SyncStore | null,
+  me: string | undefined,
+  id: string | null,
+  target: FavoritePageTarget,
+): void {
   const failed = () => {
     toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
   };
+  if (store === null) {
+    failed();
+    return;
+  }
   try {
-    const sent =
-      id === null
-        ? store.dispatch(favoriteAdd, { id: uuidv7(), target })
-        : store.dispatch(favoriteRemove, { favorite: id });
-    sent.then(undefined, failed);
+    if (id === null) {
+      const added = uuidv7();
+      store.dispatch(favoriteAdd, { id: added, target }).then(undefined, failed);
+      favoriteAdded(store.pool, me, added);
+    } else store.dispatch(favoriteRemove, { favorite: id }).then(undefined, failed);
   } catch (error) {
     // The cap is refused before anything is sent, with the server's own message.
-    if (error instanceof Error) toast({ message: error.message });
+    if (error instanceof Error) favoriteRefused(store, me, error.message);
     else failed();
   }
 }
 
 export function useFavorite(target: FavoritePageTarget) {
+  // The app's store, not the provider's: the sidebar is outside the sync provider.
   const app = useApp();
-  const store = useSyncStore();
   const viewId = 'view' in target ? target.view : null;
   const labelId = 'label' in target ? target.label : null;
   const userId = 'user' in target ? target.user : null;
@@ -108,7 +117,7 @@ export function useFavorite(target: FavoritePageTarget) {
     }, [app, viewId, labelId, userId, issueId, projectId, cycleId, wholeTeamId, teamId, tab]),
   );
   const toggle = () => {
-    toggleFavorite(store, id, target);
+    toggleFavorite(app.readyStore, app.session?.userId, id, target);
   };
   return { id, toggle };
 }

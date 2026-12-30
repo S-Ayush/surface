@@ -10,11 +10,11 @@ let current: RemoveRequest | undefined;
 const listeners = new Set<() => void>();
 
 export const removeRequests = {
-  ask(request: RemoveRequest | undefined): void {
+  ask: (request: RemoveRequest | undefined): void => {
     current = request;
     for (const listener of listeners) listener();
   },
-  subscribe(listener: () => void): () => void {
+  subscribe: (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);

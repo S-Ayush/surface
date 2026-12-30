@@ -27,14 +27,16 @@ export const ROW_COMMANDS = {
     'label:rename',
     'label:move-to-workspace',
     'label:view-issues',
-    'label:favorite',
+    'op:favorite.add',
+    'op:favorite.remove',
     'label:reset-display',
     'label:archive',
     'label:delete',
   ],
   member: [
     'member:open-profile',
-    'member:favorite',
+    'op:favorite.add',
+    'op:favorite.remove',
     'member:change-role',
     'member:reset-link',
     'member:remove',
@@ -47,8 +49,17 @@ export const ROW_COMMANDS = {
     'group:hide-column',
     'group:show-column',
   ],
-  view: ['view:edit', 'view:duplicate', 'view:copy-url', 'view:favorite', 'view:delete'],
-  favorite: ['favorite:copy-url', 'favorite:remove'],
+  view: [
+    'view:edit',
+    'view:duplicate',
+    'view:copy-url',
+    'op:favorite.add',
+    'op:favorite.remove',
+    'view:set-default',
+    'view:reset-display',
+    'view:delete',
+  ],
+  favorite: ['favorite:copy-url', 'op:favorite.remove'],
   teamTab: ['teamTab:favorite', 'teamTab:set-default', 'teamTab:reset-display'],
   team: ['op:issue.create', 'team:settings', 'favorite:team', 'op:team.join', 'op:team.leave'],
   comment: [
@@ -253,22 +264,6 @@ function replicaActions(ctx: CommandContext, id: string): RowAction[] {
   const { store, actor, target, navigate } = ctx;
   if (store === null || actor?.userId === undefined) return [];
   const mine = store.pool.all(Favorite).filter((f) => f.userId === actor.userId);
-  const toggle = (
-    commandId: string,
-    existing: { readonly id: string } | undefined,
-    add: { view: string } | { teamView: { team: string; tab: BuiltInTab } },
-  ): RowAction => ({
-    id: commandId,
-    title: existing === undefined ? 'Add to favorites' : 'Remove favorite',
-    shortcut: 'Alt+F',
-    run: () => {
-      send(() =>
-        existing === undefined
-          ? store.dispatch(favoriteAdd, { id: uuidv7(), target: add })
-          : store.dispatch(favoriteRemove, { favorite: existing.id }),
-      );
-    },
-  });
   if (target.kind === 'team') {
     const key = store.pool.get(Team, id)?.key;
     return key === undefined || navigate === undefined
@@ -287,39 +282,37 @@ function replicaActions(ctx: CommandContext, id: string): RowAction[] {
     const view = store.pool.get(CustomView, id);
     if (view === undefined) return [];
     const path = view.model === 'project' ? `/projects/view/${view.id}` : viewPath(view.id);
-    return [
-      { id: 'view:copy-url', title: 'Copy view URL', run: () => copyUrl(path) },
-      toggle(
-        'view:favorite',
-        mine.find((f) => f.target === 'view' && f.viewId === id),
-        { view: id },
-      ),
-    ];
+    return [{ id: 'view:copy-url', title: 'Copy view URL', run: () => copyUrl(path) }];
   }
   if (target.kind === 'teamTab') {
     const [teamId = '', tab] = id.split(':');
     if (store.pool.get(Team, teamId) === undefined || !isTab(tab)) return [];
+    const existing = mine.find(
+      (f) => f.target === 'teamView' && f.teamId === teamId && f.tab === tab,
+    );
     return [
-      toggle(
-        'teamTab:favorite',
-        mine.find((f) => f.target === 'teamView' && f.teamId === teamId && f.tab === tab),
-        { teamView: { team: teamId, tab } },
-      ),
+      {
+        id: 'teamTab:favorite',
+        title: existing === undefined ? 'Add to favorites' : 'Remove favorite',
+        shortcut: 'Alt+F',
+        run: () => {
+          send(() =>
+            existing === undefined
+              ? store.dispatch(favoriteAdd, {
+                  id: uuidv7(),
+                  target: { teamView: { team: teamId, tab } },
+                })
+              : store.dispatch(favoriteRemove, { favorite: existing.id }),
+          );
+        },
+      },
     ];
   }
   if (target.kind === 'favorite') {
     const item = favoriteItems(store.pool, actor.userId).find((favorite) => favorite.id === id);
-    if (item === undefined) return [];
-    return [
-      { id: 'favorite:copy-url', title: 'Copy URL', run: () => copyUrl(item.href) },
-      {
-        id: 'favorite:remove',
-        title: 'Remove favorite',
-        run: () => {
-          send(() => store.dispatch(favoriteRemove, { favorite: id }));
-        },
-      },
-    ];
+    return item === undefined
+      ? []
+      : [{ id: 'favorite:copy-url', title: 'Copy URL', run: () => copyUrl(item.href) }];
   }
   return [];
 }
