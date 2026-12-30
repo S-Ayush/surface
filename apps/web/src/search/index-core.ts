@@ -74,6 +74,9 @@ function counted(terms: readonly SearchTerm[]): SearchTerm[] {
   return terms.filter((term) => term.kind === 'phrase' || !STOP_WORDS.has(fold(term.text)));
 }
 
+const isStop = (term: SearchTerm): boolean =>
+  term.kind !== 'phrase' && STOP_WORDS.has(fold(term.text));
+
 /** One MiniSearch query for all the terms, or null when nothing can match. */
 function miniQuery(terms: readonly SearchTerm[]): Query | null {
   const queries: Query[] = [];
@@ -201,6 +204,25 @@ export class SearchIndex {
     return { matches, issueTotal };
   }
 
+  /**
+   * Common words are left out, except where they are all there is, and the word being typed still
+   * narrows as a prefix when something starts with it: "on" finds "onboarding" (§4.1).
+   */
+  #find(
+    kind: SearchKind,
+    all: readonly SearchTerm[],
+  ): { found: Map<string, Found>; terms: readonly SearchTerm[] } {
+    const terms = counted(all);
+    if (terms.length === 0) return { found: this.#match(kind, all), terms: all };
+    const typing = all.find((term) => term.kind === 'prefix' && isStop(term));
+    if (typing !== undefined) {
+      const narrowed = [...terms, typing];
+      const found = this.#match(kind, narrowed);
+      if (found.size > 0) return { found, terms: narrowed };
+    }
+    return { found: this.#match(kind, terms), terms };
+  }
+
   #match(kind: SearchKind, terms: readonly SearchTerm[]): Map<string, Found> {
     const out = new Map<string, Found>();
     const query = miniQuery(terms);
@@ -215,21 +237,20 @@ export class SearchIndex {
   }
 
   #entities(kind: SearchKind, parse: SearchQuery, limit: number): SearchMatch[] {
-    const terms = counted(parse.terms);
+    const { found: matched, terms } = this.#find(kind, parse.terms);
     const { docs } = this.#tables[kind];
     const name = (id: string) => {
       const doc = docs.get(id);
       return doc === undefined ? '' : shownText(doc);
     };
-    return [...this.#match(kind, terms)]
+    return [...matched]
       .sort((a, b) => b[1].score - a[1].score || name(a[0]).localeCompare(name(b[0]), 'en'))
       .slice(0, limit)
       .map(([id, found]) => ({ id, ranges: highlightRanges(name(id), terms, found.terms) }));
   }
 
   #issues(parse: SearchQuery, options: SearchOptions): SearchMatch[] {
-    const terms = counted(parse.terms);
-    const found = this.#match('issue', terms);
+    const { found, terms } = this.#find('issue', parse.terms);
     const exact = new Set<string>();
     // Each identifier in the query may be the issue's own; the other words must be in its title.
     for (const identifier of parse.identifiers) {

@@ -17,9 +17,7 @@ export function SearchHost() {
   );
   useEffect(() => {
     if (store === null) return;
-    const worker = createSearchWorker();
-    if (worker === null) return;
-    const service = new SearchService(store.pool, worker);
+    const service = new SearchService(store.pool, createSearchWorker);
     setCurrentSearch(service);
     return () => {
       setCurrentSearch(null);

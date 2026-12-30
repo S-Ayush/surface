@@ -238,7 +238,8 @@ function MenuBody({
               },
         userId,
         result: found.result,
-        building: found.building,
+        building: found.incomplete,
+        unavailable: found.unavailable,
         ...(ctx.navigate ? { search: searchFor(state.query) } : {}),
       });
     }
@@ -258,7 +259,8 @@ function MenuBody({
     sources,
     frecency,
     found.result,
-    found.building,
+    found.incomplete,
+    found.unavailable,
   ]);
   const { rows, ctx, revoked } = useReactive(compute, sameResult);
   const options = optionsOf(rows);
@@ -385,12 +387,20 @@ function MenuBody({
   const [pageQuery, setPageQuery] = useState('');
   const chipLabel =
     page?.page.chip ?? (state.chip && target.kind !== 'global' ? target.label : null);
+  // An empty list says nothing while the answer, or the index, is still on its way.
+  const waiting =
+    ctx.store !== null &&
+    state.query.trim() !== '' &&
+    state.pages.length === 0 &&
+    (found.pending || found.incomplete);
   const resultsLabel =
-    options.length === 0
-      ? 'No results'
-      : options.length === 1
-        ? '1 result'
-        : `${options.length} results`;
+    waiting && options.length === 0
+      ? ''
+      : options.length === 0
+        ? 'No results'
+        : options.length === 1
+          ? '1 result'
+          : `${options.length} results`;
   const optionIndex = new Map(options.map((row, i) => [row, i]));
   const sections = rows.flatMap((row) => (row.kind === 'header' ? [row.section] : []));
 
@@ -550,15 +560,18 @@ function MenuBody({
         )}
       </div>
       {/* Outside the listbox, which may own options only (axe aria-required-children). */}
-      {bodyPage === undefined && options.every((row) => row.id === SEARCH_ID) && (
-        <p className={styles.empty}>
-          {page && state.query === '' && page.page.empty
-            ? page.page.empty
-            : state.mode !== null && state.query === ''
-              ? MODES[state.mode].hint
-              : 'No results found'}
-        </p>
-      )}
+      {bodyPage === undefined &&
+        !waiting &&
+        !(found.unavailable && state.query !== '') &&
+        options.every((row) => row.id === SEARCH_ID) && (
+          <p className={styles.empty}>
+            {page && state.query === '' && page.page.empty
+              ? page.page.empty
+              : state.mode !== null && state.query === ''
+                ? MODES[state.mode].hint
+                : 'No results found'}
+          </p>
+        )}
       {state.error !== null && (
         <p role="alert" className={styles.error}>
           {state.error}

@@ -23,39 +23,44 @@ export const useCurrentSearch = (): SearchService | null =>
   useSyncExternalStore(subscribe, () => current);
 
 export interface SearchAnswer {
-  /** The query `result` answers: it lags `text` by one trip to the worker. */
-  readonly text: string;
+  /** The answer to the query asked, and never to an earlier one. */
   readonly result: SearchResult;
-  readonly building: boolean;
+  /** The answer is on its way: an empty `result` doesn't mean nothing matches. */
+  readonly pending: boolean;
+  /** Rows are still being indexed (a first build, or after a resync), so some may be missing. */
+  readonly incomplete: boolean;
+  /** The worker failed twice, or can't be started. */
+  readonly unavailable: boolean;
 }
 
-/**
- * The local results for `text`, asked again when the index changes. The last answer stays while
- * the next is on its way, so the list doesn't flicker. `options` must be memoised.
- */
+/** The local results for `text`, asked again when the index changes. `options` must be memoised. */
 export function useSearch(text: string, options: SearchOptions): SearchAnswer {
   const service = useCurrentSearch();
-  const version = useSyncExternalStore(
-    service?.subscribe ?? subscribe,
-    () => service?.version ?? 0,
-  );
-  const [answer, setAnswer] = useState<{ text: string; result: SearchResult }>({
-    text: '',
-    result: EMPTY_RESULT,
-  });
+  useSyncExternalStore(service?.subscribe ?? subscribe, () => service?.version ?? 0);
+  const version = service?.version ?? 0;
+  const [answer, setAnswer] = useState<{
+    text: string;
+    service: SearchService | null;
+    result: SearchResult;
+  }>({ text: '', service: null, result: EMPTY_RESULT });
   const asked = text.trim();
   useEffect(() => {
     if (service === null || asked === '') return;
     let stale = false;
     void service.query(asked, options).then((result) => {
-      if (!stale) setAnswer({ text: asked, result });
+      if (!stale) setAnswer({ text: asked, service, result });
     });
     return () => {
       stale = true;
     };
   }, [service, asked, options, version]);
+  const answered = asked !== '' && answer.text === asked && answer.service === service;
+  const unavailable = service?.unavailable ?? false;
   return {
-    ...(asked === '' ? { text: '', result: EMPTY_RESULT } : answer),
-    building: service?.building ?? false,
+    result: answered ? answer.result : EMPTY_RESULT,
+    pending: asked !== '' && !answered && !unavailable,
+    // No service while the replica is loading or resyncing.
+    incomplete: service?.incomplete ?? true,
+    unavailable,
   };
 }

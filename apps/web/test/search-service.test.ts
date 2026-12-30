@@ -1,98 +1,91 @@
-// PLAN-023 S12, AC-9, AC-10, AC-36: the index follows the replica, and a row that leaves the
-// replica leaves the index before the next question. The pool is a fake, the worker in-process.
-import type { ReadonlyPool, RowListener } from '@surface/sync-client';
+// PLAN-023 S12, AC-9, AC-10, AC-36: the index follows the replica, a row that leaves the replica
+// leaves the index before the next question, and a worker that fails is noticed. The pool is the
+// real one, the worker in-process.
+import { recentsOf, entityOf } from '../src/command-menu/entity.js';
+import { menuRows } from '../src/command-menu/search-rows.js';
+import { Issue, PRODUCTION_MODELS } from '@surface/domain/model';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The package exports no writable pool: a test needs one to take rows away.
+import { ObjectPool } from '../../../packages/sync-client/src/pool.js';
 import { createSearchHandler } from '../src/search/handler.js';
 import { SearchService } from '../src/search/service.js';
-import type { FromWorker, SearchOptions } from '../src/search/types.js';
+import type { FromWorker, SearchOptions, ToWorker } from '../src/search/types.js';
 import { createSearchWorker, type SearchWorker } from '../src/search/worker-factory.js';
 
 const at = '2026-12-01T00:00:00.000Z';
-const team = { id: 't', key: 'SEC', name: 'Secret' };
-const status = { id: 's', category: 'started', teamId: 't' };
+const team = { id: 't', key: 'SEC', name: 'Secret', color: 'teal' };
+const status = { id: 's', category: 'started', color: 'blue', teamId: 't' };
 const row = (id: string, number: number, title: string) => ({
   id,
   teamId: 't',
   statusId: 's',
   number,
   title,
+  priority: 0,
+  assigneeId: null,
   deletedAt: null,
   archivedAt: null,
   updatedAt: at,
   createdAt: at,
 });
-const options: SearchOptions = { limits: { issue: 500, team: 5 } };
+const options: SearchOptions = { limits: { issue: 5000, team: 5, label: 5 } };
 
-function inProcess(): SearchWorker & { terminated: boolean } {
+function inProcess() {
   let answer: (message: FromWorker) => void = () => undefined;
+  let failed: () => void = () => undefined;
   const handle = createSearchHandler((message) => {
     answer(message);
   });
-  return {
+  const worker = {
     terminated: false,
-    post: handle,
-    listen(listener) {
+    hung: false,
+    sent: [] as ToWorker[],
+    post(message: ToWorker) {
+      this.sent.push(message);
+      if (!this.hung) handle(message);
+    },
+    listen(listener: (message: FromWorker) => void, onFail: () => void) {
       answer = listener;
+      failed = onFail;
+    },
+    fail: () => {
+      failed();
     },
     terminate() {
       this.terminated = true;
     },
   };
+  return worker satisfies SearchWorker;
 }
 
-type Data = Record<string, unknown> & { id: string };
-type Change =
-  { kind: 'upsert'; model: string; row: Data } | { kind: 'delete'; model: string; id: string };
-
-/** What the service reads of the pool; every write reports its row, as the real one does. */
-function fakePool() {
-  const tables = new Map<string, Map<string, Data>>();
-  const listeners = new Set<RowListener>();
-  const table = (model: string | { name: string }) => {
-    const name = typeof model === 'string' ? model : model.name;
-    let rows = tables.get(name);
-    if (rows === undefined) tables.set(name, (rows = new Map<string, Data>()));
-    return rows;
+function setup(make?: () => SearchWorker, now?: () => number) {
+  const pool = new ObjectPool(PRODUCTION_MODELS);
+  const upsert = (model: string, data: { id: string } & Record<string, unknown>) => {
+    pool.applyBase([{ kind: 'upsert', model, row: data }]);
   };
-  const reads = {
-    models: ['Issue', 'Team', 'User', 'WorkflowStatus'].map((name) => ({ name })),
-    all: (model: string) => [...table(model).values()],
-    get: (model: string, id: string) => table(model).get(id),
-    findBy: () => [],
-    onRowChange: (listener: RowListener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-  return Object.assign(reads as unknown as ReadonlyPool, {
-    applyBase(changes: readonly Change[]) {
-      for (const change of changes) {
-        const id = change.kind === 'delete' ? change.id : change.row.id;
-        if (change.kind === 'delete') table(change.model).delete(id);
-        else table(change.model).set(id, { $archived: false, ...change.row });
-        for (const listener of listeners) listener(change.model, id);
-      }
-    },
-  });
-}
-
-function setup() {
-  const pool = fakePool();
-  pool.applyBase([
-    { kind: 'upsert', model: 'Team', row: team },
-    { kind: 'upsert', model: 'WorkflowStatus', row: status },
-    { kind: 'upsert', model: 'Issue', row: row('a', 1, 'Rotate the keys') },
-  ]);
+  upsert('Team', team);
+  upsert('WorkflowStatus', status);
+  upsert('Issue', row('a', 1, 'Rotate the keys'));
   const later: (() => void)[] = [];
-  const worker = inProcess();
-  const service = new SearchService(pool, worker, { later: (run) => later.push(run) });
+  const workers: ReturnType<typeof inProcess>[] = [];
+  const factory =
+    make ??
+    (() => {
+      const worker = inProcess();
+      workers.push(worker);
+      return worker;
+    });
+  const service = new SearchService(pool, factory, {
+    later: (run) => later.push(run),
+    ...(now ? { now } : {}),
+  });
   const build = () => {
     for (let run = later.shift(); run; run = later.shift()) run();
   };
   const found = async (query: string) =>
     (await service.query(query, options)).matches.issue.map((m) => m.id).sort();
-  return { pool, service, worker, build, found };
+  return { pool, service, workers, later, build, found, upsert };
 }
 
 afterEach(() => {
@@ -101,24 +94,72 @@ afterEach(() => {
 
 describe('the search service', () => {
   it('builds from the replica and then follows changes', async () => {
-    const { pool, service, build, found } = setup();
-    expect(service.building).toBe(true);
+    const { service, build, found, upsert } = setup();
+    expect(service.incomplete).toBe(true);
     build();
-    expect(service.building).toBe(false);
+    expect(service.incomplete).toBe(false);
     expect(await found('keys')).toEqual(['a']);
-    pool.applyBase([{ kind: 'upsert', model: 'Issue', row: row('b', 2, 'Audit keys') }]);
+    upsert('Issue', row('b', 2, 'Audit keys'));
     expect(await found('keys')).toEqual(['a', 'b']);
     expect(await found('sec-2')).toEqual(['b']);
   });
 
-  it('drops a purged team’s rows before the next question', async () => {
+  it('drops issues whose team left the replica, before their own rows do', async () => {
     const { pool, build, found } = setup();
     build();
-    pool.applyBase([
-      { kind: 'delete', model: 'Issue', id: 'a' },
-      { kind: 'delete', model: 'Team', id: 't' },
-    ]);
+    pool.applyBase([{ kind: 'delete', model: 'Team', id: 't' }]);
     expect(await found('keys')).toEqual([]);
+  });
+
+  it('leaves nothing of a purged private team: index, open results, recents, quick results', async () => {
+    const { pool, service, build, found, upsert } = setup();
+    upsert('Label', {
+      id: 'l',
+      teamId: 't',
+      name: 'keys',
+      parentId: null,
+      isGroup: false,
+    });
+    upsert('Recent', {
+      id: 'r',
+      userId: 'me',
+      target: 'issue',
+      issueId: 'a',
+      openedAt: at,
+    });
+    build();
+    const context = { pool, labelTeamKey: undefined };
+    const shown = async (query: string) => {
+      const result = await service.query(query, options);
+      return menuRows({
+        commands: [],
+        offered: () => undefined,
+        query,
+        mode: null,
+        entities: context,
+        userId: 'me',
+        result,
+        building: false,
+      }).filter((r) => r.kind === 'entity');
+    };
+    expect(recentsOf(context, 'me').items).toHaveLength(1);
+    expect(await shown('keys')).toHaveLength(2);
+    const open = await service.query('keys', options);
+    // What leaving a private team does: its rows go, in one batch.
+    pool.applyBase(
+      (['Issue a', 'Label l', 'WorkflowStatus s', 'Team t'] as const).map((key) => {
+        const [model = '', id = ''] = key.split(' ');
+        return { kind: 'delete' as const, model, id };
+      }),
+    );
+    // Results already on screen, before the index is asked again.
+    expect(open.matches.issue.map((m) => entityOf(context, 'issue', m.id))).toEqual([undefined]);
+    expect(open.matches.label.map((m) => entityOf(context, 'label', m.id))).toEqual([undefined]);
+    expect(recentsOf(context, 'me').items).toEqual([]);
+    expect(await shown('')).toEqual([]);
+    const after = await service.query('keys', options);
+    expect([after.matches.issue, after.matches.label, after.matches.team]).toEqual([[], [], []]);
+    expect(await found('sec-1')).toEqual([]);
   });
 
   it('never sends a row removed while the first build is running', async () => {
@@ -128,12 +169,40 @@ describe('the search service', () => {
     expect(await found('keys')).toEqual([]);
   });
 
-  it('takes an identifier from the team as it is now', async () => {
-    const { pool, build, found } = setup();
+  it('takes an identifier from the team as it is now, and ignores a change that shows nowhere', async () => {
+    const { pool, build, found, upsert } = setup();
     build();
-    pool.applyBase([{ kind: 'upsert', model: 'Team', row: { ...team, key: 'OPS' } }]);
+    const read = vi.spyOn(pool, 'get');
+    upsert('Team', { ...team, name: 'Renamed' });
+    await found('keys');
+    expect(
+      read.mock.calls.filter(([model]) => model === 'Issue' || (model as unknown) === Issue),
+    ).toHaveLength(0);
+    upsert('Team', { ...team, key: 'OPS' });
+    build();
     expect(await found('ops-1')).toEqual(['a']);
     expect(await found('sec-1')).toEqual([]);
+  });
+
+  it('works through a large load in slices, says so meanwhile, and removes at once', async () => {
+    let time = 0;
+    const { pool, service, build, found, later } = setup(undefined, () => (time += 1));
+    build();
+    pool.applyBase(
+      Array.from({ length: 40 }, (_, i) => ({
+        kind: 'upsert' as const,
+        model: 'Issue',
+        row: row(`n${String(i)}`, i + 2, 'keys'),
+      })),
+    );
+    expect((await found('keys')).length).toBeLessThan(41);
+    expect(service.incomplete).toBe(true);
+    expect(later.length).toBeGreaterThan(0);
+    pool.applyBase([{ kind: 'delete', model: 'Issue', id: 'a' }]);
+    expect(await found('rotate')).toEqual([]);
+    build();
+    expect(service.incomplete).toBe(false);
+    expect(await found('keys')).toHaveLength(40);
   });
 
   it('holds exactly the replica’s issues after any sequence of changes', async () => {
@@ -144,7 +213,7 @@ describe('the search service', () => {
     });
     await fc.assert(
       fc.asyncProperty(fc.array(step, { maxLength: 30 }), async (steps) => {
-        const { pool, service, build, found } = setup();
+        const { pool, service, build, found, upsert } = setup();
         build();
         const held = new Set(['a']);
         for (const { id, kind, ask } of steps) {
@@ -153,9 +222,7 @@ describe('the search service', () => {
             held.delete(id);
           } else {
             const deletedAt = kind === 'softDelete' ? at : null;
-            pool.applyBase([
-              { kind: 'upsert', model: 'Issue', row: { ...row(id, 1, 'keys'), deletedAt } },
-            ]);
+            upsert('Issue', { ...row(id, 1, 'keys'), deletedAt });
             if (deletedAt === null) held.add(id);
             else held.delete(id);
           }
@@ -169,24 +236,76 @@ describe('the search service', () => {
   });
 
   it('ends the worker and answers nothing once disposed', async () => {
-    const { service, worker, build, found } = setup();
+    const { service, workers, build, found } = setup();
     build();
     service.dispose();
-    expect(worker.terminated).toBe(true);
+    expect(workers[0]?.terminated).toBe(true);
+    expect(await found('keys')).toEqual([]);
+  });
+});
+
+describe('a worker that fails', () => {
+  it('settles what was asked, starts once more with everything, then gives up', async () => {
+    const { service, workers, build, found } = setup();
+    build();
+    const first = workers[0]!;
+    first.hung = true;
+    const waiting = found('keys');
+    first.fail();
+    expect(await waiting).toEqual([]);
+    expect(first.terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    build();
+    expect(await found('keys')).toEqual(['a']);
+    workers[1]!.fail();
+    expect(workers).toHaveLength(2);
+    expect(service.unavailable).toBe(true);
+    expect(service.incomplete).toBe(false);
     expect(await found('keys')).toEqual([]);
   });
 
-  it('starts the worker from a same-origin module URL', () => {
+  it('is unavailable when no worker can be made', async () => {
+    const { service, found } = setup(() => {
+      throw new Error('blocked');
+    });
+    expect(service.unavailable).toBe(true);
+    expect(await found('keys')).toEqual([]);
+  });
+
+  it('counts a post that throws as a failure', async () => {
+    let made = 0;
+    const { service, build, found } = setup(() => {
+      made += 1;
+      const worker = inProcess();
+      worker.post = () => {
+        throw new Error('gone');
+      };
+      return worker;
+    });
+    build();
+    expect(await found('keys')).toEqual([]);
+    expect(made).toBe(2);
+    expect(service.unavailable).toBe(true);
+  });
+
+  it('is started from a same-origin module URL, and its errors are heard', () => {
     const made = vi.fn();
-    vi.stubGlobal(
-      'Worker',
-      class {
-        constructor(url: URL, init: unknown) {
-          made(url, init);
-        }
-      },
-    );
-    createSearchWorker();
+    class FakeWorker {
+      static last: FakeWorker;
+      onerror: (() => void) | null = null;
+      onmessageerror: (() => void) | null = null;
+      onmessage: unknown = null;
+      constructor(url: URL, init: unknown) {
+        made(url, init);
+        FakeWorker.last = this;
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    const onFail = vi.fn();
+    createSearchWorker()?.listen(() => undefined, onFail);
+    FakeWorker.last.onerror?.();
+    FakeWorker.last.onmessageerror?.();
+    expect(onFail).toHaveBeenCalledTimes(2);
     const [url, init] = made.mock.calls[0] as [URL, unknown];
     expect(url.protocol).not.toMatch(/blob|data/);
     expect(url.pathname).toMatch(/search\.worker\.ts$/);

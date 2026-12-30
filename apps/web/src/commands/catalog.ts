@@ -14,6 +14,7 @@ export const COMMANDS = {
   'nav:open-team': { title: 'Open team…' },
   // SPEC-023 §3.2, §3.11.
   'nav:search': { title: 'Search' },
+  'ui:menu-search': { title: 'Search for the typed text (command menu)' },
   'nav:open-recent-issue': { title: 'Open issue…' },
   'nav:open-person': { title: 'Open person…' },
   // SPEC-034 §3.

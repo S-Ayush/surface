@@ -35,6 +35,7 @@ export interface MenuRowsInput {
   readonly userId: string | null;
   readonly result: SearchResult;
   readonly building: boolean;
+  readonly unavailable?: boolean;
   /** Set when the app can navigate: "Search for …" (§3.1 item 7). */
   readonly search?: Command;
 }
@@ -66,10 +67,16 @@ export function menuRows(input: MenuRowsInput): Row[] {
       );
       bySection.set(section, headed(section, found));
     }
-    if (input.building && (mode === null || mode === 'issues')) {
+    const note =
+      input.unavailable === true
+        ? { id: 'unavailable', text: 'Search is unavailable. Reload to try again.' }
+        : input.building && (mode === null || mode === 'issues')
+          ? { id: 'indexing', text: 'Indexing issues…' }
+          : undefined;
+    if (note !== undefined) {
       bySection.set('quick', [
         { kind: 'header', id: 'section:quick', section: 'quick' },
-        { kind: 'note', id: 'indexing', text: 'Indexing issues…' },
+        { kind: 'note', ...note },
         ...(bySection.get('quick')?.slice(1) ?? []),
       ]);
     }

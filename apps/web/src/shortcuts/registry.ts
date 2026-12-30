@@ -270,6 +270,17 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'General',
     milestone: 'M0',
   }),
+  // SPEC-023 §3.1 item 7: the command menu handles the key itself; listed here for `?` help.
+  shortcut({
+    id: 'commandMenu.search',
+    keys: 'Mod+/',
+    scope: 'modal',
+    command: 'ui:menu-search',
+    group: 'General',
+    milestone: 'M2',
+    native: true,
+    shadows: ['global.helpSlash'],
+  }),
   shortcut({
     id: 'issue.create',
     keys: 'C',

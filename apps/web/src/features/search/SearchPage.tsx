@@ -161,7 +161,7 @@ export function SearchPage() {
     (tab === 'issues' ? 0 : view.projects.length);
   // Read per render: the list changes only by opening a result, which leaves the page.
   const searches = !typed && view.userId !== null ? readRecentSearches(view.userId) : [];
-  const settled = found.text === query.trim() && !found.building;
+  const settled = !found.pending && !found.incomplete && !found.unavailable;
 
   const rowElements = () => [
     ...(listRef.current?.querySelectorAll<HTMLElement>('[data-result]') ?? []),
@@ -366,7 +366,12 @@ export function SearchPage() {
             />
           </div>
         )}
-        {typed && found.building && count === 0 && <p className={styles.note}>Indexing issues…</p>}
+        {typed && found.incomplete && (
+          <p className={styles.note}>Indexing issues… Some results may be missing.</p>
+        )}
+        {typed && found.unavailable && (
+          <p className={styles.note}>Search is unavailable. Reload the page to try again.</p>
+        )}
         {!typed && searches.length === 0 && view.recent.length === 0 && (
           <div className={styles.empty}>
             <EmptyState

@@ -296,7 +296,9 @@ Needs S5 and S12. With a typed query, entity results join the command menu, loca
 - **Covers:** AC-1 (quick results, people, teams, fast path, no request), E6 (local), E8, E9, E16. **Docs:** command-menu.md and SPEC-005 §3 are written; note nothing.
 
 ### S14: `Mod+K` modes, Advanced search and the `O` keys · M
-> **As built (2026-12-30), not Done.** Modes (`modes.ts`), the Backspace chain, `O` `I` / `O` `U`, and the last item is titled **Search for “…”** (`Mod+/`, handled by the menu, not a `modal` registry entry, so `?` help does not list it). **Not done:** `command-menu-advanced.test.ts`.
+> **As built (2026-12-30), not Done.** Modes (`modes.ts`), the Backspace chain, `O` `I` / `O` `U`, and the last item is titled **Search for “…”** (`Mod+/`, handled by the menu; a `native` `modal` registry entry lists it in `?` help). **Not done:** `command-menu-advanced.test.ts`.
+>
+> **As built (2026-12-30), after review.** The worker is made by the service: a load error, an unreadable message or a throwing `post` settles what was asked, one new worker is filled again, and a second failure shows "Search is unavailable" (commands keep working). The first copy and later changes share one queue worked in 4 ms slices, removals are immediate, and issues are looked at again only when a team's key or archive state, or a status's category, changed. An answer is shown only for the query that asked it; "No results" waits for it and for indexing. Common words: see SPEC-023 §3.3.
 Needs S13 (and PLAN-016's frame).
 - **Prefix modes** (`apps/web/src/command-menu/modes.ts`): a typed query that starts with `i `, `u `, `t ` or `l ` (a letter and a space) limits the menu to issues, people, teams or labels (labels land in S15) and shows a **mode chip** inside the input after the context chip, no commands in a mode (E28: `i want to…` starts issue mode). `state.ts`/`model.ts` carry `mode`. What a mode shows with no text is the plan choice above.
 - **`Backspace` on an empty query** does the first that applies: go back a sub-page, else remove the mode chip (the prefix is not restored), else remove the context chip (§3.1 item 9).

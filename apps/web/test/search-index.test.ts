@@ -59,6 +59,19 @@ describe('matching', () => {
     expect(ids(index, 'the login')).toEqual(['a']);
   });
 
+  it('always reads the word being typed as a prefix, common words too', () => {
+    const own = indexOf(
+      issue('a', 'ENG-1', 'Tidy up the onboarding copy'),
+      issue('b', 'ENG-2', 'Login theory'),
+      issue('c', 'ENG-3', 'Login page'),
+    );
+    expect(ids(own, 'on')).toEqual(['a']);
+    expect(ids(own, 'the').sort()).toEqual(['a', 'b']);
+    expect(ids(own, 'login the')).toEqual(['b']);
+    // Nothing starts with it: a common word among others is still left out.
+    expect(ids(own, 'page the')).toEqual(['c']);
+  });
+
   it('marks the matched words in the title as saved', () => {
     const [match] = index.search('login redir', all).matches.issue;
     const title = 'Fix the login redirect';

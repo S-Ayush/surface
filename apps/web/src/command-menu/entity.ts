@@ -68,7 +68,7 @@ export function entityOf(
       const issue = pool.get(Issue, id);
       if (issue === undefined || issue.deletedAt !== null) return undefined;
       const team = pool.get(Team, issue.teamId);
-      if (team === undefined) return undefined;
+      if (team === undefined || team.$archived) return undefined;
       const status = pool.get(WorkflowStatus, issue.statusId);
       const assignee = issue.assigneeId === null ? undefined : pool.get(User, issue.assigneeId);
       const identifier = issue.number === null ? '' : issueIdentifier(team.key, issue.number);

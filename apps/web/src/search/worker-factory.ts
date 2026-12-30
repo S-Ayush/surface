@@ -4,7 +4,8 @@ import type { FromWorker, ToWorker } from './types.js';
 
 export interface SearchWorker {
   post(message: ToWorker): void;
-  listen(listener: (message: FromWorker) => void): void;
+  /** `onFail`: the module didn't load, threw, or sent something unreadable. */
+  listen(listener: (message: FromWorker) => void, onFail: () => void): void;
   terminate(): void;
 }
 
@@ -15,7 +16,13 @@ export function createSearchWorker(): SearchWorker | null {
     post: (message) => {
       worker.postMessage(message);
     },
-    listen: (listener) => {
+    listen: (listener, onFail) => {
+      worker.onerror = () => {
+        onFail();
+      };
+      worker.onmessageerror = () => {
+        onFail();
+      };
       worker.onmessage = (event: MessageEvent<FromWorker>) => {
         listener(event.data);
       };

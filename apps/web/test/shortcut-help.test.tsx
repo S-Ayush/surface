@@ -120,3 +120,10 @@ describe('SPEC-012: Mod+/ and platform-only keys', () => {
     for (const entry of SHORTCUTS) expect(shown.has(entry.id), entry.id).toBe(true);
   });
 });
+
+describe('SPEC-023: Mod+/ in the command menu', () => {
+  it('is listed in help', () => {
+    const rows = helpGroups(SHORTCUTS, { platform: 'mac' }).flatMap((group) => group.rows);
+    expect(rows.map((row) => row.id)).toContain('commandMenu.search');
+  });
+});
