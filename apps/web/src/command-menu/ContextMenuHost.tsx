@@ -32,6 +32,7 @@ import {
   describeTarget,
   eventElement,
   focusTargetOf,
+  hasSelectionAt,
   handleContextMenu,
   type ContextTargetRegistry,
   type OpenRequest,
@@ -313,6 +314,7 @@ export function ContextMenuHost({
   }, [open, read, closeMenu]);
 
   useEffect(() => {
+    let pressed: { readonly origin: Element; readonly selected: boolean } | undefined;
     const onContextMenu = (event: MouseEvent) => {
       if (taken.has(event)) return;
       const origin = eventElement(event.target);
@@ -341,6 +343,7 @@ export function ContextMenuHost({
             return false;
           }
         },
+        selectedBefore: (origin) => (pressed?.origin === origin ? pressed.selected : undefined),
         // App commands (`issue:rename`) act on the focused item, not on the menu's target: the
         // menu opens only when focus really moved to the item (right-click moves the roving
         // focus, §3.11 rule 1). If it did not, the browser's menu opens and focus stays put.
@@ -366,6 +369,7 @@ export function ContextMenuHost({
           return true;
         },
       });
+      pressed = undefined;
       if (request === null || claimedFocus === null) return;
       taken.add(event);
       const claimed: { origin: HTMLElement; fallback: HTMLElement | null } = claimedFocus;
@@ -394,9 +398,17 @@ export function ContextMenuHost({
       focused.dispatchEvent(synthetic);
       if (synthetic.defaultPrevented) event.preventDefault();
     };
+    // The selection as it was before the press that opens a menu (see `selectedBefore`).
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 2 && !event.ctrlKey) return;
+      const origin = eventElement(event.target);
+      pressed = origin === null ? undefined : { origin, selected: hasSelectionAt(origin) };
+    };
+    document.addEventListener('mousedown', onMouseDown, true);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('contextmenu', onContextMenu);
     return () => {
+      document.removeEventListener('mousedown', onMouseDown, true);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('contextmenu', onContextMenu);
     };

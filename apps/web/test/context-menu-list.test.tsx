@@ -158,3 +158,41 @@ describe('a saved view’s tab', () => {
     expect(app.dispatched).toEqual([]);
   });
 });
+
+describe('text selected by the right-click itself (macOS)', () => {
+  const select = (element: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element.parentElement ?? element);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+  };
+  const press = (element: Element) =>
+    element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+  const title = () => {
+    const found = [...row('Fix login').querySelectorAll('*')].find(
+      (element) => element.childElementCount === 0 && element.textContent === 'Fix login',
+    );
+    if (found === undefined) throw new Error('No title');
+    return found;
+  };
+
+  it('opens our menu when the word was selected after the press', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    const text = title();
+    press(text);
+    select(text);
+    await rightClick(text);
+    expect(menus()).not.toHaveLength(0);
+  });
+
+  it('leaves the browser’s menu on text selected before the press', async () => {
+    const app = new IssueApp([todo, other]);
+    mounted = await mountWithMenu(app, '/team/ENG/issues');
+    const text = title();
+    select(text);
+    press(text);
+    await rightClick(text);
+    expect(menus()).toHaveLength(0);
+  });
+});

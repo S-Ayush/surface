@@ -234,12 +234,22 @@ function linkInside(origin: Element, item: Element): boolean {
  * Where the browser's own menu wins inside an item (SPEC-022 §3.11): `Shift` held, a link, an
  * image, or selected text under the pointer.
  */
-function browserMenuWins(event: MouseEvent, origin: Element, located: LocatedTarget): boolean {
+function browserMenuWins(
+  event: MouseEvent,
+  origin: Element,
+  located: LocatedTarget,
+  selectedBefore: boolean | undefined,
+): boolean {
   if (event.shiftKey) return true;
   const { entry, element } = located;
   if (entry.keepLinkMenu !== false && linkInside(origin, element)) return true;
   const image = origin.closest('img');
   if (image !== null && image !== element && element.contains(image)) return true;
+  return selectedBefore ?? hasSelectionAt(origin);
+}
+
+/** Selected text under `origin`. */
+export function hasSelectionAt(origin: Element): boolean {
   const selection = origin.ownerDocument.getSelection();
   return (
     selection !== null &&
@@ -305,6 +315,12 @@ export type ContextMenuDeps = {
    * item that cannot take focus could run it on another item. False leaves the browser's menu.
    */
   readonly claim: (request: OpenRequest, entry: ContextTargetType) => boolean;
+  /**
+   * Whether text under `origin` was selected before this gesture's press. macOS selects the word
+   * under a right-click before `contextmenu`, which must not hand the menu to the browser.
+   * Undefined when no press was seen: the selection now is then the one to read.
+   */
+  readonly selectedBefore?: (origin: Element) => boolean | undefined;
 };
 
 /**
@@ -328,7 +344,9 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
   if (element.closest(HIDDEN_FROM_USER) !== null) return null;
   const keyboard = isKeyboardContextMenu(event, origin);
   // A keyboard menu has no pointer to be over a link or an image.
-  if (!keyboard && browserMenuWins(event, origin, located)) return null;
+  if (!keyboard && browserMenuWins(event, origin, located, deps.selectedBefore?.(origin))) {
+    return null;
+  }
   const id = deps.registry.idOf(located);
   if (id === null) return null;
   const target = describeTarget(entry, id, deps.env);
