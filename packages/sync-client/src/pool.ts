@@ -57,7 +57,10 @@ const nameOf = (model: ModelKey): string => (typeof model === 'string' ? model :
  * `findBy`, `backRef`), because the replica keeps them; views that hide
  * archived rows filter on `$archived` (state-machines.md §2).
  */
+export type RowListener = (model: string, id: string) => void;
+
 export interface ReadonlyPool {
+  onRowChange(listener: RowListener): () => void;
   readonly models: readonly ModelDef[];
   model(name: string): ModelDef;
   get<M extends ModelDef>(model: M, id: string): InstanceOf<M> | undefined;
@@ -108,6 +111,7 @@ class ModelTable {
 
 export class ObjectPool implements ReadonlyPool {
   readonly #tables = new Map<string, ModelTable>();
+  readonly #rowListeners = new Set<RowListener>();
 
   constructor(models: Iterable<ModelDef>) {
     for (const def of models) {
@@ -132,6 +136,18 @@ export class ObjectPool implements ReadonlyPool {
         }
       }
     }
+  }
+
+  /**
+   * Calls `listener` for every row whose view may have changed, inside the write's batch, so a
+   * derived copy (the search index, SPEC-023 §4.1) can drop a row as it leaves. It must only
+   * note the key: read the row afterwards. Returns the unsubscribe.
+   */
+  onRowChange(listener: RowListener): () => void {
+    this.#rowListeners.add(listener);
+    return () => {
+      this.#rowListeners.delete(listener);
+    };
   }
 
   get models(): readonly ModelDef[] {
@@ -374,6 +390,7 @@ export class ObjectPool implements ReadonlyPool {
   /** Bring an entry's instance, indexes and atoms in line with its current view. */
   #refresh(table: ModelTable, id: string, entry: Entry): void {
     const view = entry.view;
+    for (const listener of this.#rowListeners) listener(table.def.name, id);
     if (view === undefined) {
       if (entry.visible && entry.instance) {
         this.#unindex(table, id, entry.instance);
