@@ -116,9 +116,11 @@ Only Admins read it. The role is checked per request. With an API key, the owner
 
 **Teams of an entry.** When an entry is written, the teams of every issue, project, cycle, view, label or milestone its changed rows point at are stored too, since a personal row (a favorite, a recent) is in no team's group.
 
+**A removed favorite or recent.** `favorite.remove` and `recent.remove` delete the row without logging what it pointed at, so their `operation.executed` entry names no record and no team, and is not hidden, even when the record was a private team's (*decided 2026-12-30*). It says who removed one of their own rows, when, from where, with the operation's name and a count: nothing about the content, which is what a hidden entry keeps from the viewer. No filter ties it to a team or a record.
+
 **Live and purged records.** While the record exists, the teams stored on the entry and the team the record is in now decide, so an entry written when an issue was public stays visible after the issue moves in and out of a private team, unless it is private now. Once the record is gone (documents have no table yet, so always), two more entries are hidden: one with no stored team, and every entry of a record for which another entry names a private team (it moved there before it was purged). That is worked out once per record in the statement, not once per row.
 
-**Time limit.** The statement is cancelled after 5 seconds, and the answer says to filter by date, person or event. It runs with JIT off, which cost more than it saved on a busy record.
+**Time limit.** The statement is cancelled after 5 seconds, and the answer (`INVALID_INPUT`, so that the page shows its words) says to filter by date, person or event. The page's rows are picked by the date index before what each may show is asked, so a page costs what its rows cost. It runs with JIT off, which cost more than it saved on a busy record.
 
 The `target` filter never matches a hidden entry. A filter by person, event, date or IP does, because it shows nothing about the content.
 
@@ -137,7 +139,7 @@ Input: `actions?: AuditEvent[]`, `actor?: UserRefIncludingInactive`, `actorKind?
 
 Output: `{ entries: [{ id, occurredAt, action, actorKind, actor: {id,name} | null, apiKeyId, ip, target: {type,id,label} | null, data, detailHidden }], nextCursor }`, newest first by `(occurred_at, id)`.
 
-Errors: `INVALID_INPUT` for `from` after `to`, a bad IP or a bad cursor. The target's type is checked by an enum and its id is a plain uuid, with a stated exception to registry rule 4, because the target may no longer exist.
+Errors: `INVALID_INPUT` for `from` after `to`, a bad IP, a bad cursor, or filters that take longer than the time limit of §5. The target's type is checked by an enum and its id is a plain uuid, with a stated exception to registry rule 4, because the target may no longer exist.
 
 The query is not itself recorded.
 

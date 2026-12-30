@@ -39,8 +39,19 @@ describe('audit.list’s statement', () => {
   it('has no condition without filters, and asks for one row more than the page', () => {
     const query = render({ limit: 50 });
     expect(flat(query.sql)).not.toContain('WHERE a.action = ANY');
-    expect(flat(query.sql)).toContain('ORDER BY a.occurred_at DESC, a.id DESC LIMIT');
+    // The order the index has, so the page is read from it and not sorted out of every row.
+    expect(flat(query.sql)).toContain(
+      'ORDER BY a.occurred_at DESC NULLS LAST, a.id DESC NULLS LAST LIMIT',
+    );
     expect(query.params).toContain(51);
+  });
+
+  it('asks what may be shown only of the rows of the page', () => {
+    const text = flat(render({ limit: 50 }).sql);
+    const picked = text.slice(text.indexOf('picked AS'), text.indexOf('page AS'));
+    expect(picked).toContain('LIMIT');
+    expect(picked).not.toContain('open_teams');
+    expect(text).toContain('AS own_hidden FROM picked a');
   });
 
   it('applies every filter together', () => {
@@ -84,9 +95,11 @@ describe('audit.list’s statement', () => {
 describe('the statement timeout', () => {
   it('answers a cancelled query with what to do, and nothing else differently', async () => {
     const cancelled = new Error('query failed', { cause: { code: '57014' } });
-    await expect(withAuditTimeout(() => Promise.reject(cancelled))).rejects.toThrow(
-      AUDIT_TIMEOUT_MESSAGE,
-    );
+    // A 4xx: the page shows its message, where a 5xx would read as “unreachable”.
+    await expect(withAuditTimeout(() => Promise.reject(cancelled))).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      message: AUDIT_TIMEOUT_MESSAGE,
+    });
     const other = new Error('boom');
     await expect(withAuditTimeout(() => Promise.reject(other))).rejects.toBe(other);
   });
