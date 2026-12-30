@@ -1,10 +1,15 @@
 // The real list with the real command menu and context menu over it, and helpers that right-click
 // an element and choose an item as a user does. Not a test file.
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { CommandMenuProvider } from '../src/command-menu/CommandMenuProvider.js';
 import { IssueApp, mountLists, type Mounted } from './issue-list-harness.js';
 
-export async function mountWithMenu(app: IssueApp, path: string): Promise<Mounted> {
+export async function mountWithMenu(
+  app: IssueApp,
+  path: string,
+  /** More elements or hosts beside the page. */
+  beside?: ReactNode,
+): Promise<Mounted> {
   return mountLists(
     app,
     path,
@@ -14,7 +19,7 @@ export async function mountWithMenu(app: IssueApp, path: string): Promise<Mounte
       teams={() => []}
       navigate={() => undefined}
     >
-      {null}
+      {beside ?? null}
     </CommandMenuProvider>,
   );
 }
