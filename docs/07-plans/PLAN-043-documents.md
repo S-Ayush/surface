@@ -48,9 +48,11 @@ For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`
 As built (2026-12-30):
 - Rules in `handlers/documents/core.ts` over a small store, SQL in `access.ts`. `documentSummaries(ctx, ids)` is exported for S6.
 - `document.get` of a document in a deleted project, and changing or removing one of its links, are `CONFLICT`; `document.delete` is allowed (spec §4.3 updated). SPEC-022 §4.3 lists the five new undoable operations.
-- Not run: every `*.int.test.ts`, including the new `test/document-leak.int.test.ts` (it needs the migration and Postgres). The SQL in `access.ts`, the handlers in `handlers/documents/index.ts`, `project.get`'s new fields and the registry examples have run against no database.
-- S4 needs from `ux2-content-presence` (merged to `main` after this branch was cut): hydration and `/sync/content` for `Document` parents, `packages/domain/src/doc-merge.ts` for simultaneous edits of a body, and presence. Merge `main` before S4.
-- S4 and the merge need from `ux2-inbox-mentions`: `document.create` and `document.updateBody` must take the overwrite guard (`handlers/overwrite-guard.js`), link mentions in Markdown (`mentionFacts`, the `docToMarkdown` label), and put `data.mentioned` on their events (S9); `document_content.body` joins the list of stored documents a schema migration rewrites (ADR-0023); search text should name mentions.
+- Not run: `pnpm test:int`. `test/document-leak.int.test.ts` cannot pass there until the migration lands.
+- `main` (64628592: inbox, backup, content presence, views and favorites) is merged. Documents have entries in the notification purge, the post-handler check, `notification.list` and its visibility filter. Document events create no notifications yet (S9).
+- Checked 2026-12-30 against a throwaway database at migration 0028 with these tables added by generated SQL that is not committed: create, claim, read, list, update, links, make public, the inbox, delete, restore, expiry, project purge, the leak test, and the file clean-up and sweep (files of a document, project and issue survive; an unused one goes). There is no move operation: a document's team and project never change.
+- S4 gets hydration, `/sync/content`, simultaneous-edit merging and presence for documents from the merge.
+- S4 needs from `ux2-inbox-mentions` whatever `main` does not have yet: the overwrite guard on `document.create` and `document.updateBody`, mentions in Markdown, `data.mentioned` on their events (S9), `document_content.body` in the stored documents a schema migration rewrites (ADR-0023), and mention names in the search text.
 
 ### S4: Document pages · L
 `/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.

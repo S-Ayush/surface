@@ -1,5 +1,6 @@
 // PLAN-043 S3, SPEC-043 §4 and §6: the rules of the document and link writes over an in-memory
-// store. The SQL store is `handlers/documents/access.ts`; it has not run against Postgres.
+// store. The SQL store is `handlers/documents/access.ts`; unit tests of it are in
+// `document-access.test.ts`.
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer at once. */
 import { EMPTY_DOC, RESOURCE_LINK_MESSAGES } from '@surface/domain';
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
@@ -240,12 +241,13 @@ describe('purging (SPEC-043 §4.3)', () => {
     expect(writes(w.calls)).toEqual([]);
   });
 
-  it('removes favorites, files, content and the row, in that order', async () => {
+  it('removes notifications, favorites, files, content and the row, in that order', async () => {
     const w = world();
     w.add('a', { deletedAt: new Date(NOW.getTime() - 30 * DAY) });
     w.files.document.set('a', ['image']);
     expect(await expireDocument(w.env, 'a')).toBe('purged');
     expect(writes(w.calls)).toEqual([
+      'delete Notification by documentId a',
       'delete Favorite by documentId a',
       'delete files image',
       'delete DocumentContent by documentId a',

@@ -4,13 +4,7 @@
  */
 import { keyTeamLimit, visibleGroups } from '@surface/domain';
 import { and, arrayOverlaps, eq, exists, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
-import {
-  documents,
-  issues,
-  notifications,
-  projects,
-  projectTeams,
-} from '../../db/schema/index.js';
+import { documents, issues, notifications, projects, projectTeams } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { visibleTo } from '../../executor/list.js';
