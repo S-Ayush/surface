@@ -13,6 +13,7 @@ import {
   ViewIcon,
   ViewIconPicker,
 } from '@surface/ui';
+import { Layers, User as UserIcon, Users } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { loadEmojiLazy } from '../comments/editor-host.js';
@@ -128,18 +129,19 @@ export function ViewFields(props: ViewFieldsProps) {
             />
           </PopoverContent>
         </Popover>
-        <Input
-          className={styles.name}
-          aria-label="Name"
-          placeholder="View name"
-          value={value.name}
-          maxLength={NAME_MAX}
-          autoFocus
-          onChange={(event) => {
-            onChange({ name: event.target.value });
-          }}
-          {...(props.nameError === undefined ? {} : { error: props.nameError })}
-        />
+        <div className={styles.name}>
+          <Input
+            aria-label="Name"
+            placeholder="View name"
+            value={value.name}
+            maxLength={NAME_MAX}
+            autoFocus
+            onChange={(event) => {
+              onChange({ name: event.target.value });
+            }}
+            {...(props.nameError === undefined ? {} : { error: props.nameError })}
+          />
+        </div>
       </div>
       <Textarea
         aria-label="Description"
@@ -154,7 +156,11 @@ export function ViewFields(props: ViewFieldsProps) {
       <div className={styles.pills}>
         <Popover {...openOf('scope')}>
           <PopoverTrigger>
-            <PropertyPill property="Save to" value={scopeName} />
+            <PropertyPill
+              property="Save to"
+              value={scopeName}
+              icon={value.scope === 'personal' ? <UserIcon /> : team ? <Users /> : <Layers />}
+            />
           </PopoverTrigger>
           <PopoverContent aria-label="Save to" align="start">
             <PropertyPicker

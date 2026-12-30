@@ -44,6 +44,7 @@ import {
   toggleOperator,
   type FilterLookups,
 } from './filter-values.js';
+import builderStyles from './FilterBuilder.module.css';
 import styles from './FilterMenu.module.css';
 
 export interface FilterControlsOptions {
@@ -224,7 +225,11 @@ export function useFilterControls(options: FilterControlsOptions): FilterControl
         </Button>
       </PopoverTrigger>
       {menu.kind === 'builder' ? (
-        <PopoverContent aria-label="Advanced filter" align="start">
+        <PopoverContent
+          aria-label="Advanced filter"
+          align="start"
+          className={builderStyles.popover}
+        >
           <FilterBuilder
             chips={bar.chips}
             ctx={ctx}

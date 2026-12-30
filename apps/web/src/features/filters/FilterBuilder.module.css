@@ -1,9 +1,13 @@
-/* SPEC-021 §3.11 item 1: the builder's popover content. */
+/* SPEC-021 §3.11 item 1: the builder's popover content, wider than a menu. */
+.popover.popover {
+  max-width: var(--radix-popover-content-available-width);
+}
+
 .builder {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  width: min(calc(var(--space-16) * 35), 90vw);
+  width: min(calc(var(--space-16) * 32), 85vw);
   max-height: calc(var(--space-16) * 30);
   overflow-y: auto;
   padding: var(--space-8);
