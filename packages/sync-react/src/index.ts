@@ -4,6 +4,7 @@ export { SyncStoreProvider, useSyncStore } from './context.js';
 export {
   useBootstrapProgress,
   useConnectionState,
+  useContent,
   useInspector,
   useIssueContent,
   usePendingCount,
