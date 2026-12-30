@@ -6,7 +6,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UNREADABLE_DOC_MESSAGE } from '../src/readable.js';
-import { RichTextEditor } from '../src/RichTextEditor.js';
+import { RichTextEditor, type RichTextEditorHandle } from '../src/RichTextEditor.js';
 import './support/layout.js';
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -40,6 +40,17 @@ const fromNewer: DocNodeJSON = {
 };
 
 describe('a stored document from a newer version', () => {
+  it('is not put into an open editor by `show`, which would empty it', () => {
+    const handle: { current: RichTextEditorHandle | null } = { current: null };
+    const mine: DocNodeJSON = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Mine' }] }],
+    };
+    render(<RichTextEditor ref={handle} mode="description" value={mine} />);
+    act(() => handle.current?.show(fromNewer));
+    expect(textbox()?.textContent).toBe('Mine');
+  });
+
   it('shows its text and why it cannot be edited, with no editor to type in', () => {
     const changed = vi.fn();
     render(<RichTextEditor mode="description" value={fromNewer} onChange={changed} />);

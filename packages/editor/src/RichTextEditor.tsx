@@ -44,6 +44,8 @@ export interface RichTextEditorHandle {
   focus(): void;
   /** Opens the file chooser and inserts each file inline at the cursor (`Mod+Shift+U`, SPEC-012 §3.6). */
   openFileChooser(): void;
+  /** Shows `doc` now (a merged one), keeping the selection, outside the undo history. */
+  show(doc: DocNodeJSON): void;
 }
 
 export interface RichTextEditorProps {
@@ -229,6 +231,12 @@ function LiveEditor({ ref, ...props }: RichTextEditorProps) {
       },
       openFileChooser: () => {
         bridge.chooseFile('any');
+      },
+      show: (doc) => {
+        // A document this app can't hold in full is never put in: it would read as empty. The
+        // `value` that follows shows it read-only.
+        const held = editableDoc(doc);
+        if (held !== null && live(editor)) showValue(editor, held);
       },
     }),
     [bridge, editor],

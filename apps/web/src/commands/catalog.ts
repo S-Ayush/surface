@@ -114,6 +114,7 @@ export const COMMANDS = {
   'issue-page:next': { title: 'Next issue in the list' },
   'issue-page:previous': { title: 'Previous issue in the list' },
   'issue-page:save-description': { title: 'Save description now' },
+  'content:review-merge': { title: 'Review and merge' },
   'template-editor:save': { title: 'Save template' },
   'issue:create-from-template': { title: 'Create issue from template…' },
   'issue-page:comment': { title: 'Comment on issue' },

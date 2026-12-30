@@ -1,6 +1,7 @@
-// The description's save controller (SPEC-012 §3.4 item 3, AC-12, E5, D31; SPEC-011 §3.3, D17;
+// The content save controller (SPEC-045 §4.1), shared by every kind of content through a
+// `ContentAdapter`; it began as the description's (SPEC-012 §3.4 item 3, AC-12, E5, D31; SPEC-011 §3.3, D17;
 // PLAN-012 S4b). Pure of React and of the store: the page feeds it what the user types, and it
-// watches the replica's row and the store's queue itself (`DescriptionSource`), so it keeps
+// watches the replica's row and the store's queue itself (`ContentSource`), so it keeps
 // working after the page closed, until what it holds is sent.
 //
 // - Saves after 2 s without typing, on blur, on `Mod+Enter` and when the page is hidden or closed,
@@ -21,48 +22,79 @@
 //   base could otherwise overwrite the other person's text).
 // - A remote save while the user has unsaved text keeps the text (E5); the next save gets the
 //   conflict. Without unsaved text the editor takes the remote text and version.
+// - **Merging** (SPEC-045 §4.3), for an adapter with `valid`: the `CONFLICT` doesn't raise the
+//   banner at once. The saver waits for the newer version and merges its text into it; a clean,
+//   valid merge is shown (`onApply`) and saved against that version, at most 3 times without a
+//   confirmation. Otherwise the banner: **Review and merge** (`resolve`), **Overwrite** or
+//   **Discard mine** (`discardAndReload`). Nothing held in conflict is ever dropped: the saver stays
+//   until it is answered, and `unsent` tells the page that closing the tab would lose it.
 // - A save that referenced another issue's file is stored pointing at this issue's copy (SPEC-014
 //   §4.3). Once the replica holds that save, the saver takes the copies' ids, in its base and in
 //   the text typed since, so later saves send them and don't copy again (PLAN-014 S4b review).
-import { DESCRIPTION_MESSAGES, sameDocJson, type DocNodeJSON } from '@surface/domain';
+import { mergeDocs, sameDocJson, type DocMergePart, type DocNodeJSON } from '@surface/domain';
 import { fileSrcRenames, renameFileSrcs } from '@surface/editor/schema';
 
 /** SPEC-012 §3.4 item 3: the idle time before a save. */
-export const DESCRIPTION_IDLE_MS = 2000;
+export const CONTENT_IDLE_MS = 2000;
+/** Automatic merges in a row without a confirmed save before the banner shows (SPEC-045 §4.3). */
+export const MAX_AUTO_MERGES = 3;
 
-/** The banner's message (§3.4 item 3). */
-export const DESCRIPTION_CONFLICT_MESSAGE = 'Someone changed this description since you opened it.';
-
-/**
- * After the page closed nothing shows the text any more, so a save the saver can't make is said
- * in a toast (SPEC-012 D31). `subject`: the issue, as the user knows it ("ENG-42").
- */
-export function descriptionNotSavedMessage(subject: string): string {
-  return `Your latest changes to the ${subject} description weren't saved. Open ${subject} and add them again.`;
+/** What differs from one kind of content to another (SPEC-045 §4.1). */
+export interface ContentAdapter {
+  /** The `CONFLICT` message of a stale `baseVersion`. */
+  readonly staleMessage: string;
+  /** A send that threw something without a message. */
+  readonly failedMessage: string;
+  notSaved(subject: string): string;
+  /** The subject can't be opened any more: says no more for lost access than for a delete. */
+  lost(subject: string): string;
+  conflictAfterClose(subject: string): string;
+  abandoned(subject: string): string;
+  /** Whether a merged document may be saved. Without it, a conflict is never merged. */
+  readonly valid?: (doc: DocNodeJSON) => boolean;
+  /** Whether this app can hold `doc` in full. One it can't is never merged or written over. */
+  readonly readable?: (doc: DocNodeJSON) => boolean;
 }
 
-/** The detached conflict: someone else's save stands, so the text held wasn't sent. */
-export function descriptionConflictAfterCloseMessage(subject: string): string {
-  return `Someone changed the ${subject} description, so your latest changes weren't saved. Open ${subject} and add them again.`;
-}
+/** The banner's message when the other version holds what this app can't. */
+export const NEWER_VERSION_MESSAGE =
+  'This was changed by a newer version of Surface. Reload the page to see it.';
+
+/** The banner's message when the merged text can't be saved. */
+export const MERGE_INVALID_MESSAGE = 'Both versions together are too long. Choose what to keep.';
 
 /**
- * The store went away (the session changed, or it lost its queue to another tab) with a save
- * unanswered or text unsent: the saver can't tell whether the save landed, and can send nothing
- * more. A reload opens a working store.
+ * The places of a conflict, for the dialog. `base`: what both started from; without one that can
+ * be trusted, the two documents are one place.
  */
-export function descriptionAbandonedMessage(subject: string): string {
-  return `Surface stopped saving the ${subject} description, so your latest changes may not be saved. Reload the page and check ${subject}.`;
+export function reviewParts(
+  base: DocNodeJSON | undefined,
+  mine: DocNodeJSON,
+  theirs: DocNodeJSON,
+  valid?: (doc: DocNodeJSON) => boolean,
+): readonly DocMergePart[] {
+  const whole = (doc: DocNodeJSON) => doc.content ?? [];
+  if (base === undefined) {
+    return [{ kind: 'conflict', base: [], mine: whole(mine), theirs: whole(theirs) }];
+  }
+  const merged = mergeDocs(base, mine, theirs);
+  // A merge that can't be saved leaves nothing to choose: offer one side or the other.
+  if (merged.kind === 'clean' && valid?.(merged.doc) === false) {
+    return [{ kind: 'conflict', base: whole(base), mine: whole(mine), theirs: whole(theirs) }];
+  }
+  return merged.kind === 'conflict'
+    ? merged.parts
+    : [{ kind: 'merged', blocks: whole(merged.doc) }];
 }
 
 /** A description and the version it has on the server. */
-export interface SavedDescription {
+export interface SavedContent {
   readonly doc: DocNodeJSON;
   readonly version: number;
 }
 
 /** How one `issue.updateDescription` ended. */
-export type DescriptionSendResult =
+export type ContentSendResult =
   | { readonly kind: 'confirmed' }
   /** A stale `baseVersion`: someone saved since (SPEC-011 §6.4). */
   | { readonly kind: 'conflict' }
@@ -70,15 +102,25 @@ export type DescriptionSendResult =
    * the page is closed (`shown()`), so the saver reports it only while attached. */
   | { readonly kind: 'refused'; readonly message: string };
 
-export interface DescriptionTimers {
+export interface ContentTimers {
   setTimeout(run: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
 }
 
 /** One read of the replica's description and the store's queue, taken together. */
-export interface DescriptionSnapshot {
+export interface ContentSnapshot {
   /** The replica's row; undefined when it holds none (the issue left the replica). */
-  readonly saved: SavedDescription | undefined;
+  readonly saved: SavedContent | undefined;
+  /**
+   * The page's subject can't be edited any more here (deleted, archived, access lost). Without
+   * it, a missing row says so.
+   */
+  readonly gone?: boolean;
+  /**
+   * The store is reloading (access changed, a resync): rows may be missing and nothing can be
+   * sent, so the text waits.
+   */
+  readonly unready?: boolean;
   /**
    * The store the saver sends to is gone (the session changed, the store closed) or lost its
    * queue: a save in flight will never be answered, and nothing more can be sent.
@@ -91,13 +133,13 @@ export interface DescriptionSnapshot {
 }
 
 /** The store as the saver watches it. */
-export interface DescriptionSource {
-  read(): DescriptionSnapshot;
+export interface ContentSource {
+  read(): ContentSnapshot;
   /** Calls `changed` after anything `read` reads may have changed; returns the stop. */
   watch(changed: () => void): () => void;
 }
 
-export interface DescriptionSaveDeps {
+export interface ContentSaveDeps {
   /**
    * Sends one save. `shown()` says, when asked, whether the page is still attached and shows a
    * refusal itself (the banner or a toast); after it closed, the shell's toast should. `queued`
@@ -108,23 +150,29 @@ export interface DescriptionSaveDeps {
     input: { baseVersion: number; description: DocNodeJSON },
     shown: () => boolean,
     queued: (key: string) => void,
-  ): Promise<DescriptionSendResult>;
-  readonly source: DescriptionSource;
-  readonly timers: DescriptionTimers;
+  ): Promise<ContentSendResult>;
+  readonly adapter: ContentAdapter;
+  readonly source: ContentSource;
+  readonly timers: ContentTimers;
   /**
    * Runs a read after the store's changes settle (default: a microtask), so one read sees what a
    * sequence of actions did together (the queue and the overlay change in separate actions).
    */
   readonly schedule?: (run: () => void) => void;
-  /** A refusal that isn't the conflict, or text dropped after the page closed: a toast. */
-  onRefused?(message: string): void;
+  /**
+   * The text in `doc` wasn't saved, or may not be: a toast that offers it, since it may be the only
+   * copy.
+   */
+  onRefused?(message: string, doc: DocNodeJSON): void;
+  /** The banner came up, or stayed up, with no page to show it (SPEC-045 §4.3 item 6). */
+  onConflictAway?(): void;
   /** The issue as the user knows it, for those toasts ("ENG-42"). */
   readonly subject?: string;
   /** The saver stopped watching: the page closed and nothing is held (the registry forgets it). */
   onStopped?(): void;
 }
 
-export interface DescriptionSaveState {
+export interface ContentSaveState {
   /** What the editor shows: the user's text, or the replica's when there is nothing unsaved. */
   readonly doc: DocNodeJSON;
   /** The banner is up (§3.4 item 3). */
@@ -134,58 +182,50 @@ export interface DescriptionSaveState {
    * reason (too long, the issue deleted), and its message says so.
    */
   readonly conflictMessage: string | undefined;
+  /** The newer version holds what this app can't: nothing may be written over it. */
+  readonly newer: boolean;
+  /** The newer version, while the banner is up. */
+  readonly theirs: SavedContent | undefined;
+  /** What the text and `theirs` both started from; undefined when that can't be known. */
+  readonly mergeBase: DocNodeJSON | undefined;
   /** A save is in flight. */
   readonly saving: boolean;
   /** The text differs from what it is based on. */
   readonly dirty: boolean;
 }
 
-/** The outcome of a dispatch, mapped: the stale-base `CONFLICT` is the banner, the rest a toast. */
-export function descriptionSendResult(
-  outcome:
-    | { readonly status: 'confirmed' }
-    | {
-        readonly status: 'rejected' | 'withdrawn';
-        readonly error: { code: string; message: string };
-      },
-): DescriptionSendResult {
-  if (outcome.status === 'confirmed') return { kind: 'confirmed' };
-  // An archived or deleted issue is `CONFLICT` too, with its own message ("ENG-42 was deleted.
-  // Restore it to edit it."): that is a refusal to show, not the description banner.
-  if (outcome.error.code === 'CONFLICT' && outcome.error.message === DESCRIPTION_MESSAGES.stale) {
-    return { kind: 'conflict' };
-  }
-  return { kind: 'refused', message: outcome.error.message };
-}
-
-/** Whether a mutation changes `issueId`'s description: a save, or the create (SPEC-011 §6.2). */
-export function changesDescription(op: string, input: unknown, issueId: string): boolean {
-  const key = op === 'issue.updateDescription' ? 'issue' : op === 'issue.create' ? 'id' : null;
-  if (key === null || typeof input !== 'object' || input === null) return false;
-  const value: unknown = Reflect.get(input, key);
-  return typeof value === 'string' && value.toLowerCase() === issueId.toLowerCase();
-}
-
-export class DescriptionSaver {
-  readonly #deps: DescriptionSaveDeps;
+export class ContentSaver {
+  readonly #deps: ContentSaveDeps;
   /** What the user's text is based on: the last description loaded or confirmed. */
-  #base: SavedDescription;
+  #base: SavedContent;
   /** `#base` was read while another change to it was unconfirmed: its version is a prediction. */
   #predicted: boolean;
   /** The replica's latest description (it may be newer than `#base`, or predicted). */
-  #remote: SavedDescription;
+  #remote: SavedContent;
   /** Unconfirmed changes to this description that aren't this saver's, by `localKey`. */
   #foreign: readonly string[];
   /** Every foreign change seen while predicted: a refusal among them explains a conflict. */
   readonly #seen = new Set<string>();
   /** This saver's own saves, by `localKey`, until they are answered. */
   readonly #own = new Set<string>();
-  #refusals: DescriptionSnapshot['refusals'] = [];
+  #refusals: ContentSnapshot['refusals'] = [];
   #doc: DocNodeJSON;
   #inFlight = false;
   #queued = false;
   #conflict = false;
   #conflictMessage: string | undefined = undefined;
+  /** The base version of a refused stale save, until the newer version is here to merge with. */
+  #stale: number | undefined = undefined;
+  /** The base the conflicting text was built on can't be trusted. */
+  #blind = false;
+  /** An overwrite is on its way: if it is refused too, ask again rather than merge. */
+  #manual = false;
+  #merges = 0;
+  /** The subject left while text was unsent: nothing can be saved, and the text was offered. */
+  #gone = false;
+  #unready = false;
+  #sent: DocNodeJSON | undefined = undefined;
+  readonly #appliers = new Set<(doc: DocNodeJSON) => void>();
   #attached = false;
   #timer: unknown = undefined;
   #stopWatching: (() => void) | undefined = undefined;
@@ -194,11 +234,11 @@ export class DescriptionSaver {
   #dead = false;
   /** The abandonment was reported (once is enough). */
   #deadReported = false;
-  #state: DescriptionSaveState;
+  #state: ContentSaveState;
   readonly #listeners = new Set<() => void>();
 
   /** `fallback`: the row the page rendered, if the store's read has none. */
-  constructor(fallback: SavedDescription, deps: DescriptionSaveDeps) {
+  constructor(fallback: SavedContent, deps: ContentSaveDeps) {
     this.#deps = deps;
     const snapshot = deps.source.read();
     const initial = snapshot.saved ?? fallback;
@@ -213,7 +253,7 @@ export class DescriptionSaver {
   }
 
   /** The current state; the same object until something changes (`useSyncExternalStore`). */
-  readonly getState = (): DescriptionSaveState => this.#state;
+  readonly getState = (): ContentSaveState => this.#state;
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -221,6 +261,54 @@ export class DescriptionSaver {
       this.#listeners.delete(listener);
     };
   };
+
+  /**
+   * Called at once when the saver changes the text itself (a merge, a newer version followed), so
+   * the editor holds it before the next keystroke.
+   */
+  readonly onApply = (apply: (doc: DocNodeJSON) => void): (() => void) => {
+    this.#appliers.add(apply);
+    return () => {
+      this.#appliers.delete(apply);
+    };
+  };
+
+  /** Text that is nowhere but here: closing the tab now would lose it. */
+  get unsent(): boolean {
+    if (this.#dead || this.#gone || !this.#dirty()) return false;
+    if (this.#conflict || this.#stale !== undefined) return true;
+    if (this.#inFlight) return this.#sent !== undefined && !sameDocJson(this.#doc, this.#sent);
+    return this.#queued && (this.#blocked() || this.#unready);
+  }
+
+  /** **Overwrite**: the text is saved over the newer version, which is returned. */
+  overwrite(): DocNodeJSON | undefined {
+    if (!this.#conflict || this.#gone || !this.#readable()) return undefined;
+    const theirs = this.#remote;
+    this.#leaveConflict();
+    this.#manual = true;
+    this.#base = theirs;
+    this.saveNow();
+    this.#emit();
+    return theirs.doc;
+  }
+
+  /**
+   * **Save merged**: `doc` is saved over version `against`. False, and nothing changes, when a
+   * newer one arrived since the dialog was drawn.
+   */
+  resolve(doc: DocNodeJSON, against: number): boolean {
+    if (!this.#conflict || this.#gone || this.#remote.version !== against) return false;
+    if (!this.#readable()) return false;
+    this.#leaveConflict();
+    this.#manual = false;
+    this.#merges = 0;
+    this.#base = this.#remote;
+    this.#show(doc);
+    this.saveNow();
+    this.#emit();
+    return true;
+  }
 
   /** The user typed. In conflict nothing is saved until the banner is answered. */
   edit(doc: DocNodeJSON): void {
@@ -244,7 +332,19 @@ export class DescriptionSaver {
   /** Blur, `Mod+Enter`, the idle timer, the page hidden or closed. */
   saveNow(): void {
     this.#clearTimer();
-    if (this.#dead || this.#conflict || !this.#dirty()) return;
+    if (this.#dead || this.#gone || !this.#dirty()) return;
+    // Read now: a page that closes because its subject left may do so before the store's read.
+    const now = this.#deps.source.read();
+    this.#unready = now.unready === true;
+    if (now.abandoned !== true && this.#unready) {
+      this.#queued = true;
+      return;
+    }
+    if (now.abandoned !== true && (now.gone ?? now.saved === undefined)) {
+      this.#rowGone();
+      if (this.#gone) return;
+    }
+    if (this.#conflict || this.#stale !== undefined) return;
     // One in flight; and nothing goes out on a predicted version: it waits for the confirmation.
     if (this.#inFlight || this.#blocked()) {
       this.#queued = true;
@@ -256,13 +356,15 @@ export class DescriptionSaver {
   /** **Discard and reload**: the replica's current description and version (AC-12). */
   discardAndReload(): void {
     this.#clearTimer();
-    this.#conflict = false;
-    this.#conflictMessage = undefined;
+    this.#leaveConflict();
+    this.#manual = false;
+    this.#merges = 0;
     this.#queued = false;
     this.#base = this.#remote;
     this.#predicted = this.#blocked();
-    this.#doc = this.#remote.doc;
+    this.#show(this.#remote.doc);
     this.#emit();
+    this.#stopWhenIdle();
   }
 
   /**
@@ -288,6 +390,10 @@ export class DescriptionSaver {
       this.#attached = false;
       this.saveNow();
       this.#stopWhenIdle();
+      // Next turn: React's StrictMode detaches and attaches again at once.
+      queueMicrotask(() => {
+        if (!this.#attached && this.#conflict && !this.#gone) this.#deps.onConflictAway?.();
+      });
     };
   }
 
@@ -319,21 +425,37 @@ export class DescriptionSaver {
       this.#abandon();
       return;
     }
+    this.#unready = snapshot.unready === true;
+    if (this.#unready) return;
     this.#refusals = snapshot.refusals;
     this.#foreign = snapshot.changes.filter((key) => !this.#own.has(key));
     for (const key of this.#foreign) this.#seen.add(key);
     // No row: the issue left the replica (the page goes read-only); keep what is held.
-    if (snapshot.saved !== undefined) this.#remote = snapshot.saved;
+    const saved = snapshot.saved;
+    // The same row read again stays the same object, so the banner doesn't redraw.
+    if (
+      saved !== undefined &&
+      (saved.version !== this.#remote.version || !sameDocJson(saved.doc, this.#remote.doc))
+    ) {
+      this.#remote = saved;
+    }
+    if (snapshot.gone ?? saved === undefined) this.#rowGone();
+    else if (this.#gone) {
+      // It is back: saving goes on.
+      this.#gone = false;
+      if (!this.#conflict && this.#dirty()) this.#arm();
+    }
     this.#settle(false);
   }
 
   async #send(): Promise<void> {
+    if (this.#gone) return;
     const sent = this.#doc;
     const baseVersion = this.#base.version;
     this.#inFlight = true;
+    this.#sent = sent;
     this.#emit();
-    let result: DescriptionSendResult;
-    let reported: boolean;
+    let result: ContentSendResult;
     let key: string | undefined;
     try {
       result = await this.#deps.send(
@@ -344,16 +466,11 @@ export class DescriptionSaver {
           this.#own.add(queuedKey);
         },
       );
-      // The store reports a refusal itself once the page is closed (`reportRejection`).
-      reported = this.#attached;
     } catch (error) {
       result = {
         kind: 'refused',
-        message:
-          error instanceof Error ? error.message : "Couldn't save the description. Try again.",
+        message: error instanceof Error ? error.message : this.#deps.adapter.failedMessage,
       };
-      // It never reached the store, so nothing else will say so.
-      reported = true;
     }
     if (key !== undefined) this.#own.delete(key);
     if (this.#dead) return;
@@ -361,17 +478,25 @@ export class DescriptionSaver {
     // After the page closed, text typed after this save goes with it: the store reports this
     // save's refusal, and the saver says the later text wasn't saved either.
     const laterDropped = !this.#attached && !sameDocJson(this.#doc, sent);
+    if (result.kind === 'conflict' && this.#deps.adapter.valid !== undefined) {
+      // Text typed since stays: the merge takes what is here then.
+      this.#queued = false;
+      this.#clearTimer();
+      this.#stale = baseVersion;
+      this.#settle(false);
+      return;
+    }
     if (result.kind === 'conflict') {
       // D17: never send the queued save; its base is stale too.
       this.#enterConflict(undefined);
-      if (laterDropped) this.#report(descriptionNotSavedMessage(this.#subject()));
+      if (laterDropped) this.#report(this.#deps.adapter.notSaved(this.#subject()));
       this.#stopWhenIdle();
       return;
     }
     if (result.kind === 'refused') {
       this.#queued = false;
-      if (reported) this.#report(result.message);
-      if (laterDropped) this.#report(descriptionNotSavedMessage(this.#subject()));
+      // With the text as it is now, which holds anything typed since the save.
+      this.#report(result.message);
       this.#emit();
       this.#stopWhenIdle();
       return;
@@ -379,6 +504,8 @@ export class DescriptionSaver {
     // The server raised the version by one from the base this save was sent with.
     this.#base = { doc: sent, version: baseVersion + 1 };
     this.#predicted = false;
+    this.#manual = false;
+    this.#merges = 0;
     this.#settle(true);
   }
 
@@ -391,6 +518,11 @@ export class DescriptionSaver {
     if (this.#inFlight || this.#conflict) {
       this.#emit();
       this.#stopWhenIdle();
+      return;
+    }
+    if (this.#stale !== undefined) {
+      if (!this.#blocked() && this.#remote.version > this.#stale) this.#merge();
+      else this.#emit();
       return;
     }
     if (this.#blocked()) {
@@ -417,12 +549,14 @@ export class DescriptionSaver {
         // The text this saver built on was refused, or overwritten since: D17's banner, with the
         // refusal's own reason when it wasn't the stale base. With no page to show it, a toast.
         const reason = this.#refusalReason();
+        // The base was a prediction the server may never have had: never merge against it.
+        this.#blind = true;
         this.#enterConflict(reason);
-        if (!this.#attached) {
+        if (!this.#attached && this.#deps.adapter.valid === undefined) {
           this.#report(
             reason === undefined
-              ? descriptionConflictAfterCloseMessage(this.#subject())
-              : descriptionNotSavedMessage(this.#subject()),
+              ? this.#deps.adapter.conflictAfterClose(this.#subject())
+              : this.#deps.adapter.notSaved(this.#subject()),
           );
         }
         this.#seen.clear();
@@ -459,7 +593,7 @@ export class DescriptionSaver {
   /** A refusal of an earlier change that isn't the stale base: its message. */
   #refusalReason(): string | undefined {
     for (const { key, message } of this.#refusals) {
-      if (this.#seen.has(key) && message !== DESCRIPTION_MESSAGES.stale) return message;
+      if (this.#seen.has(key) && message !== this.#deps.adapter.staleMessage) return message;
     }
     return undefined;
   }
@@ -486,14 +620,76 @@ export class DescriptionSaver {
     if (remote.version < this.#base.version) return;
     if (remote.version === this.#base.version && sameDocJson(remote.doc, this.#base.doc)) return;
     this.#base = remote;
-    this.#doc = remote.doc;
+    this.#show(remote.doc);
+  }
+
+  /** The newer version is here: merge into it, or ask (SPEC-045 §4.3 items 2 and 3). */
+  #merge(): void {
+    const theirs = this.#remote;
+    this.#stale = undefined;
+    if (!this.#readable()) {
+      this.#enterConflict(undefined);
+      this.#stopWhenIdle();
+      return;
+    }
+    const merged = mergeDocs(this.#base.doc, this.#doc, theirs.doc);
+    const fits = merged.kind === 'clean' && this.#deps.adapter.valid?.(merged.doc) === true;
+    if (merged.kind === 'clean' && fits && !this.#manual && this.#merges < MAX_AUTO_MERGES) {
+      this.#merges += 1;
+      this.#base = theirs;
+      this.#show(merged.doc);
+      this.saveNow();
+      this.#emit();
+      this.#stopWhenIdle();
+      return;
+    }
+    this.#enterConflict(merged.kind === 'clean' && !fits ? MERGE_INVALID_MESSAGE : undefined);
+    this.#stopWhenIdle();
+  }
+
+  /** Whether this app can hold the newest version in full. */
+  #readable(): boolean {
+    return this.#deps.adapter.readable?.(this.#remote.doc) ?? true;
+  }
+
+  #show(doc: DocNodeJSON): void {
+    if (sameDocJson(doc, this.#doc)) return;
+    this.#doc = doc;
+    for (const apply of this.#appliers) apply(doc);
+  }
+
+  #leaveConflict(): void {
+    this.#conflict = false;
+    this.#conflictMessage = undefined;
+    this.#stale = undefined;
+    this.#blind = false;
+  }
+
+  /**
+   * The issue left the replica (deleted, archived, access lost) with text that is only here: say so
+   * once, with the text to copy, and keep it in case the row returns (SPEC-045 E-6). A save in
+   * flight with all of it reports its own refusal.
+   */
+  #rowGone(): void {
+    if (this.#gone || this.#dead || !this.#dirty()) return;
+    if (this.#inFlight && this.#sent !== undefined && sameDocJson(this.#doc, this.#sent)) return;
+    this.#gone = true;
+    this.#queued = false;
+    this.#clearTimer();
+    this.#report(this.#deps.adapter.lost(this.#subject()));
+    this.#emit();
   }
 
   /** Once the page closed and nothing is in flight or waiting to be sent, stop watching. */
   #stopWhenIdle(): void {
     if (this.#attached || this.#stopWatching === undefined) return;
     const waiting = this.#queued && !this.#conflict && this.#dirty();
-    if (this.#inFlight || waiting) return;
+    // Held for a merge or the user's answer: the only copy.
+    const held =
+      this.#deps.adapter.valid !== undefined &&
+      (this.#conflict || this.#stale !== undefined) &&
+      this.#dirty();
+    if (this.#inFlight || waiting || held) return;
     this.#stop();
   }
 
@@ -509,7 +705,8 @@ export class DescriptionSaver {
    * closed or lost its queue): the save will never be answered. Say so, and stop.
    */
   #abandon(): void {
-    const held = this.#inFlight || (this.#dirty() && !this.#conflict);
+    const kept = this.#deps.adapter.valid === undefined ? !this.#conflict : true;
+    const held = this.#inFlight || (this.#dirty() && kept);
     this.#dead = true;
     this.#inFlight = false;
     this.#queued = false;
@@ -521,11 +718,11 @@ export class DescriptionSaver {
   #reportAbandoned(): void {
     if (this.#deadReported) return;
     this.#deadReported = true;
-    this.#report(descriptionAbandonedMessage(this.#subject()));
+    this.#report(this.#deps.adapter.abandoned(this.#subject()));
   }
 
   #report(message: string): void {
-    this.#deps.onRefused?.(message);
+    this.#deps.onRefused?.(message, this.#doc);
   }
 
   #subject(): string {
@@ -538,13 +735,14 @@ export class DescriptionSaver {
     this.#queued = false;
     this.#clearTimer();
     this.#emit();
+    if (!this.#attached) this.#deps.onConflictAway?.();
   }
 
   #arm(): void {
     this.#timer = this.#deps.timers.setTimeout(() => {
       this.#timer = undefined;
       this.saveNow();
-    }, DESCRIPTION_IDLE_MS);
+    }, CONTENT_IDLE_MS);
   }
 
   #dirty(): boolean {
@@ -557,11 +755,15 @@ export class DescriptionSaver {
     this.#timer = undefined;
   }
 
-  #snapshot(): DescriptionSaveState {
+  #snapshot(): ContentSaveState {
     return {
       doc: this.#doc,
-      conflict: this.#conflict,
-      conflictMessage: this.#conflictMessage,
+      conflict: this.#conflict && !this.#gone,
+      conflictMessage:
+        this.#conflict && !this.#readable() ? NEWER_VERSION_MESSAGE : this.#conflictMessage,
+      newer: this.#conflict && !this.#readable(),
+      theirs: this.#conflict && !this.#gone ? this.#remote : undefined,
+      mergeBase: this.#conflict && !this.#blind ? this.#base.doc : undefined,
       saving: this.#inFlight,
       dirty: this.#dirty(),
     };
@@ -574,6 +776,9 @@ export class DescriptionSaver {
       next.doc === now.doc &&
       next.conflict === now.conflict &&
       next.conflictMessage === now.conflictMessage &&
+      next.newer === now.newer &&
+      next.theirs === now.theirs &&
+      next.mergeBase === now.mergeBase &&
       next.saving === now.saving &&
       next.dirty === now.dirty
     ) {

@@ -11,7 +11,7 @@ import { useApp } from '../../app/context.js';
 import { csrfFetch } from '../../app/http.js';
 import { CommentEditor } from '../comments/editor-host.js';
 import { postOperation } from '../files/operation.js';
-import type { SavedDescription } from '../issues/description-save.js';
+import type { SavedContent } from '../content/content-saver.js';
 import { docInput } from '../issues/draft-adapter.js';
 import { copyText } from '../members/reset-link.js';
 import {
@@ -47,7 +47,7 @@ function copy(doc: DocNodeJSON): void {
 }
 
 type Read =
-  | { readonly ok: true; readonly saved: SavedDescription }
+  | { readonly ok: true; readonly saved: SavedContent }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
 async function readOverview(projectId: string): Promise<Read> {

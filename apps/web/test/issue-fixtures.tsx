@@ -17,7 +17,7 @@ import {
 import { SyncStoreProvider } from '@surface/sync-react';
 import { TooltipProvider } from '@surface/ui';
 import { observable, runInAction, type IObservableArray } from 'mobx';
-import { act, createContext, useContext, useEffect, type ReactNode } from 'react';
+import { act, createContext, useContext, useEffect, type ReactNode, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
@@ -85,7 +85,13 @@ export type Dispatched = { readonly op: string; readonly input: unknown };
 /** The fake store's `clientId`: its mutations' keys are `tab-1:<seq>`. */
 export const FAKE_CLIENT_ID = 'tab-1';
 
+export const NO_PRESENCE = {
+  open: () => ({ changed: () => undefined, close: () => undefined }),
+  users: () => [],
+};
+
 export class FakeApp extends AppModel {
+  readonly #teams: IObservableArray<Row>;
   readonly #store: SyncStore;
   /** The fake queue's last `seq`; tests pushing their own entries use 1000 and up. */
   #seq = 0;
@@ -117,6 +123,10 @@ export class FakeApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** `store.status`, observable: `loading` while a resync replaces the replica. */
+  readonly status = observable.box<string>('ready');
+  /** `store.teamLoadState` of every team, observable. */
+  readonly teamState = observable.box<string>('ready');
   /** `store.connection`, observable. */
   readonly connection = observable.box<string>('online');
   /** The actor's role (`app.isAdmin`). */
@@ -145,6 +155,8 @@ export class FakeApp extends AppModel {
     users?: readonly Row[];
     /** How a dispatch ends; confirmed by default. */
     answer?: (op: string, input: unknown) => Promise<MutationOutcome>;
+    /** The store's `presence`; nobody else by default. */
+    presence?: unknown;
     /** The signed-in user's role; Member by default. */
     role?: 'admin' | 'member';
     /** More models' rows, like the Inbox's notifications (an observable array stays one). */
@@ -157,10 +169,14 @@ export class FakeApp extends AppModel {
       options.issues.map((row) => observable({ ...row })),
       { deep: false },
     );
-    const teams = options.teams ?? [teamRow];
+    const teams = observable.array([...(options.teams ?? [teamRow])], { deep: false });
+    this.#teams = teams;
     const byModel = new Map<unknown, readonly Row[]>([
       [Team, teams],
-      [TeamMembership, teams.map((t) => ({ teamId: t['id'], userId: 'u-ada' }))],
+      [
+        TeamMembership,
+        (options.teams ?? [teamRow]).map((t) => ({ teamId: t['id'], userId: 'u-ada' })),
+      ],
       [
         User,
         [
@@ -186,10 +202,15 @@ export class FakeApp extends AppModel {
     ]);
     const queueLost = this.queueLost;
     const connection = this.connection;
+    const status = this.status;
+    const teamState = this.teamState;
     this.#store = {
       recentPackets: this.packets,
       followedTeams: new Set(teams.map((t) => t['id'])),
-      status: 'ready',
+      get status() {
+        return status.get();
+      },
+      teamLoadState: () => teamState.get(),
       get queueLost() {
         return queueLost.get();
       },
@@ -200,6 +221,7 @@ export class FakeApp extends AppModel {
       rejections: this.rejections,
       pending: this.pending,
       content: options.content ?? NO_CONTENT,
+      presence: options.presence ?? NO_PRESENCE,
       // Like the store's queue: a `(clientId, seq)` (`onQueued`), an unconfirmed entry in
       // `pending` until the answer, which settles the dispatch.
       dispatch: (
@@ -251,6 +273,14 @@ export class FakeApp extends AppModel {
     const row = this.issues.find((r) => r['id'] === id);
     if (row === undefined) throw new Error('no such issue');
     runInAction(() => Object.assign(row, change));
+  }
+
+  /** Access to a private team is taken away: its rows and its issues leave the replica. */
+  loseTeam(teamId: string): void {
+    runInAction(() => {
+      this.#teams.replace(this.#teams.filter((team) => team['id'] !== teamId));
+      this.issues.replace(this.issues.filter((row) => row['teamId'] !== teamId));
+    });
   }
 
   /** The issue leaves the replica (a delete or archive packet, or an optimistic delete). */
@@ -353,6 +383,8 @@ export async function mountIssuePage(options: {
   ref: string;
   api?: IssueApi;
   state?: Record<string, unknown>;
+  /** Under React's StrictMode, which mounts every effect twice. */
+  strict?: boolean;
   /** Shows the page as a split view's detail column does. */
   embedded?: Embedded;
 }): Promise<Mounted> {
@@ -399,7 +431,7 @@ export async function mountIssuePage(options: {
     holder.registry = registry;
   };
   await act(async () => {
-    root.render(
+    const tree = (
       <AppProviders app={options.app}>
         <IssueApiContext value={api}>
           <ShellContext value={new ShellStore(null)}>
@@ -416,8 +448,9 @@ export async function mountIssuePage(options: {
             </TargetContext>
           </ShellContext>
         </IssueApiContext>
-      </AppProviders>,
+      </AppProviders>
     );
+    root.render(options.strict === true ? <StrictMode>{tree}</StrictMode> : tree);
     await Promise.resolve();
   });
   return {
