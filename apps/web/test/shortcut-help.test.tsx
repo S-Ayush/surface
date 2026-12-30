@@ -14,7 +14,7 @@ const later = shortcut({
   scope: 'global',
   command: 'help:shortcuts',
   group: 'Later',
-  // Past the build: M4's keys are in it since PLAN-044 S4.
+  // Past the build: M4's keys are in it.
   milestone: 'M5',
 });
 

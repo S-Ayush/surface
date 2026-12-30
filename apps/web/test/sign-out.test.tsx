@@ -123,6 +123,14 @@ describe('signing out', () => {
     expect(auth.snapshot).toMatchObject({ session: null, loggedOut: true });
   });
 
+  it('removes the text left unsent in comment boxes (SPEC-040 §7)', async () => {
+    const { app } = await signedIn();
+    window.localStorage.setItem('surface.unsent.u.reply:c', '{"doc":{"type":"doc"}}');
+    await app.signOut();
+
+    expect(window.localStorage.getItem('surface.unsent.u.reply:c')).toBeNull();
+  });
+
   it('keeps the session and the replica when the server refuses the logout', async () => {
     const { app, auth, destroy } = await signedIn({
       client: { logout: () => Promise.reject(new Error('500')) },

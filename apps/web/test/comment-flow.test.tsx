@@ -48,6 +48,8 @@ afterEach(async () => {
   await world?.unmount();
   world = undefined;
   clearToasts();
+  // Text left in a reply or an edit is kept on the device (unsent.ts).
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 

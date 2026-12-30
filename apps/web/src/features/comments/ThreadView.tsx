@@ -3,11 +3,12 @@
 import { EMPTY_DOC, type DocNodeJSON } from '@surface/domain';
 import { Button, Dialog, DialogClose } from '@surface/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useObserved } from '../../app/context.js';
+import { useApp, useObserved } from '../../app/context.js';
 import { CommentCard } from './CommentCard.js';
 import { commentMenu } from './CommentMenu.js';
 import { ComposerBox } from './ComposerBox.js';
 import { loadEmojiLazy, useEmojiNames } from './editor-host.js';
+import { readUnsent, writeUnsent, type Unsent } from './unsent.js';
 import { useCommentsEnv } from './env.js';
 import {
   commentDomId,
@@ -74,6 +75,17 @@ interface EditState {
   readonly error?: string;
 }
 
+/** Keeps or removes unsent text for whoever is signed in at the time of the write. */
+function useKeepUnsent() {
+  const app = useApp();
+  return useCallback(
+    (name: string, value: Unsent | undefined) => {
+      writeUnsent(app.session?.userId ?? null, name, value);
+    },
+    [app],
+  );
+}
+
 function CommentItem({
   comment,
   thread,
@@ -87,7 +99,29 @@ function CommentItem({
   const { actions } = env;
   const mine = env.me !== null && env.me === comment.userId;
   const deleted = comment.deletedAt !== null;
-  const [editing, setEditing] = useState<EditState | null>(null);
+  // An edit left unsaved opens again (unsent.ts), without taking focus.
+  const editKey = `edit:${comment.id}`;
+  const [editing, setEditing] = useState<EditState | null>(() => {
+    const kept = mine && !deleted && !env.readOnly ? readUnsent(env.me, editKey) : undefined;
+    return kept?.initial === undefined || kept.base === undefined
+      ? null
+      : { doc: kept.doc, initial: kept.initial, base: kept.base };
+  });
+  const [focusEditor, setFocusEditor] = useState(false);
+  const keepUnsent = useKeepUnsent();
+  // Only an edit this card had open may remove what is stored: a card that mounts without one
+  // (read-only, or in a second tab) leaves it alone.
+  const hadEdit = useRef(false);
+  useEffect(() => {
+    if (editing === null) {
+      if (hadEdit.current) keepUnsent(editKey, undefined);
+      hadEdit.current = false;
+      return;
+    }
+    hadEdit.current = true;
+    const { doc, initial, base } = editing;
+    keepUnsent(editKey, sameDoc(doc, initial) ? undefined : { doc, initial, base });
+  }, [editing, keepUnsent, editKey]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -98,8 +132,15 @@ function CommentItem({
 
   const startEdit = useCallback(() => {
     if (!mine || deleted || env.readOnly) return;
-    setEditing({ doc: comment.body, initial: comment.body, base: comment.version });
-  }, [mine, deleted, env.readOnly, comment.body, comment.version]);
+    setFocusEditor(true);
+    // Text kept since this card mounted (another tab's) is taken up, not written over.
+    const kept = readUnsent(env.me, `edit:${comment.id}`);
+    setEditing(
+      kept?.initial === undefined || kept.base === undefined
+        ? { doc: comment.body, initial: comment.body, base: comment.version }
+        : { doc: kept.doc, initial: kept.initial, base: kept.base },
+    );
+  }, [mine, deleted, env.readOnly, env.me, comment.id, comment.body, comment.version]);
 
   // A command acts on this card's own state (SPEC-013 §7: the `comment` context). `n` counts
   // requests, so each is taken once. State adjusted while rendering, not in an effect.
@@ -241,7 +282,7 @@ function CommentItem({
                   ariaLabel="Edit comment"
                   submitLabel="Save"
                   canSubmit={hasContent(editing.doc) && !sameDoc(editing.doc, editing.initial)}
-                  autofocus="end"
+                  {...(focusEditor ? { autofocus: 'end' as const } : {})}
                 />
               ),
             })}
@@ -285,14 +326,29 @@ function ReplyBox({
   open,
   onOpen,
   onClose,
+  takeFocus,
 }: {
   rootId: string;
   open: boolean;
+  /** False for a box that opens by itself, with text left in it. */
+  takeFocus: boolean;
   onOpen: () => void;
   onClose: () => void;
 }) {
   const env = useCommentsEnv();
-  const [doc, setDoc] = useState<DocNodeJSON>(EMPTY_DOC);
+  const replyKey = `reply:${rootId}`;
+  const [doc, setDoc] = useState<DocNodeJSON>(() => readUnsent(env.me, replyKey)?.doc ?? EMPTY_DOC);
+  // Kept until sent or emptied, so the box comes back as it was. A box nobody typed in stores and
+  // removes nothing.
+  const keepUnsent = useKeepUnsent();
+  const touched = useRef(false);
+  const change = (next: DocNodeJSON) => {
+    touched.current = true;
+    setDoc(next);
+  };
+  useEffect(() => {
+    if (touched.current) keepUnsent(replyKey, hasContent(doc) ? { doc } : undefined);
+  }, [doc, keepUnsent, replyKey]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -311,7 +367,7 @@ function ReplyBox({
 
   const send = () => {
     const sent = doc;
-    setDoc(EMPTY_DOC);
+    change(EMPTY_DOC);
     onClose();
     void env.actions.create({
       issueId: env.issueId,
@@ -320,7 +376,7 @@ function ReplyBox({
       // E2, E15, E17: a refused reply goes back into the box, if it is still there.
       restore: (text) => {
         if (!mounted.current) return 'copy';
-        setDoc(text);
+        change(text);
         onOpen();
         return 'restored';
       },
@@ -330,7 +386,7 @@ function ReplyBox({
   return (
     <ComposerBox
       value={doc}
-      onChange={setDoc}
+      onChange={change}
       onSubmit={send}
       onBlur={() => {
         if (!hasContent(doc)) onClose();
@@ -339,7 +395,7 @@ function ReplyBox({
       ariaLabel="Reply"
       submitLabel="Reply"
       canSubmit={hasContent(doc)}
-      autofocus="end"
+      {...(takeFocus ? { autofocus: 'end' as const } : {})}
     />
   );
 }
@@ -353,8 +409,14 @@ export function ThreadView({
 }) {
   const env = useCommentsEnv();
   const { root, replies, resolved } = thread;
-  const [expanded, setExpanded] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
+  const [leftReply] = useState(() => readUnsent(env.me, `reply:${root.id}`) !== undefined);
+  // Text left in a resolved thread must be seen again.
+  const [expanded, setExpanded] = useState(
+    () =>
+      leftReply || [root, ...replies].some((c) => readUnsent(env.me, `edit:${c.id}`) !== undefined),
+  );
+  const [replyOpen, setReplyOpen] = useState(leftReply);
+  const [replyAsked, setReplyAsked] = useState(false);
 
   // A comment link into a collapsed thread, and `R` on one of its comments, open it.
   const ids = new Set([root.id, ...replies.map((reply) => reply.id)]);
@@ -368,6 +430,7 @@ export function ThreadView({
   }
   if (request?.kind === 'reply' && request.n > takenN && ids.has(request.id)) {
     setTakenN(request.n);
+    setReplyAsked(true);
     setReplyOpen(true);
   }
 
@@ -411,7 +474,9 @@ export function ThreadView({
         <ReplyBox
           rootId={root.id}
           open={replyOpen}
+          takeFocus={replyAsked}
           onOpen={() => {
+            setReplyAsked(true);
             setReplyOpen(true);
           }}
           onClose={() => {

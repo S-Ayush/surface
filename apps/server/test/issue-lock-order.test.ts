@@ -67,6 +67,8 @@ const OTHER_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   // issues it locks itself, after the project and milestone rows.
   'project',
   'milestone',
+  // PLAN-044: `template.*` write template rows only; an issue made from one is `issue.create`.
+  'template',
   'debug',
 ]);
 /** References to an existing issue or child row: naming one in a mutation means writing under it. */

@@ -33,6 +33,7 @@ import {
   ProjectViewPage,
   TeamProjectsPage,
 } from '../features/planning/ProjectsList.js';
+import { InboxPage } from '../features/inbox/InboxPage.js';
 import { DraftsPage } from '../features/issues/DraftsPage.js';
 import { MyIssuesPage } from '../features/issues/MyIssuesPage.js';
 import { SearchPage } from '../features/search/SearchPage.js';
@@ -242,11 +243,26 @@ const myIssuesCreatedRoute = createRoute({
   },
 });
 
+const myIssuesSubscribedRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'my-issues/subscribed',
+  component: function Created() {
+    return <MyIssuesPage tab="subscribed" />;
+  },
+});
+
 // Search (SPEC-023 §3.2; PLAN-023 S16). The page reads `?q=` from the address itself.
 const searchRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'search',
   component: SearchPage,
+});
+
+// The Inbox (SPEC-040 §7, PLAN-040 S6): `?n=` is the open notification.
+const inboxRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: 'inbox',
+  component: InboxPage,
 });
 
 // The Drafts page (SPEC-012 §3.2, PLAN-012 S5).
@@ -513,8 +529,10 @@ const routeTree = rootRoute.addChildren([
     homeRoute,
     myIssuesRoute,
     myIssuesCreatedRoute,
+    myIssuesSubscribedRoute,
     searchRoute,
     draftsRoute,
+    inboxRoute,
     teamRoute,
     teamIssuesRoute,
     teamAllRoute,

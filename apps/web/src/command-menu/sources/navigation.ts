@@ -36,6 +36,12 @@ export const NAV_ROUTES: readonly {
     keywords: ['home', 'assigned to me'],
   },
   {
+    id: 'nav:inbox',
+    title: commandTitle('nav:inbox'),
+    path: '/inbox',
+    keywords: ['notifications', 'updates'],
+  },
+  {
     id: 'nav:views',
     title: commandTitle('nav:views'),
     path: '/views',
