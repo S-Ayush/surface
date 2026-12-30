@@ -7,6 +7,7 @@
 import type { DocMarkJSON, DocNodeJSON } from '@surface/domain';
 import { Fragment, type ReactNode } from 'react';
 import { fileIdOfSrc, isAllowedHref, isCodeLanguage } from './schema/links.js';
+import { mentionFallback } from './schema/mentions.js';
 import './editor.css';
 
 export interface DocViewProps {
@@ -149,6 +150,10 @@ function render(
       return <hr />;
     case 'hardBreak':
       return <br />;
+    case 'mention':
+      // The plain fallback (SPEC-041 §7): no link and nothing about what it names. Live chips
+      // come with the host's resolver (PLAN-041 S4).
+      return <span className="surface-doc-mention">{mentionFallback(node.attrs)}</span>;
     case 'image': {
       const id = fileIdOfSrc(stringAttr(node, 'src'));
       if (id === null) return null;

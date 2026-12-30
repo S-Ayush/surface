@@ -31,9 +31,37 @@ export const EMPTY_DOC: DocNodeJSON = Object.freeze({
  * Version of the stored document schema (SPEC-013 D6). It feeds `computeSchemaHash`
  * (sync-protocol §8), so bumping it resyncs every client. Bump it, with a data migration in the
  * same release (ADR-0023), whenever the editor schema changes; the editor's snapshot test fails
- * until you do.
+ * until you do. Version 2 added the `mention` node (SPEC-041 §4.1): every version 1 document is
+ * valid in it, so that release rewrites no rows.
  */
-export const DOC_SCHEMA_VERSION = 1;
+export const DOC_SCHEMA_VERSION = 2;
+
+/** What a mention can name (SPEC-041 §4.1). */
+export const MENTION_KINDS = ['user', 'issue', 'project', 'document'] as const;
+export type MentionKind = (typeof MENTION_KINDS)[number];
+
+/** A mention as a document stores it: a kind and an id, never a label (SPEC-041 §4.1). */
+export interface MentionRef {
+  readonly kind: MentionKind;
+  readonly id: string;
+}
+
+/**
+ * The text of a mention as one reader sees it (`@ana`, `ENG-42`, a project's name), or nothing
+ * when that reader may not see it or it doesn't exist. Each reader resolves with their own access.
+ */
+export type MentionLabel = (mention: MentionRef) => string | null | undefined;
+
+/** What stands for a mention with no label: the same for private, deleted and made-up ids. */
+export const MENTION_FALLBACK_LABEL: Readonly<Record<MentionKind, string>> = {
+  user: 'Unknown user',
+  issue: 'Inaccessible issue',
+  project: 'Inaccessible project',
+  document: 'Inaccessible document',
+};
+
+/** At most this many newly mentioned people in one save's event (SPEC-041 §4.4, E-9). */
+export const MENTIONED_MAX = 50;
 
 /** Size limits of a stored document, in UTF-8 bytes of its JSON (SPEC-013 D14, SPEC-011 Q9). */
 export const DOC_MAX_BYTES = {

@@ -120,6 +120,21 @@
   text-decoration: none;
 }
 
+/*
+ * A mention (SPEC-041 §7): a quiet chip, people in the accent colour. An unresolved one reads
+ * "Inaccessible issue" and the like, the same for everything a reader can't see.
+ */
+:is(.surface-editor-content, .surface-doc) :is([data-type='mention'], .surface-doc-mention) {
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+  white-space: nowrap;
+}
+
+:is(.surface-editor-content, .surface-doc) [data-type='mention'][data-kind='user'] {
+  color: var(--accent);
+}
+
 /* Checklists: no bullets, a box and the text side by side. */
 :is(.surface-editor-content, .surface-doc) ul[data-type='taskList'] {
   padding-left: 0;

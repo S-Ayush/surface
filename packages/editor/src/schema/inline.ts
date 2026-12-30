@@ -7,10 +7,17 @@
  * `**` bold, `*` italic, `~~` strikethrough, backticks for code, `[text](href)` for links and
  * `[name](/files/<uuid>)` for file chips. Text is escaped so that nothing in it reads as syntax.
  */
-import type { DocMarkJSON, DocNodeJSON } from '@surface/domain';
+import {
+  MENTION_FALLBACK_LABEL,
+  type DocMarkJSON,
+  type DocNodeJSON,
+  type MentionLabel,
+  type MentionRef,
+} from '@surface/domain';
 import MarkdownIt from 'markdown-it';
 import type { StateCore, Token } from 'markdown-it';
 import { fileIdOfSrc, isAllowedHref } from './links.js';
+import { mentionHref, mentionOfHref, mentionRefOf } from './mentions.js';
 import { stringAttr } from './schema.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -92,7 +99,11 @@ export interface FileItem {
   readonly src: string;
   readonly name: string;
 }
-export type InlineItem = CharItem | BreakItem | FileItem;
+export interface MentionItem {
+  readonly kind: 'mention';
+  readonly mention: MentionRef;
+}
+export type InlineItem = CharItem | BreakItem | FileItem | MentionItem;
 
 /** Marks Markdown writes with delimiter runs (CommonMark flanking rules apply to them). */
 export const EMPHASIS = new Set(['bold', 'italic', 'strike']);
@@ -125,6 +136,9 @@ export function sameItem(a: InlinePiece | undefined, b: InlinePiece | undefined)
     );
   }
   if (a.kind === 'file' && b.kind === 'file') return a.src === b.src && a.name === b.name;
+  if (a.kind === 'mention' && b.kind === 'mention') {
+    return a.mention.kind === b.mention.kind && a.mention.id === b.mention.id;
+  }
   if (a.kind === 'image' && b.kind === 'image') return a.src === b.src && a.alt === b.alt;
   return a.kind === 'break' && b.kind === 'break';
 }
@@ -133,7 +147,7 @@ function sortMarks(marks: readonly DocMarkJSON[]): DocMarkJSON[] {
   return [...marks].sort((a, b) => markRank(a.type) - markRank(b.type));
 }
 
-/** Inline JSON content (text, hardBreak, file) as items. Underline and unknown marks drop. */
+/** Inline JSON content (text, hardBreak, file, mention) as items. Underline and unknown marks drop. */
 export function itemsFromContent(content: readonly DocNodeJSON[]): InlineItem[] {
   const items: InlineItem[] = [];
   for (const node of content) {
@@ -150,6 +164,9 @@ export function itemsFromContent(content: readonly DocNodeJSON[]): InlineItem[] 
         src: stringAttr(node, 'src'),
         name: stringAttr(node, 'name'),
       });
+    } else if (node.type === 'mention') {
+      const mention = mentionRefOf(node.attrs);
+      if (mention !== null) items.push({ kind: 'mention', mention });
     }
   }
   return items;
@@ -180,7 +197,9 @@ export function contentFromItems(items: readonly InlineItem[]): DocNodeJSON[] {
     content.push(
       item.kind === 'break'
         ? { type: 'hardBreak' }
-        : { type: 'file', attrs: { src: item.src, name: item.name } },
+        : item.kind === 'file'
+          ? { type: 'file', attrs: { src: item.src, name: item.name } }
+          : { type: 'mention', attrs: { kind: item.mention.kind, id: item.mention.id } },
     );
   }
   flush();
@@ -249,7 +268,7 @@ export function codeSpan(code: string): string {
  */
 export function serializeInline(
   items: readonly InlineItem[],
-  options: { readonly heading?: boolean } = {},
+  options: { readonly heading?: boolean; readonly label?: MentionLabel | undefined } = {},
 ): SerializedInline {
   // Linear in the length of the block: parts are joined once, and the escaping rules that depend
   // on the line so far read two flags instead of the line.
@@ -378,6 +397,11 @@ export function serializeInline(
       });
     } else if (item.kind === 'break') {
       emit('\\\n');
+    } else if (item.kind === 'mention') {
+      // SPEC-041 §4.3: the label is only what this reader may see.
+      const label = options.label?.(item.mention) ?? MENTION_FALLBACK_LABEL[item.mention.kind];
+      emitBracket();
+      emit(`${escapeLabel(label.replace(/[\r\n]+/g, ' '))}](${mentionHref(item.mention)})`);
     } else {
       emitBracket();
       emit(`${escapeLabel(item.name)}](${item.src})`);
@@ -433,6 +457,8 @@ export function piecesFromTokens(
   // `null` entries are links that failed the link rule: their text stays, unlinked.
   const stack: (DocMarkJSON | null)[] = [];
   let file: { src: string; name: string; depth: number } | null = null;
+  // A `surface:` link being skipped: its label is dropped (SPEC-041 §4.3).
+  let mentioned: { mention: MentionRef; depth: number } | null = null;
 
   const currentMarks = (): DocMarkJSON[] => {
     const marks: DocMarkJSON[] = [];
@@ -450,6 +476,14 @@ export function piecesFromTokens(
   const insideLink = () => stack.some((mark) => mark?.type === 'link');
 
   for (const token of tokens) {
+    if (mentioned !== null) {
+      if (token.type === 'link_open') mentioned.depth++;
+      else if (token.type === 'link_close' && --mentioned.depth === 0) {
+        pieces.push({ kind: 'mention', mention: mentioned.mention });
+        mentioned = null;
+      }
+      continue;
+    }
     if (file !== null) {
       if (token.type === 'link_open') file.depth++;
       else if (token.type === 'link_close' && --file.depth === 0) {
@@ -480,7 +514,10 @@ export function piecesFromTokens(
         break;
       case 'link_open': {
         const href = String(token.attrGet('href') ?? '');
-        if (fileIdOfSrc(href) !== null) file = { src: href, name: '', depth: 1 };
+        // `<surface:…>` is an autolink, not the link form of a mention: it stays text.
+        const mention = token.markup === 'autolink' ? null : mentionOfHref(href);
+        if (mention !== null) mentioned = { mention, depth: 1 };
+        else if (fileIdOfSrc(href) !== null) file = { src: href, name: '', depth: 1 };
         else stack.push(isAllowedHref(href) ? { type: 'link', attrs: { href } } : null);
         break;
       }

@@ -8,7 +8,15 @@ export { SCHEMA_EXTENSIONS } from './extensions.js';
 export { validateDoc, DOC_MESSAGES, MAX_FILE_REFERENCES } from './validate.js';
 export type { DocPath, DocProblem, ValidateDocResult } from './validate.js';
 export { normalize } from './normalize.js';
-export { docToText } from './text.js';
+export { docHasContent, docToText } from './text.js';
+export {
+  docMentions,
+  mentionFallback,
+  mentionHref,
+  mentionOfHref,
+  mentionRefOf,
+  newUserMentions,
+} from './mentions.js';
 export { docToMarkdown, markdownToDoc } from './markdown.js';
 export { docFileIds, fileSrcRenames, renameFileSrcs } from './files.js';
 export { fileIdOfSrc, fileSrc, isAllowedHref } from './links.js';

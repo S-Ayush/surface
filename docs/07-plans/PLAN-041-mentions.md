@@ -19,6 +19,8 @@ The node with its four kinds in the schema, `validateDoc`, `normalizeShape`, `do
 Owns: `packages/editor/src/schema/*` (new `mentions.ts`), `packages/domain/src/doc.ts`, the fallback in `packages/editor/src/DocView.tsx`.
 Note: this slice holds everything the document format needs, so no later slice changes the schema. `kind: 'document'` is valid from here on, before the feature exists.
 
+**As built (2026-12-30).** The node, `validateDoc` (marks on a mention are dropped, not refused), `normalize`, `docToText(doc, label?)`, `docHasContent`, Markdown both ways, `newUserMentions(before, after, isKnown?)`, `docMentions` and the fallback in `DocView` (no link, "Unknown user" or "Inaccessible …") are built. `DOC_SCHEMA_VERSION` is 2 with no database migration and no new ADR; the `schemaHash` pins changed. The node isn't selectable, so the arrow keys pass it in one step. Seams for S4: `docToMarkdown(doc, label?)` and `DocView` have no resolver from the web yet, so "Copy as Markdown" and read-mode chips show the fallback labels. S1 to S3 must not be released without S4, and once a mention is saved, rolling back breaks old code on that document.
+
 ### S2: Server: events, Markdown input, labels · M
 `data.mentioned` from issue and comment operations and the project overview; `@handle` and `ENG-42` in Markdown input (`linkMentions`); labels in Markdown outputs, one query per kind; user names in search text; `docHasContent` in place of the empty checks. Needs: S1.
 Owns: `apps/server/src/mentions/*` (new), and its calls in `handlers/issues/core.ts`, `issues/access.ts`, `comments/core.ts`, `comments/access.ts`, `projects/index.ts` (overview only) and `projects/core.ts`.

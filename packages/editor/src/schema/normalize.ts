@@ -181,6 +181,9 @@ function normalizeInline(content: readonly DocNodeJSON[], heading: boolean): Doc
       const name = cleanText(stringAttr(node, 'name'));
       return { type: 'file', attrs: { src: node.attrs?.['src'], name } };
     }
+    if (node.type === 'mention') {
+      return { type: 'mention', attrs: { kind: node.attrs?.['kind'], id: node.attrs?.['id'] } };
+    }
     return { type: node.type };
   });
   return contentFromItems(fixEmphasis(trimItems(itemsFromContent(cleaned)), heading));
