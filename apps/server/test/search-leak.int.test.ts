@@ -31,7 +31,7 @@ interface Hit {
 }
 interface Answer {
   nodes: Hit[];
-  pageInfo: { hasNextPage: boolean };
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
   totalCount?: number;
 }
 
@@ -172,5 +172,76 @@ describe('issue.search never shows a private team to an outsider', () => {
       }),
       propertyParameters({ seed: 20261230, numRuns: 40 }, { full: true }),
     );
+  });
+});
+
+// WRITTEN, NOT RUN. Archived and deleted private rows, later pages and private filter values.
+describe('issue.search: private rows in the archive, the trash, later pages and filters', () => {
+  let statusId = '';
+  let labelId = '';
+
+  beforeAll(async () => {
+    await ok('issue.create', { team: 'ENG', title: 'ibex one' }, ana);
+    await ok('issue.create', { team: 'ENG', title: 'ibex two' }, ana);
+    for (const title of ['ibex archived', 'ibex deleted', 'ibex live']) {
+      await ok('issue.create', { team: 'SEC', title }, sam);
+    }
+    await h.pool.query(`UPDATE issues SET archived_at = now() WHERE title = 'ibex archived'`);
+    const { rows: trash } = await h.pool.query<{ id: string }>(
+      `SELECT id FROM issues WHERE title = 'ibex deleted'`,
+    );
+    await ok('issue.delete', { issue: trash[0]?.id }, sam);
+    await ok('label.create', { team: 'SEC', name: 'Heron' }, sam);
+    const { rows: labels } = await h.pool.query<{ id: string }>(
+      `SELECT id FROM labels WHERE name = 'Heron'`,
+    );
+    labelId = labels[0]?.id ?? '';
+    const { rows: statuses } = await h.pool.query<{ id: string }>(
+      'SELECT id FROM workflow_statuses WHERE team_id = $1 ORDER BY position LIMIT 1',
+      [h.teams.sec],
+    );
+    statusId = statuses[0]?.id ?? '';
+  });
+
+  it('pages through the visible rows only, archived included', async () => {
+    for (const actor of [ana, zoe, engKey]) {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Answer = await search('ibex', actor, {
+          limit: 1,
+          ...(cursor === null ? {} : { cursor }),
+        });
+        expect(page.totalCount).toBe(2);
+        seen.push(...page.nodes.map((n) => n.issue.identifier));
+        cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+      } while (cursor !== null);
+      expect(seen).toHaveLength(2);
+      expect(seen.every((identifier) => identifier.startsWith('ENG-'))).toBe(true);
+    }
+  });
+
+  it('answers a filter naming a private status or label like one naming an unknown id', async () => {
+    for (const [field, op, hidden] of [
+      ['status', 'in', statusId],
+      ['labels', 'in', labelId],
+    ] as const) {
+      const unknown = uuidv7();
+      for (const actor of [ana, zoe, engKey]) {
+        const about = async (id: string) =>
+          JSON.stringify(
+            await answer({ query: 'ibex', filter: { field, op, value: [id] } }, actor),
+          ).replaceAll(id, '<id>');
+        expect(await about(hidden), field).toBe(await about(unknown));
+      }
+    }
+  });
+
+  it('shows nothing of the private team when filtering by its member', async () => {
+    const found = await search('ibex', ana, {
+      filter: { field: 'creator', op: 'in', value: [ids.sam] },
+    });
+    expect(found.nodes).toEqual([]);
+    expect(found.totalCount).toBe(0);
   });
 });

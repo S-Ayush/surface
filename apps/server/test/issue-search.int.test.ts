@@ -6,9 +6,13 @@
 // "As built". A result that differs from the spec's claim fails its test: the slice then stops
 // and reports the value (it never picks a new rule).
 import { randomUUID } from 'node:crypto';
+import { propertyParameters } from '@surface/config/properties';
+import { SEARCH_CASES, type SearchCase } from '@surface/domain';
+import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
 import { actorFor } from './helpers.js';
+import { uuidv7 } from '../src/db/uuidv7.js';
 import { checkServerEncoding } from '../src/db/checks.js';
 import { loadMigrations, migrate } from '../src/db/migrate.js';
 import { prepareDatabase } from '../src/db/prepare.js';
@@ -769,4 +773,169 @@ describe('issue.search', () => {
       expect(result.ok || result.error.code === 'INVALID_INPUT', query).toBe(true);
     }
   });
+});
+
+// SPEC-023 E10 to E12, AC-38 and the shared case table of `search-cases.ts`. WRITTEN, NOT RUN.
+describe('issue.search: edge cases, any text, and the shared cases', () => {
+  let h: ExecutorHarness;
+  let executor: ReturnType<typeof testExecutor>['executor'];
+  let actor: ReturnType<typeof actorFor>;
+
+  async function ok<T = unknown>(operation: string, input: object): Promise<T> {
+    const result = await executor.execute(operation, input, actor);
+    if (!result.ok) throw new Error(`${operation}: ${result.error.message}`);
+    return result.result as T;
+  }
+  interface Answer {
+    nodes: { issue: { identifier: string }; matchedIn: string }[];
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    totalCount?: number;
+    totalCountCapped?: boolean;
+  }
+  const found = (input: object) => ok<Answer>('issue.search', input);
+  const identifiers = (answer: Answer) => answer.nodes.map((n) => n.issue.identifier);
+
+  beforeAll(async () => {
+    h = await executorHarness();
+    const userId = randomUUID();
+    await h.pool.query(
+      `INSERT INTO users (id, email, name, display_name, role, sync_groups)
+       VALUES ($1, 'ida@example.com', 'Ida', 'ida', 'admin', ARRAY['workspace'])`,
+      [userId],
+    );
+    actor = actorFor({
+      id: userId,
+      role: 'admin',
+      memberships: [{ teamId: h.teams.eng, private: false }],
+      publicTeams: [h.teams.eng],
+    });
+    executor = testExecutor(h.pool).executor;
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  /** The team with `key`, made when missing, and visible to the actor. */
+  async function team(key: string): Promise<void> {
+    const select = 'SELECT id FROM teams WHERE key = $1';
+    let { rows } = await h.pool.query<{ id: string }>(select, [key]);
+    if (rows.length === 0) {
+      await ok('team.create', { name: `Team ${key}`, key });
+      ({ rows } = await h.pool.query<{ id: string }>(select, [key]));
+      actor = { ...actor, publicTeams: [...actor.publicTeams, rows[0]?.id ?? ''] };
+    }
+  }
+
+  /** The case's issues under their own identifiers, then the answer, then all of them trashed. */
+  async function runCase(searchCase: SearchCase, offset: number): Promise<void> {
+    const made: string[] = [];
+    const byIdentifier = new Map<string, string>();
+    for (const issue of searchCase.issues) {
+      const [key = '', number = '0'] = issue.identifier.split('-');
+      await team(key);
+      const id = uuidv7();
+      await ok('issue.create', { id, team: key, title: issue.title });
+      // Out of the way of the teams' own counters first, so no number is taken twice.
+      await h.pool.query('UPDATE issues SET number = $2 WHERE id = $1', [id, Number(number)]);
+      made.push(id);
+      byIdentifier.set(issue.identifier, issue.id);
+    }
+    const answer = await found({ query: searchCase.query, limit: 50 });
+    expect(
+      identifiers(answer)
+        .map((identifier) => byIdentifier.get(identifier))
+        .sort(),
+      searchCase.name,
+    ).toEqual([...searchCase.expected].sort());
+    for (const [index, id] of made.entries()) {
+      await ok('issue.delete', { issue: id });
+      await h.pool.query('UPDATE issues SET number = $2 WHERE id = $1', [id, offset + index]);
+    }
+  }
+
+  it('answers the cases the device answers', async () => {
+    for (const [index, searchCase] of SEARCH_CASES.entries()) {
+      await runCase(searchCase, 100_000 * (index + 1));
+    }
+  });
+
+  it('finds no word of a deleted comment (E10)', async () => {
+    const made = await ok<{ identifier: string }>('issue.create', {
+      team: 'ENG',
+      title: 'Comment holder',
+    });
+    await ok('comment.create', { issue: made.identifier, body: 'quokka sighting' });
+    expect(identifiers(await found({ query: 'quokka' }))).toEqual([made.identifier]);
+    const { rows } = await h.pool.query<{ id: string }>(
+      `SELECT c.id FROM comments c JOIN comment_search_text t ON t.comment_id = c.id
+        WHERE t.text LIKE '%quokka%'`,
+    );
+    await ok('comment.delete', { comment: rows[0]?.id });
+    expect(identifiers(await found({ query: 'quokka' }))).toEqual([]);
+  });
+
+  it('finds a comment on an archived issue only with archived issues, ranked last (E11)', async () => {
+    const archived = await ok<{ id: string; identifier: string }>('issue.create', {
+      team: 'ENG',
+      title: 'Old one',
+    });
+    await ok('comment.create', { issue: archived.identifier, body: 'axolotl notes' });
+    const live = await ok<{ identifier: string }>('issue.create', {
+      team: 'ENG',
+      title: 'New one',
+      description: 'axolotl plan',
+    });
+    await h.pool.query('UPDATE issues SET archived_at = now() WHERE id = $1', [archived.id]);
+    expect(identifiers(await found({ query: 'axolotl' }))).toEqual([live.identifier]);
+    const all = await found({ query: 'axolotl', includeArchived: true });
+    expect(identifiers(all)).toEqual([live.identifier, archived.identifier]);
+    expect(all.nodes[1]?.matchedIn).toBe('comment');
+  });
+
+  it('matches digits written after a hyphen', async () => {
+    const made = await ok<{ identifier: string }>('issue.create', {
+      team: 'ENG',
+      title: 'Fix utf-8 decoding',
+    });
+    for (const query of ['utf-8', 'utf-8 decoding', 'decoding utf-8']) {
+      expect(identifiers(await found({ query })), query).toEqual([made.identifier]);
+    }
+  });
+
+  it('stops at 500 hits and says the count is capped (E12)', async () => {
+    for (let n = 0; n < 501; n += 1) {
+      await ok('issue.create', { team: 'ENG', title: `zyzzyva ${n}` });
+    }
+    let cursor: string | null = null;
+    let total = 0;
+    do {
+      const page: Answer = await found({
+        query: 'zyzzyva',
+        limit: 50,
+        withTotal: true,
+        ...(cursor === null ? {} : { cursor }),
+      });
+      expect(page.totalCount).toBe(500);
+      expect(page.totalCountCapped).toBe(true);
+      total += page.nodes.length;
+      cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+    } while (cursor !== null);
+    expect(total).toBe(500);
+  }, 120_000);
+
+  it('answers any text with a result or INVALID_INPUT, never a database error (AC-38)', async () => {
+    const piece = fc.oneof(
+      fc.constantFrom('&', '|', '!', '(', ')', ':', '*', '<', '>', "'", '\\', '"', ' ', '-', '1'),
+      fc.constantFrom('é', 'é', 'Ж', 'ع', 'क', '中', 'ʼ', '🙂', '\u0000', '\ud800', 'the'),
+      fc.string({ unit: 'grapheme', maxLength: 8 }),
+    );
+    await fc.assert(
+      fc.asyncProperty(fc.array(piece, { maxLength: 60 }), async (pieces) => {
+        const query = pieces.join('').slice(0, 400);
+        const result = await executor.execute('issue.search', { query }, actor);
+        expect(result.ok || result.error.code === 'INVALID_INPUT', query).toBe(true);
+      }),
+      propertyParameters({ seed: 20261231, numRuns: 100 }, { full: true }),
+    );
+  }, 120_000);
 });
