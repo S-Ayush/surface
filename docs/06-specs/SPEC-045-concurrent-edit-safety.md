@@ -61,7 +61,7 @@ The base is the document the user's text started from, which the saver already h
 ### 4.3 When a save conflicts
 
 1. The saver waits until the replica holds the newer version, then merges.
-2. **Clean:** the merged text goes into the editor as the smallest replacing steps, keeping the selection and **outside the undo history** (`addToHistory: false`; so is every other change that arrives from outside), and is saved against the newer version. After **3** automatic merges in a row without a confirmed save, the banner shows instead.
+2. **Clean:** the merged text goes into the editor as the smallest replacing steps, keeping the selection and **outside the undo history** (`addToHistory: false`; so is every other change that arrives from outside), which is emptied when the content changes (E-7), and is saved against the newer version. After **3** automatic merges in a row without a confirmed save, the banner shows instead.
 3. **Conflict:** the banner shows. If a newer version arrives while the banner or dialog is open, the parts are computed again; choices for unchanged parts are kept.
 4. **Overwrite** sends the user's text with the newest version. If that conflicts again, the banner comes back.
 5. **Remote save while the user has unsaved text:** the text stays, as today. The saver doesn't merge until its own save conflicts.
@@ -138,7 +138,7 @@ No new operations and no events. `issue.updateDescription`, `project.updateOverv
 - **E-4** Both add a paragraph at the same place: a conflict part, "Both" by default. Both add an item at the same place in one list: no question, both kept, theirs first (unless the additions share an item other than at their start) (changed 2026-12-30).
 - **E-5** An hour offline, then many conflicts: one banner and one dialog with every part.
 - **E-6** The issue or document is deleted or archived, or access to it is lost, while text is unsent, with or without the banner: a toast says it wasn't saved and offers **Copy text**, and the banner goes (changed 2026-12-30). Every toast that offers typed text stays until it is used or dismissed; a failed copy raises it again, and closing the tab asks first.
-- **E-7** An undo (`Mod+Z`) right after an automatic merge undoes only the user's own typing. The other person's change stays. So a block that an outside change touched is replaced whole, and what was typed in it can no longer be undone; `Mod+Z` goes on to the next thing that can (changed 2026-12-30).
+- **E-7** After someone else’s change to the text is merged in, or arrives any other way, your earlier typing can no longer be undone or redone; what you type after it can. So undo and redo (`Mod+Z`, and the browser’s own Undo) never remove or repeat the other person’s words, or yours. A change of only a file’s id, and the echo of your own save, keep the history (changed 2026-12-30).
 - **E-8** The other person changed a file reference and mine is the stored copy's id: SPEC-012's file renames run before the merge, so ids alone never conflict.
 - **E-9** The tab crashes: its presence ends after at most 75 s.
 - **E-10** The hub restarts: clients send their state again on reconnect.

@@ -22,7 +22,7 @@ import { SCHEMA_EXTENSIONS, TaskItem } from './schema/extensions.js';
 import { applySlash, matchSlashTrigger, slashItems, type SlashItem } from './slash.js';
 import { suggestionExtension, type SuggestionState } from './suggestion.js';
 import type { UploadFile } from './upload.js';
-import { VisibleUndoRedo } from './undo-redo.js';
+import { ForgettingUndoRedo } from './undo-redo.js';
 
 export interface WebExtensionOptions {
   readonly handlers: HandlerRef;
@@ -142,7 +142,7 @@ export function webExtensions(options: WebExtensionOptions): AnyExtension[] {
   return [
     ...schemaExtensions,
     CoreKeymap,
-    VisibleUndoRedo,
+    ForgettingUndoRedo,
     Placeholder.configure({ placeholder: options.placeholder }),
     InputRules,
     CodeHighlight,

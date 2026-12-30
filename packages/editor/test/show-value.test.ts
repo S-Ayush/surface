@@ -121,15 +121,6 @@ describe('showing a merged document', () => {
     expect(h.editor.state.doc.childCount).toBe(5);
   });
 
-  it('is not undone by Mod+Z: only the person’s own typing is', () => {
-    const h = typing();
-    showValue(h.editor, mine);
-    undo(h.editor.state, (tr) => {
-      h.editor.view.dispatch(tr);
-    });
-    expect(h.json()).toEqual(merged);
-  });
-
   it('gives exactly the document, whatever differs', () => {
     const h = typing();
     for (const next of [
@@ -145,94 +136,142 @@ describe('showing a merged document', () => {
   });
 });
 
-// SPEC-045 E-7: Mod+Z takes back only the person's own typing, also where the other person's words
-// landed inside it.
-describe('undo after an outside change to text typed here', () => {
-  /** The key as the browser gives it: through the view, which applies what undo dispatches. */
-  const modZ = ({ editor }: ReturnType<typeof makeEditor>) => {
-    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true });
+// SPEC-045 E-7: after someone else's change, what was typed before it can't be undone, so undo and
+// redo never take or repeat words; what is typed after it can.
+describe('undo after an outside change', () => {
+  type Harness = ReturnType<typeof makeEditor>;
+  /** The keys as the browser gives them: through the view, which applies what they dispatch. */
+  const keydown = ({ editor }: Harness, key: 'z' | 'y') => {
+    const event = new KeyboardEvent('keydown', { key, ctrlKey: true });
     editor.view.someProp('handleKeyDown', (handle) => handle(editor.view, event) === true);
   };
-  const texts = (h: ReturnType<typeof makeEditor>) =>
-    Array.from(
-      { length: h.editor.state.doc.childCount },
-      (_, i) => h.editor.state.doc.child(i).textContent,
-    );
-  /** `first` typed at the end of the first of two paragraphs. */
+  /** The browser's own Undo and Redo (Edit menu, context menu). */
+  const menu = ({ editor }: Harness, inputType: 'historyUndo' | 'historyRedo') => {
+    const event = new InputEvent('beforeinput', { inputType, cancelable: true, bubbles: true });
+    editor.view.dom.dispatchEvent(event);
+    return event;
+  };
+  const texts = ({ editor }: Harness) => {
+    const out: string[] = [];
+    editor.state.doc.descendants((node) => {
+      if (node.isTextblock) out.push(node.textContent);
+    });
+    return out;
+  };
+  const list = (...items: string[]): DocNodeJSON => ({
+    type: 'bulletList',
+    content: items.map((text) => ({ type: 'listItem', content: [paragraph(text)] })),
+  });
+  const start = () => makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+  /** ` one`, a new paragraph, `two`: typed here in one go. */
   function typed() {
-    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A'), paragraph('B')) });
-    h.editor.commands.setTextSelection(2);
-    type(h.editor, ' hello world');
-    return h;
-  }
-
-  it('never deletes words that landed inside the typing', () => {
-    const h = typed();
-    showValue(h.editor, docOf(paragraph('A hello THEIRS world'), paragraph('B')));
-    modZ(h);
-    modZ(h);
-    expect(texts(h)).toEqual(['A hello THEIRS world', 'B']);
-  });
-
-  it('keeps the cursor’s place in the replaced paragraph', () => {
-    const h = typed();
-    h.editor.commands.setTextSelection(8);
-    showValue(h.editor, docOf(paragraph('Z A hello world'), paragraph('B')));
-    type(h.editor, '|');
-    expect(texts(h)[0]).toBe('Z A hello| world');
-  });
-
-  it('still undoes typing elsewhere, skipping what can no longer be undone', () => {
-    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A'), paragraph('B')) });
-    h.editor.commands.setTextSelection(5);
-    type(h.editor, ' early');
-    vi.useFakeTimers({ now: Date.now() + 10_000 });
-    h.editor.commands.setTextSelection(2);
-    type(h.editor, ' late');
-    vi.useRealTimers();
-    showValue(h.editor, docOf(paragraph('A late, edited'), paragraph('B early')));
-    // One press: the newer typing is gone with its paragraph, so the older one is what is undone.
-    modZ(h);
-    expect(texts(h)).toEqual(['A late, edited', 'B']);
-  });
-
-  it('ends when the transaction is held back, as TipTap’s own shortcut command holds it', () => {
-    const h = typed();
-    showValue(h.editor, docOf(paragraph('Their A'), paragraph('B')));
-    expect(h.editor.commands.keyboardShortcut('Mod-z')).toBe(true);
-  });
-
-  it('keeps a paragraph they put inside two typed here in one go', () => {
-    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+    const h = start();
     h.editor.commands.setTextSelection(2);
     type(h.editor, ' one');
     h.editor.commands.splitBlock();
     type(h.editor, 'two');
-    showValue(h.editor, docOf(paragraph('A one'), paragraph('theirs'), paragraph('two')));
-    for (let i = 0; i < 4; i += 1) modZ(h);
-    expect(texts(h)).toContain('theirs');
+    return h;
+  }
+  /** Every way to undo and redo, and more than once. */
+  function undoRedo(h: Harness) {
+    for (const key of ['z', 'z', 'y', 'z', 'y', 'y'] as const) keydown(h, key);
+    menu(h, 'historyUndo');
+    menu(h, 'historyRedo');
+    menu(h, 'historyUndo');
+  }
+
+  it.each([
+    {
+      name: 'an item they added to a list typed here',
+      mine: (h: Harness) => {
+        h.editor.commands.insertContentAt(h.editor.state.doc.content.size, toContent(list('mine')));
+      },
+      theirs: docOf(paragraph('A'), list('mine', 'theirs')),
+    },
+    {
+      name: 'a paragraph they put between two typed here',
+      mine: (h: Harness) => {
+        h.editor.commands.setTextSelection(2);
+        type(h.editor, ' one');
+        h.editor.commands.splitBlock();
+        type(h.editor, 'two');
+      },
+      theirs: docOf(paragraph('A one'), paragraph('theirs'), paragraph('two')),
+    },
+    {
+      name: 'words that landed inside the typing',
+      mine: (h: Harness) => {
+        h.editor.commands.setTextSelection(2);
+        type(h.editor, ' hello world');
+      },
+      theirs: docOf(paragraph('A hello THEIRS world')),
+    },
+  ])('neither loses nor repeats $name', ({ mine, theirs }) => {
+    const h = start();
+    mine(h);
+    showValue(h.editor, theirs);
+    undoRedo(h);
+    expect(h.json()).toEqual(theirs);
   });
 
-  it('keeps a list item they added to a list typed here', () => {
-    const list = (...items: string[]): DocNodeJSON => ({
-      type: 'bulletList',
-      content: items.map((text) => ({ type: 'listItem', content: [paragraph(text)] })),
-    });
-    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
-    h.editor.commands.insertContentAt(h.editor.state.doc.content.size, toContent(list('mine')));
-    showValue(h.editor, docOf(paragraph('A'), list('mine', 'theirs')));
-    for (let i = 0; i < 4; i += 1) modZ(h);
-    expect(h.editor.state.doc.textContent).toContain('theirs');
+  it.each([
+    {
+      name: 'Enter at the end of their paragraph',
+      edit: (h: Harness) => {
+        h.editor.commands.setTextSelection(10);
+        h.editor.commands.splitBlock();
+      },
+    },
+    {
+      name: 'Backspace in the empty line after it',
+      edit: (h: Harness) => {
+        h.editor.commands.setTextSelection(h.editor.state.doc.content.size - 1);
+        h.editor.commands.joinBackward();
+      },
+    },
+  ])('keeps their words when $name is undone', ({ edit }) => {
+    const h = start();
+    showValue(h.editor, docOf(paragraph('A'), paragraph('theirs'), paragraph()));
+    edit(h);
+    for (let i = 0; i < 6; i += 1) keydown(h, 'z');
+    expect(texts(h)).toEqual(['A', 'theirs', '']);
   });
 
-  it('never deletes a paragraph added after one typed here that they also edited', () => {
-    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+  it('still undoes and redoes what is typed after it, and nothing from before', () => {
+    const h = typed();
+    const theirs = docOf(paragraph('A one'), paragraph('theirs'), paragraph('two'));
+    showValue(h.editor, theirs);
+    h.editor.commands.setTextSelection(h.editor.state.doc.content.size - 1);
+    type(h.editor, ' more');
+    keydown(h, 'z');
+    keydown(h, 'z');
+    expect(h.json()).toEqual(theirs);
+    keydown(h, 'y');
+    expect(texts(h)).toEqual(['A one', 'theirs', 'two more']);
+    menu(h, 'historyUndo');
+    expect(h.json()).toEqual(theirs);
+  });
+
+  it('keeps the browser’s own undo from acting with nothing to undo', () => {
+    const h = typed();
+    showValue(h.editor, docOf(paragraph('A'), paragraph('theirs')));
+    expect(menu(h, 'historyUndo').defaultPrevented).toBe(true);
+  });
+
+  it('keeps the history when the value is what the editor holds: the echo of a save', () => {
+    const h = typed();
+    showValue(h.editor, h.json());
+    keydown(h, 'z');
+    expect(texts(h)).toEqual(['A']);
+  });
+
+  it('keeps the cursor’s place in the replaced paragraph', () => {
+    const h = start();
     h.editor.commands.setTextSelection(2);
-    h.editor.commands.splitBlock();
-    type(h.editor, 'mine');
-    showValue(h.editor, docOf(paragraph('A'), paragraph('mine, edited'), paragraph('theirs')));
-    modZ(h);
-    modZ(h);
-    expect(texts(h)).toEqual(['A', 'mine, edited', 'theirs']);
+    type(h.editor, ' hello world');
+    h.editor.commands.setTextSelection(8);
+    showValue(h.editor, docOf(paragraph('Z A hello world')));
+    type(h.editor, '|');
+    expect(texts(h)).toEqual(['Z A hello| world']);
   });
 });

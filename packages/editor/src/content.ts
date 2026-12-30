@@ -5,7 +5,7 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { fileSrcRenames } from './schema/files.js';
 import { fileIdOfSrc, fileSrc } from './schema/links.js';
 import { nodeJSON } from './schema/schema.js';
-import { FROM_OUTSIDE } from './undo-redo.js';
+import { forgetHistory } from './undo-redo.js';
 
 /** TipTap's content type wants mutable arrays: this copies the readonly document JSON into it. */
 export function toContent(node: DocNodeJSON): JSONContent {
@@ -73,11 +73,7 @@ function carriedOffset(offset: number, before: ProseNode, after: ProseNode): num
   return Math.min(offset, end.b + overlap);
 }
 
-/**
- * Replaces the blocks `gone`, which start at `from`, with `come`: deleted, then inserted, never
- * changed in place. So the undo history forgets what was typed in them, and no earlier step still
- * spans the new text: Mod+Z can't delete what another person wrote (SPEC-045 E-7).
- */
+/** Replaces the blocks `gone`, which start at `from`, with `come`, noting where the cursor goes. */
 function replaceBlocks(
   tr: Transaction,
   from: number,
@@ -100,17 +96,7 @@ function replaceBlocks(
       at += node.nodeSize;
     }
   }
-  const $from = tr.doc.resolve(from);
-  // A parent can't be left empty: there the new blocks go in first.
-  if (come.length === 0) tr.delete(from, to);
-  else if (gone.length === 0) tr.insert(from, come);
-  else if ($from.parentOffset === 0 && to - from === $from.parent.content.size) {
-    tr.insert(from, come);
-    tr.delete(from + size(come), to + size(come));
-  } else {
-    tr.delete(from, to);
-    tr.insert(from, come);
-  }
+  tr.replaceWith(from, to, come);
   for (const [i, entry] of carried.entries()) {
     if (entry.after === -1) carried[i] = { ...entry, after: tr.steps.length };
   }
@@ -161,7 +147,8 @@ function patch(
 /**
  * Shows the host's `value` (a valid document) in `editor`: nothing when it holds it already.
  * Only what differs is replaced, so the selection stays, and never in the undo history: what
- * arrives from outside (a merge, a sync, a discard, a file rename) isn't the user's to undo.
+ * arrives from outside (a merge, a sync, a discard, a file rename) isn't the user's to undo. When
+ * it alters the content, not only a file's id, the history is emptied too (SPEC-045 E-7).
  */
 export function showValue(editor: Editor, value: DocNodeJSON): void {
   // The editor's own schema: the headless `schema`'s node types are other objects, so a node of
@@ -187,6 +174,7 @@ export function showValue(editor: Editor, value: DocNodeJSON): void {
       };
       tr.setSelection(TextSelection.between(place(anchor), place(head)));
     }
+    forgetHistory(tr);
   } else {
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name !== 'image' && node.type.name !== 'file') return;
@@ -197,6 +185,6 @@ export function showValue(editor: Editor, value: DocNodeJSON): void {
       if (to !== undefined) tr.setNodeAttribute(pos, 'src', fileSrc(to));
     });
   }
-  tr.setMeta('addToHistory', false).setMeta('preventUpdate', true).setMeta(FROM_OUTSIDE, true);
+  tr.setMeta('addToHistory', false).setMeta('preventUpdate', true);
   editor.view.dispatch(tr);
 }
