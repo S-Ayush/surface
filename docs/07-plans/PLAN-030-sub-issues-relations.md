@@ -22,6 +22,8 @@ Prerequisites on main: M2 bulk operations and undo (PLAN-022), display options (
 Migration (`parent_id`, `sub_issue_sort_order`, `deleted_with_id`, index on `parent_id`), `parent` on create / update / bulkUpdate with inverses, `issue-tree` lock, scope check, history. Schema hash bump. Needs: S1.
 
 > **As built (2026-12-30).** `issue.bulkUpdate` takes `parent` (SPEC-030) with `issue.update`’s rules through `planIssueWrite`/`applyIssuePlan`: a refused element is skipped, parents are re-checked just before each write (no loop inside one call, each sub-issue its own place), a project’s team is added once and only when an element is applied, and a status change also refreshes `sourceOpen` and queues the automations (bulk did neither before). The prediction now moves a Backlog issue put in a cycle to the first unstarted status, so undo restores it. Unit tests pass; `bulk-planning.int.test.ts` not run. No web UI.
+>
+> After review the same day: bulk no longer calls `planIssueWrite`. `bulk-planning.ts` applies the same rules (the pure checks in `planning.ts`) to rows read once per call under the same locks, projects locked in ascending id; a parent is checked before the order keys are laid out.
 
 ### S3: Bulk create · M
 `issue.bulkCreate` with consecutive numbers, shared parent, inverse. Needs: S2.
