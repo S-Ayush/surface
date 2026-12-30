@@ -156,6 +156,7 @@ This table is the one place that says how each operation treats an issue's lifec
 | `issue.bulkDelete` (SPEC-022; added 2026-11-30; built in PLAN-022 S11, 2026-12-01) | as `issue.delete`, per issue: → Deleted | → Deleted | no-op |
 | `issue.bulkRestore` (SPEC-022; added 2026-11-30; built in PLAN-022 S11, 2026-12-01) | as `issue.restore`, per issue: no-op | → Live | → Live (before `purgeAfter`), else `CONFLICT` for that issue (skipped) |
 | `label.delete` removing the label from `labelIds` (SPEC-010) | applies | applies, stays archived | applies, stays deleted |
+| `subscription.set` (SPEC-040; writes the actor's subscription, never the issue) | applies | applies, stays archived | unsubscribe applies; subscribe is `CONFLICT` |
 | `attachment.setPreview` (system, SPEC-014), `files-cleanup` | applies | applies, stays archived | applies, stays deleted |
 | `issue.autoArchive`, `issue.autoClose` (system, §6.3) | applies (live issues only) | skipped | skipped |
 | Reads (`issue.get`, `IssueRef`, `/sync/content`, `GET /files/:id`) | yes | yes | yes (so the page and restore work) |

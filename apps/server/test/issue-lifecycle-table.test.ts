@@ -17,8 +17,9 @@ import {
   type LifecycleOutcome,
 } from '@surface/domain';
 import { ALL_OPERATIONS } from '@surface/operations';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import type { HandlerContext } from '../src/executor/context.js';
 import { SurfaceError } from '../src/executor/errors.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import {
@@ -53,16 +54,30 @@ import { insertUpload } from '../src/files/bytes.js';
 import { body, MODEL_HOUR, ModelDb, modelBlobStore } from './files-bytes-model.js';
 import { attachmentId, memoryAttachments } from './support/memory-attachments.js';
 import { memoryComments } from './support/memory-comments.js';
-import { ADA_ID, NOW, type MemoryIssues } from './support/memory-issues.js';
-import { scriptedDb } from './support/scripted-db.js';
+import { ADA_ACTOR, ADA_ID, NOW, type MemoryIssues } from './support/memory-issues.js';
+import { recordingDb, scriptedDb } from './support/scripted-db.js';
+import type * as Lifecycle from '../src/issues/lifecycle.js';
 import {
   DELETED_AT,
   EARLIER,
   HANDLER_INPUTS,
   OWN_SQL_TEST,
+  answerFrom,
   issueIn,
   runHandler,
+  snakeRow,
 } from './support/issue-handler-sql.js';
+
+/** The real lock, noting the mode each call passes, for handlers that have no rules to call. */
+const locked = vi.hoisted((): string[] => []);
+vi.mock('../src/issues/lifecycle.js', async (importOriginal) => {
+  const real = await importOriginal<typeof Lifecycle>();
+  const lockIssueForWrite: typeof real.lockIssueForWrite = (tx, issueId, ctx, mode) => {
+    locked.push(`lock:${mode}`);
+    return real.lockIssueForWrite(tx, issueId, ctx, mode);
+  };
+  return { ...real, lockIssueForWrite };
+});
 
 /** Runs one operation's handler rules on `issue` at `now`. */
 type Case = (m: MemoryIssues, issue: IssueRow, now: Date) => Promise<unknown>;
@@ -227,6 +242,49 @@ const filesCleanupCase: Case = async (m, issue) => {
   }
 };
 
+/**
+ * `subscription.set`'s registered handler (SPEC-040 §5.1), which keeps its rules in itself: ENG-1
+ * answered on SQL, with `row` as Ada's subscription (none: she follows it as its creator).
+ */
+function subscriptionCase(subscribed: boolean, row?: { readonly active: boolean }): Case {
+  return async (m, issue) => {
+    const found = HANDLERS.find((h) => h.op.name === 'subscription.set');
+    if (found === undefined) throw new Error('no handler for subscription.set');
+    const { db } = recordingDb(
+      answerFrom({
+        issues: snakeRow({ ...issue }),
+        teams: snakeRow({ ...m.eng }),
+        ...(row === undefined ? {} : { subscriptions: { id: randomUUID(), ...row } }),
+      }),
+    );
+    locked.length = 0;
+    const write = (action: 'insert' | 'update', model: string, fields: Record<string, unknown>) => {
+      locked.push(`write:${action}`);
+      m.writes.push({ action, model, ids: [], fields: Object.entries(fields).map(String) });
+      return Promise.resolve(fields);
+    };
+    const ctx = {
+      actor: ADA_ACTOR,
+      tx: db,
+      repo: {
+        insert: (model: string, values: Record<string, unknown>) => write('insert', model, values),
+        update: (model: string, _id: string, patch: Record<string, unknown>) =>
+          write('update', model, patch),
+      },
+      refs: { issue: { id: issue.id, teamId: issue.teamId, key: 'ENG-1' } },
+    } as unknown as HandlerContext;
+    try {
+      await found.run(ctx, found.op.input.parse({ issue: 'ENG-1', subscribed }));
+    } finally {
+      for (const step of locked) {
+        const [kind, mode = ''] = step.split(':');
+        if (kind === 'lock') m.lockModes.push(mode as Lifecycle.IssueLockMode);
+        m.calls.push(kind === 'lock' ? 'lockIssue' : step);
+      }
+    }
+  };
+}
+
 const commentBody = {
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Looks good' }] }],
@@ -323,6 +381,8 @@ const CASES: Readonly<Record<string, Case>> = {
     setReaction(ctx, { subject: { kind: 'comment', target: t }, emoji: '👍', reacted: true }),
   ),
   'label.delete': labelDeleteCase,
+  // Leaving; subscribing, which a deleted issue refuses, has its own tests below.
+  'subscription.set': subscriptionCase(false),
   // PLAN-014 S4a.
   'attachment.createFile': attachmentCase((ctx, t) =>
     createFileAttachment(ctx, {
@@ -508,7 +568,46 @@ describe('the lifecycle rule table, row by row (AC-1, AC-2)', () => {
  * Cascade rows whose handler locks one issue row itself (`lockIssueForWrite` in `cascade` mode)
  * rather than through the repo's bulk path: they get the lock-first check of the edit rows.
  */
-const ROW_LOCK_CASCADES = new Set(['attachment.setPreview']);
+const ROW_LOCK_CASCADES = new Set(['attachment.setPreview', 'subscription.set']);
+
+describe('subscription.set on an archived or deleted issue (SPEC-040 §5.1)', () => {
+  const attempt = async (state: IssueLifecycle, subscribed: boolean) => {
+    const { m, issue } = await issueIn(state);
+    let error: unknown;
+    await subscriptionCase(subscribed, { active: !subscribed })(m, issue, NOW).catch(
+      (e: unknown) => {
+        error = e;
+      },
+    );
+    return { m, error };
+  };
+
+  it.each(ISSUE_LIFECYCLES)('lets the user leave a %s issue', async (state) => {
+    const { m, error } = await attempt(state, false);
+    expect(error).toBeUndefined();
+    expect(m.writes).toMatchObject([
+      { action: 'update', model: 'Subscription', fields: ['active,false'] },
+    ]);
+  });
+
+  it.each(['live', 'archived'] as const)('lets the user subscribe to a %s issue', async (state) => {
+    const { m, error } = await attempt(state, true);
+    expect(error).toBeUndefined();
+    expect(m.writes).toMatchObject([
+      { action: 'update', model: 'Subscription', fields: ['active,true'] },
+    ]);
+  });
+
+  it('refuses to subscribe to a deleted issue, and writes nothing', async () => {
+    const { m, error } = await attempt('deleted', true);
+    expect(error).toBeInstanceOf(SurfaceError);
+    expect(error).toMatchObject({
+      code: 'CONFLICT',
+      message: 'This issue is deleted. Restore it to subscribe to it.',
+    });
+    expect(m.writes).toEqual([]);
+  });
+});
 
 describe('each built row’s registered handler locks the issue first (AC-1, SPEC-011 §4.8)', () => {
   it('has a handler input for every built operation row', () => {
