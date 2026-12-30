@@ -3,6 +3,7 @@
  */
 // PLAN-017 S1 (brand.md §7, B-3): the sidebar header shows the workspace logo when there is one
 // and the Surface mark when there is none or it fails to load.
+import { TooltipProvider } from '@surface/ui';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -56,9 +57,11 @@ async function mount(logo: string | undefined): Promise<HTMLElement> {
     root?.render(
       <AppContext value={new LogoApp(logo)}>
         <ShellContext value={new ShellStore(null)}>
-          <ShortcutProvider>
-            <RouterProvider router={router} />
-          </ShortcutProvider>
+          <TooltipProvider>
+            <ShortcutProvider>
+              <RouterProvider router={router} />
+            </ShortcutProvider>
+          </TooltipProvider>
         </ShellContext>
       </AppContext>,
     );

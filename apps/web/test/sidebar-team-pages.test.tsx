@@ -3,6 +3,7 @@
  */
 // PLAN-015 S4 (SPEC-015 §3.3, PLAN-012 S3): an expanded team in the sidebar lists its pages, with
 // the team's Archive page (the page `G` `X` opens) after Issues and Home.
+import { TooltipProvider } from '@surface/ui';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -54,9 +55,11 @@ async function render(shell: ShellStore, cycles = false): Promise<HTMLElement> {
   host.innerHTML = renderToString(
     <AppContext value={app}>
       <ShellContext value={shell}>
-        <ShortcutProvider>
-          <RouterProvider router={router} />
-        </ShortcutProvider>
+        <TooltipProvider>
+          <ShortcutProvider>
+            <RouterProvider router={router} />
+          </ShortcutProvider>
+        </TooltipProvider>
       </ShellContext>
     </AppContext>,
   );
@@ -70,14 +73,15 @@ describe('the sidebar team pages', () => {
       a.getAttribute('href'),
     ]);
 
-  it("lists Issues, Views, Home and the team's Archive page once the team is expanded", async () => {
+  it("lists Home, Issues, Projects, Views and the team's Archive page once expanded", async () => {
     const shell = new ShellStore(null);
     shell.toggleTeam(ENG);
     const host = await render(shell);
     expect(pagesOf(host)).toEqual([
-      ['Issues', '/team/ENG/all'],
-      ['Views', '/team/ENG/views'],
       ['Home', '/team/ENG'],
+      ['Issues', '/team/ENG/all'],
+      ['Projects', '/team/ENG/projects'],
+      ['Views', '/team/ENG/views'],
       ['Archive', '/team/ENG/archive'],
     ]);
     const archive = host.querySelector(`#sidebar-team-${ENG} a[href$="/archive"]`);
@@ -89,10 +93,11 @@ describe('the sidebar team pages', () => {
     shell.toggleTeam(ENG);
     const host = await render(shell, true);
     expect(pagesOf(host).map(([name]) => name)).toEqual([
-      'Issues',
-      'Views',
       'Home',
+      'Issues',
       'Cycles',
+      'Projects',
+      'Views',
       'Archive',
     ]);
     expect(host.querySelector(`#sidebar-team-${ENG} a[href="/team/ENG/cycles"]`)).not.toBeNull();
