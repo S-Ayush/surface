@@ -88,6 +88,23 @@ export const EMOJI_DYNAMIC_IMPORT_BAN = {
 };
 
 /**
+ * The editor draws its React content through portals. TipTap's React renderers call `flushSync`
+ * in the middle of a transaction, which runs the editor's pending `value` effect there and takes
+ * the change being made back out: a typed letter and a chip went missing (PLAN-041 S4). jsdom
+ * can't reproduce it, so no test would catch it coming back.
+ */
+const EDITOR_RENDER_MESSAGE =
+  'Draw into the editor with a portal (mention/ChipPortals.tsx): flushSync inside a transaction drops the change being made.';
+const EDITOR_RENDER_BAN = [
+  {
+    name: '@tiptap/react',
+    importNames: ['ReactNodeViewRenderer', 'ReactRenderer'],
+    message: EDITOR_RENDER_MESSAGE,
+  },
+  { name: 'react-dom', importNames: ['flushSync'], message: EDITOR_RENDER_MESSAGE },
+];
+
+/**
  * Surface ESLint flat config.
  * @param {{ rootDir: string }} options  rootDir = repository root (for typed linting).
  */
@@ -134,6 +151,19 @@ export function surfaceEslint({ rootDir }) {
       files: REACT_FILES,
       extends: [reactHooks.configs.flat.recommended],
       languageOptions: { globals: globals.browser },
+    },
+    {
+      files: ['packages/editor/src/**/*.{ts,tsx}'],
+      rules: {
+        // A later block replaces an earlier one's list, so the emoji ban is repeated.
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [...EMOJI_LIBRARY_BAN.paths, ...EDITOR_RENDER_BAN],
+            patterns: EMOJI_LIBRARY_BAN.patterns,
+          },
+        ],
+      },
     },
     {
       // AC-11 (lint part) for TSX: Stylelint covers CSS files, this covers inline `style={…}`.
