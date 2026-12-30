@@ -30,7 +30,7 @@ import { useRelativeClock } from '../filters/use-filter-url.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import { issueCount, type ListScope } from '../issues/list-model.js';
-import { HiddenSubIssues, NewIssueButton } from '../issues/ListParts.js';
+import { HiddenSubIssues, NewIssueButton, useListReturns } from '../issues/ListParts.js';
 import { localToday, useIssueRows } from '../issues/useIssueRows.js';
 import { isDefaultViewState } from '../issues/view-groups.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
@@ -268,6 +268,10 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
   const count = rows.ready ? issueCount(rows.groups) : 0;
   useRelativeClock(filterBar.chips.length > 0, filterBar.refresh);
   const filter = useFilterControls({ bar: filterBar, lookups, teamIds, count, narrow });
+  const returning = useListReturns(
+    cycle.id,
+    rows.ready && rows.groups.length === 0 && (filterBar.chips.length > 0 || !!rows.filterError),
+  );
   const controls = displayControls(viewState, 'all', [], setViewState);
 
   return (
@@ -334,6 +338,7 @@ function CycleBody({ team, cycle }: { team: TeamRef; cycle: CycleRow }) {
             ariaLabel={`Issues in ${cycle.name}`}
             listKey={`cycle:${cycle.id}`}
             href={`/team/${team.key}/cycles/${String(cycle.number)}`}
+            returning={returning}
             groups={rows.groups}
             {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
           />

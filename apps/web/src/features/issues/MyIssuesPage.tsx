@@ -25,7 +25,13 @@ import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
 import { myIssuesKey } from './focus-model.js';
-import { CreateIssueButton, HiddenSubIssues, ListSkeleton, NewIssueButton } from './ListParts.js';
+import {
+  CreateIssueButton,
+  HiddenSubIssues,
+  ListSkeleton,
+  NewIssueButton,
+  useListReturns,
+} from './ListParts.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { myIssuesPath, rememberMyIssuesTab, type MyIssuesTab } from './my-issues-tab.js';
 import { useIssueRows } from './useIssueRows.js';
@@ -85,6 +91,11 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   useEffect(() => {
     rememberMyIssuesTab(tab);
   }, [tab]);
+
+  const returning = useListReturns(
+    tab,
+    rows.ready && rows.groups.length === 0 && (filterBar.chips.length > 0 || !!rows.filterError),
+  );
 
   const empty = EMPTY[tab];
   return (
@@ -180,6 +191,7 @@ function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
             ariaLabel={tab === 'assigned' ? 'Issues assigned to you' : 'Issues you created'}
             listKey={myIssuesKey(tab)}
             href={myIssuesPath(tab)}
+            returning={returning}
             groups={rows.groups}
             {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
             {...(groupCount === undefined ? {} : { groupCount })}

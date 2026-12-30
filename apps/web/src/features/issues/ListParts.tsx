@@ -90,3 +90,13 @@ export function HiddenSubIssues({ count, onShow }: { count: number; onShow: () =
     </div>
   );
 }
+
+/**
+ * Whether the list is coming back after "nothing matches" on the same page (`key`). That is not an
+ * arrival, so it takes no focus: the filter bar places it, or the person keeps it (SPEC-021 §3.2).
+ */
+export function useListReturns(key: string, unmatched: boolean): boolean {
+  const [emptied, setEmptied] = useState<string | null>(null);
+  if (unmatched && emptied !== key) setEmptied(key);
+  return emptied === key;
+}

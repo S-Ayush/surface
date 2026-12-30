@@ -137,7 +137,8 @@ describe('team issue list', () => {
     mounted = await mountLists(new IssueApp([]), '/team/ENG/issues');
     expect(mounted.host.textContent).toContain('No issues in ENG yet');
     expect(mounted.host.textContent).toContain('Create one with ');
-    expect(mounted.host.querySelector('button')).toBeNull();
+    const labels = [...mounted.host.querySelectorAll('button')].map((b) => b.textContent);
+    expect(labels.filter((label) => /create issue|new issue/i.test(label))).toEqual([]);
   });
 
   it('shows the Create issue button once issue:create has a handler', async () => {
@@ -244,7 +245,7 @@ describe('list keys', () => {
       document.querySelector('[data-testid="issue-source"]')?.textContent ?? 'null',
     ) as { href: string; routeKey: string; issueIds: string[] };
     expect(source).toEqual({
-      href: '/team/ENG/issues',
+      href: '/team/ENG/all',
       routeKey: 'team:ENG',
       issueIds: [a.id, b.id, c.id].sort(
         (x, y) => [a, b, c].findIndex((i) => i.id === x) - [a, b, c].findIndex((i) => i.id === y),

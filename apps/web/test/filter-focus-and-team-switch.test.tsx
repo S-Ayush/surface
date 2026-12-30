@@ -104,7 +104,11 @@ async function removeLastValue(index: number, how: How): Promise<void> {
   }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   if (how === 'mouse') {
-    await inAct(() => values.click());
+    // jsdom's click() leaves focus where it was; a browser's click takes it off the list row.
+    await inAct(() => {
+      values.focus();
+      values.click();
+    });
   } else {
     await inAct(() => values.focus());
     await inAct(() => mounted?.commands().invoke('filter-bar:open'));

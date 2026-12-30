@@ -118,6 +118,8 @@ export type IssueListProps = {
   archive?: ArchiveListOptions;
   /** Where a team uses estimates: what group headers count, and the click that changes it. */
   groupCount?: { readonly mode: 'issues' | 'estimate'; readonly toggle: () => void };
+  /** The list replaces a "nothing matches" state (`useListReturns`): it takes no focus. */
+  returning?: boolean;
 };
 
 export type ArchiveListOptions = {
@@ -199,6 +201,7 @@ export function IssueList({
   columns,
   archive,
   groupCount,
+  returning = false,
 }: IssueListProps) {
   const app = useApp();
   const commands = useCommandRegistry();
@@ -329,7 +332,7 @@ export function IssueList({
   );
 
   // What the list showed on its first render: the effect below runs once, on mount.
-  const arrival = useRef({ ids, focusedId });
+  const arrival = useRef({ ids, focusedId, returning });
   // On arrival (a link, `G E`, a return from the issue page) the list takes focus, on the
   // remembered row or the first one, so the `list` scope is active and `J`/`K` work at once
   // (§3.3 item 8). Not while the user is typing in a field.
@@ -339,8 +342,8 @@ export function IssueList({
       active instanceof HTMLElement &&
       (active.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName));
     if (typing) return;
-    hasFocus.current = true;
-    const { ids: order, focusedId: remembered } = arrival.current;
+    const { ids: order, focusedId: remembered, returning: back } = arrival.current;
+    if (!back) hasFocus.current = true;
     const first = order[0];
     if (remembered === null && first !== undefined) setFocus({ id: first, order });
   }, []);

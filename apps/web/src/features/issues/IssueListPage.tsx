@@ -41,7 +41,13 @@ import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
-import { CreateIssueButton, HiddenSubIssues, ListSkeleton, NewIssueButton } from './ListParts.js';
+import {
+  CreateIssueButton,
+  HiddenSubIssues,
+  ListSkeleton,
+  NewIssueButton,
+  useListReturns,
+} from './ListParts.js';
 import { teamListKey } from './focus-model.js';
 import { issueCount, type ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
@@ -173,6 +179,11 @@ function TeamIssueList({
     count,
     narrow,
   });
+
+  const returning = useListReturns(
+    team.id,
+    rows.ready && rows.groups.length === 0 && (filterBar.chips.length > 0 || !!rows.filterError),
+  );
 
   if (!rows.ready) return undefined;
   const header = (
@@ -380,6 +391,7 @@ function TeamIssueList({
             : `${teamListKey(team.key)}:${viewId ?? tab}`
         }
         href={address}
+        returning={returning}
         groups={rows.groups}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
         {...(groupCount === undefined ? {} : { groupCount })}

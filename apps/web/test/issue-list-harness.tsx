@@ -282,6 +282,15 @@ export async function mountLists(
       return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
     },
   });
+  // All issues' own address (SPEC-021 D3); the app redirects `/issues` to it.
+  const all = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/all',
+    component: function All() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
+    },
+  });
   const assigned = createRoute({
     getParentRoute: () => root,
     path: 'my-issues',
@@ -333,6 +342,7 @@ export async function mountLists(
   const router = createRouter({
     routeTree: root.addChildren([
       team,
+      all,
       assigned,
       created,
       issueRoute,
