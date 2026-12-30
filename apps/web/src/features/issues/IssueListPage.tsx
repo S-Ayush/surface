@@ -14,6 +14,7 @@ import { BoardView } from '../views/BoardView.js';
 import { TeamTabs } from '../views/TeamTabs.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import { useStoredViewState } from '../views/use-tab-view-state.js';
+import { useGroupCount } from '../views/use-group-count.js';
 import { useViewState, viewStateSenderFor } from '../views/view-state-sender.js';
 import { isDefaultViewState } from './view-groups.js';
 import { useSyncStore } from '@surface/sync-react';
@@ -40,9 +41,15 @@ import { ArchivedCountFooter } from '../archive/ArchivedCountFooter.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { IssueList } from './IssueList.js';
 import styles from './IssueList.module.css';
-import { CreateIssueButton, ListSkeleton } from './ListParts.js';
+import {
+  CreateIssueButton,
+  HiddenSubIssues,
+  ListSkeleton,
+  NewIssueButton,
+  useListReturns,
+} from './ListParts.js';
 import { teamListKey } from './focus-model.js';
-import type { ListScope } from './list-model.js';
+import { issueCount, type ListScope } from './list-model.js';
 import { useTeamLoadState } from './team-load.js';
 import { useIssueRows } from './useIssueRows.js';
 
@@ -160,10 +167,11 @@ function TeamIssueList({
   }, [tab, viewId, barPasses, me]);
   const resolved = useStoredViewState(target);
   const viewState = useViewState(target, resolved.state);
+  const groupCount = useGroupCount(team.id, target, viewState);
   const rows = useIssueRows(scope, 'active', passes, viewState);
   const load = useTeamLoadState(team.id);
   const narrow = useNarrow();
-  const count = rows.ready ? rows.groups.reduce((sum, group) => sum + group.rows.length, 0) : 0;
+  const count = rows.ready ? issueCount(rows.groups) : 0;
   const filter = useFilterControls({
     bar: filterBar,
     lookups,
@@ -172,18 +180,38 @@ function TeamIssueList({
     narrow,
   });
 
+  const returning = useListReturns(
+    team.id,
+    rows.ready && rows.groups.length === 0 && (filterBar.chips.length > 0 || !!rows.filterError),
+  );
+
   if (!rows.ready) return undefined;
   const header = (
     <>
       <PageHeader
         crumbs={[team.name, 'Issues']}
         title={`${team.name} issues`}
+        star={
+          <FavoriteButton
+            target={viewId === null ? { teamView: { team: team.id, tab } } : { view: viewId }}
+          />
+        }
         actions={
           <>
-            <FavoriteButton
-              target={viewId === null ? { teamView: { team: team.id, tab } } : { view: viewId }}
-            />
-            {filter.button}
+            <span className={styles.count}>
+              {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
+            </span>
+            <NewIssueButton />
+          </>
+        }
+      />
+      <TeamTabs
+        teamId={team.id}
+        teamKey={team.key}
+        tab={tab}
+        viewId={viewId}
+        actions={
+          <>
             {savedView !== null ? (
               <ViewActions
                 view={savedView}
@@ -211,33 +239,7 @@ function TeamIssueList({
                 Save view
               </Button>
             ) : null}
-
-            <CreateViewDialog
-              key={saving ?? 'closed'}
-              open={saving !== null}
-              {...(saving === 'duplicate' && savedView !== null
-                ? { initialName: `${savedView.name} copy` }
-                : {})}
-
-              onOpenChange={(open) => {
-                if (!open) setSaving(null);
-              }}
-
-              teamId={team.id}
-
-              teamKey={team.key}
-
-              builtIn={viewId === null ? builtInFilter(tab) : undefined}
-
-              filter={
-                saving === 'duplicate' && savedView !== null
-                  ? savedView.filters
-                  : filterFromChips(filterBar.chips)
-              }
-
-              display={viewState}
-            />
-
+            {filter.button}
             <TeamDisplayToolbar
               target={target}
               teamId={team.id}
@@ -246,13 +248,34 @@ function TeamIssueList({
               personal={resolved.personal}
               narrow={narrow}
             />
-            <span className={styles.count}>
-              {count === 1 ? '1 issue' : `${count.toLocaleString('en')} issues`}
-            </span>
           </>
         }
       />
-      <TeamTabs teamId={team.id} teamKey={team.key} tab={tab} viewId={viewId} />
+      <CreateViewDialog
+        key={saving ?? 'closed'}
+        open={saving !== null}
+        {...(saving === 'duplicate' && savedView !== null
+          ? { initialName: `${savedView.name} copy` }
+          : {})}
+
+        onOpenChange={(open) => {
+          if (!open) setSaving(null);
+        }}
+
+        teamId={team.id}
+
+        teamKey={team.key}
+
+        builtIn={viewId === null ? builtInFilter(tab) : undefined}
+
+        filter={
+          saving === 'duplicate' && savedView !== null
+            ? savedView.filters
+            : filterFromChips(filterBar.chips)
+        }
+
+        display={viewState}
+      />
     </>
   );
 
@@ -273,6 +296,21 @@ function TeamIssueList({
         <div className={styles.empty}>
           <EmptyState icon={<CloudOff />} title="Available when online" />
         </div>
+      </>
+    );
+  }
+  const hidden = rows.groups.length === 0 ? (rows.hiddenSubIssues ?? 0) : 0;
+  if (hidden > 0) {
+    return (
+      <>
+        {header}
+        {filter.bar}
+        <HiddenSubIssues
+          count={hidden}
+          onShow={() => {
+            sender.setViewState(target, { ...viewState, showSubIssues: true });
+          }}
+        />
       </>
     );
   }
@@ -353,8 +391,10 @@ function TeamIssueList({
             : `${teamListKey(team.key)}:${viewId ?? tab}`
         }
         href={address}
+        returning={returning}
         groups={rows.groups}
         {...(isDefaultViewState(viewState) ? {} : { columns: viewState.properties })}
+        {...(groupCount === undefined ? {} : { groupCount })}
       />
     );
   }

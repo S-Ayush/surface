@@ -3,6 +3,7 @@
 // (useCommand), so a command appears exactly when its shortcut works, also while the menu is open.
 import { commandTitle, type CommandId } from '../../commands/catalog.js';
 import type { CommandRegistry } from '../../commands/registry.js';
+import { undoController } from '../../features/undo/runtime.js';
 import type { Command, CommandContext, CommandSource } from '../model.js';
 import { shortcutsFor } from './shortcuts.js';
 
@@ -12,15 +13,18 @@ const MENU_COMMANDS: readonly {
   keywords: readonly string[];
   /** Acts on the focused or open issue: offered only with an issue as the target (SPEC-012 §3.8). */
   issue?: true;
-  /** Also works on a selection (SPEC-022 §3.5 item 6). */
-  selection?: true;
-  /** Works on a selection only. */
-  selectionOnly?: true;
+  /** Also offered on a selection, with this title there (SPEC-022 §3.5 item 6). */
+  many?: string;
+  /** Offered on a selection only. */
+  manyOnly?: true;
   /** Acts on the focused comment (SPEC-013 §7): offered only with a comment as the target. */
   comment?: true;
   /** Acts on the focused attachment row (SPEC-014 §7): only with an attachment as the target. */
   attachment?: true;
 }[] = [
+  // The undo stack: titled with the entry it would take back (SPEC-022 §3.6 item 1).
+  { id: 'undo:undo', section: 'settings', keywords: ['revert', 'take back'] },
+  { id: 'undo:redo', section: 'settings', keywords: ['again'] },
   { id: 'toggle:theme', section: 'settings', keywords: ['dark mode', 'light mode', 'appearance'] },
   { id: 'toggle:sidebar', section: 'settings', keywords: ['hide sidebar', 'show sidebar'] },
   { id: 'help:shortcuts', section: 'help', keywords: ['keyboard', 'keys', 'hotkeys'] },
@@ -40,15 +44,15 @@ const MENU_COMMANDS: readonly {
     id: 'issue:copy-id',
     section: 'settings',
     keywords: ['identifier', 'clipboard'],
+    many: 'Copy IDs',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-url',
     section: 'settings',
     keywords: ['link', 'clipboard'],
+    many: 'Copy URLs',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-create-url',
@@ -60,35 +64,35 @@ const MENU_COMMANDS: readonly {
     id: 'issue:copy-title',
     section: 'settings',
     keywords: ['name', 'clipboard'],
+    many: 'Copy titles',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-title-link',
     section: 'settings',
     keywords: ['markdown link'],
+    many: 'Copy titles as links',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-markdown',
     section: 'settings',
     keywords: ['clipboard', 'description'],
+    many: 'Copy issues as Markdown',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-branch',
     section: 'settings',
     keywords: ['git', 'branch name', 'clipboard'],
+    many: 'Copy git branch names',
     issue: true,
-    selection: true,
   },
   {
     id: 'issue:copy-everything',
     section: 'settings',
     keywords: ['clipboard', 'description'],
-    selectionOnly: true,
+    manyOnly: true,
   },
   // The one "Create related" command with no property command (link-commands.ts has the others).
   { id: 'issue:add-sub-issue', section: 'settings', keywords: ['child'], issue: true },
@@ -122,28 +126,44 @@ const MENU_COMMANDS: readonly {
   },
 ];
 
+/** "Undo set priority of ENG-42 to High" for the undo commands; the catalog's title otherwise. */
+function entryTitle(id: CommandId): string {
+  const entry =
+    id === 'undo:undo'
+      ? undoController.nextUndo()
+      : id === 'undo:redo'
+        ? undoController.nextRedo()
+        : undefined;
+  return entry === undefined ? commandTitle(id) : `${commandTitle(id)} ${entry.label}`;
+}
+
 export function appSource(commands: CommandRegistry): CommandSource {
-  return () =>
-    MENU_COMMANDS.map(
-      ({ id, section, keywords, issue, selection, selectionOnly, comment, attachment }) => {
-        const kinds: readonly CommandContext['target']['kind'][] = [
-          ...(issue === true ? (['issue'] as const) : []),
-          ...(selection === true || selectionOnly === true ? (['issues'] as const) : []),
-          ...(comment === true ? (['comment'] as const) : []),
-          ...(attachment === true ? (['attachment'] as const) : []),
-        ];
-        const applies = (ctx: CommandContext) =>
-          kinds.length === 0 || kinds.includes(ctx.target.kind);
-        return {
-          id,
-          title: commandTitle(id),
-          section,
-          keywords,
-          shortcuts: shortcutsFor(id),
-          when: (ctx: CommandContext) => commands.isAvailable(id) && applies(ctx),
-          ...(kinds.length === 0 ? {} : { appliesTo: applies }),
-          run: () => commands.invoke(id),
-        };
-      },
-    );
+  return (current) =>
+    MENU_COMMANDS.map(({ id, section, keywords, issue, comment, attachment, many, manyOnly }) => {
+      const kind =
+        issue === true
+          ? 'issue'
+          : comment === true
+            ? 'comment'
+            : attachment === true
+              ? 'attachment'
+              : undefined;
+      const onSelection = many !== undefined || manyOnly === true;
+      const fits = (ctx: CommandContext) =>
+        manyOnly === true
+          ? ctx.target.kind === 'issues'
+          : kind === undefined ||
+            ctx.target.kind === kind ||
+            (onSelection && ctx.target.kind === 'issues');
+      return {
+        id,
+        title: many !== undefined && current.target.kind === 'issues' ? many : entryTitle(id),
+        section,
+        keywords,
+        shortcuts: shortcutsFor(id),
+        when: (ctx: CommandContext) => commands.isAvailable(id) && fits(ctx),
+        ...(kind === undefined && manyOnly !== true ? {} : { appliesTo: fits }),
+        run: () => commands.invoke(id),
+      };
+    });
 }

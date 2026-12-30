@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 // PLAN-022 S24 (SPEC-022 AC-40, SPEC-014 §3.5; E46): removing an attachment joins the undo stack;
 // the toast's Undo goes through it, with a fresh id each time, and redo deletes that id.
-// Written, not run.
+// jsdom: the recorder stamps each entry with the page's path.
 import type { InverseRead } from '@surface/operations';
 import type { MutationOutcome } from '@surface/sync-client';
 import type { ToastOptions } from '@surface/ui';

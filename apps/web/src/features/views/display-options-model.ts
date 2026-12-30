@@ -94,7 +94,13 @@ export type DisplayControls = Pick<
   | 'showEmpty'
   | 'properties'
   | 'onPropertyToggle'
->;
+  | 'subIssues'
+> & {
+  // For the command menu; the page adds those it can offer (SPEC-020 §3.7, SPEC-021 §3.6).
+  readonly groupCount?: { readonly estimate: boolean; readonly toggle: () => void };
+  readonly reset?: () => void;
+  readonly setDefault?: () => void;
+};
 
 export function displayControls(
   state: ViewState,
@@ -159,6 +165,12 @@ export function displayControls(
           ...state,
           ordering: { field, reversed: field === 'manual' ? false : state.ordering.reversed },
         });
+      },
+    },
+    subIssues: {
+      checked: state.showSubIssues,
+      onCheckedChange: (showSubIssues) => {
+        change({ ...state, showSubIssues });
       },
     },
     reversed: state.ordering.reversed,

@@ -146,8 +146,14 @@ describe('issue.bulkUpdate inverse', () => {
 
   it('splits the patches into chunks of 250, in order', () => {
     const issues = Array.from({ length: 251 }, (_, i) => issueRow(i + 1, { priority: 1 }));
-    const calls = bulk(
-      { updates: issues.map((row) => ({ issue: String(row['id']), priority: 2 })) },
+    // A selection is larger than one call: its chunks are parsed, then inverted whole.
+    const updates = issues.map((row) => ({ issue: String(row['id']), priority: 2 }));
+    const calls = issueBulkUpdate.inverse?.(
+      {
+        updates: [updates.slice(0, 250), updates.slice(250)].flatMap(
+          (chunk) => issueBulkUpdate.input.parse({ updates: chunk }).updates,
+        ),
+      },
       readOf(issues),
     );
     expect(calls).toHaveLength(2);

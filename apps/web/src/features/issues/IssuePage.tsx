@@ -494,7 +494,7 @@ function IssueBody({
 
   // SPEC-012 §3.4 item 9, §4.2: Esc leaves a text field first (the field handles it), then goes back.
   useCommand('ui:escape', goBack, {
-    level: 'page',
+    level: 'fallback',
     when: () => !isTypingTarget(document.activeElement),
   });
   useCommand('issue-page:next', () => {

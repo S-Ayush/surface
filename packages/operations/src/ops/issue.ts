@@ -404,10 +404,17 @@ export const issueBulkCreate = defineOperation({
           }
         });
       }),
+    /** Client-generated UUIDv7s, one per title in order, so the whole batch can be undone. */
+    ids: z.array(NewId.unwrap()).max(50, 'Create up to 50 issues at a time.').optional(),
   }),
   output: z.object({ issues: z.array(z.object({ id: z.uuid(), identifier: z.string() })) }),
   permission: (p) => p.any(),
   destructive: false,
+  // SPEC-030 §6: the inverse deletes them all. Without ids the client can't name them: no undo.
+  inverse: (input) =>
+    input.ids === undefined || input.ids.length !== input.titles.length
+      ? null
+      : [{ op: 'issue.bulkDelete', input: { issues: input.ids } }],
   // The numbers and ids are the server's: the rows arrive with its answer.
   optimistic: () => undefined,
   examples: [{ team: 'ENG', titles: ['Write the changelog', 'Tag the release'] }],

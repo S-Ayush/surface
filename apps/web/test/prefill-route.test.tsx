@@ -75,7 +75,8 @@ describe('a pre-filled link opens the composer (AC-20)', () => {
     expect(pills.some((t) => t?.startsWith('Assignee:') && t.includes('Bob'))).toBe(true);
     expect(note()).toBeUndefined();
     // E22: the address is the page underneath, so a reload doesn't open the composer again.
-    expect(m.path()).toBe('/team/ENG/issues');
+    // SPEC-021 D3: All issues is `/all`; `/issues` redirects to it.
+    expect(m.path()).toBe('/team/ENG/all');
   });
 
   it('opens from /new in the default team and replaces the address with the home page', async () => {
@@ -720,7 +721,7 @@ describe('the team key and the address', () => {
     document.body.innerHTML = '';
     const upper = await openLink(new ComposerApp(), '/team/ENG/new?title=x');
     expect(upper.path()).toBe(pathLower);
-    expect(pathLower).toBe('/team/ENG/issues');
+    expect(pathLower).toBe('/team/ENG/all');
   });
 
   it('a key the replica does not hold falls back to the home page, with the note', async () => {

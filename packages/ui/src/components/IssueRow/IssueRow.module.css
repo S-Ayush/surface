@@ -132,14 +132,22 @@
 }
 
 .date {
-  width: var(--row-date-width);
+  min-width: var(--row-date-width);
   justify-content: flex-end;
 }
 
-/* Project, cycle and milestone: tertiary text that gives way to the title (SPEC-020 §3.8). */
+/* A date is never cut off: "Jan 10, 2027" widens its column. */
+.date > * {
+  flex: none;
+  max-width: none;
+}
+
+/* Project, cycle, milestone and sub-issue progress: bordered chips, as Linear (SPEC-020 §3.8). */
 .project,
 .cycle,
 .milestone {
+  flex: 0 1 auto;
+  min-width: 0;
   justify-content: flex-end;
   overflow: hidden;
   font-weight: var(--weight-regular);
@@ -147,22 +155,50 @@
 
 .project > *,
 .cycle > *,
-.milestone > * {
+.milestone > *,
+.subIssueChip {
   min-width: 0;
   max-width: 100%;
+  border: var(--hairline) solid var(--border-default);
+  border-radius: var(--radius-full);
   color: var(--text-tertiary);
 }
 
 .project {
-  width: var(--row-project-width);
+  max-width: var(--row-project-width);
 }
 
 .cycle {
-  width: var(--row-cycle-width);
+  max-width: var(--row-project-width);
 }
 
 .milestone {
-  width: var(--row-milestone-width);
+  max-width: var(--row-milestone-width);
+}
+
+.subIssueChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
+  font-feature-settings: var(--font-features-numeric);
+  font-size: var(--text-sm-size);
+  line-height: var(--control-sm);
+}
+
+.ring {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  fill: none;
+  stroke-width: 2;
+}
+
+.ringTrack {
+  stroke: var(--border-control);
+}
+
+.ringValue {
+  stroke: var(--accent);
 }
 
 .overdue {

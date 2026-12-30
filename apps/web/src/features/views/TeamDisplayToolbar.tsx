@@ -9,6 +9,7 @@ import { registerDisplay } from './active-display.js';
 import { useApp, useObserved } from '../../app/context.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { displayControls, type LabelGroupChoice } from './display-options-model.js';
+import { useGroupCount } from './use-group-count.js';
 import { viewStateSenderFor, type ViewStateTarget } from './view-state-sender.js';
 
 export interface TeamDisplayToolbarProps {
@@ -42,9 +43,25 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
     }, [app, teamId]),
   );
   const groups = useMemo(() => JSON.parse(stored) as LabelGroupChoice[], [stored]);
-  const controls = displayControls(state, tab, groups, (next) => {
-    sender.setViewState(target, next);
-  });
+  const count = useGroupCount(teamId, target, state);
+  const reset = () => {
+    void sender.resetViewState(target);
+    setOpen(false);
+  };
+  const setDefault = () => {
+    void sender.setViewStateDefault(target, state);
+    setOpen(false);
+  };
+  const controls = {
+    ...displayControls(state, tab, groups, (next) => {
+      sender.setViewState(target, next);
+    }),
+    ...(count === undefined
+      ? {}
+      : { groupCount: { estimate: count.mode === 'estimate', toggle: count.toggle } }),
+    ...(personal ? { reset } : {}),
+    ...(teamId === null ? {} : { setDefault }),
+  };
   const latest = useRef(controls);
   useEffect(() => {
     latest.current = controls;
@@ -84,6 +101,8 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
       layout={layout}
       onLayoutChange={onLayoutChange}
       narrow={narrow}
+      // As Linear: List and Board are chosen inside Display options (and with Mod+B).
+      layoutToggle={false}
       displayOpen={open}
       onDisplayOpenChange={setOpen}
       displayOptions={
@@ -93,15 +112,9 @@ export function TeamDisplayToolbar(props: TeamDisplayToolbarProps) {
           onLayoutChange={onLayoutChange}
           narrow={narrow}
           showReset={personal}
-          onReset={() => {
-            void sender.resetViewState(target);
-            setOpen(false);
-          }}
+          onReset={reset}
           showSetDefault={teamId !== null}
-          onSetDefault={() => {
-            void sender.setViewStateDefault(target, state);
-            setOpen(false);
-          }}
+          onSetDefault={setDefault}
         />
       }
     />

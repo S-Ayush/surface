@@ -63,10 +63,9 @@ describe('issue context menu presentation', () => {
     ]);
   });
 
-  it('names the copies of a selection in the plural and groups them last', () => {
+  it('groups the copies last', () => {
     const { store } = setup();
-    const shown = presentIssue({ id: 'issue:copy-id', title: 'Copy ID' }, [a.id, b.id], store, ME);
-    expect(shown?.label).toBe('Copy IDs');
+    const shown = presentIssue({ id: 'issue:copy-id', title: 'Copy IDs' }, [a.id, b.id], store, ME);
     expect(shown?.group).toMatchObject({ label: 'Copy', atEnd: true });
   });
 

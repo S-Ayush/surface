@@ -354,7 +354,7 @@ describe('operations without skips', () => {
     await drain();
     const [record] = await h.stored();
     expect(Object.keys(record ?? {}).sort()).toEqual(
-      ['at', 'clientId', 'input', 'lastSyncId', 'op', 'seq'].sort(),
+      ['at', 'clientId', 'input', 'lastSyncId', 'localKey', 'op', 'seq'].sort(),
     );
     expect(h.live.queue.mutations).toHaveLength(1);
     h.deliverAcks();

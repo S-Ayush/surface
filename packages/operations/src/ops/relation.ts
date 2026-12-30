@@ -1,7 +1,7 @@
 /** Issue relation operations (SPEC-030 §6): blocks, blocked by, related, duplicate of. */
 import { IssueRef, normalizeRelation, type RelationType } from '@surface/domain';
 import { z } from 'zod';
-import { defineOperation } from '../define.js';
+import { defineOperation, type InverseRead } from '../define.js';
 import type { OptimisticStore } from '../optimistic.js';
 import { text } from './content-store.js';
 
@@ -27,7 +27,7 @@ export const RelationSchema = z.object({
 export const RelationListSchema = z.object({ relations: z.array(RelationSchema) });
 
 function storedEnds(
-  store: OptimisticStore,
+  store: Pick<OptimisticStore, 'get'>,
   input: { issue: string; type: (typeof RELATION_INPUT_TYPES)[number]; target: string },
 ) {
   const issue = store.get('Issue', input.issue);
@@ -51,6 +51,29 @@ function storedEnds(
   );
   const source = normal.sourceId === issueId ? issue : target;
   return { type, ...normal, source, target: source === issue ? target : issue };
+}
+
+/** The duplicate relation that starts at this issue, if the replica holds one. */
+const duplicateOf = (read: InverseRead, issueId: string): string | undefined =>
+  text(
+    read.find('IssueRelation', { sourceId: issueId }).find((row) => row['type'] === 'duplicate'),
+    'targetId',
+  );
+
+/** A duplicate of a duplicate points at the final canonical issue (SPEC-030 §4.2). */
+function canonical(read: InverseRead, issueId: string): string {
+  const seen = new Set<string>();
+  let at = issueId;
+  for (let next = duplicateOf(read, at); next !== undefined; next = duplicateOf(read, at)) {
+    if (seen.has(next)) break;
+    seen.add(at);
+    at = next;
+  }
+  return at;
+}
+
+function hasRelation(read: InverseRead, sourceId: string, targetId: string, type: RelationType) {
+  return read.find('IssueRelation', { sourceId, targetId }).some((row) => row['type'] === type);
 }
 
 export const relationList = defineOperation({
@@ -89,6 +112,34 @@ export const relationCreate = defineOperation({
   permission: (p) => p.any(),
   destructive: false,
   examples: [{ issue: 'ENG-1', type: 'blocks', target: 'ENG-2' }],
+  // SPEC-030 §6: the inverse is `relation.delete`. A duplicate also moved the issue's status and
+  // may have replaced an earlier duplicate relation, so both go back.
+  inverse: (input, read) => {
+    const issue = read.get('Issue', input.issue);
+    const found = storedEnds(read, input);
+    const issueId = text(issue, 'id');
+    if (found === undefined || issueId === undefined) return null;
+    const { issue: ref, type } = input;
+    if (type !== 'duplicate') {
+      return hasRelation(read, found.sourceId, found.targetId, found.type)
+        ? []
+        : [{ op: 'relation.delete', input: { issue: ref, type, target: input.target } }];
+    }
+    const targetId = canonical(read, found.targetId);
+    if (hasRelation(read, issueId, targetId, 'duplicate')) return [];
+    const remove = { op: 'relation.delete', input: { issue: ref, type, target: targetId } };
+    const before = duplicateOf(read, issueId);
+    if (before !== undefined) {
+      return [
+        remove,
+        { op: 'relation.create', input: { issue: ref, type, target: before }, freshId: 'id' },
+      ];
+    }
+    const status = text(issue, 'statusId');
+    return status === undefined
+      ? [remove]
+      : [remove, { op: 'issue.update', input: { issue: issueId, status } }];
+  },
   optimistic: (store, input) => {
     // A duplicate also changes the status and may be rewritten: the server decides.
     if (input.id === undefined || input.type === 'duplicate') return;
@@ -130,6 +181,14 @@ export const relationDelete = defineOperation({
   permission: (p) => p.any(),
   destructive: true,
   examples: [{ issue: 'ENG-1', type: 'blocks', target: 'ENG-2' }],
+  // Removing one that isn't there changes nothing, so it adds no entry.
+  inverse: (input, read) => {
+    const found = storedEnds(read, input);
+    if (found === undefined) return null;
+    if (!hasRelation(read, found.sourceId, found.targetId, found.type)) return [];
+    const { issue, type, target } = input;
+    return [{ op: 'relation.create', input: { issue, type, target }, freshId: 'id' }];
+  },
   optimistic: (store, input) => {
     const found = storedEnds(store, input);
     if (found === undefined) return;

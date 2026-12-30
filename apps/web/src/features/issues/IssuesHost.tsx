@@ -546,7 +546,7 @@ function followCreate(
   input: CreateInput,
   outcome: Promise<
     | { readonly status: 'confirmed' }
-    | { readonly status: 'rejected'; readonly error: { readonly message: string } }
+    | { readonly status: 'rejected' | 'withdrawn'; readonly error: { readonly message: string } }
   >,
   restore: (input: unknown, reshow: () => void) => void,
   go: (href: string) => void,

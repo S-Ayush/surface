@@ -49,7 +49,7 @@ describe('shell card and sidebar css', () => {
   });
 
   it('nav items use the nav-item height token and the UI weight', () => {
-    const rule = body('.search,\n.item');
+    const rule = body('.item');
     expect(rule).toMatch(/min-height:\s*var\(--nav-item-height\)/);
     expect(rule).toMatch(/font-weight:\s*var\(--weight-ui\)/);
     expect(rule).toMatch(/gap:\s*var\(--space-6\)/);

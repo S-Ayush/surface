@@ -52,7 +52,65 @@ const propertyCommand: Command = {
   }),
 };
 
+/** One-step commands: the title says what choosing it does now. */
+function toggleCommands(): Command[] {
+  const now = activeDisplay();
+  if (now === null) return [];
+  const command = (
+    id: string,
+    title: string,
+    keywords: readonly string[],
+    run: (controls: DisplayControls) => void,
+  ): Command => ({
+    id: `display:${id}`,
+    title,
+    section: 'settings',
+    keywords,
+    when: () => activeDisplay() !== null,
+    run: () => {
+      const controls = activeDisplay();
+      if (controls !== null) run(controls);
+    },
+  });
+  const commands: Command[] = [];
+  const { subIssues, groupCount, reset, setDefault } = now;
+  if (subIssues !== undefined) {
+    commands.push(
+      command(
+        'sub-issues',
+        subIssues.checked ? 'Hide sub-issues' : 'Show sub-issues',
+        ['children'],
+        (c) => c.subIssues?.onCheckedChange(!c.subIssues.checked),
+      ),
+    );
+  }
+  if (groupCount !== undefined) {
+    commands.push(
+      command(
+        'group-count',
+        groupCount.estimate ? 'Show issue counts' : 'Show estimate totals',
+        ['points', 'count'],
+        (c) => c.groupCount?.toggle(),
+      ),
+    );
+  }
+  if (reset !== undefined) {
+    commands.push(
+      command('reset', 'Reset display options', ['default', 'restore'], (c) => c.reset?.()),
+    );
+  }
+  if (setDefault !== undefined) {
+    commands.push(
+      command('set-default', 'Set display as default for everyone', ['view default'], (c) =>
+        c.setDefault?.(),
+      ),
+    );
+  }
+  return commands;
+}
+
 export const displaySource: CommandSource = () => [
+  ...toggleCommands(),
   propertyCommand,
   ...ROWS.map((row): Command => {
     const control = () => {

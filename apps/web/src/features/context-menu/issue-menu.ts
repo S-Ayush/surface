@@ -292,16 +292,17 @@ const MOVES = [
   'board:move-right',
 ];
 
-const COPIES: Readonly<Record<string, string>> = {
-  'issue:copy-id': 'Copy IDs',
-  'issue:copy-url': 'Copy URLs',
-  'issue:copy-create-url': 'Copy pre-filled create issue URL',
-  'issue:copy-title': 'Copy titles',
-  'issue:copy-title-link': 'Copy titles as links',
-  'issue:copy-markdown': 'Copy issues as Markdown',
-  'issue:copy-everything': 'Copy everything as Markdown',
-  'issue:copy-branch': 'Copy git branch names',
-};
+/** The Copy submenu's commands, in order; a selection's titles are plural already. */
+const COPIES = [
+  'issue:copy-id',
+  'issue:copy-url',
+  'issue:copy-create-url',
+  'issue:copy-title',
+  'issue:copy-title-link',
+  'issue:copy-markdown',
+  'issue:copy-everything',
+  'issue:copy-branch',
+];
 
 /** SPEC-022 §3.5 item 3. */
 export const ISSUE_MENU_ORDER: readonly string[] = [
@@ -314,7 +315,7 @@ export const ISSUE_MENU_ORDER: readonly string[] = [
   ...MOVES,
   'issue:favorite',
   'op:issue.restore',
-  ...Object.keys(COPIES),
+  ...COPIES,
 ];
 
 const icon = (Icon: typeof Tag): ReactNode => createElement(Icon, { 'aria-hidden': true });
@@ -342,12 +343,8 @@ export function presentIssue(
     return { group: { label: 'Create related', icon: icon(Spline) } };
   }
   if (MOVES.includes(command.id)) return { group: { label: 'Move' } };
-  const copy = COPIES[command.id];
-  if (copy !== undefined) {
-    return {
-      group: { label: 'Copy', icon: icon(Copy), atEnd: true },
-      ...(ids.length > 1 ? { label: copy } : {}),
-    };
+  if (COPIES.includes(command.id)) {
+    return { group: { label: 'Copy', icon: icon(Copy), atEnd: true } };
   }
   if (command.id === 'issue:rename') return { label: 'Rename…', icon: icon(Pencil) };
   if (command.id === 'prop:issue.moveTeam') return { icon: icon(Users) };

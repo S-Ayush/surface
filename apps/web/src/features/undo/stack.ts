@@ -11,20 +11,22 @@ export interface ForwardAction {
   readonly op: AnyOperation;
   /** The parsed input of the whole action (every chunk). */
   readonly input: unknown;
+  /** Set when the store can't work it out at redo time. */
+  readonly inverse?: readonly OperationCall[];
 }
 
 export interface UndoEntry {
   readonly id: string;
   /** "set status of ENG-42 to Todo". */
-  readonly label: string;
+  label: string;
   /** The route path without the query, for the "different page" question (D12, E43). */
   readonly page: string;
-  readonly forward: ForwardAction;
+  forward: ForwardAction;
   /** Null: nothing can be taken back (a barrier); `barrier` says why. */
-  readonly inverse: readonly OperationCall[] | null;
-  readonly barrier?: string;
+  inverse: readonly OperationCall[] | null;
+  barrier?: string;
   /** What the forward set, per issue, for the "changed since" check (S23). */
-  readonly expect?: Expected;
+  expect?: Expected;
   /** The server has not yet answered the forward (undo then queues after it, E10). */
   state: 'pending' | 'confirmed';
 }
@@ -46,6 +48,14 @@ export class UndoStack {
     this.#undo = this.#undo.filter((entry) => entry.id !== id);
     this.#redo = this.#redo.filter((entry) => entry.id !== id);
     this.#emit();
+  }
+
+  /** The entry with this id and the side it is on, to change it where it is. */
+  find(id: string): { readonly entry: UndoEntry; readonly side: 'undo' | 'redo' } | undefined {
+    const undo = this.#undo.find((entry) => entry.id === id);
+    if (undo !== undefined) return { entry: undo, side: 'undo' };
+    const redo = this.#redo.find((entry) => entry.id === id);
+    return redo === undefined ? undefined : { entry: redo, side: 'redo' };
   }
 
   /** Takes the newest entry off the undo side. */

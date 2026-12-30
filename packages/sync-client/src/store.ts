@@ -64,7 +64,13 @@ import { claimQueue } from './owner.js';
 import { Persistence } from './persistence.js';
 import type { ReadonlyPool } from './pool.js';
 import { ObjectPool } from './pool.js';
-import type { DispatchOptions, MutationOutcome, PendingView, Rejection } from './queue.js';
+import type {
+  DispatchOptions,
+  MutationOutcome,
+  PendingView,
+  Rejection,
+  ReviseResult,
+} from './queue.js';
 import { InvalidInputError, MutationQueue } from './queue.js';
 import { createClientRefResolver, poolRefSource } from './refs.js';
 import type { StorageConnector } from './storage/open.js';
@@ -225,6 +231,8 @@ export interface RecordedAction {
 /** The undo stack's side of `setActionRecorder`. `read` is the store before the dispatch. */
 export interface ActionRecorder {
   begin(op: AnyOperation, input: unknown, read: InverseRead): RecordedAction | undefined;
+  /** The replica is being replaced by a resync. */
+  reset?(): void;
 }
 
 export class SyncStore {
@@ -427,6 +435,14 @@ export class SyncStore {
    * Tells `recorder` of every dispatch of an operation that declares `inverse`, before its
    * optimistic effect shows (SPEC-022 §4.3): the undo stack's way in. One recorder at a time.
    */
+  /**
+   * Changes or withdraws (`null`) a mutation that was never sent, by the `localKey` `onQueued`
+   * gave (SPEC-022 §4.3). `refused` when it can't be, or there is no queue.
+   */
+  revise(localKey: string, input: unknown): Promise<ReviseResult> {
+    return this.#mutations.get()?.revise(localKey, input) ?? Promise.resolve('refused');
+  }
+
   setActionRecorder(recorder: ActionRecorder | undefined): void {
     this.#recorder = recorder;
   }
@@ -692,6 +708,8 @@ export class SyncStore {
    * server is reachable.
    */
   resync(): Promise<void> {
+    // The undo stack never outlives what the user could see (SPEC-022 §4.3).
+    this.#recorder?.reset?.();
     this.#socket.stop();
     return this.#serially(async (signal) => {
       // A start queued before this resync may have connected in between.

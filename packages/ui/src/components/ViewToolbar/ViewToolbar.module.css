@@ -14,3 +14,13 @@
   background: var(--bg-active);
   color: var(--text-primary);
 }
+
+/* A round icon button on the view's toolbar row; its name is visually hidden text. */
+.root .round {
+  width: var(--control-md);
+  height: var(--control-md);
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: var(--radius-full);
+}

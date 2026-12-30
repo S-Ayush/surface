@@ -5,12 +5,8 @@
 // network: the store's queue does.
 import { issueBulkUpdate, type InputOf } from '@surface/operations';
 import type { InverseRead } from '@surface/operations';
-import type {
-  DispatchOptions,
-  MutationOutcome,
-  QueueResult,
-  RecordedAction,
-} from '@surface/sync-client';
+import type { DispatchOptions, MutationOutcome, QueueResult } from '@surface/sync-client';
+import type { UndoRecord } from '../undo/controller.js';
 import { undoController } from '../undo/runtime.js';
 import { bulkAggregator, type BulkOutcome } from './bulk-outcome.js';
 import { BULK_MAX_ISSUES, BULK_TOO_MANY, chunkSelection } from './bulk-chunks.js';
@@ -43,14 +39,14 @@ export interface BulkOptions {
   /** Called once after the user's own change is confirmed, to read the page's server part again. */
   readonly refreshServerPart?: () => void;
   /** Records the action for undo once, with the whole input; default: the tab's undo controller. */
-  readonly record?: (store: BulkStore, patches: readonly BulkPatch[]) => RecordedAction | undefined;
+  readonly record?: (store: BulkStore, patches: readonly BulkPatch[]) => UndoRecord | undefined;
 }
 
 /** The undo entry of a whole selection's change, made before its first chunk is dispatched. */
 export function recordBulkUpdate(
   store: BulkStore,
   patches: readonly BulkPatch[],
-): RecordedAction | undefined {
+): UndoRecord | undefined {
   const read = store.readView?.();
   return read === undefined
     ? undefined
@@ -104,6 +100,7 @@ export function dispatchChunks(
     const hear = bulkAggregator(
       chunks.map((chunk) => chunk.map((patch) => patch.issue)),
       (result) => {
+        if (result.confirmed.length > 0) recorded?.narrow(result.confirmed.flat());
         recorded?.settle(result.confirmed.length > 0 ? { status: 'confirmed' } : undefined);
         options.onOutcome?.(result);
         if (result.changed > 0) options.refreshServerPart?.();

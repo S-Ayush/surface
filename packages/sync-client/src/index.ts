@@ -39,6 +39,7 @@ export type { SeenDeletes } from './status-gone.js';
 export type {
   DispatchOptions,
   MutationOutcome,
+  ReviseResult,
   PendingView,
   QueueResult,
   Rejection,

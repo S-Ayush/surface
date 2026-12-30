@@ -101,6 +101,7 @@ export class FakeApp extends AppModel {
   /** The store's unconfirmed mutations (`store.pending`), observable. */
   readonly pending = observable.array<{
     clientId?: string;
+    localKey?: string;
     seq: number;
     op: string;
     input?: unknown;
@@ -125,6 +126,7 @@ export class FakeApp extends AppModel {
   /** The store's recent rejections (`store.rejections`), observable. */
   readonly rejections = observable.array<{
     clientId?: string;
+    localKey?: string;
     seq: number;
     op: string;
     input: unknown;
@@ -201,16 +203,17 @@ export class FakeApp extends AppModel {
         op: { name: string },
         input: unknown,
         dispatchOptions?: {
-          onQueued?: (key: { clientId: string; seq: number }) => void;
+          onQueued?: (key: { clientId: string; seq: number; localKey: string }) => void;
           reportRejection?: () => boolean;
         },
       ) => {
         this.dispatched.push({ op: op.name, input });
         this.#seq += 1;
         const seq = this.#seq;
-        dispatchOptions?.onQueued?.({ clientId: FAKE_CLIENT_ID, seq });
+        const localKey = `${FAKE_CLIENT_ID}:${String(seq)}`;
+        dispatchOptions?.onQueued?.({ clientId: FAKE_CLIENT_ID, seq, localKey });
         runInAction(() => {
-          this.pending.push({ seq, op: op.name, input });
+          this.pending.push({ seq, localKey, op: op.name, input });
         });
         const answer: Promise<MutationOutcome> =
           options.answer?.(op.name, input) ?? Promise.resolve({ status: 'confirmed' });

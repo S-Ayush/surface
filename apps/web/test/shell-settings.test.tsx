@@ -4,6 +4,7 @@
 // PLAN-016 S7: the real <Shell> on /settings. The settings nav replaces the app sidebar, "Back to
 // app" returns to the page the user came from, and the drawer opens with focus inside it
 // (SPEC-005 §6) on settings pages too.
+import { TooltipProvider } from '@surface/ui';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -99,11 +100,13 @@ async function mount(path: string) {
   root = createRoot(host);
   await act(async () => {
     root?.render(
-      <AppContext value={new FakeApp()}>
-        <ShortcutProvider>
-          <RouterProvider router={router} />
-        </ShortcutProvider>
-      </AppContext>,
+      <TooltipProvider>
+        <AppContext value={new FakeApp()}>
+          <ShortcutProvider>
+            <RouterProvider router={router} />
+          </ShortcutProvider>
+        </AppContext>
+      </TooltipProvider>,
     );
     await Promise.resolve();
   });

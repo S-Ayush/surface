@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from 'react';
 import { cx } from '../../internal/cx.js';
 import { ariaKeyShortcuts } from '../../keys.js';
 import { usePlatform } from '../../platform.js';
+import { VisuallyHidden } from '../../visually-hidden.js';
 import { Button, type ButtonProps } from '../Button/Button.js';
 import type { DisplayLayout } from '../DisplayOptions/DisplayOptions.js';
 import { IconButton } from '../IconButton/IconButton.js';
@@ -34,8 +35,14 @@ export type ViewToolbarProps = {
 function DisplayButton(props: ButtonProps) {
   return (
     <Tooltip content="Display options" shortcut="Shift+V">
-      <Button variant="ghost" size="sm" icon={<SlidersHorizontal />} {...props}>
-        Display
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={<SlidersHorizontal />}
+        className={styles.round}
+        {...props}
+      >
+        <VisuallyHidden>Display</VisuallyHidden>
       </Button>
     </Tooltip>
   );

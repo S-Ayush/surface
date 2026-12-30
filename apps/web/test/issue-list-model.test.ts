@@ -1,5 +1,5 @@
 // PLAN-012 S3 (SPEC-012 §3.3, §3.9; AC-4, AC-25 list model): the list's groups and rows as data.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   blockedText,
   buildGroups,
@@ -193,6 +193,8 @@ describe('My issues (AC-4)', () => {
 
 describe('variants', () => {
   it('archived takes archived, undeleted issues; deleted takes deleted ones with the deletion day', () => {
+    // A deleted issue shows only for 30 days (SPEC-015), so "now" is fixed near its deletion.
+    vi.useFakeTimers({ now: new Date('2026-11-13T12:00:00.000Z') });
     const archived = issue({ archivedAt: '2026-10-01T12:00:00.000Z' });
     const deleted = issue({ deletedAt: '2026-11-10T12:00:00.000Z' });
     const live = issue();
@@ -201,6 +203,7 @@ describe('variants', () => {
     expect(selectIssues(team, 'deleted', rows, LOOKUPS.statuses)).toEqual([deleted]);
     const [group] = buildGroups(team, 'deleted', [deleted], LOOKUPS);
     expect(group?.rows[0]?.createdLabel).toBe('Nov 10');
+    vi.useRealTimers();
   });
 });
 

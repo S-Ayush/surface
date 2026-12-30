@@ -3,13 +3,18 @@
 import { registry } from '@surface/operations';
 import { toast } from '@surface/ui';
 import { announce } from '../issues/announcer.js';
+import { skippedList } from '../issues/bulk-skipped.js';
 import { UndoController } from './controller.js';
 
 export const undoController = new UndoController({
   operation: (name) => registry.get(name),
-  page: () => window.location.pathname,
+  page: () => (typeof window === 'undefined' ? '' : window.location.pathname),
   say: (message, tone = 'neutral') => {
     toast({ message, tone });
     announce(message);
+  },
+  // The "Show all" list names issues, which a resync may have taken away.
+  onReset: () => {
+    skippedList.show(undefined);
   },
 });

@@ -409,6 +409,9 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'issue.bulkDelete',
   'issue.restore',
   'issue.bulkRestore',
+  'issue.bulkCreate',
+  'relation.create',
+  'relation.delete',
   'attachment.delete',
 ];
 

@@ -6,3 +6,9 @@
   gap: var(--space-2);
   padding: var(--space-8);
 }
+
+.hidden {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-32) var(--space-16);
+}

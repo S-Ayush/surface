@@ -2,7 +2,7 @@
 // progress ring, flat rows, and an inline composer that stays open after each create. Pasting
 // several lines offers to create them all (`issue.bulkCreate`).
 import { issueBulkCreate, issueCreate } from '@surface/operations';
-import { blockedIssueIds, PRIORITIES } from '@surface/domain';
+import { blockedIssueIds, PRIORITIES, uuidv7 } from '@surface/domain';
 import { Issue, IssueRelation } from '@surface/domain/model';
 import {
   Avatar,
@@ -303,7 +303,14 @@ function SubIssueComposer({
     if (store === null || problem !== undefined || sending) return;
     setSending(true);
     setRefusal(undefined);
-    const result = await submitMutation(store, issueBulkCreate, bulk, { showsRejection });
+    // Named here so one undo can delete them all (SPEC-030 §6).
+    const ids = bulk.titles.map(() => uuidv7());
+    const result = await submitMutation(
+      store,
+      issueBulkCreate,
+      { ...bulk, ids },
+      { showsRejection },
+    );
     setSending(false);
     if (result.kind === 'rejected' || result.kind === 'failed') setRefusal(result.message);
     else closePaste();

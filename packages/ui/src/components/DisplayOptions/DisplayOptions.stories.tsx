@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, within, screen } from 'storybook/test';
 import { DisplayOptions, type DisplayLayout, type DisplayOptionsProps } from './DisplayOptions.js';
 
 const meta = { title: 'Overlays/DisplayOptions' } satisfies Meta;
@@ -81,10 +81,11 @@ export const Interaction: Story = {
     await expect(chip).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(chip);
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.selectOptions(canvas.getByLabelText('Ordering'), 'updated');
+    await userEvent.click(canvas.getByRole('button', { name: /^Ordering:/ }));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Updated' }));
     await expect(reverse).not.toHaveAttribute('aria-disabled');
     await userEvent.click(canvas.getByRole('radio', { name: 'Board' }));
-    await expect(canvas.getByLabelText('Columns')).toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: /^Columns:/ })).toBeInTheDocument();
     await expect(canvas.getByRole('switch', { name: 'Show empty columns' })).toBeInTheDocument();
   },
 };

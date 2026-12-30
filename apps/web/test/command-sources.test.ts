@@ -40,15 +40,34 @@ describe('navigation commands', () => {
     const ctx = context({ navigate });
     const commands = navigationSource(ctx);
     expect(commands.map((command) => command.title)).toEqual([
+      // SPEC-021 §3.10, SPEC-034 §3 and SPEC-023: favorites, projects, the cycle and Search.
+      'Open favorite…',
+      'Open project…',
+      'Go to current cycle',
+      'Search',
       'Go to My issues',
+      // SPEC-021: the Views page.
+      'Go to views',
       'Go to Drafts',
       'Go to settings',
+      // SPEC-034 §3.
+      'Go to projects',
       'Go to members',
       'Open team…',
       'Go to Engineering',
       'Go to Design',
       'Go to ENG issues',
       'Go to DES issues',
+      // SPEC-021 §3.1: the other two built-in tabs and the team's views.
+      'Go to ENG active issues',
+      'Go to ENG backlog',
+      'Go to ENG views',
+      'Go to DES active issues',
+      'Go to DES backlog',
+      'Go to DES views',
+      // SPEC-032: each team's cycles.
+      'Go to ENG cycles',
+      'Go to DES cycles',
       // SPEC-015 §7 (PLAN-015 S4): the archive page's two tabs, per team.
       'Go to archived issues in ENG',
       'Go to recently deleted issues in ENG',
@@ -62,9 +81,9 @@ describe('navigation commands', () => {
     expect(commands.find((c) => c.id === 'nav:open-team')?.shortcuts).toEqual([['O', 'T']]);
     void commands.find((c) => c.title === 'Go to Engineering')?.run?.(ctx);
     expect(navigate).toHaveBeenCalledWith('/team/ENG');
-    // SPEC-012 §3.3 item 1: "Go to ENG issues" opens the team's list.
+    // SPEC-012 §3.3 item 1, SPEC-021 D3: "Go to ENG issues" opens the team's All issues.
     void commands.find((c) => c.title === 'Go to ENG issues')?.run?.(ctx);
-    expect(navigate).toHaveBeenCalledWith('/team/ENG/issues');
+    expect(navigate).toHaveBeenCalledWith('/team/ENG/all');
   });
 
   it('"Open team…" is a page of teams that navigates to the chosen one', () => {

@@ -24,6 +24,7 @@ import { applyFilterPasses, type FilterPasses } from '../filters/filter-eval.js'
 import {
   blockedText,
   buildGroups,
+  selectIssues,
   type ListGroup,
   type ListLookups,
   type ListScope,
@@ -38,6 +39,8 @@ export type IssueRows =
       readonly groups: readonly ListGroup[];
       /** PLAN-021 S13: a filter the page can't read. `groups` is empty; show the error state. */
       readonly filterError?: true;
+      /** Issues left out because "Show sub-issues" is off (SPEC-030 §3). */
+      readonly hiddenSubIssues?: number;
     };
 
 /** Today as `YYYY-MM-DD` in the viewer's zone. */
@@ -57,6 +60,8 @@ export function useIssueRows(
   passes?: FilterPasses,
   /** PLAN-020 S14: how the list is grouped and ordered. Absent or the default: the M1 list. */
   viewState?: ViewState,
+  /** Narrows the page to one cycle's issues, before the filters (SPEC-032 §3). */
+  cycleId?: string,
 ) {
   const app = useApp();
   const custom = viewState !== undefined && !isDefaultViewState(viewState) ? viewState : undefined;
@@ -66,7 +71,10 @@ export function useIssueRows(
     if (store === null) return { ready: false };
     const { pool } = store;
     const lookups = readListLookups(pool);
-    const all = pool.all(Issue);
+    const all =
+      cycleId === undefined
+        ? pool.all(Issue)
+        : pool.all(Issue).filter((i) => i.cycleId === cycleId);
     // The page's filters run over the replica rows before grouping (SPEC-021 §3.2 item 9). An
     // unreadable filter is an error state, never every issue.
     let kept = all;
@@ -140,10 +148,35 @@ export function useIssueRows(
     }));
     return {
       ready: true,
+      hiddenSubIssues:
+        selectIssues(scope, variant, kept, lookups.statuses).length -
+        selectIssues(scope, variant, shown, lookups.statuses).length,
       groups: buildViewGroups(scope, full, lookups, readGroupLookups(pool, scope), custom, now),
     };
-  }, [app, scope, variant, passes, custom, now]);
+  }, [app, scope, variant, passes, custom, now, cycleId]);
   return useObserved(read);
+}
+
+/** "1/5" per parent, over the live sub-issues this replica holds (SPEC-030 §5.3). */
+function subIssueProgress(
+  pool: ReadonlyPool,
+): ReadonlyMap<string, { done: number; total: number }> {
+  const completed = new Set(
+    pool
+      .all(WorkflowStatus)
+      .filter((status) => status.category === 'completed')
+      .map((status) => status.id),
+  );
+  const progress = new Map<string, { done: number; total: number }>();
+  for (const issue of pool.all(Issue)) {
+    if (issue.parentId === null || issue.parentId === undefined || issue.deletedAt !== null)
+      continue;
+    const entry = progress.get(issue.parentId) ?? { done: 0, total: 0 };
+    entry.total += 1;
+    if (completed.has(issue.statusId)) entry.done += 1;
+    progress.set(issue.parentId, entry);
+  }
+  return progress;
 }
 
 /** The icon's text for every blocked issue: the open blockers this replica holds, and a count of the rest. */
@@ -196,6 +229,7 @@ export function readListLookups(pool: ReadonlyPool): ListLookups {
     ),
     today: localToday(),
     blocked: blockedTexts(pool),
+    subIssues: subIssueProgress(pool),
     planning: {
       // A deleted project reads as none (SPEC-033 §4).
       projects: new Map(

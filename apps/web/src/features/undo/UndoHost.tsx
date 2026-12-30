@@ -6,6 +6,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { Button, Dialog, DialogClose } from '@surface/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { BulkSkippedDialog } from '../issues/BulkSkippedDialog.js';
+import { skippedList } from '../issues/bulk-skipped.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { undoController } from './runtime.js';
 
@@ -41,9 +43,12 @@ export function UndoHost() {
   useEffect(() => {
     if (store === null) return undefined;
     store.setActionRecorder(undoController.recorder);
+    undoController.setReader(() => store.readView());
     return () => {
       store.setActionRecorder(undefined);
+      undoController.setReader(undefined);
       undoController.stack.clear();
+      skippedList.show(undefined);
     };
   }, [store]);
 
@@ -81,7 +86,7 @@ export function UndoHost() {
     { when: () => store !== null && undoController.nextRedo() !== undefined },
   );
 
-  if (question === undefined) return null;
+  if (question === undefined) return <BulkSkippedDialog />;
   const confirm = () => {
     setQuestion(undefined);
     void navigate({ href: question.page }).then(() => {

@@ -2,7 +2,16 @@
 // in MobX boxes (so a test can change them like a delta would), the page under the providers the
 // app gives it, and an issue route that shows the router state it was opened with. Not a test file.
 import { userActor, type Actor } from '@surface/domain';
-import { Issue, Label, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
+import {
+  Cycle,
+  Issue,
+  Label,
+  Team,
+  TeamMembership,
+  User,
+  ViewPreference,
+  WorkflowStatus,
+} from '@surface/domain/model';
 import { OverlayProvider } from '@surface/ui';
 import { SyncStoreProvider } from '@surface/sync-react';
 import type { SyncStore } from '@surface/sync-client';
@@ -27,6 +36,7 @@ import { ArchiveScreen } from '../src/features/archive/ArchiveScreen.js';
 import { IssueApiContext } from '../src/features/issues/issue-api.js';
 import { IssueListPage } from '../src/features/issues/IssueListPage.js';
 import { IssueNavHost } from '../src/features/issues/IssueNavHost.js';
+import { CyclePage, TeamCyclesPage } from '../src/features/planning/CyclePages.js';
 import { MyIssuesPage } from '../src/features/issues/MyIssuesPage.js';
 import type { ListIssue } from '../src/features/issues/list-model.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
@@ -59,6 +69,7 @@ const team = (id: string, key: string, name: string, scale: string) => ({
   color: 'blue',
   timezone: 'UTC',
   private: false,
+  cyclesEnabled: true,
   estimateScale: scale,
   estimateExtended: false,
   estimateAllowZero: false,
@@ -85,6 +96,10 @@ export class IssueApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** The viewer's stored display choices (SPEC-020 §3.6); set before mounting. */
+  readonly displayChoices: unknown[] = [];
+  /** The teams' cycles; set before mounting. */
+  readonly cycles: unknown[] = [];
   /** The operations dispatched (PLAN-012 S6), in order. */
   readonly dispatched: { readonly op: string; readonly input: unknown }[] = [];
 
@@ -115,8 +130,23 @@ export class IssueApp extends AppModel {
             createdAt: AT,
           })),
       ],
-      [Label, () => [{ id: uuid(1), name: 'Perf', color: 'blue', teamId: ENG }]],
+      [
+        Label,
+        () =>
+          ['Perf', 'Web'].map((name, index) => ({
+            id: uuid(index + 1),
+            name,
+            color: 'blue',
+            teamId: ENG,
+            parentId: null,
+            isGroup: false,
+            exclusive: false,
+            archivedAt: null,
+          })),
+      ],
       [Issue, () => this.issues.get()],
+      [ViewPreference, () => this.displayChoices],
+      [Cycle, () => this.cycles],
     ]);
     const connection = this.#connection;
     const loadedTeams = this.#loadedTeams;
@@ -252,6 +282,15 @@ export async function mountLists(
       return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
     },
   });
+  // All issues' own address (SPEC-021 D3); the app redirects `/issues` to it.
+  const all = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/all',
+    component: function All() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <IssueListPage teamKey={typeof params.key === 'string' ? params.key : ''} />;
+    },
+  });
   const assigned = createRoute({
     getParentRoute: () => root,
     path: 'my-issues',
@@ -287,8 +326,31 @@ export async function mountLists(
       );
     },
   });
+  const cycleList = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles',
+    component: () => <TeamCyclesPage teamKey="ENG" />,
+  });
+  const cyclePage = createRoute({
+    getParentRoute: () => root,
+    path: 'team/$key/cycles/$number',
+    component: function OneCycle() {
+      const params: Record<string, unknown> = useParams({ strict: false });
+      return <CyclePage teamKey="ENG" number={String(params.number)} />;
+    },
+  });
   const router = createRouter({
-    routeTree: root.addChildren([team, assigned, created, issueRoute, archive, recentlyDeleted]),
+    routeTree: root.addChildren([
+      team,
+      all,
+      assigned,
+      created,
+      issueRoute,
+      archive,
+      recentlyDeleted,
+      cycleList,
+      cyclePage,
+    ]),
     history: createMemoryHistory({ initialEntries: [path] }),
     origin: 'http://localhost',
     isServer: false,

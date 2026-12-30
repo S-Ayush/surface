@@ -14,6 +14,8 @@ export type PageHeaderProps = {
   /** The plain-text page title (document title, announced on navigation). */
   title: string;
   actions?: ReactNode;
+  /** A control beside the breadcrumb, as Linear's star. */
+  star?: ReactNode;
   /**
    * Whether the last crumb is the page's `<h1>` (default). A page that shows its own large title
    * (settings) turns it off and renders the `<h1>` itself.
@@ -21,7 +23,7 @@ export type PageHeaderProps = {
   heading?: boolean;
 };
 
-export function PageHeader({ crumbs, title, actions, heading = true }: PageHeaderProps) {
+export function PageHeader({ crumbs, title, actions, star, heading = true }: PageHeaderProps) {
   const shell = useShell();
   const mode = useLayoutMode();
   const visible = useObserved(useCallback(() => shell.sidebarVisible(mode), [shell, mode]));
@@ -53,6 +55,7 @@ export function PageHeader({ crumbs, title, actions, heading = true }: PageHeade
           ))}
         </ol>
       </nav>
+      {star}
       {actions !== undefined && <div className={styles.actions}>{actions}</div>}
     </header>
   );
