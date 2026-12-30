@@ -6,7 +6,7 @@
 import type { DocNodeJSON } from '@surface/domain';
 import { undo } from '@tiptap/pm/history';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { showValue } from '../src/content.js';
+import { showValue, toContent } from '../src/content.js';
 import { destroyAll, docOf, makeEditor, paragraph, type } from './support/web-editor.js';
 
 afterEach(destroyAll);
@@ -142,5 +142,97 @@ describe('showing a merged document', () => {
       showValue(h.editor, next);
       expect(h.json()).toEqual(next);
     }
+  });
+});
+
+// SPEC-045 E-7: Mod+Z takes back only the person's own typing, also where the other person's words
+// landed inside it.
+describe('undo after an outside change to text typed here', () => {
+  /** The key as the browser gives it: through the view, which applies what undo dispatches. */
+  const modZ = ({ editor }: ReturnType<typeof makeEditor>) => {
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true });
+    editor.view.someProp('handleKeyDown', (handle) => handle(editor.view, event) === true);
+  };
+  const texts = (h: ReturnType<typeof makeEditor>) =>
+    Array.from(
+      { length: h.editor.state.doc.childCount },
+      (_, i) => h.editor.state.doc.child(i).textContent,
+    );
+  /** `first` typed at the end of the first of two paragraphs. */
+  function typed() {
+    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A'), paragraph('B')) });
+    h.editor.commands.setTextSelection(2);
+    type(h.editor, ' hello world');
+    return h;
+  }
+
+  it('never deletes words that landed inside the typing', () => {
+    const h = typed();
+    showValue(h.editor, docOf(paragraph('A hello THEIRS world'), paragraph('B')));
+    modZ(h);
+    modZ(h);
+    expect(texts(h)).toEqual(['A hello THEIRS world', 'B']);
+  });
+
+  it('keeps the cursor’s place in the replaced paragraph', () => {
+    const h = typed();
+    h.editor.commands.setTextSelection(8);
+    showValue(h.editor, docOf(paragraph('Z A hello world'), paragraph('B')));
+    type(h.editor, '|');
+    expect(texts(h)[0]).toBe('Z A hello| world');
+  });
+
+  it('still undoes typing elsewhere, skipping what can no longer be undone', () => {
+    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A'), paragraph('B')) });
+    h.editor.commands.setTextSelection(5);
+    type(h.editor, ' early');
+    vi.useFakeTimers({ now: Date.now() + 10_000 });
+    h.editor.commands.setTextSelection(2);
+    type(h.editor, ' late');
+    vi.useRealTimers();
+    showValue(h.editor, docOf(paragraph('A late, edited'), paragraph('B early')));
+    // One press: the newer typing is gone with its paragraph, so the older one is what is undone.
+    modZ(h);
+    expect(texts(h)).toEqual(['A late, edited', 'B']);
+  });
+
+  it('ends when the transaction is held back, as TipTap’s own shortcut command holds it', () => {
+    const h = typed();
+    showValue(h.editor, docOf(paragraph('Their A'), paragraph('B')));
+    expect(h.editor.commands.keyboardShortcut('Mod-z')).toBe(true);
+  });
+
+  it('keeps a paragraph they put inside two typed here in one go', () => {
+    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+    h.editor.commands.setTextSelection(2);
+    type(h.editor, ' one');
+    h.editor.commands.splitBlock();
+    type(h.editor, 'two');
+    showValue(h.editor, docOf(paragraph('A one'), paragraph('theirs'), paragraph('two')));
+    for (let i = 0; i < 4; i += 1) modZ(h);
+    expect(texts(h)).toContain('theirs');
+  });
+
+  it('keeps a list item they added to a list typed here', () => {
+    const list = (...items: string[]): DocNodeJSON => ({
+      type: 'bulletList',
+      content: items.map((text) => ({ type: 'listItem', content: [paragraph(text)] })),
+    });
+    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+    h.editor.commands.insertContentAt(h.editor.state.doc.content.size, toContent(list('mine')));
+    showValue(h.editor, docOf(paragraph('A'), list('mine', 'theirs')));
+    for (let i = 0; i < 4; i += 1) modZ(h);
+    expect(h.editor.state.doc.textContent).toContain('theirs');
+  });
+
+  it('never deletes a paragraph added after one typed here that they also edited', () => {
+    const h = makeEditor({ mode: 'description', content: docOf(paragraph('A')) });
+    h.editor.commands.setTextSelection(2);
+    h.editor.commands.splitBlock();
+    type(h.editor, 'mine');
+    showValue(h.editor, docOf(paragraph('A'), paragraph('mine, edited'), paragraph('theirs')));
+    modZ(h);
+    modZ(h);
+    expect(texts(h)).toEqual(['A', 'mine, edited', 'theirs']);
   });
 });

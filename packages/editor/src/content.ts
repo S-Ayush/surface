@@ -1,10 +1,11 @@
 import type { DocNodeJSON } from '@surface/domain';
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { Node as ProseNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import { fileSrcRenames } from './schema/files.js';
 import { fileIdOfSrc, fileSrc } from './schema/links.js';
 import { nodeJSON } from './schema/schema.js';
+import { FROM_OUTSIDE } from './undo-redo.js';
 
 /** TipTap's content type wants mutable arrays: this copies the readonly document JSON into it. */
 export function toContent(node: DocNodeJSON): JSONContent {
@@ -52,20 +53,81 @@ function kept(before: readonly ProseNode[], after: readonly ProseNode[]): [numbe
 const childrenOf = (node: ProseNode) =>
   Array.from({ length: node.childCount }, (_, i) => node.child(i));
 
+/** A selection end that was inside a replaced block, and where it goes. */
+interface Carried {
+  readonly end: number;
+  readonly to: number;
+  /** The steps the transaction had then: later ones still map `to`. */
+  readonly after: number;
+}
+
+/** `offset` in `before`'s content, as the same place in `after`'s. */
+function carriedOffset(offset: number, before: ProseNode, after: ProseNode): number {
+  const start = before.content.findDiffStart(after.content);
+  const end = before.content.findDiffEnd(after.content);
+  if (start === null || end === null) return offset;
+  // Repeated characters make the two ends overlap; widen them by as much.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  if (offset <= start) return offset;
+  if (offset >= end.a + overlap) return offset + end.b - end.a;
+  return Math.min(offset, end.b + overlap);
+}
+
 /**
- * The smallest replacing steps that turn `before` (at `from`, its content's start) into `after`.
- * Later places are changed first, so the positions of earlier ones still hold.
+ * Replaces the blocks `gone`, which start at `from`, with `come`: deleted, then inserted, never
+ * changed in place. So the undo history forgets what was typed in them, and no earlier step still
+ * spans the new text: Mod+Z can't delete what another person wrote (SPEC-045 E-7).
  */
-function patch(tr: Transaction, from: number, before: ProseNode, after: ProseNode): void {
-  if (before.isTextblock) {
-    const start = before.content.findDiffStart(after.content);
-    const end = before.content.findDiffEnd(after.content);
-    if (start === null || end === null) return;
-    // Repeated characters make the two ends overlap; widen them by as much.
-    const overlap = Math.max(0, start - Math.min(end.a, end.b));
-    tr.replace(from + start, from + end.a + overlap, after.slice(start, end.b + overlap));
-    return;
+function replaceBlocks(
+  tr: Transaction,
+  from: number,
+  gone: readonly ProseNode[],
+  come: readonly ProseNode[],
+  ends: readonly number[],
+  carried: Carried[],
+): void {
+  const size = (nodes: readonly ProseNode[]) => nodes.reduce((sum, node) => sum + node.nodeSize, 0);
+  const to = from + size(gone);
+  for (const end of ends) {
+    let at = from;
+    for (const [i, node] of gone.entries()) {
+      const next = come[Math.min(i, come.length - 1)];
+      if (next !== undefined && end > at && end < at + node.nodeSize) {
+        const newAt = from + size(come.slice(0, Math.min(i, come.length - 1)));
+        const offset = carriedOffset(end - at - 1, node, next);
+        carried.push({ end, to: newAt + 1 + offset, after: -1 });
+      }
+      at += node.nodeSize;
+    }
   }
+  const $from = tr.doc.resolve(from);
+  // A parent can't be left empty: there the new blocks go in first.
+  if (come.length === 0) tr.delete(from, to);
+  else if (gone.length === 0) tr.insert(from, come);
+  else if ($from.parentOffset === 0 && to - from === $from.parent.content.size) {
+    tr.insert(from, come);
+    tr.delete(from + size(come), to + size(come));
+  } else {
+    tr.delete(from, to);
+    tr.insert(from, come);
+  }
+  for (const [i, entry] of carried.entries()) {
+    if (entry.after === -1) carried[i] = { ...entry, after: tr.steps.length };
+  }
+}
+
+/**
+ * Turns `before` (at `from`, its content's start) into `after`, replacing only the blocks that
+ * differ. Later places are changed first, so the positions of earlier ones still hold.
+ */
+function patch(
+  tr: Transaction,
+  from: number,
+  before: ProseNode,
+  after: ProseNode,
+  ends: readonly number[],
+  carried: Carried[],
+): void {
   const old = childrenOf(before);
   const next = childrenOf(after);
   const offsets = [from];
@@ -79,18 +141,19 @@ function patch(tr: Transaction, from: number, before: ProseNode, after: ProseNod
     const come = next.slice(j0 + 1, j1);
     if (gone.length === 0 && come.length === 0) continue;
     if (gone.length === come.length && gone.every((node, i) => come[i]?.sameMarkup(node))) {
-      // The same blocks, edited: change inside them, so a cursor elsewhere in one stays.
+      // The same blocks, edited. A list or quote is changed inside, so the rest of it stays;
+      // one with a single child is replaced whole, as a text block is.
       for (let i = gone.length - 1; i >= 0; i -= 1) {
         const node = gone[i];
         const to = come[i];
         const pos = offsets[i0 + 1 + i];
-        if (node !== undefined && to !== undefined && pos !== undefined) {
-          patch(tr, pos + 1, node, to);
-        }
+        if (node === undefined || to === undefined || pos === undefined) continue;
+        if (node.isTextblock || node.childCount <= 1) {
+          replaceBlocks(tr, pos, [node], [to], ends, carried);
+        } else patch(tr, pos + 1, node, to, ends, carried);
       }
     } else {
-      const start = offsets[i0 + 1] ?? from;
-      tr.replaceWith(start, offsets[i1] ?? start, come);
+      replaceBlocks(tr, offsets[i0 + 1] ?? from, gone, come, ends, carried);
     }
   }
 }
@@ -108,9 +171,22 @@ export function showValue(editor: Editor, value: DocNodeJSON): void {
   const renamed = fileSrcRenames(nodeJSON(editor.state.doc), value);
   const { tr } = editor.state;
   if (renamed === undefined || renamed.size === 0) {
-    patch(tr, 0, editor.state.doc, next);
+    const { anchor, head } = editor.state.selection;
+    const carried: Carried[] = [];
+    patch(tr, 0, editor.state.doc, next, [anchor, head], carried);
     // A step the schema adjusted: fall back to the whole document.
-    if (!tr.doc.eq(next)) tr.replaceWith(0, tr.doc.content.size, next.content);
+    if (!tr.doc.eq(next)) {
+      replaceBlocks(tr, 0, childrenOf(tr.doc), childrenOf(next), [], []);
+    }
+    if (carried.length > 0) {
+      const place = (end: number) => {
+        const entry = carried.find((held) => held.end === end);
+        const at =
+          entry === undefined ? tr.mapping.map(end) : tr.mapping.slice(entry.after).map(entry.to);
+        return tr.doc.resolve(Math.min(at, tr.doc.content.size));
+      };
+      tr.setSelection(TextSelection.between(place(anchor), place(head)));
+    }
   } else {
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name !== 'image' && node.type.name !== 'file') return;
@@ -121,6 +197,6 @@ export function showValue(editor: Editor, value: DocNodeJSON): void {
       if (to !== undefined) tr.setNodeAttribute(pos, 'src', fileSrc(to));
     });
   }
-  tr.setMeta('addToHistory', false).setMeta('preventUpdate', true);
+  tr.setMeta('addToHistory', false).setMeta('preventUpdate', true).setMeta(FROM_OUTSIDE, true);
   editor.view.dispatch(tr);
 }
