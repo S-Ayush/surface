@@ -85,14 +85,22 @@ export async function runDailyBatch<T>(
   return counts;
 }
 
+/** How long after a restore a queue without a completed run is left to its schedule. */
+const RESTORE_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * Sends one run of `name` when its last completed run finished more than 24 h before `now`, or
  * pg-boss keeps none (it deletes completed jobs after a week). Returns whether it sent one.
+ *
+ * A restore drops pg-boss's records, so every job would look overdue and `trash-purge` would
+ * delete at once what may be why the backup was restored. After one (`restoredAt`), a job that
+ * hasn't run since waits for its scheduled time (SPEC-072 §4.6).
  */
 export async function catchUp(
   queue: Pick<DailyQueue, 'findJobs' | 'send'>,
   name: string,
   now: Date,
+  restoredAt?: Date,
 ): Promise<boolean> {
   const jobs = await queue.findJobs(name);
   const last = jobs.reduce<number | undefined>((latest, job) => {
@@ -101,6 +109,9 @@ export async function catchUp(
     return latest === undefined || at > latest ? at : latest;
   }, undefined);
   if (last !== undefined && now.getTime() - last <= CATCH_UP_AFTER_MS) return false;
+  if (last === undefined && restoredAt && now.getTime() - restoredAt.getTime() < RESTORE_HOLD_MS) {
+    return false;
+  }
   await queue.send(name, null, { singletonKey: name });
   return true;
 }
@@ -125,8 +136,11 @@ export async function registerDailyJob(
     clock,
     log,
     pollingIntervalSeconds,
+    restoredAt,
   }: {
     readonly clock: () => Date;
+    /** When a backup was last restored here. */
+    readonly restoredAt?: Date | undefined;
     readonly log: { info(object: object, message: string): void };
     readonly pollingIntervalSeconds: number;
   },
@@ -146,7 +160,7 @@ export async function registerDailyJob(
       'daily job finished',
     );
   });
-  if (await catchUp(queue, name, clock())) {
+  if (await catchUp(queue, name, clock(), restoredAt)) {
     log.info({ queue: name }, 'daily job queued to catch up');
   }
 }
