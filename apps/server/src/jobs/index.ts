@@ -10,6 +10,7 @@ import { PgBoss } from 'pg-boss';
 import type { Logger } from 'pino';
 import type { Registry } from 'prom-client';
 import type { Pool } from '../db/pool.js';
+import { auditPruneJob } from '../audit/prune.js';
 import { pruneIdempotency } from '../executor/idempotency.js';
 import { loggableError } from '../executor/log-error.js';
 import type { Executor } from '../executor/execute.js';
@@ -56,6 +57,8 @@ export const QUEUES = {
   autoClose: { name: 'auto-close', cron: '17 3 * * *', expireInSeconds: 2 * 60 * 60 },
   /** Closes, rolls over, activates and generates cycles (SPEC-032 §4.3, ADR-0037). */
   cyclesTick: { name: 'cycles-tick', cron: '*/5 * * * *', expireInSeconds: 30 * 60 },
+  /** Deletes audit entries older than a year (SPEC-071 §4.5): daily, with catch-up. */
+  auditPrune: { name: 'audit-prune', cron: '7 4 * * *' },
 } as const;
 
 export interface Jobs {
@@ -286,4 +289,9 @@ export async function registerJobs(
     }),
     { clock, log: jobLog, pollingIntervalSeconds },
   );
+  await registerDailyJob(boss, auditPruneJob(QUEUES.auditPrune, { db: pool, clock }), {
+    clock,
+    log: jobLog,
+    pollingIntervalSeconds,
+  });
 }

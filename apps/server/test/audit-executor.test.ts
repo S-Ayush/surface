@@ -1,0 +1,162 @@
+// SPEC-071 AC-2, AC-3, E-1, E-2, §4.4: the executor writes entries inside the operation's
+// transaction. Fake connection and repo: no database (the Postgres version is held).
+import { userActor, type Actor } from '@surface/domain';
+import { createRegistry, defineOperation } from '@surface/operations';
+import { pino } from 'pino';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { AuditEntry } from '../src/audit/store.js';
+import type { Pool } from '../src/db/pool.js';
+import { handler, type HandlerContext } from '../src/executor/context.js';
+import { createExecutor } from '../src/executor/execute.js';
+import type { RowChange, TransactionRepo } from '../src/sync/repo.js';
+
+const act = defineOperation({
+  name: 'debug.act',
+  kind: 'mutation',
+  domain: 'debug',
+  summary: 'Act (test only)',
+  description: 'Test fixture: runs a handler written by the test.',
+  keywords: ['test', 'audit'],
+  input: z.object({}),
+  output: z.object({}),
+  permission: (p) => p.any(),
+  destructive: false,
+  examples: [{}],
+});
+
+const ID = '01930000-0000-7000-8000-000000000001';
+const ADA = '01930000-0000-7000-8000-000000000002';
+const KEY = {
+  id: '01930000-0000-7000-8000-000000000a01',
+  permissions: null,
+  teamIds: null,
+  allowDestructive: false,
+};
+const PERSON = userActor({ userId: ADA, role: 'admin', memberships: [] });
+const MCP: Actor = userActor({
+  userId: ADA,
+  role: 'admin',
+  memberships: [],
+  via: { kind: 'mcp', apiKey: KEY },
+});
+const CHANGE: RowChange = { action: 'U', model: 'Issue', id: ID, groups: [], row: {} };
+
+function setup(
+  run: (ctx: HandlerContext) => void,
+  { changes = [] as RowChange[], failWrite = false } = {},
+) {
+  const statements: string[] = [];
+  const written: AuditEntry[] = [];
+  const refused: AuditEntry[] = [];
+  const client = {
+    query: (query: string | { text: string }) => {
+      const text = typeof query === 'string' ? query : query.text;
+      statements.push(text.split(' ')[0] ?? '');
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    },
+    release: () => undefined,
+  };
+  const repo = {
+    changes: () => changes,
+    flush: () => Promise.resolve({}),
+    unloggedDeletes: () => [],
+  } as unknown as TransactionRepo;
+  const executor = createExecutor({
+    pool: { connect: () => Promise.resolve(client) } as unknown as Pool,
+    registry: createRegistry([act]),
+    handlers: [
+      handler(act, (ctx) => {
+        run(ctx);
+        return Promise.resolve({});
+      }),
+    ],
+    log: pino({ level: 'silent' }),
+    allowInternal: false,
+    repoFactory: () => repo,
+    writeAudit: (_tx, entries) => {
+      statements.push('AUDIT');
+      if (failWrite) return Promise.reject(new Error('relation does not exist'));
+      written.push(...entries);
+      return Promise.resolve();
+    },
+    writeRefusals: (entries) => {
+      statements.push('REFUSAL');
+      refused.push(...entries);
+      return Promise.resolve();
+    },
+  });
+  return { executor, statements, written, refused };
+}
+
+const roleChange = (ctx: HandlerContext) =>
+  ctx.audit('user.role_changed', { userId: ID, from: 'member', to: 'admin' }, 'role changed');
+
+describe('audit entries in the executor', () => {
+  it('writes the entry before the commit, with the caller and address (AC-3)', async () => {
+    const t = setup(roleChange);
+    const result = await t.executor.execute('debug.act', {}, PERSON, { ip: '10.0.0.7' });
+    expect(result.ok).toBe(true);
+    expect(t.statements).toEqual(['BEGIN', 'AUDIT', 'COMMIT']);
+    expect(t.written).toMatchObject([
+      { action: 'user.role_changed', actorKind: 'user', actorId: ADA, ip: '10.0.0.7' },
+    ]);
+  });
+
+  it('rolls the operation back when the insert fails (AC-3, D4)', async () => {
+    const t = setup(roleChange, { failWrite: true });
+    const result = await t.executor.execute('debug.act', {}, PERSON);
+    expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } });
+    expect(t.statements).toEqual(['BEGIN', 'AUDIT', 'ROLLBACK']);
+  });
+
+  it('adds nothing to an operation that is not audited', async () => {
+    const t = setup(() => undefined, { changes: [CHANGE] });
+    await t.executor.execute('debug.act', {}, PERSON);
+    expect(t.statements).toEqual(['BEGIN', 'COMMIT']);
+  });
+
+  it('writes nothing when the handler refuses (E-1)', async () => {
+    const t = setup((ctx) => {
+      roleChange(ctx);
+      throw new Error('no');
+    });
+    await t.executor.execute('debug.act', {}, PERSON);
+    expect(t.statements).toEqual(['BEGIN', 'ROLLBACK']);
+  });
+
+  it('stores a refusal after the rollback, but not one during a lockout', async () => {
+    const t = setup((ctx) => {
+      ctx.storeRefusal?.('auth.login_failed', { userId: ADA, reason: 'incorrect' }, 'refused');
+      ctx.storeRefusal?.('auth.login_failed', { userId: ADA, reason: 'locked' }, 'refused');
+      throw new Error('no');
+    });
+    await t.executor.execute('debug.act', {}, PERSON);
+    expect(t.statements).toEqual(['BEGIN', 'ROLLBACK', 'REFUSAL']);
+    expect(t.refused).toMatchObject([
+      { action: 'auth.login_failed', data: { reason: 'incorrect' } },
+    ]);
+  });
+});
+
+describe('operation.executed through the executor (AC-2)', () => {
+  it('is written for an MCP change with no event of its own, and not for a web user', async () => {
+    const web = setup(() => undefined, { changes: [CHANGE] });
+    await web.executor.execute('debug.act', {}, PERSON);
+    expect(web.written).toEqual([]);
+
+    const mcp = setup(() => undefined, { changes: [CHANGE] });
+    await mcp.executor.execute('debug.act', {}, MCP, { ip: '10.0.0.8' });
+    expect(mcp.written).toMatchObject([
+      {
+        action: 'operation.executed',
+        actorKind: 'mcp',
+        apiKeyId: KEY.id,
+        targetType: 'issue',
+        targetId: ID,
+        data: { operation: 'debug.act', count: 1 },
+      },
+    ]);
+    expect(mcp.statements).toEqual(['BEGIN', 'AUDIT', 'COMMIT']);
+  });
+});

@@ -87,6 +87,15 @@ import {
   type SkipEntry,
 } from './skips.js';
 import { audit, type AuditLine } from '../auth/audit.js';
+import {
+  entryOfLine,
+  insertAuditEntries,
+  operationEntries,
+  poolAuditWriter,
+  sourceOfActor,
+  type AuditEntry,
+  type AuditWriter,
+} from '../audit/store.js';
 import { cryptoJitter } from '../issues/numbering.js';
 import {
   noMetrics,
@@ -206,6 +215,12 @@ export interface ExecutorDeps {
   readonly orderJitter?: () => string;
   /** `ctx.order.random(bound)`, an integer in `[0, bound)`. Default: `crypto.randomInt`. */
   readonly orderRandom?: (bound: number) => number;
+  /**
+   * Inserts an operation's audit entries in its transaction (SPEC-071 §4.4). Tests pass a fake.
+   */
+  readonly writeAudit?: (tx: NodePgDatabase, entries: readonly AuditEntry[]) => Promise<void>;
+  /** Stores refusals after their transaction has ended. Default: the pool. */
+  readonly writeRefusals?: AuditWriter;
 }
 
 interface TransactionOutcome {
@@ -226,6 +241,8 @@ interface TransactionOutcome {
 export interface SyncOrigin {
   readonly clientId: string;
   readonly seq: number;
+  /** The client's address, for the audit log. */
+  readonly ip?: string;
 }
 
 export type SyncedOutcome =
@@ -246,6 +263,8 @@ export interface ExecuteOptions {
    * again (SPEC-003 §9, AC-8). Ignored for queries and for actors without a user.
    */
   readonly clientMutationId?: string;
+  /** The client's address, for the audit log (SPEC-071 §4.4). Jobs have none. */
+  readonly ip?: string;
 }
 
 export type ExecuteResult =
@@ -332,6 +351,14 @@ interface Prepared {
   readonly viewer: Actor;
 }
 
+/** Where a call came from, and where its refusals wait for the transaction to end. */
+interface CallOrigin {
+  readonly clientId?: string;
+  readonly seq?: number;
+  readonly ip?: string | undefined;
+  readonly refusals: AuditLine[];
+}
+
 /** Steps 7–11 done, inside the transaction. */
 interface Applied {
   readonly output: unknown;
@@ -382,6 +409,21 @@ export function createExecutor(deps: ExecutorDeps): Executor {
   const syncedModels = (): readonly string[] =>
     deps.syncedModels ??
     (defaultModels ??= serverSyncRegistry({}).models.map((model) => model.name));
+
+  const writeAudit = deps.writeAudit ?? insertAuditEntries;
+  const writeRefusals = deps.writeRefusals ?? poolAuditWriter(deps.pool);
+
+  /** After the transaction, committed or not. A failure is logged and changes nothing. */
+  async function storeRefusals(origin: CallOrigin, actor: Actor, log: Logger): Promise<void> {
+    if (origin.refusals.length === 0) return;
+    try {
+      const source = sourceOfActor(actor, { ip: origin.ip, now: clock(), log });
+      const entries = origin.refusals.flatMap((line) => entryOfLine(line, source) ?? []);
+      if (entries.length > 0) await writeRefusals(entries);
+    } catch (error) {
+      log.error({ err: loggableError(error) }, 'could not store audit entries');
+    }
+  }
 
   // A `systemOnly` op exists for the system actor alone, in every environment (SPEC-003 §6 step 2).
   const callable = (def: AnyOperation, actor: Actor) =>
@@ -450,7 +492,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     def: AnyOperation,
     { input, handler, viewer }: Prepared,
     actor: Actor,
-    origin: { readonly clientId?: string; readonly seq?: number },
+    origin: CallOrigin,
     log: Logger,
     respace: boolean,
   ): Promise<Applied> {
@@ -461,6 +503,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Per attempt: a retried transaction starts again from nothing.
     const ended: string[] = [];
     const audits: AuditLine[] = [];
+    origin.refusals.length = 0;
     // New for every attempt (SPEC-022 §6.2 item 4): a rolled-back attempt's skips never carry over.
     const skips = createSkipChannel();
 
@@ -504,6 +547,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
       query: queryHelpers(tx, client, viewer, now),
       emit: (event) => void events.push(event),
       audit: (event, fields, message) => void audits.push({ event, fields, message }),
+      storeRefusal: (event, fields, message) =>
+        void origin.refusals.push({ event, fields, message }),
       now: () => new Date(now),
       log,
       enqueueEmail: (job) => email.enqueue(client, job),
@@ -553,6 +598,13 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         ...(audits.length > 0 ? { audits } : {}),
       };
     }
+    // SPEC-071 §4.4: in this transaction, so the entry commits or rolls back with the change.
+    // Before the flush, which takes the sync lock. Nothing to write means no query.
+    const entries = operationEntries(
+      { operation: def.name, lines: audits, changes: () => repo.changes() },
+      sourceOfActor(actor, { ip: origin.ip, now, log }),
+    );
+    if (entries.length > 0) await writeAudit(tx, entries);
     const flushed = await repo.flush({
       ...(origin.clientId !== undefined ? { clientId: origin.clientId } : {}),
       ...(origin.seq !== undefined ? { seq: origin.seq } : {}),
@@ -632,6 +684,8 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     // Of the validated input, so a retry that spells a default out is the same change.
     const inputHash = clientMutationId === undefined ? undefined : inputHashOf(def, prepared.input);
 
+    const origin: CallOrigin = { ip: options.ip, refusals: [] };
+
     // 6–12
     const outcome = await inTransaction(
       deps.pool,
@@ -660,7 +714,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
           }
         }
         stage.reachedStep7();
-        const applied = await apply(client, def, prepared, actor, {}, log, respace);
+        const applied = await apply(client, def, prepared, actor, origin, log, respace);
         seen.output = applied.output;
         if (owner !== undefined && clientMutationId !== undefined) {
           await record(
@@ -674,7 +728,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         }
         return { result: applied.output, lastSyncId: applied.lastSyncId, ...postCommit(applied) };
       },
-    );
+    ).finally(() => storeRefusals(origin, actor, log));
     afterCommit(outcome, def.name, log);
 
     // 13. Result
@@ -717,6 +771,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
     const { clientId, seq } = origin;
     // A retried transaction doesn't take a second token.
     let rated = false;
+    const call: CallOrigin = { ...origin, refusals: [] };
     const done = await inTransaction(
       deps.pool,
       { ...transactionOptions, readOnly: false },
@@ -756,7 +811,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
             rated = true;
           });
           seen.parsed = { input: prepared.input };
-          applied = await apply(client, def, prepared, actor, origin, log, respace);
+          applied = await apply(client, def, prepared, actor, call, log, respace);
           seen.output = applied.output;
         } catch (error) {
           // SPEC-020 §4.3 item 6, E35 (user decision, 2026-12-01): re-space mode asking again is
@@ -801,7 +856,7 @@ export function createExecutor(deps: ExecutorDeps): Executor {
         await recordResult(client, clientId, ok);
         return { outcome: { kind: 'result', result: ok }, ...postCommit(applied) };
       },
-    );
+    ).finally(() => storeRefusals(call, actor, log));
     afterCommit(done, opName, log);
     return done.outcome;
   }

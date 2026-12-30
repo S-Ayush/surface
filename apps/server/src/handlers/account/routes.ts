@@ -33,7 +33,8 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { lockUserRow, revokeUserApiKeys, runOnClient } from '../../auth/api-keys.js';
-import { apiKeyRevokedLines, audit } from '../../auth/audit.js';
+import { apiKeyRevokedLines } from '../../auth/audit.js';
+import { logOnlyRecorder, type AuditRecorder } from '../../audit/store.js';
 import { hashPassword } from '../../auth/password.js';
 import { createSession, type NewSession } from '../../auth/session.js';
 import type { SessionAuth } from '../../auth/sessions.js';
@@ -112,6 +113,8 @@ export interface AccountRouteDeps {
   readonly attempts: AttemptStore;
   /** Closes these sessions' sockets with `4001` on every replica. */
   readonly closeSessions?: (sessionIds: readonly string[]) => void;
+  /** Logs and stores audit lines (SPEC-071 §4.4). Default: log only. */
+  readonly record?: AuditRecorder;
   readonly now?: () => Date;
   readonly hashPassword?: (password: string) => Promise<string>;
   /** The work a link request does after its answer is sent; tests await it. */
@@ -136,6 +139,7 @@ const USED_UP: Readonly<Record<LinkKind, string>> = {
 };
 
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps): void {
+  const record = deps.record ?? logOnlyRecorder;
   const now = deps.now ?? (() => new Date());
   const store = deps.store ?? PG_ACCOUNT_STORE;
   const hash = deps.hashPassword ?? hashPassword;
@@ -230,7 +234,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     });
     if (signedIn === undefined) {
       // SPEC-001 §10. Expired, used or unknown look alike, and name no one.
-      audit(
+      await record(
         request.log,
         'auth.login_failed',
         { method: 'magic_link', reason: 'invalid_link', ip: request.ip },
@@ -239,7 +243,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', USED_UP.magicLink));
     }
     closeAfterResponse(request, reply, signedIn.ended, deps.closeSessions);
-    audit(
+    await record(
       request.log,
       'auth.login',
       {
@@ -285,7 +289,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       return { userId, session, ended, revokedKeys };
     });
     if (reset === undefined) {
-      audit(
+      await record(
         request.log,
         'auth.password_reset_failed',
         { reason: 'invalid_link', ip: request.ip },
@@ -294,7 +298,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', USED_UP.passwordReset));
     }
     closeAfterResponse(request, reply, reset.ended, deps.closeSessions);
-    audit(
+    await record(
       request.log,
       'auth.password_reset',
       { userId: reset.userId, sessionId: reset.session.id, ip: request.ip },
@@ -302,7 +306,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     );
     // After the commit, one line per key (SPEC-060 §6.2): ids and facts, never a token or hash.
     for (const line of apiKeyRevokedLines(reset.revokedKeys, { reason: 'password_reset' })) {
-      audit(request.log, line.event, line.fields, line.message);
+      await record(request.log, line.event, line.fields, line.message);
     }
     return signIn(reply, reset.session, reset.userId);
   });
@@ -317,6 +321,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     withTransaction: deps.withTransaction,
     ...(deps.inviteStore ? { store: deps.inviteStore } : {}),
     attempts: deps.attempts,
+    record,
     ...(deps.closeSessions ? { closeSessions: deps.closeSessions } : {}),
     now,
     hashPassword: hash,
