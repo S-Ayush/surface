@@ -26,7 +26,7 @@
 import { describe, expect, it } from 'vitest';
 import { keyBefore, jitterFromId } from './order-key.js';
 import { utf8Length } from './sha1.js';
-import { Issue } from './model/index.js';
+import { encodeRow, Issue } from './model/index.js';
 import { uuidv7 } from './uuid.js';
 
 /** SPEC-011 §10 and AC-14. */
@@ -203,6 +203,8 @@ function generateIssues(count: number, seed: number): Record<string, unknown>[] 
       startedAt: started ? later(2) : null,
       completedAt: category === 'completed' ? later(9) : null,
       canceledAt: category === 'canceled' ? later(5) : null,
+      triagedAt: null,
+      snoozedUntil: null,
       archivedAt: null,
       deletedAt: null,
       deletedById: null,
@@ -227,8 +229,10 @@ function generateIssues(count: number, seed: number): Record<string, unknown>[] 
 
 const SAMPLE = 20_000;
 const rows = generateIssues(SAMPLE, 20261116);
-const sizeOf = (row: unknown) => utf8Length(JSON.stringify(row));
-const averageOf = (list: readonly unknown[]) =>
+// As the row travels and rests: the fields omitted when null are not in it (ADR-0050).
+const sizeOf = (row: Readonly<Record<string, unknown>>) =>
+  utf8Length(JSON.stringify(encodeRow(Issue, row)));
+const averageOf = (list: readonly Readonly<Record<string, unknown>>[]) =>
   list.reduce<number>((sum, row) => sum + sizeOf(row), 0) / list.length;
 /** As §10 measured rows: without the connection-dependent `groups`. */
 const rowAverage = averageOf(rows.map(({ groups: _groups, ...row }) => row));

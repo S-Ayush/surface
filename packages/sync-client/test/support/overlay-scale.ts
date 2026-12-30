@@ -97,6 +97,8 @@ export function issueScene(): OverlayScene {
         startedAt: null,
         completedAt: null,
         canceledAt: null,
+        triagedAt: null,
+        snoozedUntil: null,
         archivedAt: null,
         deletedAt: null,
         deletedById: null,

@@ -44,6 +44,10 @@ import {
   STATUS_CATEGORIES,
   StatusRef,
   statusSideEffects,
+  canTriage,
+  TRIAGE_MESSAGES,
+  triageEntry,
+  triageSideEffects,
   TeamRef,
   UserRef,
   type CategoryTimestamps,
@@ -57,7 +61,7 @@ import { z } from 'zod';
 import { defineOperation, type InverseRead, type OperationCall } from '../define.js';
 import { idList, orderInverse, scratchStore } from './inverse-support.js';
 import { connectionOf, countInput, CountOutput, listInput } from '../list.js';
-import type { OptimisticStore, StoreRow } from '../optimistic.js';
+import { OptimisticRefusal, type OptimisticStore, type StoreRow } from '../optimistic.js';
 import { AttachmentSummarySchema } from './attachment.js';
 import { ReactionSummariesSchema } from './reaction.js';
 import { Timestamp } from './shared.js';
@@ -488,15 +492,29 @@ export const issueCreate = defineOperation({
     const creatorId = text(store.get('User', 'me'), 'id');
     if (!team || teamId === undefined || teamKey === undefined || creatorId === undefined) return;
 
+    const triage = { key: teamKey, triageEnabled: team['triageEnabled'] === true };
+    const member = store.find('TeamMembership', { teamId, userId: creatorId }).length > 0;
+    // SPEC-042 §4.2: a non-member's issue goes to Triage, and can't name anything else.
+    const filed = triageEntry({ triageEnabled: triage.triageEnabled, member }) === 'triage';
+    const queue = filed
+      ? store.find('WorkflowStatus', { teamId }).find((row) => row['category'] === 'triage')
+      : undefined;
+    const wanted = input.status ?? (filed ? text(queue, 'id') : undefined);
     const status =
-      input.status === undefined
+      wanted === undefined
         ? (() => {
             const id = text(team, 'defaultStatusId');
             const category = id === undefined ? undefined : categoryOf(store, id);
             return id !== undefined && category !== undefined ? { id, category } : undefined;
           })()
-        : findStatus(store, teamId, input.status);
-    if (status === undefined || issueStatusProblem(status.category) !== undefined) return;
+        : findStatus(store, teamId, wanted);
+    if (filed && status !== undefined && status.category !== 'triage') {
+      throw new OptimisticRefusal(TRIAGE_MESSAGES.statusGiven(teamKey));
+    }
+    if (filed && typeof input.cycle === 'string') {
+      throw new OptimisticRefusal(TRIAGE_MESSAGES.cycleGiven(teamKey));
+    }
+    if (status === undefined || issueStatusProblem(status.category, triage) !== undefined) return;
 
     const usable = usableLabels(store, teamId);
     const added = labelIdsOf(store, usable, input.labels ?? []);
@@ -546,6 +564,8 @@ export const issueCreate = defineOperation({
       sortOrder: keyBefore(lowestSortOrder(store, teamId), jitterFromId(input.id)),
       creatorId,
       ...stamps,
+      triagedAt: null,
+      snoozedUntil: null,
       archivedAt: null,
       deletedAt: null,
       deletedById: null,
@@ -637,9 +657,37 @@ export const issueUpdate = defineOperation({
     { issue: 'ENG-1', priority: 2, dueDate: '2026-12-01' },
     { issue: 'ENG-2', position: { after: 'ENG-1' } },
   ],
-  optimistic: (store, input) => predictIssueUpdate(store, input),
+  optimistic: (store, input) => {
+    const problem = cycleOnTriage(store, input);
+    if (problem !== undefined) throw new OptimisticRefusal(problem);
+    predictIssueUpdate(store, input);
+  },
   inverse: (input, read) => issueUpdateInverse(input, read),
 });
+
+/** INV-14: the refusal of a cycle given to an issue that would be in Triage. */
+function cycleOnTriage(store: OptimisticStore, input: IssueUpdatePatch): string | undefined {
+  if (typeof input.cycle !== 'string') return undefined;
+  const issue = store.get('Issue', input.issue);
+  const teamId = text(issue, 'teamId');
+  if (teamId === undefined) return undefined;
+  const statusId =
+    input.status === undefined
+      ? text(issue, 'statusId')
+      : findStatus(store, teamId, input.status)?.id;
+  return statusId !== undefined && categoryOf(store, statusId) === 'triage'
+    ? TRIAGE_MESSAGES.cycleOnTriage
+    : undefined;
+}
+
+/** Whether the signed-in user may triage for the team, as far as the replica shows. */
+export function reviews(store: OptimisticStore, teamId: string): boolean {
+  const me = store.get('User', 'me');
+  const userId = text(me, 'id');
+  if (userId === undefined) return false;
+  const member = store.find('TeamMembership', { teamId, userId }).length > 0;
+  return canTriage({ role: text(me, 'role'), memberOf: member ? [teamId] : [] }, teamId);
+}
 
 /**
  * The prediction of one issue edit, shared by `issue.update` and every patch of
@@ -673,6 +721,7 @@ export function predictIssueUpdateOutcome(
   const team = store.get('Team', teamId);
   const teamKey = text(team, 'key');
   if (!team || teamKey === undefined) return 'refused';
+  if (cycleOnTriage(store, input) !== undefined) return 'refused';
 
   const currentStatusId = text(issue, 'statusId');
   const fromCategory =
@@ -680,7 +729,15 @@ export function predictIssueUpdateOutcome(
   let status: StoreStatus | undefined;
   if (input.status !== undefined) {
     status = findStatus(store, teamId, input.status);
-    if (status === undefined || issueStatusProblem(status.category) !== undefined) return 'refused';
+    const triage = { key: teamKey, triageEnabled: team['triageEnabled'] === true };
+    if (status === undefined || issueStatusProblem(status.category, triage) !== undefined) {
+      return 'refused';
+    }
+    // SPEC-042 §5: only reviewers move an issue into or out of Triage.
+    const crossing = fromCategory === 'triage' || status.category === 'triage';
+    if (crossing && status.id !== currentStatusId && triage.triageEnabled) {
+      if (!reviews(store, teamId)) return 'refused';
+    }
   }
 
   const usable = usableLabels(store, teamId);
@@ -773,6 +830,18 @@ export function predictIssueUpdateOutcome(
     const after = statusSideEffects(fromCategory, status.category, at, before);
     for (const field of ['startedAt', 'completedAt', 'canceledAt'] as const) {
       if (after[field] !== before[field]) changes[field] = after[field];
+    }
+    const held = {
+      triagedAt: nullableText(issue, 'triagedAt'),
+      snoozedUntil: nullableText(issue, 'snoozedUntil'),
+    };
+    const triaged = triageSideEffects<string>(fromCategory, status.category, at, held);
+    for (const field of ['triagedAt', 'snoozedUntil'] as const) {
+      if (triaged[field] !== held[field]) changes[field] = triaged[field];
+    }
+    // INV-14: entering Triage leaves the cycle.
+    if (status.category === 'triage' && typeof issue['cycleId'] === 'string') {
+      changes['cycleId'] = null;
     }
   }
   store.patch('Issue', id, {
@@ -952,6 +1021,17 @@ const scopeInput = {
   }).optional(),
 };
 
+/** SPEC-042 §4.6: Triage issues are left out unless asked for, here or by the filter. */
+const triageInput = {
+  includeTriage: z
+    .boolean()
+    .meta({
+      description:
+        'Also read Triage issues. Without it they are left out unless the filter names Triage.',
+    })
+    .optional(),
+};
+
 const issueListFilters =
   'Filters: team, number, title, status, status.category, priority, assignee (me works), creator, labels, estimate, dueDate, createdAt, updatedAt, startedAt, completedAt, canceledAt, archivedAt.';
 
@@ -965,6 +1045,7 @@ export const issueList = defineOperation({
   input: z.object({
     ...listInput,
     ...scopeInput,
+    ...triageInput,
     team: TeamRef.optional(),
     withTotal: z.boolean().optional(),
   }),
@@ -993,7 +1074,7 @@ export const issueCount = defineOperation({
   summary: 'Count issues',
   description: `Counts the issues issue.list would return for the same filter, without listing them. Deleted issues are never counted; archived ones only with includeArchived. ${issueListFilters}`,
   keywords: ['count issues', 'how many issues', 'number of open bugs'],
-  input: z.object({ ...countInput, ...scopeInput, team: TeamRef.optional() }),
+  input: z.object({ ...countInput, ...scopeInput, ...triageInput, team: TeamRef.optional() }),
   output: CountOutput,
   permission: (p) => p.any(),
   destructive: false,
@@ -1014,6 +1095,7 @@ export const issueGroupBy = defineOperation({
   keywords: ['group issues', 'issues per status', 'workload by assignee', 'breakdown by label'],
   input: z.object({
     ...countInput,
+    ...triageInput,
     team: TeamRef.optional(),
     by: z.enum(ISSUE_GROUPINGS, 'Group by status, assignee, priority, label or team'),
   }),

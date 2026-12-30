@@ -22,7 +22,9 @@ import {
   teamSetDefaultStatus,
   teamSetEstimates,
   teamUpdateAutomations,
+  teamUpdateTriage,
 } from './team.js';
+import { triageAccept, triageDecline, triageList, triageSnooze } from './triage.js';
 import { userCreateResetLink } from './account.js';
 import { userGet, userList, userSetRole } from './member.js';
 import { workspaceGet, workspaceUpdate } from './workspace.js';
@@ -168,6 +170,7 @@ import { resourceLinkCreate, resourceLinkDelete, resourceLinkUpdate } from './re
 export * from './debug.js';
 export * from './preferences.js';
 export * from './team.js';
+export * from './triage.js';
 export * from './account.js';
 export * from './member.js';
 export * from './workspace.js';
@@ -401,6 +404,11 @@ export const ALL_OPERATIONS: readonly AnyOperation[] = [
   notificationSendDigest,
   notificationSkipDigests,
   subscriptionSet,
+  teamUpdateTriage,
+  triageList,
+  triageAccept,
+  triageDecline,
+  triageSnooze,
   auditList,
 ];
 

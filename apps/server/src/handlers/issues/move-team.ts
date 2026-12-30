@@ -3,8 +3,13 @@
  * plan; the move reads them again under its locks and compares the digest the caller confirmed.
  */
 import {
+  canTriage,
   issueIdentifier,
   isStatusCategory,
+  TRIAGE_MESSAGES,
+  triageMoveEntry,
+  triageOutcome,
+  triageSideEffects,
   issueJoinsProject,
   issueLockModeOf,
   parentScopeAllows,
@@ -93,7 +98,7 @@ async function gather(ctx: HandlerContext, issue: IssueRow, targetId: string) {
     teamId: l.teamId,
     group: l.parentId === null ? null : (groupName.get(l.parentId) ?? null),
   });
-  const plan = planIssueMove({
+  const planned = planIssueMove({
     status,
     labels: labelRows.filter((l) => issue.labelIds.includes(l.id)).map(asLabel),
     estimate: issue.estimate,
@@ -110,7 +115,38 @@ async function gather(ctx: HandlerContext, issue: IssueRow, targetId: string) {
       },
     },
   });
-  if (plan === undefined) throw conflict(`${target.key} has no statuses. Add one first.`);
+  if (planned === undefined) throw conflict(`${target.key} has no statuses. Add one first.`);
+
+  // SPEC-042 §4.2, §5: where it lands with triage, and who may take it out of the source queue.
+  const fromTriage = current.category === 'triage';
+  if (fromTriage && !canTriage(ctx.actor, source.id)) {
+    throw new SurfaceError('FORBIDDEN', TRIAGE_MESSAGES.notReviewer(source.key));
+  }
+  const entry = triageMoveEntry({
+    targetTriage: target.triageEnabled,
+    member: ctx.actor.memberOf.includes(target.id),
+    fromTriage,
+    duplicate: current.category === 'duplicate',
+  });
+  const landing = statusRows.find(
+    (s) =>
+      s.teamId === target.id &&
+      (entry === 'triage'
+        ? s.category === 'triage'
+        : entry === 'default' && s.id === target.defaultStatusId),
+  );
+  const plan =
+    landing !== undefined && isStatusCategory(landing.category)
+      ? {
+          ...planned,
+          status: {
+            id: landing.id,
+            name: landing.name,
+            category: landing.category,
+            position: landing.position,
+          },
+        }
+      : planned;
 
   let keepAssignee = issue.assigneeId !== null;
   if (issue.assigneeId !== null && target.private) {
@@ -348,6 +384,10 @@ const move = handler(ops.issueMoveTeam, async (ctx, input) => {
     labelIds: [...plan.labelIds],
     estimate: plan.estimate,
     cycleId: null,
+    // Entering the new team's Triage starts a new wait, even from the old team's (§4.2).
+    ...(plan.status.category === 'triage'
+      ? { triagedAt: null, snoozedUntil: null }
+      : triageSideEffects<Date>(facts.fromCategory, plan.status.category, ctx.now(), locked)),
     ...(facts.keepAssignee ? {} : { assigneeId: null }),
     ...(facts.project.keep ? {} : { projectId: null, projectMilestoneId: null }),
     ...(facts.keepParent ? {} : { parentId: null, subIssueSortOrder: null }),
@@ -380,7 +420,20 @@ const move = handler(ops.issueMoveTeam, async (ctx, input) => {
   await refreshSourceOpen(ctx, id);
   const changes = { team: { from: { id: source.id }, to: { id: target.id } } };
   await writePlanningHistory(ctx, { id, teamId: target.id }, 'moved_team', changes);
-  ctx.emit({ type: 'issue.updated', subject: { type: 'issue', id }, changes });
+  const entered = plan.status.category === 'triage';
+  const left = facts.fromCategory === 'triage' && !entered;
+  const subject = { type: 'issue', id } as const;
+  ctx.emit({
+    type: 'issue.updated',
+    subject,
+    changes,
+    ...(entered && { data: { triage: true } }),
+    ...(left && { data: { triaged: true } }),
+  });
+  if (left) {
+    const data = { outcome: triageOutcome(plan.status.category) };
+    ctx.emit({ type: 'issue.triaged', subject, data });
+  }
   return { id, identifier: issueIdentifier(target.key, number) };
 });
 

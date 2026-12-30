@@ -17,6 +17,8 @@ export interface FieldDef<T = unknown> {
   /** Canonical type name, e.g. `string`, `enum<backlog|done>`, `array<uuid>`. */
   readonly type: string;
   readonly nullable: boolean;
+  /** Left off a row while null (ADR-0050). Part of the schema hash. */
+  readonly omitWhenNull?: true;
   /** Validates the field's JSON value as it arrives from the server. */
   readonly schema: z.ZodType<T>;
   /** Only scalar values can key a secondary index. */
@@ -37,6 +39,7 @@ export class Field<T> {
     readonly indexable: boolean,
     readonly equals: (a: T, b: T) => boolean,
     readonly isNullable: boolean = false,
+    readonly isOmittedWhenNull: boolean = false,
   ) {}
 
   /** Also accept `null`. */
@@ -51,10 +54,25 @@ export class Field<T> {
     );
   }
 
+  /** Nullable, and left off a row while null (ADR-0050, `row-codec.ts`). */
+  omittedWhenNull(): Field<T> {
+    if (!this.isNullable) throw new Error('Only a nullable field can be omitted when null');
+    const { kind, type, schema, indexable, equals } = this;
+    return new Field<T>(kind, type, schema, indexable, equals, true, true);
+  }
+
   /** The plain definition stored in the model. */
   toDef(): FieldDef<T> {
     const { kind, type, schema, indexable, equals } = this;
-    return { kind, type, nullable: this.isNullable, schema, indexable, equals };
+    return {
+      kind,
+      type,
+      nullable: this.isNullable,
+      ...(this.isOmittedWhenNull && { omitWhenNull: true as const }),
+      schema,
+      indexable,
+      equals,
+    };
   }
 }
 

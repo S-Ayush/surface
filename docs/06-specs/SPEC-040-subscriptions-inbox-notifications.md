@@ -94,6 +94,8 @@ System changes follow the same table. Inactive users are skipped.
 | `made_urgent` | `changes.priority` to 1 | the assignee | statusChanges |
 | `commented` | `comment.created` | subscribers | comments |
 
+*A `triage_new` or `triage_outcome` that repeats the row's last one of that type and outcome within 10 minutes adds nothing, read or not, so an action undone and done again isn't notified twice. An issue back in Triage within 10 minutes of leaving it carries `data.returned = true` and sends no `triage_new`. After that it is a new stay: it notifies again, and a second decline reaches the creator. The server can't tell an undo from a change by hand, so a time window stands for "the same action" (2026-12-30, SPEC-042).*
+
 Rules, in order:
 1. The actor is never a recipient (for an API key, its owner).
 2. Only active users **who can see the record when the notification is written** (§5.2).

@@ -256,6 +256,8 @@ describe('the Inbox', () => {
     const page = await mount(app, offlineApi);
     expect(page.ids()).toEqual(['n1', 'n2', 'n3']);
     expect(page.host.textContent).toContain('3 unread notifications');
+    // Backspace deletes here (SPEC-040), so no filter bar may share the page (PLAN-021 AC-17).
+    expect(document.querySelector('[data-shortcut-scope="filter-bar"]')).toBeNull();
 
     await page.press('j');
     expect([page.current(), page.focused(), page.detail()]).toEqual(['n1', 'n1', 'i1']);

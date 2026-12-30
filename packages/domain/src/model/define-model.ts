@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import type { FieldDef, FieldKind } from './fields.js';
 import { uuid } from './fields.js';
+import { fillOmitted } from './row-codec.js';
 
 export type LoadStrategy = 'eager' | 'content';
 
@@ -70,6 +71,8 @@ export interface ModelDef<Name extends string = string, Row extends ModelRow = M
    * `backRef` on another model points at; those are not listed here.
    */
   readonly indexes: readonly string[];
+  /** Fields left off a row while null (ADR-0050). */
+  readonly omittedWhenNull: readonly string[];
   /** Validates a wire row and strips columns the model does not declare. */
   readonly rowSchema: z.ZodType<Row>;
 }
@@ -81,6 +84,9 @@ export interface ModelRow {
 
 /** The row type of a model definition. */
 export type RowOfModel<M> = M extends ModelDef<string, infer Row> ? Row : never;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export interface ModelSpec<F extends Record<string, AnyField>> {
   readonly load: LoadStrategy;
@@ -157,7 +163,16 @@ export function defineModel<const Name extends string, F extends Record<string, 
 
   // The generic row type cannot be derived from a runtime-built shape; the
   // shape above is built from exactly the fields that `RowOf<F>` maps.
-  const rowSchema = z.object(shape) as unknown as z.ZodType<RowOf<F>>;
+  const omittedWhenNull = Object.freeze(
+    Object.keys(fields).filter((field) => fields[field]?.omitWhenNull === true),
+  );
+  const whole = z.object(shape);
+  // The decode step for the wire: an omitted field is null before the row is validated.
+  const decoded =
+    omittedWhenNull.length === 0
+      ? whole
+      : z.preprocess((row) => (isRecord(row) ? fillOmitted({ omittedWhenNull }, row) : row), whole);
+  const rowSchema = decoded as unknown as z.ZodType<RowOf<F>>;
 
   // Frozen all the way down except the Zod schemas, which keep internal caches.
   return Object.freeze({
@@ -167,6 +182,7 @@ export function defineModel<const Name extends string, F extends Record<string, 
     fields: Object.freeze(fields),
     refs: Object.freeze(refs),
     indexes: Object.freeze(indexes),
+    omittedWhenNull,
     rowSchema,
   });
 }

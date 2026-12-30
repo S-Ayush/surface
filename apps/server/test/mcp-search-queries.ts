@@ -21,6 +21,11 @@ export const SEARCH_QUERIES: readonly { readonly query: string; readonly expect:
   { query: 'edit the description of an issue', expect: 'issue.updateDescription' },
   { query: 'create many issues at once', expect: 'issue.bulkCreate' },
   { query: 'issues in the trash', expect: 'issue.listDeleted' },
+  // triage
+  { query: 'show the triage queue', expect: 'triage.list' },
+  { query: 'accept an issue from triage', expect: 'triage.accept' },
+  { query: 'decline an incoming issue', expect: 'triage.decline' },
+  { query: 'snooze an issue in triage', expect: 'triage.snooze' },
   // comment
   { query: 'add a comment', expect: 'comment.create' },
   { query: 'edit a comment', expect: 'comment.update' },

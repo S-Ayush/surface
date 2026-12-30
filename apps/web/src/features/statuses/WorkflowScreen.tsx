@@ -366,7 +366,13 @@ function useStatusCounts(teamKey: string): ReadonlyMap<string, number> | undefin
   const reads = useSettingsReads();
   const online = useObserved(useCallback(() => app.store?.connection === 'online', [app]));
   const answer = useServerRead(
-    () => reads.issueGroupBy({ team: teamKey, by: 'status', includeArchived: true }),
+    () =>
+      reads.issueGroupBy({
+        team: teamKey,
+        by: 'status',
+        includeArchived: true,
+        includeTriage: true,
+      }),
     teamKey,
     online,
   );

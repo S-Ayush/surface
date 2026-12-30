@@ -81,6 +81,9 @@ export const issues = pgTable(
     startedAt: instant(),
     completedAt: instant(),
     canceledAt: instant(),
+    // SPEC-042 §4.1 (PLAN-042 S1; its migration is pending).
+    triagedAt: instant(),
+    snoozedUntil: instant(),
     archivedAt: instant(),
     deletedAt: instant(),
     deletedById: uuid().references(() => users.id, { onDelete: 'restrict' }),

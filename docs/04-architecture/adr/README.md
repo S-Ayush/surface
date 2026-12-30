@@ -45,5 +45,6 @@
 | [0041](0041-restore-unlogged.md) | A restore replaces synced tables without logging the rows |
 | [0042](0042-audit-list-registry-exceptions.md) | Audit list: own page shape and a raw target id |
 | [0043](0043-template-documents-in-migrations.md) | Template descriptions in document migrations |
+| [0050](0050-fields-omitted-when-null.md) | A model may leave a null field off the row |
 
 Format: context → options → decision → consequences. An accepted ADR is never edited in substance; a new ADR supersedes it.

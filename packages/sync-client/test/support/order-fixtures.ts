@@ -36,6 +36,8 @@ export function issueRow(n: number, sortOrder: string, extra: Partial<ModelRow> 
     startedAt: null,
     completedAt: null,
     canceledAt: null,
+    triagedAt: null,
+    snoozedUntil: null,
     archivedAt: null,
     deletedAt: null,
     deletedById: null,

@@ -122,7 +122,9 @@ describe('the issue count per status (§3.1, §5)', () => {
       { key: STARTED, count: 1 },
     ]);
     await mount(new EstimateApp([ENG]), reads);
-    expect(asked).toEqual([{ team: 'ENG', by: 'status', includeArchived: true }]);
+    expect(asked).toEqual([
+      { team: 'ENG', by: 'status', includeArchived: true, includeTriage: true },
+    ]);
     expect(counts()).toEqual({ Backlog: '0', Todo: '12', 'In Progress': '1', Done: '0' });
     expect(document.querySelector('[aria-label="1 issue"]')?.textContent).toBe('1');
     expect(document.querySelector('[aria-label="12 issues"]')?.textContent).toBe('12');

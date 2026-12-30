@@ -129,9 +129,10 @@ export function buildViewGroups(
   groupLookups: GroupLookups,
   state: ViewState,
   now: number,
+  showTriage?: boolean,
 ): ListGroup[] {
   const statusById = new Map(lookups.statuses.map((status) => [status.id, status]));
-  const selected = selectIssues(scope, 'active', issues, lookups.statuses);
+  const selected = selectIssues(scope, 'active', issues, lookups.statuses, showTriage);
 
   const toListGroup = (group: DisplayGroup<ViewListIssue>): ListGroup | undefined => {
     const subGroups = group.subGroups?.flatMap((sub) => toListGroup(sub) ?? []);

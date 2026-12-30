@@ -4,7 +4,11 @@ import type { ViewState } from '@surface/domain';
 import { Issue, WorkflowStatus } from '@surface/domain/model';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../../app/context.js';
-import { applyFilterPasses, type FilterPasses } from '../../filters/filter-eval.js';
+import {
+  applyFilterPasses,
+  passesShowTriage,
+  type FilterPasses,
+} from '../../filters/filter-eval.js';
 import { useCompletedWindowClock } from '../../issues/completed-window-clock.js';
 import { buildGroups, type ListGroup } from '../../issues/list-model.js';
 import { readListLookups } from '../../issues/useIssueRows.js';
@@ -42,13 +46,22 @@ export function useProjectRows(
           (i) => i.parentId === null || pool.get(Issue, i.parentId)?.deletedAt !== null,
         );
       }
+      const triage = passesShowTriage(passes, lookups.statuses);
       const teams = [...new Set(issues.map((issue) => issue.teamId))].sort();
       const groups = teams.flatMap((teamId) => {
         const scope = { kind: 'team', teamId } as const;
         const built =
           custom === undefined
-            ? buildGroups(scope, 'active', issues, lookups)
-            : buildViewGroups(scope, issues, lookups, readGroupLookups(pool, scope), custom, now);
+            ? buildGroups(scope, 'active', issues, lookups, triage)
+            : buildViewGroups(
+                scope,
+                issues,
+                lookups,
+                readGroupLookups(pool, scope),
+                custom,
+                now,
+                triage,
+              );
         return teams.length === 1
           ? built
           : built.map((group) => ({ ...group, key: `${teamId}:${group.key}` }));

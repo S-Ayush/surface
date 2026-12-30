@@ -48,6 +48,7 @@ const teamColumns = {
   estimateScale: teams.estimateScale,
   estimateExtended: teams.estimateExtended,
   estimateAllowZero: teams.estimateAllowZero,
+  triageEnabled: teams.triageEnabled,
 };
 
 export function issueAccess(ctx: HandlerContext): IssueAccess {
@@ -77,6 +78,16 @@ export function issueAccess(ctx: HandlerContext): IssueAccess {
         .for('key share');
       return row;
     },
+    teamStatuses: (teamId) =>
+      tx
+        .select({
+          id: workflowStatuses.id,
+          teamId: workflowStatuses.teamId,
+          category: workflowStatuses.category,
+        })
+        .from(workflowStatuses)
+        .where(eq(workflowStatuses.teamId, teamId))
+        .orderBy(asc(workflowStatuses.position)),
     shareLabels: (labelIds) =>
       tx
         .select()

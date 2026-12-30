@@ -32,6 +32,7 @@ import {
 } from '../src/handlers/comments/core.js';
 import { applyBulkDelete, applyBulkRestore } from '../src/handlers/issues/bulk-lifecycle.js';
 import { applyBulkUpdate } from '../src/handlers/issues/bulk-update.js';
+import { leaveTriage, snoozeIssue, type TriageTarget } from '../src/handlers/triage/core.js';
 import { updateDescription, updateIssue, type IssueRow } from '../src/handlers/issues/core.js';
 import { setReaction } from '../src/handlers/reactions/core.js';
 import { deleteLabel, type LabelAccess } from '../src/handlers/labels/core.js';
@@ -290,6 +291,13 @@ const commentBody = {
   content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Looks good' }] }],
 };
 
+/** `issue` put into its team's Triage, and the actor made a member of it. */
+function queued(m: MemoryIssues, issue: IssueRow): TriageTarget {
+  m.issues.set(issue.id, { ...issue, statusId: m.status(m.eng, 'Triage').id });
+  m.as({ ...ADA_ACTOR, memberOf: [m.eng.id] });
+  return { issueId: issue.id, teamId: issue.teamId, teamKey: 'ENG' };
+}
+
 /** One case per built row: the handler's own rules, as its handler calls them. */
 const CASES: Readonly<Record<string, Case>> = {
   'issue.update': (m, issue) =>
@@ -300,6 +308,20 @@ const CASES: Readonly<Record<string, Case>> = {
       addLabelIds: [],
       removeLabelIds: [],
     }),
+  // PLAN-042 S3: the triage actions, on an issue waiting in Triage, by a member of its team.
+  // The target first: `queued` makes the actor a member, which `m.ctx` then reads.
+  'triage.accept': (m, issue) => {
+    const target = queued(m, issue);
+    return leaveTriage(m.ctx, target, m.status(m.eng, 'Todo').id);
+  },
+  'triage.decline': (m, issue) => {
+    const target = queued(m, issue);
+    return leaveTriage(m.ctx, target, m.status(m.eng, 'Canceled').id);
+  },
+  'triage.snooze': (m, issue) => {
+    const target = queued(m, issue);
+    return snoozeIssue(m.ctx, target, new Date(m.ctx.now.getTime() + 3_600_000));
+  },
   // PLAN-022 S9b: one patch of the bulk update; a skipped element is the table's refusal.
   'issue.bulkUpdate': async (m, issue) => {
     const done = await applyBulkUpdate(m.ctx, [

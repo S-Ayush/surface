@@ -79,6 +79,9 @@ export const HANDLER_INPUTS: Readonly<Record<string, Record<string, unknown>>> =
   'issue.delete': { issue: 'ENG-1' },
   'issue.restore': { issue: 'ENG-1' },
   'issue.purge': { issue: 'ENG-1' },
+  'triage.accept': { issue: 'ENG-1' },
+  'triage.decline': { issue: 'ENG-1' },
+  'triage.snooze': { issue: 'ENG-1', until: null },
   'comment.create': { issue: 'ENG-1', body: 'Looks good' },
   'comment.update': { comment: COMMENT_ID, baseVersion: 1, body: 'Looks good' },
   'comment.delete': { comment: COMMENT_ID },
@@ -161,7 +164,12 @@ export async function runHandler(
         createdAt: EARLIER,
         updatedAt: EARLIER,
       }),
-      workflow_statuses: { id: issue.statusId, name: 'Backlog', category: 'backlog' },
+      // Declining moves to the team's Canceled status, so there the team has to have one.
+      workflow_statuses: {
+        id: issue.statusId,
+        name: 'Backlog',
+        category: name === 'triage.decline' ? 'canceled' : 'backlog',
+      },
       users: { id: ADA_ID, name: 'Ada' },
       issue_content: { description: { type: 'doc', content: [{ type: 'paragraph' }] }, version: 1 },
       attachments: snakeRow({
@@ -230,7 +238,7 @@ export async function runHandler(
     tx: db,
     repo,
     refs: {
-      issue: { id: issue.id, teamId: issue.teamId, key: 'ENG-1' },
+      issue: { id: issue.id, teamId: issue.teamId, teamKey: 'ENG', key: 'ENG-1' },
       comment: { id: COMMENT_ID, issueId: issue.id, teamId: issue.teamId, parentCommentId: null },
       label: { id: LABEL_ID, teamId: issue.teamId, name: 'Flaky' },
       attachment: { id: ATTACHMENT_ID, issueId: issue.id, teamId: issue.teamId },

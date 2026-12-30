@@ -119,6 +119,17 @@ export const issueListModel = defineListModel({
 });
 
 /**
+ * `issueListModel` without the Triage issues, for a `list`, `count` or `groupBy` whose filter
+ * doesn't name Triage (SPEC-042 §4.6). It only hides: visibility is applied as for the other.
+ */
+export const issueListHidingTriageModel = defineListModel({
+  ...issueListModel,
+  scope: () =>
+    sql`NOT EXISTS (SELECT 1 FROM workflow_statuses s
+      WHERE s.id = ${issues.statusId} AND s.category = 'triage')`,
+});
+
+/**
  * The Recently deleted list, `issue.listDeleted` (SPEC-015 §3.3, §6.1): deleted issues only,
  * archived or not, and only while `now < purgeAfter` (`deleted_at + 720 h`), so an issue leaves
  * the list at its boundary even before the `trash-purge` job runs (D6). The condition is the
@@ -141,4 +152,25 @@ export const deletedIssueListModel = defineListModel({
   teamColumn: 'teamId',
   scope: (now) =>
     sql`(${issues.deletedAt} IS NOT NULL AND ${issues.deletedAt} > ${now.toISOString()}::timestamptz - make_interval(hours => ${RETENTION_HOURS}))`,
+});
+
+/**
+ * The queue behind `triage.list` (SPEC-042 §6): newest first. `triageQueueModel` leaves out the
+ * issues snoozed past `now` (§4.4); the handler narrows both to a team's Triage status.
+ */
+export const triageListModel = defineListModel({
+  table: issues,
+  filter: issueFilter,
+  filterRefs: issueFilterRefs,
+  order: { createdAt: 'instant' },
+  defaultOrder: { field: 'createdAt', direction: 'desc' },
+  teamColumn: 'teamId',
+  archivedColumn: 'archivedAt',
+  deletedColumn: 'deletedAt',
+});
+
+export const triageQueueModel = defineListModel({
+  ...triageListModel,
+  scope: (now) =>
+    sql`(${issues.snoozedUntil} IS NULL OR ${issues.snoozedUntil} <= ${now.toISOString()}::timestamptz)`,
 });

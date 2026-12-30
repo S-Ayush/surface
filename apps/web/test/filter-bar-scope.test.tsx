@@ -132,14 +132,29 @@ describe('the filter-bar scope', () => {
     expect(run.remove).not.toHaveBeenCalled();
   });
 
-  it('Backspace and Delete are bound nowhere outside the bar', () => {
+  // `inbox` is a page scope (shortcuts.md §3.5, SPEC-040 §3 item 3): only the Inbox turns it on,
+  // and the Inbox draws no filter bar (inbox-page.test.tsx).
+  it('outside the bar, Backspace only deletes in the Inbox, and Delete does nothing', () => {
     const outside = SHORTCUTS.filter(
       (entry) =>
         entry.scope !== 'filter-bar' &&
         entry.keys.length === 1 &&
         (entry.keys[0] === 'Backspace' || entry.keys[0] === 'Delete'),
     );
-    expect(outside).toEqual([]);
+    expect(outside.map((entry) => [entry.id, entry.scope, entry.keys[0]])).toEqual([
+      ['inbox.delete', 'inbox', 'Backspace'],
+    ]);
+  });
+
+  it('keeps Backspace on a chip from the Inbox, even with its scope on', () => {
+    const { commands, press } = setup({ bindings: SHORTCUTS, pageScopes: ['inbox'] });
+    const remove = vi.fn();
+    const deleteNotification = vi.fn();
+    commands.register('filter-bar:remove', { run: remove });
+    commands.register('inbox:delete', { run: deleteNotification });
+    press(arrow('Backspace'), part);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(deleteNotification).not.toHaveBeenCalled();
   });
 
   it('does not act when a text field inside the bar has focus', () => {

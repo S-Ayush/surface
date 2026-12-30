@@ -42,6 +42,7 @@ const ISSUE_DOMAINS: ReadonlySet<OperationDomain> = new Set([
   'comment',
   'attachment',
   'relation',
+  'triage',
 ]);
 /**
  * Domains whose mutations write no issue row and no child row through an issue lock. `label`
