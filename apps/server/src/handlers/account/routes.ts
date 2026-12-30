@@ -59,7 +59,7 @@ import {
   type LinkKind,
 } from '../../mail/link-tokens.js';
 import { magicLinkUrl, passwordResetUrl } from '../../mail/links.js';
-import type { AttemptStore } from '../../auth/attempts.js';
+import { ipKey, type AttemptStore, type Reservation } from '../../auth/attempts.js';
 import { useMagicLink, type MagicLinkStore } from './magic.js';
 import { resetPassword, type ResetStore } from './reset.js';
 import { registerInviteRoutes } from '../invites/routes.js';
@@ -138,6 +138,12 @@ const USED_UP: Readonly<Record<LinkKind, string>> = {
   passwordReset: 'This reset link has expired or was already used. Ask for a new one.',
 };
 
+/** One counted try at a link; `refused` when the address is locked and the link is dead. */
+interface LinkTry {
+  readonly reservation: Reservation;
+  readonly refused: boolean;
+}
+
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps): void {
   const record = deps.record ?? logOnlyRecorder;
   const now = deps.now ?? (() => new Date());
@@ -148,6 +154,69 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     ((work: Promise<void>) => {
       void work;
     });
+
+  /**
+   * Counts this try at a link token, like an invite accept, apart from password sign-in: one
+   * address gets 20 dead links, and so 20 audit rows, in 15 minutes. A locked address is still
+   * served when its link is live, so junk from one office never stops a colleague's real link.
+   */
+  const tryLink = async (
+    request: FastifyRequest,
+    kind: LinkKind,
+    token: string,
+  ): Promise<LinkTry> => {
+    const at = now();
+    const reservation = await deps.attempts.reserve(
+      [`ip:links:${ipKey(request.ip).slice('ip:'.length)}`],
+      at,
+    );
+    if (reservation.ok) return { reservation, refused: false };
+    const owner = await deps.withTransaction((client) => store.linkUser(client, kind, token, at));
+    return { reservation, refused: owner === undefined };
+  };
+
+  /** A token that opened nothing. A locked address's line is logged and not stored (§4.4). */
+  const deadLink = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    kind: LinkKind,
+    { reservation }: LinkTry,
+  ) => {
+    const reason = reservation.ok ? 'invalid_link' : 'locked';
+    if (kind === 'magicLink') {
+      await record(
+        request.log,
+        'auth.login_failed',
+        { method: 'magic_link', reason, ip: request.ip },
+        'login link refused',
+      );
+    } else {
+      await record(
+        request.log,
+        'auth.password_reset_failed',
+        { reason, ip: request.ip },
+        'reset link refused',
+      );
+    }
+    if (reservation.ok) {
+      return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', USED_UP[kind]));
+    }
+    return reply
+      .code(429)
+      .header('retry-after', String(reservation.lockedForSeconds))
+      .send(
+        errorBody(
+          request,
+          'RATE_LIMITED',
+          'Too many links that don’t work from this address. Try again in a few minutes.',
+        ),
+      );
+  };
+
+  /** The link worked, so its try doesn't count. */
+  const liveLink = async ({ reservation }: LinkTry) => {
+    if (reservation.ok) await deps.attempts.succeeded(reservation.attempt, '');
+  };
 
   /** POST /auth/magic-link and /auth/forgot: the same answer, then the work (AC-5). */
   const requestLink = (kind: LinkKind) => async (request: FastifyRequest, reply: FastifyReply) => {
@@ -218,6 +287,8 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
           ),
         );
     }
+    const attempt = await tryLink(request, 'magicLink', body.data.token);
+    if (attempt.refused) return deadLink(request, reply, 'magicLink', attempt);
     const at = now();
     const previous = await deps.auth.session(request);
     const signedIn = await deps.withTransaction(async (client) => {
@@ -232,16 +303,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
           : await store.endSessions(client, previous.userId, { only: previous.id });
       return { userId, session, ended };
     });
-    if (signedIn === undefined) {
-      // SPEC-001 §10. Expired, used or unknown look alike, and name no one.
-      await record(
-        request.log,
-        'auth.login_failed',
-        { method: 'magic_link', reason: 'invalid_link', ip: request.ip },
-        'login link refused',
-      );
-      return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', USED_UP.magicLink));
-    }
+    // SPEC-001 §10. Expired, used or unknown look alike, and name no one.
+    if (signedIn === undefined) return deadLink(request, reply, 'magicLink', attempt);
+    await liveLink(attempt);
     closeAfterResponse(request, reply, signedIn.ended, deps.closeSessions);
     await record(
       request.log,
@@ -268,6 +332,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
     if (problem !== undefined) {
       return reply.code(400).send(errorBody(request, 'INVALID_INPUT', `${problem}.`));
     }
+    // A locked address with a dead link stops here, before argon2.
+    const attempt = await tryLink(request, 'passwordReset', body.data.token);
+    if (attempt.refused) return deadLink(request, reply, 'passwordReset', attempt);
     // Hashed before the transaction, so it holds no locks during argon2's work.
     const passwordHash = await hash(body.data.password);
     const at = now();
@@ -288,15 +355,8 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDe
       const session = await store.createSession(client, newSession(request, userId, at));
       return { userId, session, ended, revokedKeys };
     });
-    if (reset === undefined) {
-      await record(
-        request.log,
-        'auth.password_reset_failed',
-        { reason: 'invalid_link', ip: request.ip },
-        'reset link refused',
-      );
-      return reply.code(401).send(errorBody(request, 'UNAUTHENTICATED', USED_UP.passwordReset));
-    }
+    if (reset === undefined) return deadLink(request, reply, 'passwordReset', attempt);
+    await liveLink(attempt);
     closeAfterResponse(request, reply, reset.ended, deps.closeSessions);
     await record(
       request.log,
