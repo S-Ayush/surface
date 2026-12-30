@@ -62,4 +62,4 @@ Built on branch `m3-build`, 2026-12-16.
 
 ## As built (2026-12-30): after a move (S5)
 
-Built: Move to team in the issue page's ⋯ menu (the select is gone), the page following the issue to its new identifier, the "Moved to DES-31" toast, the activity line with both team keys, and the "This issue moved to DES-31" conflict for an edit that names a status of the old team (E-4; `issue.update` with issue and status ids only, `handlers/issues/moved-ref.ts`). Not run: integration and browser tests; E-4 has no integration test yet.
+Built: Move to team in the issue page's ⋯ menu (the select is gone), the page following the issue to its new identifier, the "Moved to DES-31" toast, the activity line with both team keys, and the "This issue moved to DES-31" conflict for an edit that names a status of the old team (E-4; `issue.update` with issue and status ids only, `handlers/issues/moved-ref.ts`). Not run: integration and browser tests; E-4 has unit tests and `moved-ref-leak.int.test.ts` (written, not run).

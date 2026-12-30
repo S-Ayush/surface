@@ -94,4 +94,6 @@ Built on branch `m3-build`, 2026-12-16.
 
 ## As built (2026-12-30): issue page layout (S8, S9)
 
-Built: relation sections in the sidebar, the sub-issues section with its progress ring and inline composer (status, priority, assignee, project, cycle), "Sub-issue of" above the title, issue search from the command menu for parent and relations, activity lines that name the other issue, and a sub-issue taking its parent's priority (AC-1; server and optimistic create). The body's form controls are gone. Removing a duplicate from the canonical issue's side now sends the delete from the duplicate's side. Not built: actions on a selection. Not run: integration and browser tests; the priority rule has no integration test yet.
+Built: relation sections in the sidebar, the sub-issues section with its progress ring and inline composer (status, priority, assignee, project, cycle), "Sub-issue of" above the title, issue search from the command menu for parent and relations, activity lines that name the other issue, and a sub-issue taking its parent's priority (AC-1; server and optimistic create). The body's form controls are gone. Removing a duplicate from the canonical issue's side now sends the delete from the duplicate's side. Not built: actions on a selection. Not run: integration and browser tests; the priority rule has unit tests only.
+
+Review fixes (2026-12-30): `null` cycle and project mean "don't inherit"; `issue.bulkCreate` takes the composer's properties; pasted text is kept until accepted; focus returns after closing or removing.

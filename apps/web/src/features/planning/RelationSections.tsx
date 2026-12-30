@@ -111,9 +111,10 @@ function Section({
                 className={styles.quiet}
                 aria-label={`Remove relation with ${row.other.identifier}`}
                 icon={<X />}
-                onClick={() => {
+                onClick={(event) => {
                   const store = app.store;
                   if (store === null) return;
+                  focusNeighbour(event.currentTarget);
                   void submitMutation(store, relationDelete, row.remove).then(toastIfFailed);
                 }}
               />
@@ -135,4 +136,14 @@ function Section({
       )}
     </section>
   );
+}
+
+/** Before a row goes: the next row's link, else the previous one, else the page's "..." menu. */
+function focusNeighbour(removeButton: HTMLElement): void {
+  const row = removeButton.closest('li');
+  const next = row?.nextElementSibling ?? row?.previousElementSibling;
+  const target =
+    next?.querySelector<HTMLElement>('a') ??
+    document.querySelector<HTMLElement>('[aria-label="More actions"]');
+  target?.focus();
 }

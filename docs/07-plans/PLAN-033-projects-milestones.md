@@ -87,4 +87,4 @@ Built on branch `m3-build`, 2026-12-16.
 
 ## As built (2026-12-30): issue page and composer (S6)
 
-Built: project and milestone as sidebar pills, the milestone step after picking a project (pill, `Shift+P` and composer), and project, milestone and cycle pills in the composer. Composer drafts don't keep the three (the draft schema is unchanged). Not run: browser tests.
+Built: project and milestone as sidebar pills, the milestone step after picking a project (pill, `Shift+P` and composer), and project, milestone and cycle pills in the composer. Composer drafts keep the three (optional fields in the draft's JSON, no migration). Not run: browser tests.

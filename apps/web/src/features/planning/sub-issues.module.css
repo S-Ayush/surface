@@ -77,11 +77,15 @@
   align-self: flex-start;
 }
 
-.empty svg {
+.emptyLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.emptyLabel svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
-  margin-inline-end: var(--space-6);
-  vertical-align: middle;
 }
 
 .list {
@@ -156,7 +160,7 @@
 }
 
 .composer:focus-within {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 .pills {

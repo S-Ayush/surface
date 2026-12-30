@@ -13,6 +13,7 @@ import {
   PriorityIcon,
   PropertyPicker,
   StatusIcon,
+  Textarea,
   VisuallyHidden,
 } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
@@ -23,14 +24,16 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type Dispatch,
   type FormEvent,
+  type SetStateAction,
 } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { readComposerWorld } from '../issues/composer-world.js';
 import { PickerPill } from '../issues/PickerPill.js';
 import { assigneeOptions, NONE, priorityOptions, statusOptions } from '../issues/picker-options.js';
 import { readPlanningChoices } from '../issues/planning-choices.js';
-import { submitMutation, toastIfFailed } from '../teams/submit.js';
+import { submitMutation, toastIfFailed, useShowsRejection } from '../teams/submit.js';
 import { subIssueRow, type SubIssueRow } from './issue-side.js';
 import { subIssues } from './planning-data.js';
 import { pastedTitles } from './planning-helpers.js';
@@ -58,6 +61,17 @@ export function SubIssues({ issueId, teamId }: { issueId: string; teamId: string
     planningRequests.snapshot,
   );
   const [focusAt, setFocusAt] = useState(0);
+  // Kept while the page is open, so `Esc` never throws typed text away.
+  const [title, setTitle] = useState('');
+  const [draft, setDraft] = useState<Draft>({});
+  // The button that opened the composer takes focus back when it closes.
+  const opener = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (adding || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    opener.current?.focus();
+  }, [adding]);
   useEffect(() => {
     if (request?.kind !== 'subIssue') return;
     if (planningRequests.take('subIssue', issueId) === undefined) return;
@@ -79,7 +93,12 @@ export function SubIssues({ issueId, teamId }: { issueId: string; teamId: string
       issueId={issueId}
       teamId={teamId}
       focusAt={focusAt}
+      title={title}
+      setTitle={setTitle}
+      draft={draft}
+      setDraft={setDraft}
       onClose={() => {
+        restoreFocus.current = true;
         setAdding(false);
       }}
     />
@@ -88,9 +107,11 @@ export function SubIssues({ issueId, teamId }: { issueId: string; teamId: string
     <section className={styles.section} aria-label="Sub-issues">
       {rows.length === 0 ? (
         !adding && (
-          <Button variant="ghost" size="sm" className={styles.empty} onClick={add}>
-            <Plus aria-hidden="true" />
-            Add sub-issues
+          <Button ref={opener} variant="ghost" size="sm" className={styles.empty} onClick={add}>
+            <span className={styles.emptyLabel}>
+              <Plus aria-hidden="true" />
+              Add sub-issues
+            </span>
           </Button>
         )
       ) : (
@@ -112,6 +133,7 @@ export function SubIssues({ issueId, teamId }: { issueId: string; teamId: string
             <span aria-hidden="true">{`${String(done)}/${String(rows.length)}`}</span>
           </span>
           <IconButton
+            ref={opener}
             size="sm"
             className={styles.add}
             aria-label="Add sub-issue"
@@ -189,11 +211,19 @@ function SubIssueComposer({
   issueId,
   teamId,
   focusAt,
+  title,
+  setTitle,
+  draft,
+  setDraft,
   onClose,
 }: {
   issueId: string;
   teamId: string;
   focusAt: number;
+  title: string;
+  setTitle: Dispatch<SetStateAction<string>>;
+  draft: Draft;
+  setDraft: Dispatch<SetStateAction<Draft>>;
   onClose: () => void;
 }) {
   const app = useApp();
@@ -212,9 +242,11 @@ function SubIssueComposer({
       };
     }, [app, issueId, me]),
   );
-  const [title, setTitle] = useState('');
-  const [draft, setDraft] = useState<Draft>({});
-  const [pasted, setPasted] = useState<readonly string[] | null>(null);
+  // The pasted text, as typed, until the server takes it; and why it didn't.
+  const [pasted, setPasted] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const showsRejection = useShowsRejection();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     field.current?.focus();
@@ -234,200 +266,221 @@ function SubIssueComposer({
   const cycles = planning.cycles.filter((c) => c.teamId === teamId);
   const cycle = cycles.find((c) => c.option.id === draft.cycleId)?.option;
 
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
+  // What every new sub-issue gets. `null` says "none, not the parent's" (SPEC-030 AC-1).
+  const chosen = {
+    parent: issueId,
+    priority,
+    ...(draft.statusId === undefined ? {} : { status: draft.statusId }),
+    ...(draft.assigneeId ? { assignee: draft.assigneeId } : {}),
+    ...(draft.projectId === undefined ? {} : { project: draft.projectId }),
+    ...(draft.cycleId === undefined ? {} : { cycle: draft.cycleId }),
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
     const store = app.store;
     const value = title.trim();
     if (store === null || value === '') return;
     setTitle('');
-    void submitMutation(store, issueCreate, {
-      team: teamId,
-      title: value,
-      parent: issueId,
-      priority,
-      ...(draft.statusId === undefined ? {} : { status: draft.statusId }),
-      ...(draft.assigneeId ? { assignee: draft.assigneeId } : {}),
-      ...(draft.projectId ? { project: draft.projectId } : {}),
-      ...(draft.cycleId ? { cycle: draft.cycleId } : {}),
-    }).then(toastIfFailed);
+    void submitMutation(store, issueCreate, { team: teamId, title: value, ...chosen }).then(
+      (result) => {
+        toastIfFailed(result);
+        if (result.kind === 'rejected' || result.kind === 'failed') {
+          setTitle((now) => (now === '' ? value : now));
+        }
+      },
+    );
   };
-  const createAll = () => {
-    const store = app.store;
-    if (store === null || pasted === null) return;
+  const bulk = { team: teamId, titles: pastedTitles(pasted ?? ''), ...chosen };
+  const problem =
+    pasted === null ? undefined : issueBulkCreate.input.safeParse(bulk).error?.issues[0]?.message;
+  const closePaste = () => {
     setPasted(null);
-    void submitMutation(store, issueBulkCreate, {
-      team: teamId,
-      parent: issueId,
-      titles: [...pasted],
-    }).then(toastIfFailed);
+    setRefusal(undefined);
+    field.current?.focus();
+  };
+  const createAll = async () => {
+    const store = app.store;
+    if (store === null || problem !== undefined || sending) return;
+    setSending(true);
+    setRefusal(undefined);
+    const result = await submitMutation(store, issueBulkCreate, bulk, { showsRejection });
+    setSending(false);
+    if (result.kind === 'rejected' || result.kind === 'failed') setRefusal(result.message);
+    else closePaste();
   };
 
   return (
-    <form
-      className={styles.composer}
-      aria-label="New sub-issue"
-      onSubmit={submit}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }}
-    >
-      <input
-        ref={field}
-        className={styles.input}
-        value={title}
-        aria-label="New sub-issue title"
-        placeholder="Sub-issue title"
-        onPaste={(event) => {
-          const titles = pastedTitles(event.clipboardData.getData('text/plain'));
-          if (titles.length < 2) return;
+    <>
+      <form
+        className={styles.composer}
+        aria-label="New sub-issue"
+        onSubmit={submit}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();
-          setPasted(titles);
+          event.stopPropagation();
+          onClose();
         }}
-        onChange={(event) => {
-          setTitle(event.target.value);
-        }}
-      />
-      <div className={styles.pills}>
-        <PickerPill
-          property="Status"
-          value={status?.name ?? null}
-          icon={status && <StatusIcon category={status.category} color={status.color} />}
-          label="Change status"
-          picker={(close) => (
-            <PropertyPicker
-              mode="single"
-              label="Change status"
-              value={statusId}
-              options={statusOptions(world.statuses, teamId)}
-              onSelect={(id) => {
-                set({ statusId: id });
-              }}
-              onClose={close}
-            />
-          )}
+      >
+        <input
+          ref={field}
+          className={styles.input}
+          value={title}
+          aria-label="New sub-issue title"
+          placeholder="Sub-issue title"
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text/plain');
+            if (pastedTitles(text).length < 2) return;
+            event.preventDefault();
+            setPasted(text);
+          }}
+          onChange={(event) => {
+            setTitle(event.target.value);
+          }}
         />
-        <PickerPill
-          property="Priority"
-          value={priority === 0 ? null : (PRIORITIES[priority]?.label ?? null)}
-          icon={<PriorityIcon priority={PRIORITIES[priority]?.value ?? 0} />}
-          label="Set priority"
-          picker={(close) => (
-            <PropertyPicker
-              mode="single"
-              label="Set priority"
-              value={String(priority)}
-              options={priorityOptions()}
-              onSelect={(id) => {
-                set({ priority: Number(id) });
-              }}
-              onClose={close}
-            />
-          )}
-        />
-        <PickerPill
-          property="Assignee"
-          value={assignee?.name ?? null}
-          icon={
-            assignee ? (
-              <Avatar name={assignee.name} size={16} />
-            ) : (
-              <UserRound size={16} aria-hidden="true" />
-            )
-          }
-          label="Assign to"
-          picker={(close) => (
-            <PropertyPicker
-              mode="single"
-              label="Assign to"
-              value={draft.assigneeId ?? NONE}
-              options={assigneeOptions(world.users, team, world.members[teamId] ?? [], me)}
-              onSelect={(id) => {
-                set({ assigneeId: id === NONE ? null : id });
-              }}
-              onClose={close}
-            />
-          )}
-        />
-        {planning.projects.length > 0 && (
+        <div className={styles.pills}>
           <PickerPill
-            property="Project"
-            value={project?.label ?? null}
-            icon={<Box size={16} aria-hidden="true" />}
-            label="Add to project"
+            property="Status"
+            value={status?.name ?? null}
+            icon={status && <StatusIcon category={status.category} color={status.color} />}
+            label="Change status"
             picker={(close) => (
               <PropertyPicker
                 mode="single"
-                label="Add to project"
-                value={projectId ?? NONE}
-                options={planning.projects}
+                label="Change status"
+                value={statusId}
+                options={statusOptions(world.statuses, teamId)}
                 onSelect={(id) => {
-                  set({ projectId: id });
+                  set({ statusId: id });
                 }}
                 onClose={close}
               />
             )}
           />
-        )}
-        {cycles.length > 0 && (
           <PickerPill
-            property="Cycle"
-            value={cycle?.label ?? null}
-            icon={<RefreshCw size={16} aria-hidden="true" />}
-            label="Add to cycle"
+            property="Priority"
+            value={priority === 0 ? null : (PRIORITIES[priority]?.label ?? null)}
+            icon={<PriorityIcon priority={PRIORITIES[priority]?.value ?? 0} />}
+            label="Set priority"
             picker={(close) => (
               <PropertyPicker
                 mode="single"
-                label="Add to cycle"
-                value={draft.cycleId ?? NONE}
-                options={[{ id: NONE, label: 'No cycle' }, ...cycles.map((c) => c.option)]}
+                label="Set priority"
+                value={String(priority)}
+                options={priorityOptions()}
                 onSelect={(id) => {
-                  set({ cycleId: id === NONE ? null : id });
+                  set({ priority: Number(id) });
                 }}
                 onClose={close}
               />
             )}
           />
-        )}
-        <span className={styles.actions}>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button size="sm" type="submit" variant="primary">
-            Create
-          </Button>
-        </span>
-      </div>
+          <PickerPill
+            property="Assignee"
+            value={assignee?.name ?? null}
+            icon={
+              assignee ? (
+                <Avatar name={assignee.name} size={16} />
+              ) : (
+                <UserRound size={16} aria-hidden="true" />
+              )
+            }
+            label="Assign to"
+            picker={(close) => (
+              <PropertyPicker
+                mode="single"
+                label="Assign to"
+                value={draft.assigneeId ?? NONE}
+                options={assigneeOptions(world.users, team, world.members[teamId] ?? [], me)}
+                onSelect={(id) => {
+                  set({ assigneeId: id === NONE ? null : id });
+                }}
+                onClose={close}
+              />
+            )}
+          />
+          {planning.projects.length > 0 && (
+            <PickerPill
+              property="Project"
+              value={project?.label ?? null}
+              icon={<Box size={16} aria-hidden="true" />}
+              label="Add to project"
+              picker={(close) => (
+                <PropertyPicker
+                  mode="single"
+                  label="Add to project"
+                  value={projectId ?? NONE}
+                  options={[{ id: NONE, label: 'No project' }, ...planning.projects]}
+                  onSelect={(id) => {
+                    set({ projectId: id === NONE ? null : id });
+                  }}
+                  onClose={close}
+                />
+              )}
+            />
+          )}
+          {cycles.length > 0 && (
+            <PickerPill
+              property="Cycle"
+              value={cycle?.label ?? null}
+              icon={<RefreshCw size={16} aria-hidden="true" />}
+              label="Add to cycle"
+              picker={(close) => (
+                <PropertyPicker
+                  mode="single"
+                  label="Add to cycle"
+                  value={draft.cycleId ?? NONE}
+                  options={[{ id: NONE, label: 'No cycle' }, ...cycles.map((c) => c.option)]}
+                  onSelect={(id) => {
+                    set({ cycleId: id === NONE ? null : id });
+                  }}
+                  onClose={close}
+                />
+              )}
+            />
+          )}
+          <span className={styles.actions}>
+            <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button size="sm" type="submit" variant="primary">
+              Create
+            </Button>
+          </span>
+        </div>
+      </form>
       {pasted !== null && (
         <Dialog
           open
           onOpenChange={(next) => {
-            if (!next) setPasted(null);
+            if (!next) closePaste();
           }}
-          title={`Create ${String(pasted.length)} sub-issues?`}
+          title={`Create ${String(bulk.titles.length)} sub-issues?`}
         >
-          <ul>
-            {pasted.map((line, index) => (
-              <li key={index}>{line}</li>
-            ))}
-          </ul>
+          <Textarea
+            label="One sub-issue per line"
+            rows={8}
+            value={pasted}
+            error={problem ?? refusal}
+            onChange={(event) => {
+              setPasted(event.target.value);
+              setRefusal(undefined);
+            }}
+          />
           <div className={styles.actions}>
-            <Button variant="primary" onClick={createAll}>
+            <Button
+              variant="primary"
+              aria-disabled={problem !== undefined || sending || undefined}
+              onClick={() => void createAll()}
+            >
               Create sub-issues
             </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setPasted(null);
-              }}
-            >
+            <Button variant="ghost" onClick={closePaste}>
               Cancel
             </Button>
           </div>
         </Dialog>
       )}
-    </form>
+    </>
   );
 }
