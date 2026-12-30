@@ -271,8 +271,19 @@ function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
     return;
   }
   const opaque = new Set(op.opaqueIds ?? []);
-  const listed = new Set(Object.hasOwn(checked, op.name) ? checked[op.name] : []);
+  const filtered = Object.hasOwn(FILTERED_ID_OPERATIONS, op.name)
+    ? (FILTERED_ID_OPERATIONS[op.name] ?? [])
+    : [];
+  const listed = new Set([
+    ...(Object.hasOwn(checked, op.name) ? (checked[op.name] ?? []) : []),
+    ...filtered,
+  ]);
   const paths = rawUuidPaths(toJsonSchema(op.input, 'input'));
+  for (const path of filtered) {
+    if (!paths.includes(path)) {
+      add(4, `FILTERED_ID_OPERATIONS names ${path}, which is not a uuid in the input. Remove it`);
+    }
+  }
   for (const path of paths) {
     if (path === ownId || opaque.has(path) || listed.has(path)) continue;
     add(4, `input ${path} is a raw uuid. Use a reference type, like TeamRef or IssueRef (§4)`);
@@ -284,6 +295,18 @@ function referenceTypes(op: AnyOperation, add: Add, checked: CheckedIds): void {
     }
   }
 }
+
+/**
+ * ADR-0039: the operations whose handler filters raw ids by what the caller may see, so an
+ * invisible id and an unknown one answer alike. Exact paths; anything more needs a new ADR.
+ */
+export const FILTERED_ID_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
+  'issue.lookup': ['issues[]'],
+  'notification.list': ['notifications[]'],
+  'notification.markRead': ['notifications[]'],
+  'notification.snooze': ['notification'],
+  'notification.delete': ['notifications[]'],
+};
 
 /**
  * ADR-0034 (the user's decision of 2026-12-01, "Add a checked exception"): the only operations
@@ -437,6 +460,8 @@ export const UNDOABLE_OPERATIONS: readonly string[] = [
   'document.restore',
   'resourceLink.update',
   'resourceLink.delete',
+  // SPEC-040 §6: the opposite call.
+  'subscription.set',
 ];
 
 function inverseOnlyWhereListed(op: AnyOperation, add: (rule: LintRule, message: string) => void) {

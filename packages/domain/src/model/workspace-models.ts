@@ -19,6 +19,7 @@ import { CustomView, ViewDefault } from './view-models.js';
 import { ViewPreference } from './view-preference.js';
 import { Favorite } from './favorite.js';
 import { Recent } from './recent.js';
+import { Notification, Subscription } from './notification-models.js';
 import { IssueRelation } from './relation-models.js';
 import { Cycle } from './cycle-models.js';
 import {
@@ -211,4 +212,6 @@ export const PRODUCTION_MODELS = [
   Document,
   DocumentContent,
   ResourceLink,
+  Subscription,
+  Notification,
 ] as const;

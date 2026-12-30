@@ -19,6 +19,7 @@ import type { Logger } from 'pino';
 import { StartupError } from '../startup-error.js';
 import { LOCKS } from './locks.js';
 import type { Pool } from './pool.js';
+import { OBJECTS_SQL, relationKey, type CatalogObject } from './relations.js';
 
 export interface Migration {
   idx: number;
@@ -160,6 +161,37 @@ export async function migrate(
   }
 }
 
+async function publicObjects(client: PoolClient): Promise<Set<string>> {
+  const { rows } = await client.query<CatalogObject>(OBJECTS_SQL);
+  return new Set(rows.filter((o) => o.schema === 'public').map(relationKey));
+}
+
+/**
+ * Notes what this migration made and dropped, in its own transaction, so that an older Surface
+ * can tell it from another program's when it restores over this database (SPEC-072 §4.6) —
+ * after an upgrade that failed at a later migration too. Only the difference is recorded: what
+ * someone else put in `public` stays foreign.
+ */
+async function recordRelations(client: PoolClient, before: Set<string>) {
+  const { rows } = await client.query<{ found: boolean }>(
+    "SELECT to_regclass('public.system_status') IS NOT NULL AS found",
+  );
+  if (!rows[0]?.found) return;
+  const stored = await client.query<{ value: unknown }>(
+    "SELECT value FROM system_status WHERE key = 'relations'",
+  );
+  const value = stored.rows[0]?.value;
+  const owned = new Set(Array.isArray(value) ? value.map(String) : []);
+  const after = await publicObjects(client);
+  for (const key of after) if (!before.has(key)) owned.add(key);
+  for (const key of before) if (!after.has(key)) owned.delete(key);
+  await client.query(
+    `INSERT INTO system_status (key, value, updated_at) VALUES ('relations', $1::jsonb, now())
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`,
+    [JSON.stringify([...owned].sort())],
+  );
+}
+
 async function applyPending(
   client: PoolClient,
   log: Logger,
@@ -181,11 +213,13 @@ async function applyPending(
     const started = Date.now();
     try {
       await client.query('BEGIN');
+      const before = await publicObjects(client);
       for (const statement of m.statements) await client.query(statement);
       await client.query(
         'INSERT INTO schema_migrations (idx, tag, hash, applied_by_version) VALUES ($1, $2, $3, $4)',
         [m.idx, m.tag, m.hash, appVersion],
       );
+      await recordRelations(client, before);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);

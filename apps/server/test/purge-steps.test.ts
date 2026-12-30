@@ -75,8 +75,11 @@ const UNKEYED_ISSUE_COLUMNS: Readonly<Record<string, string>> = {
   drafts: 'SPEC-012 §4.3',
   // No key on purpose; the `Favorite` purge step deletes them (SPEC-021 §4.5).
   favorites: 'SPEC-021 §4.5',
-  // No key on purpose; the `Recent` purge step deletes them (SPEC-023 §4.5).
+  // As `favorites`: the `Recent` step deletes them (SPEC-023 §4.5).
   recents: 'SPEC-023 §4.5',
+  // As `favorites`: the steps delete them, each row only its owner's (SPEC-040 §5.1).
+  notifications: 'SPEC-040 §5.1',
+  subscriptions: 'SPEC-040 §5.1',
 };
 
 describe('the purge-step registry (SPEC-015 §4.5)', () => {

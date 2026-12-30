@@ -7,6 +7,7 @@ import {
   issueParent,
   type ContentFrame,
 } from '@surface/sync-protocol';
+import { defineModel, str, uuid } from '@surface/domain/model';
 import { reaction } from 'mobx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fetchContent } from '../src/content.js';
@@ -404,6 +405,42 @@ describe('fetchContent', () => {
     expect(answer.parents).toEqual([id(1)]);
     expect(answer.rows.map((r) => r.row.id)).toEqual([id(11)]);
     expect(new URL(urls[0] ?? '').pathname).toBe(CONTENT_PATH);
+  });
+});
+
+describe('fetchContent parents (SPEC-045 §5.1, AC-8)', () => {
+  const Project = defineModel('Project', { load: 'eager', fields: { name: str() } });
+  const ProjectContent = defineModel('ProjectContent', {
+    load: 'content',
+    parent: { model: 'Project', field: 'projectId' },
+    fields: { projectId: uuid() },
+  });
+
+  it('names the parent by the kind of the row the pool holds, an issue when it holds none', async () => {
+    const pool = new ObjectPool([Project, ProjectContent]);
+    pool.applyBase([{ kind: 'upsert', model: 'Project', row: { id: id(1), name: 'P' } }]);
+    const urls: string[] = [];
+    const answer = await fetchContent({
+      fetch: (url) => {
+        urls.push(url);
+        return Promise.resolve(
+          ndjsonResponse([
+            { t: 'meta', lastSyncId: 3, parents: [`project:${id(1)}`], rows: 0 },
+            { t: 'end', rows: 0 },
+          ]),
+        );
+      },
+      baseUrl: 'http://surface.test',
+      userId: USER_ID,
+      schemaHash: CONTENT_HASH,
+      parents: [id(1), id(2)],
+      pool,
+      models: [{ model: 'ProjectContent', field: 'projectId', parent: 'Project' }],
+    });
+    expect(new URL(urls[0] ?? '').searchParams.get('parents')).toBe(
+      `project:${id(1)},issue:${id(2)}`,
+    );
+    expect(answer.parents).toEqual([id(1)]);
   });
 });
 

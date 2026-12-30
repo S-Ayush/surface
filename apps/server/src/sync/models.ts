@@ -40,6 +40,8 @@ import {
   ViewPreference,
   Favorite,
   Recent,
+  Notification,
+  Subscription,
   WorkflowStatus,
   Workspace,
   customViewGroups,
@@ -77,6 +79,8 @@ import {
   viewPreferences,
   favorites,
   recents,
+  notifications,
+  subscriptions,
   workflowStatuses,
   workspace,
 } from '../db/schema/index.js';
@@ -93,6 +97,12 @@ function stringField(row: AnyRow, field: string): string | undefined {
 }
 
 const workspaceWide = (): readonly string[] => [WORKSPACE_GROUP];
+
+/** A row only its `userId` sees; none without one. */
+function ownerOnly(row: AnyRow): readonly string[] {
+  const userId = stringField(row, 'userId');
+  return userId === undefined ? [] : [userGroup(userId)];
+}
 
 /** A team's groups: `workspace` while public, `team:<id>` once private (permissions.md §2). */
 function teamGroups(team: { readonly id: string; readonly private?: unknown }): string[] {
@@ -674,6 +684,23 @@ export const SYNCED_MODELS = {
       groupsOfScopedRow(row, tx, []),
     groupFields: ['teamId', 'projectId'],
     teamColumn: resourceLinks.teamId,
+  },
+  // PLAN-040 S1 (SPEC-040 §4.1): only its owner sees a subscription or a notification.
+  Subscription: {
+    table: subscriptions,
+    def: Subscription,
+    fixture: false,
+    groupsOf: ownerOnly,
+    groupFields: ['userId'],
+    teamColumn: null,
+  },
+  Notification: {
+    table: notifications,
+    def: Notification,
+    fixture: false,
+    groupsOf: ownerOnly,
+    groupFields: ['userId'],
+    teamColumn: null,
   },
 } as const satisfies Record<
   string,

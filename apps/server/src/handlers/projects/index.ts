@@ -15,6 +15,9 @@ import {
   RETENTION_HOURS,
   type ProgressSpan,
   type ProjectStatus,
+  defineFilterFields,
+  PROJECT_FILTER_FIELDS,
+  type Filter,
 } from '@surface/domain';
 import * as ops from '@surface/operations';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -31,7 +34,8 @@ import {
 import { uuidv7 } from '../../db/uuidv7.js';
 import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
-import { visibleTo } from '../../executor/list.js';
+import { defineFilterModel } from '../../executor/filter-sql.js';
+import { defineListModel, visibleTo } from '../../executor/list.js';
 import { documentEnv } from '../documents/access.js';
 import { purgeProjectDocuments, rewriteProjectDocuments } from '../documents/core.js';
 import { descriptionDoc } from '../issues/core.js';
@@ -53,22 +57,54 @@ const projectIdOf = (ctx: HandlerContext) => resolved(ctx.refs['project'], 'proj
 const emit = (ctx: HandlerContext, type: string, id: string) =>
   ctx.emit({ type, subject: { type: 'project', id } });
 
-const list = handler(ops.projectList, async (ctx) => {
+/** The same filter document as a project view (`PROJECT_FILTER_FIELDS`), and the name. */
+export const projectListModel = defineListModel({
+  table: projects,
+  filter: defineFilterModel({
+    fields: defineFilterFields({
+      ...PROJECT_FILTER_FIELDS,
+      id: { type: 'ref' },
+      name: { type: 'text' },
+    }),
+    columns: (scope) => ({
+      id: sql`${projects.id}`,
+      name: sql`${projects.name}`,
+      status: sql`${projects.status}`,
+      priority: sql`${projects.priority}`,
+      lead: sql`${projects.leadId}`,
+      member: sql`ARRAY(SELECT m.user_id FROM project_members m WHERE m.project_id = ${projects.id})`,
+      // A team the actor can't see is not one a filter can ask about.
+      team: sql`ARRAY(SELECT pt.team_id FROM project_teams pt JOIN teams t ON t.id = pt.team_id
+        WHERE pt.project_id = ${projects.id}
+          AND t.sync_groups && ${sql.param([...scope.groups])}::text[])`,
+      startDate: sql`${projects.startDate}`,
+      targetDate: sql`${projects.targetDate}`,
+      creator: sql`${projects.creatorId}`,
+    }),
+  }),
+  filterRefs: { lead: 'UserRef', creator: 'UserRef', member: 'UserRef', team: 'TeamRef' },
+  order: {
+    name: 'text',
+    priority: 'number',
+    startDate: 'day',
+    targetDate: 'day',
+    createdAt: 'instant',
+    updatedAt: 'instant',
+  },
+  defaultOrder: { field: 'name', direction: 'asc' },
+  teamColumn: 'leadTeamId',
+  deletedColumn: 'deletedAt',
+});
+
+const list = handler(ops.projectList, async (ctx, input) => {
   const teamId = optionalId(ctx, 'team');
-  const rows = await ctx.tx
-    .select()
-    .from(projects)
-    .where(
-      and(
-        isNull(projects.deletedAt),
-        visibleTo(ctx.actor, projects.syncGroups, projects.leadTeamId),
-        teamId === undefined
-          ? undefined
-          : sql`EXISTS (SELECT 1 FROM project_teams pt WHERE pt.project_id = ${projects.id} AND pt.team_id = ${teamId}::uuid)`,
-      ),
-    )
-    .orderBy(asc(projects.name), asc(projects.id));
-  return { projects: rows.map(projectOutput) };
+  const conditions: Filter[] = input.filter === undefined ? [] : [input.filter];
+  if (teamId !== undefined) conditions.push({ field: 'team', op: 'in', value: [teamId] });
+  const page = await ctx.query.list(projectListModel, {
+    ...input,
+    ...(conditions.length === 0 ? {} : { filter: { and: conditions } }),
+  });
+  return { ...page, nodes: page.nodes.map(projectOutput) };
 });
 
 const create = handler(ops.projectCreate, async (ctx, input) => {
@@ -353,6 +389,7 @@ const expire = handler(ops.projectExpire, async (ctx) => {
     await ctx.repo.deleteWhere('ProjectTeam', 'id', teamRows);
     // Favorites have no foreign key: their rows go with a logged delete (SPEC-034 §4).
     await ctx.repo.deleteWhere('Favorite', 'projectId', [project.id]);
+    await ctx.repo.deleteWhere('Notification', 'projectId', [project.id]);
     await ctx.repo.deleteWhere('Project', 'id', [project.id]);
     emit(ctx, 'project.purged', project.id);
     return { outcome: 'purged' as const };

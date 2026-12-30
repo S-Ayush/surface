@@ -159,6 +159,10 @@ export function actionLabel(op: string, input: unknown, read: InverseRead): stri
       const verb = op === 'resourceLink.update' ? 'edit' : 'remove';
       return title ? `${verb} the link ${title}` : `${verb} the link`;
     }
+    case 'subscription.set': {
+      const issue = issueName(read, fields['issue']);
+      return fields['subscribed'] === false ? `unsubscribe from ${issue}` : `subscribe to ${issue}`;
+    }
     default:
       return 'the last change';
   }

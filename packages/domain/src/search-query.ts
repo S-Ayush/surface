@@ -32,6 +32,11 @@ export interface SearchQuery {
   readonly phrases: readonly string[];
   readonly prefix?: string;
   readonly terms: readonly SearchTerm[];
+  /**
+   * The last token when a dot, slash or the like joins its parts (`index.ts`, `v2.5`). Postgres
+   * may hold it as one lexeme, so the server matches the parts or the whole, as a prefix.
+   */
+  readonly compound?: { readonly token: number; readonly text: string };
   readonly identifiers: readonly SearchIdentifier[];
 }
 
@@ -42,6 +47,10 @@ const IDENTIFIER = /^([A-Za-z]{2,5})-?([1-9][0-9]*)$/;
 
 /** NUL and unpaired surrogates: Postgres can't store them and the driver would change them. */
 const UNBINDABLE = /[\0\p{Cs}]/gu;
+
+/** Punctuation around a token, and what joins its parts into one (a hyphen's parts are stored). */
+const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu;
+const JOINER = /[^\p{L}\p{N}\p{M}\s-]/u;
 
 /** Cleaning, always first (D34): limit, NFC, NUL and lone surrogates to spaces, trim. */
 function cleanQuery(text: string): string {
@@ -114,6 +123,7 @@ export function parseSearchQuery(text: string): SearchQuery {
   const phrases: string[] = [];
   const terms: SearchTerm[] = [];
   let prefix: string | undefined;
+  let compound: SearchQuery['compound'];
   const found = new Map<string, { key: string; number: number; tokens: number[] }>();
 
   tokens.forEach((token, index) => {
@@ -131,6 +141,8 @@ export function parseSearchQuery(text: string): SearchQuery {
       words.push(token.text);
       terms.push({ kind: 'word', text: token.text, token: index });
     } else {
+      const whole = token.text.replace(EDGES, '');
+      if (JOINER.test(whole)) compound = { token: index, text: whole.toLowerCase() };
       const runs = [...token.text.matchAll(WORD_RUN)];
       const last = runs.pop();
       const sign = (run: RegExpExecArray): { signed?: true } =>
@@ -151,6 +163,7 @@ export function parseSearchQuery(text: string): SearchQuery {
     phrases,
     ...(prefix === undefined ? {} : { prefix }),
     terms,
+    ...(compound === undefined ? {} : { compound }),
     identifiers: [...found.values()],
   };
 }

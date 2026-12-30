@@ -258,10 +258,13 @@ export async function restoreDocument(
 }
 
 /**
- * Deletes a document for good, in the order of §4.3: its favorites, its search text (the foreign
+ * Deletes a document for good, in the order of §4.3: its notifications and favorites, its search text (the foreign
  * key cascades), its files, its content, then the row. Synced deletes are logged.
  */
 export async function purgeDocument(env: DocumentEnv, id: string): Promise<void> {
+  // A project's purge takes documents that were never deleted on their own, so their
+  // notifications may still be there (SPEC-043 §6.1).
+  await env.repo.deleteWhere('Notification', 'documentId', [id]);
   await env.repo.deleteWhere('Favorite', 'documentId', [id]);
   const files = await env.store.documentFileIds(id);
   if (files.length > 0) await env.deleteFiles(files);
