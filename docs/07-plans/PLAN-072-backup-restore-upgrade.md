@@ -17,7 +17,7 @@ Needs: nothing.
 **As built (2026-12-30).**
 
 - Built: the config rules, `db/schema/system.ts`, an own ustar writer and reader with a pax `size` record (no new dependency), `surface backup [--json]`, `backup/deps.ts` (shared by the job and the CLI). `retention.ts` and `schedule.ts` landed with this slice because `create.ts` and `store.ts` use them.
-- **The migration is not generated yet** (another builder held the turn). Run `NODE_OPTIONS=--conditions=@surface/source pnpm --filter @surface/server db:generate --name backup_runs_system_status`. It creates `backup_runs` and `system_status`. Until then no run is recorded: `surface backup` works and logs a warning.
+- Migration `0028_backup_runs_system_status`: `backup_runs` (with its index) and `system_status`, nothing else. Applied to an empty database and to a populated one at 0027 (row counts unchanged).
 - Two advisory locks, not one: `backup` (one backup or restore) and `backupFiles` (shared by the file jobs, exclusive for a backup). With one lock, a running cleanup would read as `BACKUP_RUNNING`, or delete a file after the dump.
 - Uploads are hashed before they are copied. A missing or damaged one is left out and counted, so one bad file doesn't make the archive unrestorable.
 - The tools get `PG*` variables and `PATH` only, and the dump moves through file descriptors and pipes: no argument holds a path or connection detail.
@@ -55,11 +55,11 @@ Needs: S1.
 - The dump and the file list now come from one exported snapshot. A backup that left a file out, or of a database without a workspace, prunes nothing; no scheduled backup runs before setup, and there is no catch-up when past runs can't be read.
 - Restore recognises Surface by its migration history and refuses anything else in the database. The function and type drop loops are gone: no migration creates either.
 - The tools read `DATABASE_URL` as node-postgres does (through `pg.Client`, no new dependency); an unusable URL fails the backup, not the start. `application_name` in the URL is removed for the server's own connections.
-- After a restore the daily jobs don't catch up (`jobs/daily-batch.ts`). The marker is `system_status.restore`, so **this works only once the migration exists**, as does `backup_runs.skipped_files` (doctor's "left files out").
+- After a restore the daily jobs don't catch up (`jobs/daily-batch.ts`). The marker is `system_status.restore` (migration 0028).
 - Known limit: a database that was lost and then set up again has a workspace, so its backups push the old ones out after `BACKUP_RETENTION` runs.
 - ADR-0041 records the restore as an exception to the sync log rule.
 - Second review: each migration records what it made, with kinds, in its own transaction, and the load drops recorded functions and types too; the manifest carries `workspaceId`, `skipped` and `skippedKeys`, and retention reads it (replacing "a skipped file prunes nothing"); the snapshot turns off `transaction_timeout`; the files lock is polled; a stopped run is `ABORTED`; `--skip-space-check`. An older version restoring over a newer one still leaves any new *schema* the newer one made.
-- **Run by hand** with PostgreSQL 17.12 tools on throwaway databases (not the built image), with the migration generated locally: a file row deleted after the snapshot stayed in the backup and was restored with its bytes; another program's tables were refused with and without `--replace`; an empty uploads folder and an empty database pruned nothing; with `application_name` in the URL a running server was still refused; a held `backupFiles` lock didn't delay the start; no daily job ran at the start after a restore; no backup ran before setup.
+- **Run by hand** with PostgreSQL 17.12 tools on throwaway databases (not the built image), with the migration: a file row deleted after the snapshot stayed in the backup and was restored with its bytes; another program's tables were refused with and without `--replace`; an empty uploads folder and an empty database pruned nothing; with `application_name` in the URL a running server was still refused; a held `backupFiles` lock didn't delay the start; no daily job ran at the start after a restore; no backup ran before setup.
 - **Not run:** `restore.int.test.ts` and `doctor.int.test.ts`.
 
 ### S4: System page · M
