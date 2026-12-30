@@ -5,11 +5,15 @@
  * Team subscriptions (v0.8, SPEC-011 §5.7): `teams` on the URL, `subscribe` and
  * `unsubscribe` from the client, `subscribed` and `unsubscribed` from the server.
  *
- * Not in v0 (SPEC-002 §2): `presence` in both directions arrives in M4. A `G`
+ * Presence (M4, SPEC-045 §5.2): `presence` in both directions, never stored and never in
+ * `sync_log`.
+ *
+ * A `G`
  * packet is part of the stream ordering, so it is decoded here; until M7 the
  * client handles it with a full re-bootstrap.
  */
 import { z } from 'zod';
+import { contentParentSchema } from './content.js';
 import { decodeWith, parseJson } from './errors.js';
 import {
   clientIdSchema,
@@ -36,6 +40,17 @@ export const MAX_PACKETS_PER_MESSAGE = 500;
 export const MAX_TEAMS_PER_MESSAGE = 100;
 export const PING_INTERVAL_MS = 25_000;
 export const PING_TIMEOUT_MS = 10_000;
+
+/** Presence (SPEC-045 §5.2): people one list names, and its timings. */
+export const MAX_PRESENCE_USERS = 50;
+/** A client repeats its state this often. */
+export const PRESENCE_REPEAT_MS = 30_000;
+/** An entry without a message for this long ends. */
+export const PRESENCE_EXPIRY_MS = 75_000;
+/** Lists of one subject go out at most this often. */
+export const PRESENCE_LIST_INTERVAL_MS = 1000;
+/** `editing` lasts this long after the last change. */
+export const PRESENCE_EDITING_IDLE_MS = 10_000;
 
 /** WebSocket close codes with a protocol meaning. */
 export const CloseCode = {
@@ -228,7 +243,23 @@ export const unsubscribedMessageSchema = z.object({
   at: syncIdSchema,
 });
 
+/** What someone on a subject is doing. */
+export const presenceStateSchema = z.enum(['viewing', 'editing']);
+export type PresenceState = z.infer<typeof presenceStateSchema>;
+
+export const presenceUserSchema = z.object({ id: uuidSchema, state: presenceStateSchema });
+export type PresenceUser = z.infer<typeof presenceUserSchema>;
+
+/** Everyone on `subject` except the receiving user (SPEC-045 §5.2). */
+export const presenceListMessageSchema = z.object({
+  t: z.literal('presence'),
+  subject: contentParentSchema,
+  users: z.array(presenceUserSchema).max(MAX_PRESENCE_USERS),
+});
+export type PresenceListMessage = z.infer<typeof presenceListMessageSchema>;
+
 export const serverMessageSchema = z.discriminatedUnion('t', [
+  presenceListMessageSchema,
   deltasMessageSchema,
   resyncMessageSchema,
   pingMessageSchema,
@@ -260,7 +291,19 @@ export const unsubscribeMessageSchema = z.object({
   teams: teamIdsSchema.min(1),
 });
 
+/**
+ * The page this connection shows (SPEC-045 §5.2). One subject per connection: a new one replaces
+ * the old one, `left` clears it.
+ */
+export const presenceMessageSchema = z.object({
+  t: z.literal('presence'),
+  subject: contentParentSchema,
+  state: z.enum([...presenceStateSchema.options, 'left']),
+});
+export type PresenceMessage = z.infer<typeof presenceMessageSchema>;
+
 export const clientMessageSchema = z.discriminatedUnion('t', [
+  presenceMessageSchema,
   pongMessageSchema,
   subscribeMessageSchema,
   unsubscribeMessageSchema,
