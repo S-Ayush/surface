@@ -225,7 +225,8 @@ export class UndoController {
   #withFreshId(call: OperationCall): OperationCall {
     if (call.freshId === undefined) return call;
     const input = typeof call.input === 'object' && call.input !== null ? call.input : {};
-    return { op: call.op, input: { ...input, [call.freshId]: uuidv7() } };
+    // `freshId` stays on the call: redo finds the created row by it (`#redoForward`).
+    return { ...call, input: { ...input, [call.freshId]: uuidv7() } };
   }
 
   /** Redo of a call that created a row deletes that row, not the original (E46). */
