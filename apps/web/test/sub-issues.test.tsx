@@ -9,6 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
+import { issueBulkCreate } from '@surface/operations';
 import { OverlayProvider, TooltipProvider } from '@surface/ui';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -168,6 +169,19 @@ describe('the sub-issue composer', () => {
     expect(inputs(dispatch)[0]).toMatchObject({ titles: ['a', 'b'], priority: 2, parent: PARENT });
     expect(document.querySelector('textarea')?.value).toBe('- a\n- b');
     expect(document.body.textContent).toContain('That parent was deleted.');
+  });
+
+  it('names every pasted sub-issue, so one undo deletes them all', async () => {
+    const { dispatch } = await composer('confirmed');
+    await paste(titleField()!, 'One\nTwo');
+    await click(button('Create sub-issues'));
+    await settle();
+    const input = issueBulkCreate.input.parse(inputs(dispatch)[0]);
+    expect(new Set(input.ids).size).toBe(2);
+    const read = { get: () => undefined, find: () => [], neighbour: () => undefined };
+    expect(issueBulkCreate.inverse?.(input, read)).toEqual([
+      { op: 'issue.bulkDelete', input: { issues: input.ids } },
+    ]);
   });
 
   it('says what is wrong with more than 50 lines and keeps the text', async () => {
