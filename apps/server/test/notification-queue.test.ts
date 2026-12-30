@@ -47,7 +47,7 @@ describe('the notification-fanout worker', () => {
         : Promise.resolve({ ok: true as const, result: { notified: 1 } }),
     );
     const handle = notificationFanOutHandler({
-      executor: { execute } as unknown as Executor,
+      executor: { execute },
       log: { warn: vi.fn() },
     });
 
