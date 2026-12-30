@@ -284,7 +284,12 @@ describe('label.delete (AC-12, E7)', () => {
     const out = await deleteLabel(m.access, m.repo, { label: ref(row) });
     expect(out).toMatchObject({ label: { id: row.id }, removedFromIssues: 0 });
     expect(m.rows.size).toBe(0);
-    expect(m.writes).toEqual([{ action: 'purge', id: row.id, model: 'Label' }]);
+    // SPEC-021 §4.5: favorites and label-page displays of the label go with it.
+    expect(m.writes).toEqual([
+      { action: 'deleteWhere', id: row.id, model: 'Favorite', ids: [] },
+      { action: 'deleteWhere', id: row.id, model: 'ViewPreference', ids: [] },
+      { action: 'purge', id: row.id, model: 'Label' },
+    ]);
   });
 
   it('refuses a group that still has labels, archived ones included, and deletes an empty one', async () => {
