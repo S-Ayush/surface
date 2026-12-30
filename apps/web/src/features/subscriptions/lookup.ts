@@ -47,6 +47,10 @@ export class LookedUp {
     return this.#issues.get(id)?.issue;
   }
 
+  get round(): number {
+    return this.#round.get();
+  }
+
   get failed(): boolean {
     return this.#failed.get();
   }
@@ -66,12 +70,14 @@ export class LookedUp {
 
   async load(ids: readonly string[], api: LookupApi): Promise<void> {
     const round = this.#round.get();
-    const ask = this.missing(ids).filter((id) => !this.#asking.has(id));
-    for (const id of ask) this.#asking.add(id);
+    const key = (id: string) => `${round} ${id}`;
+    const ask = this.missing(ids).filter((id) => !this.#asking.has(key(id)));
+    for (const id of ask) this.#asking.add(key(id));
     for (let at = 0; at < ask.length; at += ISSUE_LOOKUP_LIMIT) {
       const chunk = ask.slice(at, at + ISSUE_LOOKUP_LIMIT);
       const answer = await api.lookup(chunk);
-      for (const id of chunk) this.#asking.delete(id);
+      for (const id of chunk) this.#asking.delete(key(id));
+      if (round !== this.#round.get()) return;
       runInAction(() => {
         if (!answer.ok) {
           this.#failed.set(true);

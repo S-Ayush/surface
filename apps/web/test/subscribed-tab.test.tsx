@@ -118,3 +118,82 @@ describe('My issues → Subscribed', () => {
     expect(cache.missing(ids)).toHaveLength(150);
   });
 });
+
+describe('the other tabs', () => {
+  it('don’t look up followed issues', async () => {
+    const app = new IssueApp([issue({ assigneeId: ME, title: 'x' })]);
+    app.subscriptions.push(follow(AWAY, true));
+    const lookup = vi
+      .fn<LookupApi['lookup']>()
+      .mockResolvedValue({ ok: true, result: { issues: [] } });
+    app.lookup = { lookup };
+    mounted = await mountLists(app, '/my-issues');
+    await settle();
+
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('asks again on Try again', async () => {
+    const app = new IssueApp([issue({ creatorId: ME, title: 'x' })]);
+    app.subscriptions.push(follow(AWAY, true));
+    const lookup = vi
+      .fn<LookupApi['lookup']>()
+      .mockResolvedValue({ ok: false, code: 'X', message: 'no' } as never);
+    app.lookup = { lookup };
+    mounted = await mountLists(app, '/my-issues/subscribed');
+    await settle();
+    const calls = lookup.mock.calls.length;
+    const button = [...mounted.host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Try again',
+    );
+    await act(async () => {
+      button?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(lookup.mock.calls.length).toBe(calls + 1);
+  });
+});
+
+describe('a selection that holds an issue this device lacks', () => {
+  async function selectBoth() {
+    const app = new IssueApp([issue({ creatorId: ME, title: 'Held' })]);
+    app.subscriptions.push(follow(AWAY, true));
+    app.lookup = {
+      lookup: () => Promise.resolve({ ok: true, result: { issues: [summary] } }),
+    };
+    mounted = await mountLists(app, '/my-issues/subscribed');
+    await settle();
+    const press = (key: string, init: KeyboardEventInit = {}) =>
+      act(async () => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    await press('a', { ctrlKey: true, code: 'KeyA' });
+    expect(document.body.textContent).toContain('2 selected');
+    // The issue keys are live with a row focused, not the group header.
+    await act(async () => {
+      mounted?.host.querySelector<HTMLElement>('[role="row"]:not([aria-expanded])')?.focus();
+      await Promise.resolve();
+    });
+    return { app, press };
+  }
+
+  it('unsubscribes all of them with Shift+S', async () => {
+    const { app, press } = await selectBoth();
+    await press('S', { shiftKey: true, code: 'KeyS' });
+
+    const sent = app.dispatched.filter(({ op }) => op === 'subscription.set');
+    expect(sent).toHaveLength(2);
+    expect(sent.map(({ input }) => input)).toContainEqual({ issue: AWAY, subscribed: false });
+  });
+
+  it('says what a bulk change skipped, and why', async () => {
+    const { press } = await selectBoth();
+    await press('i', { code: 'KeyI' });
+
+    expect(document.body.textContent).toContain('1 of 2 issues skipped: not on this device');
+  });
+});

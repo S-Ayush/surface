@@ -8,7 +8,7 @@
 import type { DocNodeJSON } from '@surface/domain';
 import { Skeleton, toast } from '@surface/ui';
 import { useLocation } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, use } from 'react';
 import { copyText } from '../members/reset-link.js';
 import { docToMarkdown } from '@surface/editor/schema';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
@@ -30,6 +30,7 @@ import {
 } from './model.js';
 import { newIssueFromComment } from './new-issue.js';
 import { ThreadView } from './ThreadView.js';
+import { LinkedCommentContext } from './linked-comment.js';
 import { useCommentCommands } from './useCommentCommands.js';
 import { commentActionsFor, useCommentWorld, useNow } from './useComments.js';
 import styles from './comments.module.css';
@@ -87,7 +88,8 @@ export function CommentsSection({ issueId }: SlotProps) {
   // A comment link scrolls to its comment and highlights it for 2 s (§7). A link to a comment the
   // replica doesn't hold (hard-deleted) just opens the issue.
   const hash = useLocation({ select: (location) => location.hash });
-  const linked = commentIdOfHash(hash);
+  const opened = use(LinkedCommentContext);
+  const linked = opened ?? commentIdOfHash(hash);
   const [doneId, setDoneId] = useState<string | undefined>(undefined);
   const ready = content.state === 'ready';
   const exists = linked !== undefined && comments.some((comment) => comment.id === linked);

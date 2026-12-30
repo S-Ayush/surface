@@ -8,9 +8,13 @@ import {
   notificationSnooze,
   NOTIFICATION_BATCH_LIMIT,
 } from '@surface/operations';
+import { toast } from '@surface/ui';
 import { useMemo } from 'react';
 import { useApp } from '../../app/context.js';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
+
+export const readNotifications = (count: number) =>
+  `${String(count)} read ${count === 1 ? 'notification' : 'notifications'}`;
 
 export function useInboxActions() {
   const app = useApp();
@@ -42,10 +46,12 @@ export function useInboxActions() {
         if (store === null) return;
         void submitMutation(store, notificationMarkAllRead, {}).then(toastIfFailed);
       },
-      deleteRead: () => {
+      /** `count` for the line that says what went: a key press shows nothing else. */
+      deleteRead: (count: number) => {
         const store = app.store;
         if (store === null) return;
         void submitMutation(store, notificationDeleteRead, {}).then(toastIfFailed);
+        toast({ message: `Deleted ${readNotifications(count)}` });
       },
     }),
     [app],

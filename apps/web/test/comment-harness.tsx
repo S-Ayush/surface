@@ -30,6 +30,7 @@ import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
 import { AppContext } from '../src/app/context.js';
 import { TargetContext, TargetStore } from '../src/command-menu/context.js';
+import { LinkedCommentContext } from '../src/features/comments/linked-comment.js';
 import { CommentsSection } from '../src/features/comments/CommentsSection.js';
 import { IssueReactions } from '../src/features/comments/IssueReactions.js';
 import type { CommandRegistry } from '../src/commands/registry.js';
@@ -360,6 +361,8 @@ export async function mountComments(
     history?: readonly Row[];
     issue?: Row;
     hash?: string;
+    /** The comment the page was opened for, as the Inbox gives it. */
+    linked?: string;
     state?: 'loading' | 'ready' | 'offline';
   } = {},
 ): Promise<World> {
@@ -380,7 +383,11 @@ export async function mountComments(
   const route = createRoute({
     getParentRoute: () => rootRoute,
     path: 'issue/$ref',
-    component: Page,
+    component: () => (
+      <LinkedCommentContext value={options.linked}>
+        <Page />
+      </LinkedCommentContext>
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([route]),

@@ -12,7 +12,9 @@ import {
   IconButton,
   Menu,
   Skeleton,
+  VirtualList,
   type MenuEntry,
+  type VirtualListHandle,
 } from '@surface/ui';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Inbox, MoreHorizontal } from 'lucide-react';
@@ -26,7 +28,7 @@ import { useCommand, usePageScope } from '../../shortcuts/ShortcutProvider.js';
 import type { CommandId } from '../../commands/catalog.js';
 import { IssuePage } from '../issues/IssuePage.js';
 import { projectPath } from '../planning/planning-nav.js';
-import { useInboxActions } from './actions.js';
+import { readNotifications, useInboxActions } from './actions.js';
 import { DisplayMenu, useInboxDisplay } from './DisplayMenu.js';
 import {
   inboxEntries,
@@ -39,9 +41,14 @@ import { InboxRow } from './InboxRow.js';
 import { remoteRecordsFor } from './remote-records.js';
 import { SnoozeMenu } from './SnoozeMenu.js';
 import { useInbox } from './use-inbox.js';
+import { useVisible } from './use-read-on-open.js';
 import styles from './Inbox.module.css';
 
 const ROW = 'data-inbox-row';
+
+/** Two lines and the gap under them (`Inbox.module.css` `.cell`). */
+const ROW_HEIGHT = 52;
+const rowHeight = () => ROW_HEIGHT;
 
 const hint = (command: CommandId) => {
   const keys = shortcutsFor(command)[0];
@@ -55,6 +62,8 @@ function onList(): boolean {
     active === null || active === document.body || active.id === 'main' || active.hasAttribute(ROW)
   );
 }
+
+export const INBOX_READ_AFTER_MS = 500;
 
 export function InboxPage() {
   const app = useApp();
@@ -104,11 +113,15 @@ export function InboxPage() {
     useCallback(() => app.readyStore !== null && remoteRecordsFor(app.readyStore).failed, [app]),
   );
 
-  const listRef = useRef<HTMLUListElement>(null);
-  const listHadFocus = useRef(false);
+  const listRef = useRef<VirtualListHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const emptyRef = useRef<HTMLDivElement>(null);
+  /** Focus was last in the list or the detail (or a menu of theirs), not elsewhere in the app. */
+  const hadFocus = useRef(false);
+  /** The row to focus once it is on screen; `''` for the empty state. */
   const pendingFocus = useRef<string | null>(null);
   const rowElement = (id: string) =>
-    listRef.current?.querySelector<HTMLElement>(`[${ROW}="${id}"]`) ?? null;
+    root.current?.querySelector<HTMLElement>(`[${ROW}="${id}"]`) ?? null;
 
   const select = useCallback(
     (id: string | undefined) => {
@@ -117,6 +130,24 @@ export function InboxPage() {
     },
     [navigate],
   );
+
+  const applyFocus = useCallback(() => {
+    const id = pendingFocus.current;
+    if (id === null) return;
+    const element =
+      id === ''
+        ? emptyRef.current
+        : (root.current?.querySelector<HTMLElement>(`[${ROW}="${id}"]`) ?? null);
+    if (element === null) return;
+    element.focus();
+    // A closing menu or dialog may move focus after this: look once more.
+    window.setTimeout(() => {
+      if (pendingFocus.current !== id) return;
+      pendingFocus.current = null;
+      const active = document.activeElement;
+      if (active === null || active === document.body) element.focus();
+    }, 0);
+  }, []);
 
   // Where the acted-on row was, so the row now there takes over when it goes.
   const lastIndex = useRef(-1);
@@ -132,29 +163,52 @@ export function InboxPage() {
     const next = list[Math.min(lastIndex.current, list.length - 1)];
     if (selected === cursorId) select(next);
     setFocused(focused === cursorId ? next : undefined);
-    if (next !== undefined && listHadFocus.current && onList()) pendingFocus.current = next;
+    // Removed from elsewhere: focus was on the row or its detail, which are gone.
+    const active = document.activeElement;
+    if (hadFocus.current && (active === null || active === document.body || onList())) {
+      pendingFocus.current = next ?? '';
+    }
   }, [rows, idsKey, cursorId, selected, focused, select]);
+
+  // The virtual list reuses elements by index: keep focus on the same row after a re-sort.
+  const cursorIndex = cursor === undefined ? -1 : ids.indexOf(cursor.row.id);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (cursor === undefined || pendingFocus.current !== null) return;
+    const on = active?.getAttribute(ROW);
+    if (on === null || on === undefined || on === cursor.row.id) return;
+    listRef.current?.scrollToIndex(cursorIndex);
+    rowElement(cursor.row.id)?.focus({ preventScroll: true });
+  }, [idsKey, cursorIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const id = pendingFocus.current;
     if (id === null) return;
-    const element = rowElement(id);
-    if (element !== null) {
-      pendingFocus.current = null;
-      element.focus();
-    }
+    if (id !== '') listRef.current?.scrollToIndex(ids.indexOf(id));
+    applyFocus();
   });
 
-  // §7: showing a row's issue marks it read, once per event: `U` then stays until it is shown again.
+  // §7: a row that stays open is marked read, once per event: `U` then stays until it is shown
+  // again. Not one passed by, not in a hidden window, and not a snoozed one (AC-6).
   const shown = current === undefined ? '' : `${current.row.id} ${current.row.lastEventAt}`;
   const shownUnread = current?.row.readAt === null;
+  const shownSnoozed = current?.state === 'snoozed';
+  const visible = useVisible();
   const readFor = useRef('');
   useEffect(() => {
+    if (shown === '') readFor.current = '';
     if (readFor.current === shown) return;
-    readFor.current = shown;
-    const id = shown.split(' ')[0];
-    if (shownUnread && id !== undefined && id !== '') actions.markRead([id], true);
-  }, [shown, shownUnread, actions]);
+    if (!shownUnread || shownSnoozed) {
+      readFor.current = shown;
+      return;
+    }
+    if (!visible) return;
+    const timer = window.setTimeout(() => {
+      readFor.current = shown;
+      actions.markRead([shown.split(' ')[0] ?? ''], true);
+    }, INBOX_READ_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown, shownUnread, shownSnoozed, visible, actions]);
 
   const openPage = (entry: InboxEntry) => {
     const { row, record } = entry;
@@ -172,7 +226,7 @@ export function InboxPage() {
       select(entry.row.id);
       return;
     }
-    if (entry.row.readAt === null) actions.markRead([entry.row.id], true);
+    if (entry.state === 'unread') actions.markRead([entry.row.id], true);
     openPage(entry);
   };
 
@@ -180,28 +234,39 @@ export function InboxPage() {
     if (id === undefined) return;
     setFocused(id);
     if (!narrow) select(id);
-    rowElement(id)?.focus();
+    const element = rowElement(id);
+    // Scrolled out of the window: focused once it is rendered.
+    if (element === null) pendingFocus.current = id;
+    else {
+      listRef.current?.scrollToIndex(ids.indexOf(id));
+      element.focus();
+    }
   };
   const step = (by: 1 | -1) => {
     const at = cursor === undefined ? -1 : ids.indexOf(cursor.row.id);
     moveTo(ids[at === -1 ? 0 : at + by]);
   };
 
-  /** Delete and snooze: the next row is chosen before this one goes (§7). */
+  /** Delete and snooze: the next row is chosen, and focused, before this one goes (§7). */
   const leave = (id: string, act: () => void) => {
     const next = neighbourOf(ids, id);
-    const hadFocus = listHadFocus.current && onList();
+    pendingFocus.current = next ?? '';
     act();
     setFocused(next);
     if (selected === id) select(next);
-    if (hadFocus && next !== undefined) pendingFocus.current = next;
   };
   const remove = (id: string) => leave(id, () => actions.remove(id));
   const toggleRead = (entry: InboxEntry) => {
     actions.markRead([entry.row.id], entry.row.readAt === null);
   };
 
-  const hasRead = entries.some((entry) => entry.state === 'read');
+  // From every row, shown or not: "Show read" off hides what this deletes.
+  const readCount =
+    rows === null
+      ? 0
+      : rows.filter(
+          (entry) => entry.record.kind !== 'hidden' && notificationState(entry.row, now) === 'read',
+        ).length;
   usePageScope('inbox');
   const onRows = { level: 'page', when: () => entries.length > 0 } as const;
   const onRow = { level: 'page', when: () => cursor !== undefined } as const;
@@ -236,7 +301,10 @@ export function InboxPage() {
     { level: 'page', when: () => cursor !== undefined && onList() },
   );
   useCommand('inbox:read-all', actions.readAll, { level: 'page', when: () => unread > 0 });
-  useCommand('inbox:delete-read', actions.deleteRead, { level: 'page', when: () => hasRead });
+  useCommand('inbox:delete-read', () => actions.deleteRead(readCount), {
+    level: 'page',
+    when: () => readCount > 0,
+  });
   useCommand('view:display-options', () => setDisplayOpen(true), { level: 'page' });
   // `Esc` in the detail goes back to the list.
   useCommand(
@@ -302,10 +370,11 @@ export function InboxPage() {
               },
               {
                 type: 'item',
-                label: 'Delete all read',
+                label:
+                  readCount === 0 ? 'Delete all read' : `Delete ${readNotifications(readCount)}`,
                 ...hint('inbox:delete-read'),
-                disabled: !hasRead,
-                onSelect: actions.deleteRead,
+                disabled: readCount === 0,
+                onSelect: () => actions.deleteRead(readCount),
               },
             ]}
           />
@@ -343,7 +412,7 @@ export function InboxPage() {
           <Skeleton />
         </div>
       ) : entries.length === 0 ? (
-        <div className={styles.centered}>
+        <div ref={emptyRef} tabIndex={-1} className={styles.centered}>
           <EmptyState
             icon={<Inbox />}
             title="Nothing in your inbox"
@@ -351,43 +420,42 @@ export function InboxPage() {
           />
         </div>
       ) : (
-        <ul
-          ref={listRef}
-          className={styles.rows}
-          aria-label="Notifications"
-          onKeyDown={onKeyDown}
-          onFocus={() => {
-            listHadFocus.current = true;
-          }}
-          onBlur={(event) => {
-            const next = event.relatedTarget;
-            if (next instanceof Node && !event.currentTarget.contains(next)) {
-              listHadFocus.current = false;
-            }
-          }}
-        >
-          {entries.map((entry) => (
-            <li key={entry.row.id}>
-              <ContextMenu items={itemsFor(entry)}>
-                <InboxRow
-                  entry={entry}
-                  actor={
-                    entry.row.actorId === null
-                      ? 'Surface'
-                      : (names.users[entry.row.actorId] ?? 'Someone')
-                  }
-                  statusName={names.statuses[entry.row.entries.at(-1)?.statusId ?? '']}
-                  now={now}
-                  {...{ [ROW]: entry.row.id }}
-                  aria-current={entry.row.id === selected ? 'true' : undefined}
-                  tabIndex={entry.row.id === (cursor?.row.id ?? ids[0]) ? 0 : -1}
-                  onFocus={() => setFocused(entry.row.id)}
-                  onClick={() => open(entry)}
-                />
-              </ContextMenu>
-            </li>
-          ))}
-        </ul>
+        <div className={styles.rows} onKeyDown={onKeyDown}>
+          <VirtualList
+            ref={listRef}
+            aria-label="Notifications"
+            count={entries.length}
+            itemHeight={rowHeight}
+            pinnedIndex={cursorIndex === -1 ? null : cursorIndex}
+            renderItem={({ index, style, tabIndex }) => {
+              const entry = entries[index];
+              if (entry === undefined) return null;
+              return (
+                <div key={index} role="row" aria-rowindex={index + 1} style={style}>
+                  <div role="gridcell" className={styles.cell}>
+                    <ContextMenu items={itemsFor(entry)}>
+                      <InboxRow
+                        entry={entry}
+                        actor={
+                          entry.row.actorId === null
+                            ? 'Surface'
+                            : (names.users[entry.row.actorId] ?? 'Someone')
+                        }
+                        statusName={names.statuses[entry.row.entries.at(-1)?.statusId ?? '']}
+                        now={now}
+                        {...{ [ROW]: entry.row.id }}
+                        aria-current={entry.row.id === selected ? 'true' : undefined}
+                        tabIndex={tabIndex}
+                        onFocus={() => setFocused(entry.row.id)}
+                        onClick={() => open(entry)}
+                      />
+                    </ContextMenu>
+                  </div>
+                </div>
+              );
+            }}
+          />
+        </div>
       )}
     </>
   );
@@ -437,25 +505,38 @@ export function InboxPage() {
   const snoozed = entries.find((entry) => entry.row.id === snoozing?.id)?.state === 'snoozed';
   return (
     <>
-      <SplitView
-        storageKey="surface.inbox.width"
-        listLabel="Inbox"
-        detailLabel="Selected notification"
-        list={list}
-        detail={
-          // Focus in the detail leaves the keys on the open row.
-          <div className={styles.detail} onFocusCapture={() => setFocused(undefined)}>
-            {detail}
-          </div>
-        }
-      />
+      <div
+        ref={root}
+        className={styles.root}
+        onFocus={() => {
+          hadFocus.current = true;
+        }}
+        onBlur={(event) => {
+          // To somewhere else; a removed element or a click on nothing names no target.
+          const to = event.relatedTarget;
+          if (to instanceof Node && !event.currentTarget.contains(to)) hadFocus.current = false;
+        }}
+      >
+        <SplitView
+          storageKey="surface.inbox.width"
+          listLabel="Inbox"
+          detailLabel="Selected notification"
+          list={list}
+          detail={
+            // Focus in the detail leaves the keys on the open row.
+            <div className={styles.detail} onFocusCapture={() => setFocused(undefined)}>
+              {detail}
+            </div>
+          }
+        />
+      </div>
       <SnoozeMenu
         open={snoozing?.open === true}
         snoozed={snoozed}
         onClose={() => setSnoozing((was) => (was === undefined ? was : { ...was, open: false }))}
         onClosed={() => {
-          const id = pendingFocus.current ?? focused;
-          if (id !== undefined) rowElement(id)?.focus();
+          if (pendingFocus.current !== null) applyFocus();
+          else if (focused !== undefined) rowElement(focused)?.focus();
         }}
         onPick={(until) => {
           const id = snoozing?.id;

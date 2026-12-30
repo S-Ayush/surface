@@ -32,7 +32,7 @@ import {
   isBulkKind,
   RENAME_ONE_AT_A_TIME,
 } from './bulk-pickers.js';
-import { sendBulk } from './bulk-send.js';
+import { noteUnheld, sendBulk } from './bulk-send.js';
 import { openPicker } from './pickers/picker-request.js';
 import { useSubscribeCommand } from '../subscriptions/use-subscribe-command.js';
 import { sendIssueUpdate } from './pickers/send.js';
@@ -107,12 +107,21 @@ export function useIssueCommands(
       ? { store, facts }
       : undefined;
   };
+  const noteSkipped = (held: number) => {
+    noteUnheld(selected().length, held);
+  };
   const editing = {
     when: () => (selected().length > 0 ? selectionFacts() !== undefined : editable()),
-    reason: () =>
-      selected().length > 0
+    reason: () => {
+      if (selected().length === 0) return reason();
+      const store = app.readyStore;
+      const held = selected().some(
+        (id) => store !== null && readIssueFacts(store.pool, id) !== undefined,
+      );
+      return held
         ? 'Some of these issues are archived or deleted. Restore them to edit them.'
-        : reason(),
+        : 'These issues aren’t on this device, so they can’t be changed here.';
+    },
   };
   /** Keys that work on one issue only: with a selection they do nothing (PLAN-022 S15). */
   const oneIssue = {
@@ -218,6 +227,7 @@ export function useIssueCommands(
           found.store,
           bulkAssignToMe(readComposerWorld(found.store.pool, mine, null, []), found.facts),
         );
+        noteSkipped(found.facts.length);
         return;
       }
       if (selected().length > 0) return;
@@ -246,6 +256,7 @@ export function useIssueCommands(
             .filter((f) => f.dueDate !== null)
             .map((f) => ({ issue: f.id, dueDate: null })),
         );
+        noteSkipped(found.facts.length);
         return;
       }
       if (selected().length > 0) return;
@@ -386,6 +397,7 @@ export function useIssueCommands(
         const targets = deletions();
         const [first] = targets ?? [];
         if (targets === undefined || first === undefined) return;
+        noteSkipped(targets.length);
         askDelete({
           ...first,
           issues: targets,

@@ -85,8 +85,8 @@ export function MyIssuesPage({ tab = 'assigned' }: { tab?: MyIssuesTab }) {
 function MyIssuesTabPage({ tab }: { tab: MyIssuesTab }) {
   const app = useApp();
   const userId = app.session?.userId ?? '';
-  const followed = useSubscribed();
   const subscribed = tab === 'subscribed';
+  const followed = useSubscribed(subscribed);
   const scope = useMemo<ListScope>(
     () => (tab === 'subscribed' ? { kind: tab, ids: followed.ids } : { kind: tab, userId }),
     [tab, userId, followed.ids],

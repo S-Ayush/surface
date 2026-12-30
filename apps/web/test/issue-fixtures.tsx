@@ -147,6 +147,8 @@ export class FakeApp extends AppModel {
     answer?: (op: string, input: unknown) => Promise<MutationOutcome>;
     /** The signed-in user's role; Member by default. */
     role?: 'admin' | 'member';
+    /** More models' rows, like the Inbox's notifications (an observable array stays one). */
+    rows?: readonly (readonly [unknown, readonly Row[]])[];
   }) {
     const unused = () => Promise.reject(new Error('unused'));
     super(new AuthState({ capabilities: unused, session: unused, login: unused, logout: unused }));
@@ -180,6 +182,7 @@ export class FakeApp extends AppModel {
       ],
       [Label, options.labels ?? []],
       [Issue, this.issues],
+      ...(options.rows ?? []),
     ]);
     const queueLost = this.queueLost;
     const connection = this.connection;

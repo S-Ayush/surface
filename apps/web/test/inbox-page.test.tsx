@@ -15,20 +15,24 @@ import {
 import { observable, runInAction } from 'mobx';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModel } from '../src/app/AppModel.js';
 import { AuthState, type Session } from '../src/app/auth.js';
 import { AppContext } from '../src/app/context.js';
 import { TargetContext, TargetStore } from '../src/command-menu/context.js';
 import { InboxApiContext, type InboxApi } from '../src/features/inbox/inbox-api.js';
 import { InboxHost } from '../src/features/inbox/InboxHost.js';
-import { InboxPage } from '../src/features/inbox/InboxPage.js';
+import { INBOX_READ_AFTER_MS, InboxPage } from '../src/features/inbox/InboxPage.js';
 import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
 
 vi.mock('../src/features/issues/IssuePage.js', () => ({
-  IssuePage: ({ issueRef }: { issueRef: string }) => <p data-testid="detail">{issueRef}</p>,
+  IssuePage: ({ issueRef }: { issueRef: string }) => (
+    <button type="button" data-testid="detail">
+      {issueRef}
+    </button>
+  ),
 }));
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -133,11 +137,30 @@ class InboxApp extends AppModel {
 }
 
 let unmount: (() => void) | undefined;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(at(59)));
+});
 afterEach(() => {
   unmount?.();
   unmount = undefined;
   window.localStorage.clear();
+  vi.useRealTimers();
+  Reflect.deleteProperty(document, 'visibilityState');
 });
+
+const wait = (ms = 0) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+/** Long enough on a row for it to be marked read. */
+const dwell = () => wait(INBOX_READ_AFTER_MS);
+const setVisibility = (state: 'hidden' | 'visible') =>
+  act(async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+  });
 
 async function mount(app: InboxApp, api: InboxApi) {
   const root = createRootRoute();
@@ -205,9 +228,19 @@ async function mount(app: InboxApp, api: InboxApi) {
         (document.activeElement ?? document.body).dispatchEvent(
           new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
         );
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await vi.advanceTimersByTimeAsync(0);
       });
     },
+    button: (name: string) =>
+      [...host.querySelectorAll('button')].find((b) => b.textContent === name),
+    click: async (element: HTMLElement | null | undefined) => {
+      await act(async () => {
+        element?.focus();
+        element?.click();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    },
+    empty: () => (document.activeElement as HTMLElement | null)?.textContent ?? '',
   };
 }
 
@@ -225,9 +258,12 @@ describe('the Inbox', () => {
 
     await page.press('j');
     expect([page.current(), page.focused(), page.detail()]).toEqual(['n1', 'n1', 'i1']);
+    await dwell();
     await page.press('j');
     expect([page.current(), page.detail()]).toEqual(['n2', 'i2']);
+    await dwell();
     await page.press('k');
+    await dwell();
     expect(page.current()).toBe('n1');
     expect(reads(app).map(([, input]) => input)).toEqual([
       { notifications: ['n1'], read: true },
@@ -239,7 +275,9 @@ describe('the Inbox', () => {
     const app = three();
     const page = await mount(app, offlineApi);
     await page.press('j');
+    await dwell();
     await page.press('u');
+    await dwell();
 
     expect(app.rows.get()[0]?.readAt).toBeNull();
     expect(reads(app)).toHaveLength(2);
@@ -266,7 +304,7 @@ describe('the Inbox', () => {
     await page.press('j');
     await act(async () => {
       runInAction(() => app.rows.set(app.rows.get().slice(1)));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(0);
     });
 
     expect([page.current(), page.focused()]).toEqual(['n2', 'n2']);
@@ -279,7 +317,7 @@ describe('the Inbox', () => {
       runInAction(() =>
         app.rows.set(app.rows.get().map((row, i) => (i === 0 ? { ...row, readAt: at(59) } : row))),
       );
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.advanceTimersByTimeAsync(0);
     });
 
     expect(page.ids()).toEqual(['n1', 'n2', 'n3']);
@@ -314,5 +352,210 @@ describe('the Inbox', () => {
     expect(page.ids()).toEqual(['n1', 'n8']);
     expect(page.host.textContent).toContain('OPS-8');
     expect(page.host.textContent).toContain('2 unread notifications');
+  });
+});
+
+const failing = () =>
+  vi.fn<InboxApi['list']>().mockResolvedValue({ ok: false, code: 'X', message: 'no' } as never);
+
+describe('a failed load', () => {
+  it('asks again on Try again, and when the window comes back', async () => {
+    const list = failing();
+    const page = await mount(new InboxApp([note('n9', 'i9', 10)]), { list });
+    await wait();
+    expect(list).toHaveBeenCalledTimes(1);
+
+    await page.click(page.button('Try again'));
+    expect(list).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('when a shown row is marked read', () => {
+  it('not while the window is hidden, and once it is visible again', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await setVisibility('hidden');
+    await page.press('j');
+    await dwell();
+    expect(reads(app)).toEqual([]);
+
+    await setVisibility('visible');
+    await dwell();
+    expect(reads(app)).toHaveLength(1);
+  });
+
+  it('not for a snoozed row', async () => {
+    window.localStorage.setItem('surface.inbox.display', JSON.stringify({ showSnoozed: true }));
+    const app = new InboxApp([
+      { ...note('n1', 'i1', 30), snoozedUntil: '2099-01-01T00:00:00.000Z' },
+    ]);
+    const page = await mount(app, offlineApi);
+    await page.press('j');
+    await dwell();
+    expect(app.dispatched).toEqual([]);
+  });
+
+  it('not for rows passed by on the way to another', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await page.press('j');
+    await wait(100);
+    await page.press('j');
+    await wait(100);
+    await page.press('j');
+    await dwell();
+
+    expect(reads(app).map(([, input]) => input)).toEqual([{ notifications: ['n3'], read: true }]);
+  });
+});
+
+describe('focus when the acted-on row goes', () => {
+  const one = () => new InboxApp([note('n1', 'i1', 30)]);
+
+  it('moves to the empty state after the only row is deleted or snoozed', async () => {
+    const page = await mount(one(), offlineApi);
+    await page.press('j');
+    await page.press('Backspace');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(page.empty()).toContain('Nothing in your inbox');
+  });
+
+  it('moves to the next row after Delete from the row menu', async () => {
+    const page = await mount(three(), offlineApi);
+    await page.press('j');
+    await act(async () => {
+      page.host
+        .querySelector('[data-inbox-row="n1"]')
+        ?.dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+        );
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
+      entry.textContent?.startsWith('Delete'),
+    );
+    await page.click(item);
+
+    expect([page.ids(), page.focused()]).toEqual([['n2', 'n3'], 'n2']);
+  });
+
+  it('moves to the next row when the action was taken from the detail', async () => {
+    const page = await mount(three(), offlineApi);
+    await page.press('j');
+    await act(async () => {
+      page.host.querySelector<HTMLElement>('[data-testid="detail"]')?.focus();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await page.press('Backspace');
+
+    expect([page.current(), page.focused()]).toEqual(['n2', 'n2']);
+  });
+
+  it('moves to the next row when another device removes it while the detail has focus', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await page.press('j');
+    await act(async () => {
+      page.host.querySelector<HTMLElement>('[data-testid="detail"]')?.focus();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      runInAction(() => app.rows.set(app.rows.get().slice(1)));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    expect([page.current(), page.focused()]).toEqual(['n2', 'n2']);
+  });
+});
+
+describe('the display options and the keys', () => {
+  const mixed = () =>
+    new InboxApp([note('n1', 'i1', 30), { ...note('n2', 'i2', 20), readAt: at(59) }]);
+
+  it('deletes all read rows with Show read off, saying how many', async () => {
+    window.localStorage.setItem('surface.inbox.display', JSON.stringify({ showRead: false }));
+    const app = mixed();
+    const page = await mount(app, offlineApi);
+    expect(page.ids()).toEqual(['n1']);
+    await page.press('Backspace', { shiftKey: true });
+
+    expect(app.dispatched).toEqual([['notification.deleteRead', {}]]);
+    expect(document.body.textContent).toContain('Deleted 1 read notification');
+  });
+
+  it('hides read rows with Show read off, but not the open one as it is read', async () => {
+    window.localStorage.setItem('surface.inbox.display', JSON.stringify({ showRead: false }));
+    const app = mixed();
+    const page = await mount(app, offlineApi);
+    expect(page.ids()).toEqual(['n1']);
+    await page.press('j');
+    await dwell();
+
+    expect(app.dispatched.map(([op]) => op)).toEqual(['notification.markRead']);
+    expect(page.ids()).toEqual(['n1']);
+  });
+
+  it('keeps the open row where it was with Unread first', async () => {
+    window.localStorage.setItem('surface.inbox.display', JSON.stringify({ unreadFirst: true }));
+    const app = new InboxApp([
+      { ...note('n1', 'i1', 30), readAt: at(59) },
+      note('n2', 'i2', 20),
+      note('n3', 'i3', 10),
+    ]);
+    const page = await mount(app, offlineApi);
+    expect(page.ids()).toEqual(['n2', 'n3', 'n1']);
+    await page.press('j');
+    await dwell();
+    expect(page.ids()).toEqual(['n2', 'n3', 'n1']);
+    await page.press('j');
+    expect(page.ids()).toEqual(['n3', 'n1', 'n2']);
+  });
+
+  it('marks all read with Alt+U and opens the snooze choices with H', async () => {
+    const app = three();
+    const page = await mount(app, offlineApi);
+    await page.press('u', { altKey: true, code: 'KeyU' });
+    expect(app.dispatched.map(([op]) => op)).toEqual(['notification.markAllRead']);
+
+    await page.press('j');
+    await page.press('h');
+    await wait(50);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Tomorrow');
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) =>
+      entry.textContent?.startsWith('Tomorrow'),
+    );
+    await page.click(option);
+
+    expect(app.dispatched.at(-1)?.[0]).toBe('notification.snooze');
+  });
+
+  it('shows rows of records the device lacks as available when online', async () => {
+    const app = new InboxApp([note('n9', 'i9', 10)]);
+    Reflect.set(app.readyStore, 'connection', 'offline');
+    const page = await mount(app, offlineApi);
+
+    expect(page.host.textContent).toContain('Available when online');
+  });
+});
+
+describe('a long inbox', () => {
+  it('renders only the rows in view, and keeps the focused one as it moves', async () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => ({
+      ...note(`n${String(i).padStart(4, '0')}`, 'i1', 0),
+      lastEventAt: new Date(Date.parse(at(0)) - i * 1000).toISOString(),
+    }));
+    const page = await mount(new InboxApp(rows), offlineApi);
+    expect(page.ids().length).toBeLessThan(60);
+
+    await page.press('j');
+    await page.press('End');
+    expect([page.focused(), page.current()]).toEqual(['n1999', 'n1999']);
+    expect(page.ids().length).toBeLessThan(60);
   });
 });

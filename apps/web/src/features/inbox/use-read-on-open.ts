@@ -10,6 +10,17 @@ export const READ_AFTER_MS = 1000;
 // Server rendering has no document.
 const isVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 
+/** Whether the window can be seen: nothing is read in a hidden one. */
+export function useVisible(): boolean {
+  const [visible, setVisible] = useState(isVisible);
+  useEffect(() => {
+    const changed = () => setVisible(isVisible());
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+  return visible;
+}
+
 /** `issueId` null: nothing to do (the embedded page, whose Inbox marks its own rows). */
 export function useReadOnOpen(issueId: string | null): void {
   const app = useApp();
@@ -28,12 +39,7 @@ export function useReadOnOpen(issueId: string | null): void {
         : '';
     }, [app, issueId]),
   );
-  const [visible, setVisible] = useState(isVisible);
-  useEffect(() => {
-    const changed = () => setVisible(isVisible());
-    document.addEventListener('visibilitychange', changed);
-    return () => document.removeEventListener('visibilitychange', changed);
-  }, []);
+  const visible = useVisible();
   // Once per event: marking it unread elsewhere while the page stays open is left alone.
   const read = useRef('');
   useEffect(() => {

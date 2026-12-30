@@ -29,6 +29,7 @@ export function InboxHost() {
         online: store.connection === 'online',
         // The ids waiting for an answer, as one string: a change to it asks.
         missing: remote.missing(wanted).map((row) => `${row.id} ${row.stamp}`),
+        round: remote.round,
         held: rows.filter(({ record }) => 'local' in record && record.local).map((r) => r.row.id),
       };
     }, [app]),
@@ -36,6 +37,7 @@ export function InboxHost() {
   const missing = view?.missing.join('\n') ?? '';
   const held = view?.held.join('\n') ?? '';
   const online = view?.online === true;
+  const round = view?.round;
 
   useEffect(() => {
     const store = app.readyStore;
@@ -52,7 +54,8 @@ export function InboxHost() {
       return { id, stamp };
     });
     void remoteRecordsFor(store).load(wanted, api);
-  }, [app, api, online, missing]);
+    // `round`: "Try again" asks for the same rows.
+  }, [app, api, online, missing, round]);
 
   useEffect(() => {
     const again = () => {

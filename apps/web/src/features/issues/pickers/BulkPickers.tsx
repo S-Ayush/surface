@@ -18,7 +18,7 @@ import {
   type BulkPickerKind,
   type BulkPickerSpec,
 } from '../bulk-pickers.js';
-import { sendBulk } from '../bulk-send.js';
+import { noteUnheld, sendBulk } from '../bulk-send.js';
 import { readComposerWorld } from '../composer-world.js';
 import { readIssueFacts, type IssueFacts } from '../issue-pickers.js';
 import { localToday } from '../useIssueRows.js';
@@ -75,6 +75,7 @@ function useBulkSpec(kind: BulkPickerKind, issueIds: readonly string[]) {
     const facts = readFacts(store.pool, issueIds);
     const teams = new Set(facts.map((f) => f.teamId)).size;
     sendBulk(store, build(facts, teams));
+    noteUnheld(issueIds.length, facts.length);
   };
   return { current, send };
 }

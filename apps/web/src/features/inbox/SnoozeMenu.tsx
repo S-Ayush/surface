@@ -46,6 +46,13 @@ export type SnoozeMenuProps = {
 
 export function SnoozeMenu({ open, onClose, onClosed, ...props }: SnoozeMenuProps) {
   const [custom, setCustom] = useState(false);
+  // Each opening starts at the choices. Not on unmount: the dialog's change of frame remounts
+  // its content, which would send the second step straight back to the first.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setCustom(false);
+  }
   return (
     <Dialog
       open={open}
@@ -98,7 +105,11 @@ function Choices({
     pick(at);
   };
 
-  useEffect(() => () => onCustom(false), [onCustom]);
+  // The choice that led here is gone, so focus moves to the first thing to type.
+  const timeField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (custom) timeField.current?.focus();
+  }, [custom]);
 
   return (
     <>
@@ -123,6 +134,7 @@ function Choices({
           <div className={styles.time}>
             <span aria-hidden="true">Time</span>
             <Input
+              ref={timeField}
               aria-label="Time"
               value={time}
               onChange={(event) => {

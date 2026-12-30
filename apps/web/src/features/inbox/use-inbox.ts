@@ -2,6 +2,7 @@
 // sidebar's count read the same rows.
 import { issueIdentifier, type NotificationEntry } from '@surface/domain';
 import { Issue, Notification, Project, Team, WorkflowStatus } from '@surface/domain/model';
+import { computed, type IComputedValue } from 'mobx';
 import { useCallback, useEffect, useState } from 'react';
 import type { AppModel } from '../../app/AppModel.js';
 import { useApp, useObserved } from '../../app/context.js';
@@ -52,10 +53,30 @@ function recordOf(
   return remote.get(row.id) ?? unanswered;
 }
 
+/**
+ * The person's rows with what each is about. One computation per store, shared by the sidebar's
+ * count, the host and the page: it is mapped once per change, not once per reader.
+ */
 export function readInbox(app: AppModel): Recorded[] | null {
   const store = app.readyStore;
   const userId = app.session?.userId;
   if (store === null || userId === undefined) return null;
+  let byUser = views.get(store);
+  if (byUser === undefined) {
+    byUser = new Map();
+    views.set(store, byUser);
+  }
+  let view = byUser.get(userId);
+  if (view === undefined) {
+    view = computed(() => mapInbox(store, userId));
+    byUser.set(userId, view);
+  }
+  return view.get();
+}
+
+const views = new WeakMap<Store, Map<string, IComputedValue<Recorded[]>>>();
+
+function mapInbox(store: Store, userId: string): Recorded[] {
   const remote = remoteRecordsFor(store);
   const online = store.connection === 'online';
   return store.pool

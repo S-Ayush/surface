@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { followsIssue, setSubscribed } from './subscription.js';
 
-/** `follows` is undefined for an issue the device doesn't hold: a press couldn't know which way. */
+/** `follows` is undefined while the device can’t tell: an issue it doesn’t hold, with no row. */
 export function useFollows(issueId: string) {
   const app = useApp();
   const follows = useObserved(

@@ -37,6 +37,11 @@ export class RemoteRecords {
     return this.#records.get(id)?.record;
   }
 
+  /** Changes on each "ask again", so whoever asks can tell. */
+  get round(): number {
+    return this.#round.get();
+  }
+
   get failed(): boolean {
     return this.#failed.get();
   }
@@ -57,12 +62,16 @@ export class RemoteRecords {
 
   async load(wanted: readonly Wanted[], api: InboxApi): Promise<void> {
     const round = this.#round.get();
-    const ask = this.missing(wanted).filter((row) => !this.#asking.has(row.id));
-    for (const row of ask) this.#asking.add(row.id);
+    // Per round: "ask again" must not wait for a request already on its way.
+    const key = (id: string) => `${round} ${id}`;
+    const ask = this.missing(wanted).filter((row) => !this.#asking.has(key(row.id)));
+    for (const row of ask) this.#asking.add(key(row.id));
     for (let at = 0; at < ask.length; at += CHUNK) {
       const chunk = ask.slice(at, at + CHUNK);
       const answer = await api.list(chunk.map((row) => row.id));
-      for (const row of chunk) this.#asking.delete(row.id);
+      for (const row of chunk) this.#asking.delete(key(row.id));
+      // A newer round asks for these itself.
+      if (round !== this.#round.get()) return;
       runInAction(() => {
         if (!answer.ok) {
           this.#failed.set(true);

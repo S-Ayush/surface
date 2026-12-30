@@ -6,16 +6,19 @@ import type { ReadonlyPool, SyncStore } from '@surface/sync-client';
 import { toast } from '@surface/ui';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 
-/** Whether `userId` follows the issue; undefined when the device doesn't hold it. */
+/**
+ * Whether `userId` follows the issue. An issue the device doesn't hold is known only by its
+ * subscription row (the device holds the person's own); undefined without one, or when deleted.
+ */
 export function followsIssue(
   pool: ReadonlyPool,
   userId: string,
   issueId: string,
 ): boolean | undefined {
   const issue = pool.get(Issue, issueId);
-  if (issue === undefined || issue.deletedAt !== null) return undefined;
+  if (issue !== undefined && issue.deletedAt !== null) return undefined;
   const row = pool.all(Subscription).find((s) => s.userId === userId && s.issueId === issueId);
-  return isSubscribed(row, issue, userId);
+  return issue === undefined ? row?.active : isSubscribed(row, issue, userId);
 }
 
 /**

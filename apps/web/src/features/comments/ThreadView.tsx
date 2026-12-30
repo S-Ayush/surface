@@ -8,6 +8,7 @@ import { CommentCard } from './CommentCard.js';
 import { commentMenu } from './CommentMenu.js';
 import { ComposerBox } from './ComposerBox.js';
 import { loadEmojiLazy, useEmojiNames } from './editor-host.js';
+import { readUnsent, writeUnsent } from './unsent.js';
 import { useCommentsEnv } from './env.js';
 import {
   commentDomId,
@@ -87,7 +88,22 @@ function CommentItem({
   const { actions } = env;
   const mine = env.me !== null && env.me === comment.userId;
   const deleted = comment.deletedAt !== null;
-  const [editing, setEditing] = useState<EditState | null>(null);
+  // An edit left unsaved opens again (unsent.ts), without taking focus.
+  const editKey = `edit:${comment.id}`;
+  const [editing, setEditing] = useState<EditState | null>(() => {
+    const kept = mine && !deleted && !env.readOnly ? readUnsent(env.me, editKey) : undefined;
+    return kept?.initial === undefined || kept.base === undefined
+      ? null
+      : { doc: kept.doc, initial: kept.initial, base: kept.base };
+  });
+  const [focusEditor, setFocusEditor] = useState(false);
+  useEffect(() => {
+    if (editing === null) writeUnsent(env.me, editKey, undefined);
+    else if (!sameDoc(editing.doc, editing.initial)) {
+      const { doc, initial, base } = editing;
+      writeUnsent(env.me, editKey, { doc, initial, base });
+    } else writeUnsent(env.me, editKey, undefined);
+  }, [editing, env.me, editKey]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -98,6 +114,7 @@ function CommentItem({
 
   const startEdit = useCallback(() => {
     if (!mine || deleted || env.readOnly) return;
+    setFocusEditor(true);
     setEditing({ doc: comment.body, initial: comment.body, base: comment.version });
   }, [mine, deleted, env.readOnly, comment.body, comment.version]);
 
@@ -241,7 +258,7 @@ function CommentItem({
                   ariaLabel="Edit comment"
                   submitLabel="Save"
                   canSubmit={hasContent(editing.doc) && !sameDoc(editing.doc, editing.initial)}
-                  autofocus="end"
+                  {...(focusEditor ? { autofocus: 'end' as const } : {})}
                 />
               ),
             })}
@@ -285,14 +302,22 @@ function ReplyBox({
   open,
   onOpen,
   onClose,
+  takeFocus,
 }: {
   rootId: string;
   open: boolean;
+  /** False for a box that opens by itself, with text left in it. */
+  takeFocus: boolean;
   onOpen: () => void;
   onClose: () => void;
 }) {
   const env = useCommentsEnv();
-  const [doc, setDoc] = useState<DocNodeJSON>(EMPTY_DOC);
+  const replyKey = `reply:${rootId}`;
+  const [doc, setDoc] = useState<DocNodeJSON>(() => readUnsent(env.me, replyKey)?.doc ?? EMPTY_DOC);
+  // Kept until sent or emptied, so the box comes back as it was.
+  useEffect(() => {
+    writeUnsent(env.me, replyKey, hasContent(doc) ? { doc } : undefined);
+  }, [doc, env.me, replyKey]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -339,7 +364,7 @@ function ReplyBox({
       ariaLabel="Reply"
       submitLabel="Reply"
       canSubmit={hasContent(doc)}
-      autofocus="end"
+      {...(takeFocus ? { autofocus: 'end' as const } : {})}
     />
   );
 }
@@ -353,8 +378,14 @@ export function ThreadView({
 }) {
   const env = useCommentsEnv();
   const { root, replies, resolved } = thread;
-  const [expanded, setExpanded] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
+  const [leftReply] = useState(() => readUnsent(env.me, `reply:${root.id}`) !== undefined);
+  // Text left in a resolved thread must be seen again.
+  const [expanded, setExpanded] = useState(
+    () =>
+      leftReply || [root, ...replies].some((c) => readUnsent(env.me, `edit:${c.id}`) !== undefined),
+  );
+  const [replyOpen, setReplyOpen] = useState(leftReply);
+  const [replyAsked, setReplyAsked] = useState(false);
 
   // A comment link into a collapsed thread, and `R` on one of its comments, open it.
   const ids = new Set([root.id, ...replies.map((reply) => reply.id)]);
@@ -368,6 +399,7 @@ export function ThreadView({
   }
   if (request?.kind === 'reply' && request.n > takenN && ids.has(request.id)) {
     setTakenN(request.n);
+    setReplyAsked(true);
     setReplyOpen(true);
   }
 
@@ -411,7 +443,9 @@ export function ThreadView({
         <ReplyBox
           rootId={root.id}
           open={replyOpen}
+          takeFocus={replyAsked}
           onOpen={() => {
+            setReplyAsked(true);
             setReplyOpen(true);
           }}
           onClose={() => {

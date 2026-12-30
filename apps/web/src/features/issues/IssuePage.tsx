@@ -64,7 +64,7 @@ import styles from '../../pages/Pages.module.css';
 import { submitMutation, toastIfFailed } from '../teams/submit.js';
 import { openComposerWith } from './composer-request.js';
 import { IssueNotFound } from './IssueNotFound.js';
-import { ScrollToComment } from './ScrollToComment.js';
+import { LinkedCommentContext } from '../comments/linked-comment.js';
 import { useReadOnOpen } from '../inbox/use-read-on-open.js';
 import { useIssueApi } from './issue-api.js';
 import { COPY_ITEMS, planCopy, runCopy, type CopyKind } from './copy-actions.js';
@@ -293,12 +293,14 @@ function useWindowFocusCount(): number {
  * header, no page title, no stepping or `Esc` of its own, and the address is left alone.
  */
 export interface Embedded {
-  /** Scrolled to once it has rendered. */
+  /** Its thread is opened and scrolled to, once. A later one doesn't move the page. */
   readonly commentId?: string | null;
 }
 
 export function IssuePage({ issueRef, embedded }: { issueRef: string; embedded?: Embedded }) {
   const { ready, source, retry, refresh, purged } = useIssueSource(issueRef);
+  // As it was when the page opened: a new comment must not scroll what is being read.
+  const [openedFor] = useState(() => embedded?.commentId ?? undefined);
 
   if (!ready) return null;
   switch (source.kind) {
@@ -348,13 +350,14 @@ export function IssuePage({ issueRef, embedded }: { issueRef: string; embedded?:
       // Keyed by issue, so stepping to another one starts with fresh title-edit, drawer and address
       // state.
       return (
-        <IssueBody
-          key={source.view.id}
-          view={source.view}
-          readOnly={source.readOnly}
-          refresh={refresh}
-          {...(embedded === undefined ? {} : { embedded })}
-        />
+        <LinkedCommentContext key={source.view.id} value={openedFor}>
+          <IssueBody
+            view={source.view}
+            readOnly={source.readOnly}
+            refresh={refresh}
+            {...(embedded === undefined ? {} : { embedded })}
+          />
+        </LinkedCommentContext>
       );
   }
 }
@@ -940,7 +943,6 @@ function IssueBody({
         />
       )}
       {editable && <MoveToTeam issueId={view.id} />}
-      {embedded?.commentId != null && <ScrollToComment commentId={embedded.commentId} />}
       <div className={pageStyles.layout} data-shortcut-scope="issue">
         <article className={pageStyles.column}>
           {parent !== undefined && (
