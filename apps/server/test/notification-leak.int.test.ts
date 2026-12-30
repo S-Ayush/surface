@@ -604,7 +604,7 @@ describe('reading notifications', () => {
     await h.pool.query('UPDATE users SET active = false WHERE id = $1', [pat]);
     await expect(
       ok('notification.skipDigests', { inactiveOnly: true }, systemActor()),
-    ).resolves.toEqual({ users: 1 });
+    ).resolves.toEqual({ users: 1, pending: 0 });
     await h.pool.query('UPDATE users SET active = true WHERE id = $1', [pat]);
 
     await expect(ok('notification.sendDigest', { user: pat }, systemActor())).resolves.toEqual({

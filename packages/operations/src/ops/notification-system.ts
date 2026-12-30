@@ -59,10 +59,13 @@ export const notificationSkipDigests = defineOperation({
   domain: 'personal',
   summary: 'Move digest clocks to now (the digest job)',
   description:
-    'Records that everything up to now is not to be emailed: every user’s clock while email isn’t set up, or with inactiveOnly the clocks of deactivated users, so neither is sent a backlog later. Only the digest job calls it. users counts the clocks moved.',
+    'Records that everything up to now is not to be emailed: every user’s clock while email isn’t set up, or with inactiveOnly the clocks of deactivated users, so neither is sent a backlog later. Only the digest job calls it. users counts the clocks moved; pending, without inactiveOnly, those who had unread notifications newer than theirs.',
   keywords: ['email digest', 'no smtp'],
   input: z.object({ inactiveOnly: z.boolean().optional() }),
-  output: z.object({ users: z.number().int().nonnegative() }),
+  output: z.object({
+    users: z.number().int().nonnegative(),
+    pending: z.number().int().nonnegative(),
+  }),
   systemOnly: true,
   permission: (p) => p.any(),
   destructive: false,

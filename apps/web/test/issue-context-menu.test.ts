@@ -92,6 +92,14 @@ describe('issue context menu presentation', () => {
       });
       return null;
     }
+    const away = [1, 2, 3].map((n) => `0192f0c1-7e5a-7b3c-9d4e-00000000000${n}`);
+    function Away() {
+      useIssueMenuSource({
+        selection: () => away,
+        row: () => ({ identifier: 'ENG-9', title: 'Away' }),
+      });
+      return null;
+    }
     const root = createRoot(document.createElement('div'));
     act(() => {
       root.render(createElement(AppContext, { value: app }, createElement(List)));
@@ -109,6 +117,14 @@ describe('issue context menu presentation', () => {
       label: '2 issues · 1 not on this device, skipped',
     });
     expect(propertyOptions(store, ME, onMissing?.ids ?? [], 'status').length).toBeGreaterThan(0);
+    // Several selected and none held: the clicked one is skipped too.
+    act(() => {
+      root.render(createElement(AppContext, { value: app }, createElement(Away)));
+    });
+    expect(contextTargets.get('issue')?.describe(away[0] ?? '', { store })).toMatchObject({
+      ids: [away[0]],
+      label: 'ENG-9 · 3 not on this device, skipped',
+    });
     act(() => {
       root.unmount();
     });

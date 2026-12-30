@@ -71,6 +71,8 @@ Note: `renderEmail` has one layout with one button; the digest needs a list, so 
 
 **✅ Done 2026-12-30. As built:** `handlers/notifications/{send-digest,skip-digests,digest-content}.ts`, `jobs/notification-digest.ts` (`notification-digest`, exclusive queue, registered only with SMTP), the `digest` email (`mail/templates.ts`, `mail/job.ts`; the job holds ids only and `digest-content.ts` builds it at send time), `features/notifications/*` at `/settings/account/notifications`; the row's wording is now `notificationSentence` in `packages/domain`, shared with the Inbox. No migration. Late events are found through `event_outbox.notified_at`, searched by id range and subject (SPEC-040 §6.1), so no new index. Seen end to end on a local stack with a local SMTP catcher. Run: the unit tests and `notification-leak.int.test.ts` (15 pass). Not run: other `*.int.test.ts`, `pnpm check`.
 
+**Known limit (S8 review):** clock skew between replicas is not handled beyond never sending a row twice from a clock behind: it can shift the late-event lookup and the 15-minute limit by the skew. Every replica needs the same mail settings.
+
 ### S9: Leak and property sweep, close-out · M
 `notification-leak.int.test.ts`, the visibility property, `Subscription` and `Notification` in the sync simulation's generators, the docs edits of SPEC-040 §12 and the queue ADR, "As built" notes. Needs: S2, S3, S4, S8.
 

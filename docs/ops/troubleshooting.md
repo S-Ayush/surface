@@ -317,6 +317,8 @@ volume fills up with bytes nothing removes.
 The `files-preview` job also reads originals from that volume, so without it image attachments get
 no preview and show their type icon. A `web` container queues previews but never makes them: with
 no `all` or `worker` container running, previews wait in the queue.
+Give every container the same mail settings (`SMTP_URL`, `SMTP_FROM`): a `worker` without them
+takes email as not set up and passes over the unread notifications the digest would have sent.
 
 ### Leftover empty volumes
 

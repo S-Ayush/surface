@@ -406,9 +406,12 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
       const ids = held.length === 0 ? [id] : held;
       // Rows the list draws that this device doesn't hold (Subscribed): the menu says it leaves
       // them out, and why (SPEC-040 §7).
-      const unheld = selected.filter(
-        (one) => !ids.includes(one) && menuSource().row?.(one) !== undefined,
-      ).length;
+      // One row on its own is just described.
+      const unheld =
+        selected.length === 1
+          ? 0
+          : selected.filter((one) => !held.includes(one) && menuSource().row?.(one) !== undefined)
+              .length;
       const skipped = unheld === 0 ? '' : ` · ${String(unheld)} not on this device, skipped`;
       if (ids.length > 1) {
         return { kind: 'issues', ids, label: `${String(ids.length)} issues${skipped}` };

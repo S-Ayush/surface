@@ -8,7 +8,7 @@ import { composeDigest } from '../src/handlers/notifications/digest-content.js';
 import sendDigest from '../src/handlers/notifications/send-digest.js';
 import skipDigests from '../src/handlers/notifications/skip-digests.js';
 import updateSettings from '../src/handlers/notifications/update-settings.js';
-import { notificationDigestRun } from '../src/jobs/notification-digest.js';
+import { notificationDigestRun, skipDigestsRun } from '../src/jobs/notification-digest.js';
 import type { EmailJob } from '../src/mail/job.js';
 import { recordingDb } from './support/scripted-db.js';
 
@@ -112,15 +112,18 @@ async function run(world: World) {
   const [job] = sent;
   if (job !== undefined && job.template !== 'digest') throw new Error('not a digest');
   // What the database holds when the worker gets to it: the same, unless the test says otherwise.
+  const sendStatements: string[] = [];
   const send = async (later: Partial<World> = {}) => {
     if (job === undefined) return undefined;
     const then = database({ ...world, ...later });
-    return composeDigest(then.db, job, new Date(NOW));
+    const composed = await composeDigest(then.db, job, new Date(NOW));
+    sendStatements.push(...then.statements.map((s) => s.text));
+    return composed;
   };
   const composed = await send();
   const email = composed && { ...composed.email, to: composed.to };
   const update = statements.find((s) => s.text.startsWith('update "notification_email_state"'));
-  return { result, job, email, send, sent, statements, marked: update?.params[0] };
+  return { result, job, email, send, sendStatements, sent, statements, marked: update?.params[0] };
 }
 
 describe('notification.sendDigest', () => {
@@ -294,6 +297,14 @@ describe('what the queued digest holds (SPEC-040 §6.1)', () => {
     await expect(send(later)).resolves.toBeUndefined();
   });
 
+  // `recordingDb` applies no `where`, so the conditions are read from the statement.
+  it('leaves out rows read or snoozed since it was queued', async () => {
+    const { sendStatements } = await run({ rows: [row(1, 61)] });
+    const read = sendStatements.find((text) => text.includes('from "notifications"'));
+    expect(read).toContain('"notifications"."read_at" is null');
+    expect(read).toContain('"notifications"."snoozed_until" IS NULL OR');
+  });
+
   it('asks for live issues and projects only, when choosing and when sending', async () => {
     const rows = [row(1, 61), row(2, 61, { issueId: null, projectId: PROJECT })];
     const { statements } = await run({ rows });
@@ -372,15 +383,29 @@ describe('turning email back on (SPEC-040 §6.1)', () => {
     });
   });
 
+  it('warns when a server without SMTP moves past rows someone was still owed', async () => {
+    const run = async (pending: number) => {
+      const warn = vi.fn();
+      await skipDigestsRun({
+        executor: {
+          execute: () => Promise.resolve({ ok: true as const, result: { users: 2, pending } }),
+        },
+        log: { warn },
+      })();
+      return warn.mock.calls;
+    };
+    await expect(run(0)).resolves.toEqual([]);
+    await expect(run(2)).resolves.toEqual([[{ people: 2 }, expect.stringContaining('SMTP')]]);
+  });
+
   it('moves every clock forward while there is no SMTP', async () => {
     const { db, statements } = database({ rows: [] });
     await skipDigests.run({ tx: db, now: () => new Date(NOW) } as unknown as HandlerContext, {});
-    expect(statements.map((s) => [s.text, s.params])).toEqual([
-      [
-        expect.stringMatching(/^update "notification_email_state" set "last_digest_at" = \$1/),
-        [NOW.toISOString()],
-      ],
-    ]);
+    const [count, update] = statements;
+    // First, who was still owed something.
+    expect(count?.text).toContain('"notifications"."read_at" is null');
+    expect(update?.text).toMatch(/^update "notification_email_state" set "last_digest_at" = \$1/);
+    expect(update?.params).toEqual([NOW.toISOString()]);
   });
 });
 

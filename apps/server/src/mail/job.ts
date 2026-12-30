@@ -86,8 +86,11 @@ export type DigestJob = Extract<EmailJob, { template: 'digest' }>;
 
 /** A digest older than this is dropped: its moment has passed. */
 export const DIGEST_MAX_AGE_MS = 15 * 60_000;
-/** Seconds before each retry of a digest the server certainly did not take. */
-const DIGEST_RETRY_DELAYS = [30, 60, 120, 240, 480] as const;
+/**
+ * Seconds before each retry of a digest the server certainly did not take, or that could not be
+ * built. They add up to well under `DIGEST_MAX_AGE_MS`, with room for the attempts themselves.
+ */
+const DIGEST_RETRY_DELAYS = [30, 60, 120, 180, 300] as const;
 /** Below account mail (priority 0): a sign-in link never waits behind digests. */
 const DIGEST_SEND_OPTIONS = { retryLimit: 0, priority: -1 } as const;
 
@@ -190,7 +193,26 @@ export async function processEmailJob(
   }
   const attempt = queued.template === 'digest' ? queued.attempt + 1 : job.retryCount + 1;
   const context = { jobId: job.id, template: queued.template, attempt };
-  const email = queued.template === 'digest' ? await composeNow(queued, deps, context) : queued;
+  let email: ComposedEmail | undefined;
+  if (queued.template !== 'digest') email = queued;
+  else {
+    let broke: string | undefined;
+    try {
+      email = await composeNow(queued, deps, context);
+    } catch (error) {
+      broke = errorCode(error);
+      log.error(
+        { ...context, userId: queued.userId, code: broke },
+        'the digest could not be built',
+      );
+    }
+    if (broke !== undefined) {
+      // Nothing was handed to SMTP, so trying again can't repeat it.
+      if (await requeueDigest(queued, deps, context)) return { status: 'retrying' };
+      // The code only: pg-boss stores what is thrown, and the cause may quote an address.
+      throw new Error(`digest not built (${broke})`);
+    }
+  }
   if (email === undefined) return { status: 'dropped' };
   const content = email.template === 'digest' ? email.email : email;
   const outcome = await mailer.send({ to: email.to, ...renderEmail(content) });
@@ -219,15 +241,12 @@ export async function processEmailJob(
   }
   const failed = new Error(`SMTP send failed (${outcome.failure.code ?? 'unknown error'})`);
   if (queued.template === 'digest') {
-    const delay = DIGEST_RETRY_DELAYS[queued.attempt];
-    if (delay === undefined || !certainlyNotAccepted(outcome.failure)) {
-      log.error({ ...context, smtp }, 'email not sent; a digest is not retried after this');
-      throw failed;
+    if (certainlyNotAccepted(outcome.failure) && (await requeueDigest(queued, deps, context))) {
+      log.warn({ ...context, smtp }, 'email not sent yet; will retry');
+      return { status: 'retrying' };
     }
-    // A new job, not a pg-boss retry: those also follow a crash, which may come after `DATA`.
-    await deps.digest?.requeue({ ...queued, attempt: queued.attempt + 1 }, delay);
-    log.warn({ ...context, smtp }, 'email not sent yet; will retry');
-    return { status: 'retrying' };
+    log.error({ ...context, smtp }, 'email not sent; a digest is not retried after this');
+    throw failed;
   }
   if (job.retryCount >= EMAIL_QUEUE_OPTIONS.retryLimit) {
     log.error({ ...context, smtp }, 'email not sent; gave up after the last retry');
@@ -235,6 +254,39 @@ export async function processEmailJob(
     log.warn({ ...context, smtp }, 'email not sent yet; will retry');
   }
   throw failed;
+}
+
+type ComposedEmail =
+  Exclude<EmailJob, DigestJob> | { template: 'digest'; to: string; email: DigestEmail };
+
+/** A database or queue error's code: its message may quote an address or a title. */
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string') return code;
+  return error instanceof Error ? error.name : 'unknown';
+}
+
+/**
+ * Queues the digest again for its next try, unless its tries or its time have run out. A new job,
+ * not a pg-boss retry: those also follow a crash, which may come after `DATA`.
+ */
+async function requeueDigest(
+  queued: DigestJob,
+  { digest, log, clock = () => new Date() }: EmailWorkerDeps,
+  context: object,
+): Promise<boolean> {
+  const delay = DIGEST_RETRY_DELAYS[queued.attempt];
+  const sendAt = clock().getTime() + (delay ?? 0) * 1000;
+  if (delay === undefined || digest === undefined) return false;
+  if (sendAt - Date.parse(queued.queuedAt) > DIGEST_MAX_AGE_MS) return false;
+  try {
+    await digest.requeue({ ...queued, attempt: queued.attempt + 1 }, delay);
+    return true;
+  } catch (error) {
+    const failure = { ...context, userId: queued.userId, code: errorCode(error) };
+    log.error(failure, 'the digest is lost: it could not be queued again');
+    return false;
+  }
 }
 
 /** The digest as it may be sent now: who may see what is read here, right before SMTP. */

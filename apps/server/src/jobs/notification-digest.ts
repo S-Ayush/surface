@@ -72,6 +72,17 @@ export function skipDigestsRun(
 ): () => Promise<void> {
   return async () => {
     const result = await deps.executor.execute('notification.skipDigests', input, systemActor());
-    if (!result.ok) deps.log.warn({ code: result.error.code }, 'email digest clocks not moved');
+    if (!result.ok) {
+      deps.log.warn({ code: result.error.code }, 'email digest clocks not moved');
+      return;
+    }
+    const { pending } = result.result as { pending?: number };
+    if (pending !== undefined && pending > 0) {
+      deps.log.warn(
+        { people: pending },
+        'SMTP is not set up here, so unread notifications will not be emailed. If other ' +
+          'containers send email, give every one the same SMTP_URL and SMTP_FROM',
+      );
+    }
   };
 }

@@ -48,9 +48,10 @@ async function attempt(
     now = NOW,
     compose = () => Promise.resolve<typeof composed | undefined>(composed),
     log = pino({ level: 'silent' }),
+    requeued = () => Promise.resolve(),
   } = {},
 ) {
-  const requeue = vi.fn((_next: DigestJob, _delaySeconds: number) => Promise.resolve());
+  const requeue = vi.fn((_next: DigestJob, _delaySeconds: number) => requeued());
   const sealed = seal(key, JSON.stringify(attempted));
   const result = await processEmailJob(
     { id: 'job-1', data: { sealed }, retryCount: 0 },
@@ -212,5 +213,64 @@ describe('the digest email', () => {
     expect(logs.text()).toContain('a digest is not retried');
     expect(logs.text()).not.toContain('ada@example.com');
     expect(logs.text()).not.toContain('Login fails');
+  });
+
+  it('logs a database error while building and queues it again, since nothing was sent', async () => {
+    const logs = captureLogs();
+    const boom = Object.assign(new Error('relation for ada@example.com'), { code: '57P01' });
+    const { result, requeue } = await attempt(refusing({ message: 'unused' }), {
+      compose: () => Promise.reject(boom),
+      log: pino({}, logs.stream),
+    });
+    expect(result).toBe('retrying');
+    expect(requeue).toHaveBeenCalledWith({ ...job, attempt: 1 }, 30);
+    expect(logs.lines.find((line) => line['level'] === 50)).toMatchObject({
+      userId: job.userId,
+      code: '57P01',
+    });
+    expect(logs.text()).not.toContain('ada@example.com');
+  });
+
+  it('logs a digest that is lost because it could not be queued again', async () => {
+    const logs = captureLogs();
+    const failure = { code: 'EDNS', command: 'CONN', message: 'getaddrinfo ENOTFOUND mail' };
+    const { result } = await attempt(refusing(failure), {
+      log: pino({}, logs.stream),
+      requeued: () => Promise.reject(Object.assign(new Error('down'), { code: 'ECONNREFUSED' })),
+    });
+    expect(result).toBe('failed');
+    const lost = logs.lines.find((line) => line['level'] === 50);
+    expect(lost).toMatchObject({ userId: job.userId, code: 'ECONNREFUSED' });
+  });
+
+  it('gets all five retries in before the digest is too old', async () => {
+    const failure = { code: 'EDNS', command: 'CONN', message: 'getaddrinfo ENOTFOUND mail' };
+    let attempted = job;
+    let at = NOW.getTime();
+    for (let n = 1; n <= 5; n++) {
+      const { result, requeue } = await attempt(refusing(failure), {
+        attempted,
+        now: new Date(at),
+      });
+      expect(result, `retry ${n}`).toBe('retrying');
+      const [next, delay] = requeue.mock.calls[0] ?? [];
+      if (next === undefined || delay === undefined) throw new Error('not queued again');
+      attempted = next;
+      // Each attempt may itself wait out the connection timeout.
+      at += (delay + 20) * 1000;
+    }
+    expect(at - NOW.getTime()).toBeLessThan(15 * 60_000);
+  });
+
+  it('says it gives up, not that it will retry, when the retry would be too late', async () => {
+    const logs = captureLogs();
+    const failure = { code: 'EDNS', command: 'CONN', message: 'getaddrinfo ENOTFOUND mail' };
+    const { result, requeue } = await attempt(refusing(failure), {
+      now: new Date(NOW.getTime() + 15 * 60_000 - 1000),
+      log: pino({}, logs.stream),
+    });
+    expect(result).toBe('failed');
+    expect(requeue).not.toHaveBeenCalled();
+    expect(logs.text()).not.toContain('will retry');
   });
 });
