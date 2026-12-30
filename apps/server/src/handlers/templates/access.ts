@@ -51,7 +51,9 @@ export function templateAccess(ctx: HandlerContext): TemplateAccess {
         })
         .from(workflowStatuses)
         .where(eq(workflowStatuses.id, id));
-      return row && { teamId: row.teamId, category: row.category, archived: row.archivedAt !== null };
+      return (
+        row && { teamId: row.teamId, category: row.category, archived: row.archivedAt !== null }
+      );
     },
     async labels(ids) {
       const rows = await tx

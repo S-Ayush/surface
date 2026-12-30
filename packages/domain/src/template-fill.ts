@@ -71,10 +71,11 @@ export function fillFromTemplate<S extends TemplateFields>(
 ): { readonly state: S; readonly filled: TemplateFilled } {
   const filled: Record<string, unknown> = {};
   for (const field of TEMPLATE_FIELDS) {
-    if (touched.has(field) || !isEmpty(field, state[field]) || isEmpty(field, data[field])) continue;
+    if (touched.has(field) || !isEmpty(field, state[field]) || isEmpty(field, data[field]))
+      continue;
     filled[field] = data[field];
   }
-  return { state: { ...state, ...filled }, filled: filled as TemplateFilled };
+  return { state: { ...state, ...filled }, filled };
 }
 
 /** Empties each field the template filled and the person hasn't changed since. */

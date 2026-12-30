@@ -33,7 +33,11 @@ const data: fc.Arbitrary<TemplateData> = fc.record({
 const step = fc.oneof(
   fc.record({ kind: fc.constant('apply' as const), data }),
   fc.record({ kind: fc.constant('remove' as const) }),
-  fc.record({ kind: fc.constant('type' as const), data, field: fc.constantFrom(...TEMPLATE_FIELDS) }),
+  fc.record({
+    kind: fc.constant('type' as const),
+    data,
+    field: fc.constantFrom(...TEMPLATE_FIELDS),
+  }),
 );
 
 describe('template filling (property)', () => {

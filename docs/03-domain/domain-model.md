@@ -292,7 +292,7 @@ The other project entities:
 
 ### 4.14 Document / Template
 - **Document:** `title`, `icon`, `content` / `contentText`, `teamId?`, `projectId?` (both null means workspace scope; at most one is set), `creatorId`, `sortOrder`, `deletedAt`.
-- **Template:** `teamId`, `name`, `kind` (`issue`; `document` in v2), `data` (json: property defaults and description doc).
+- **Template** (SPEC-044): `teamId` (never changes), `name` (1–80, unique in its team ignoring case), `note` (0–255), `kind` (`issue`; `document` in v2), `data` (`TemplateData`: title, description doc without images or files, `statusId`, `priority`, `assigneeId`, `labelIds`, `estimate`, `projectId`), `creatorId`. At most 50 per team. Deleted for good; undo creates it again. It may name only what the whole team can see (SPEC-044 §5).
 
 ### 4.15 Views & personal data
 - **CustomView** (M2, SPEC-021 §4.1): `model` (`issue` | `project`; `issue` only in M2), `name` (1–80), `description` (0–255), `icon` (a Lucide icon name, a single emoji checked with `isSingleEmoji`, or null), `color` (one of nine preset swatches or a custom `#rrggbb`; SPEC-021 D5), `scope` (`workspace` | `team` | `personal`), `teamId?` (set exactly when `scope = team`), `ownerId`, `creatorId` (server-set), `filters` (json, see [Filter model](#5-filter-model)), `display` (a `ViewState`, SPEC-020 §4.1). Views are listed by name (no `sortOrder`). A personal view's owner is always its creator and never changes; turning a shared view personal makes the actor its owner (`creatorId` is kept; SPEC-021 D22). A team view's owner must be able to see the team. `filters` and `display` of a shared view may name only rows the whole scope can see (the scope check, SPEC-021 §4.4). *Changed 2026-11-30: `visibility` (`shared` | `personal`) became `scope`; `sortOrder` dropped; `description`, `color`, `creatorId` added.*
@@ -372,6 +372,7 @@ Each invariant must hold after every committed transaction. The server enforces 
 | INV-24 | A reaction is unique per (subject, user, emoji), where the subject is a comment or the issue (SPEC-013 §4.5). |
 | INV-25 | Every child row of an issue (IssueContent, IssueHistory, Comment, Reaction, Attachment) carries its issue's `teamId` (SPEC-011 D4). |
 | INV-26 | A reply's `issueId` equals its parent comment's, and a comment reaction's `issueId` equals its comment's (SPEC-013 §4.5). |
+| INV-27 | A template's name is unique in its team, ignoring case (SPEC-044 §4). |
 
 ---
 
@@ -399,7 +400,7 @@ The domain is changed **only** through operations. This first-pass list will be 
 | update | `projectUpdate.list` | `projectUpdate.create`, `projectUpdate.update`, `projectUpdate.delete` |
 | initiative | `initiative.list`, `initiative.get` | `initiative.create`, `initiative.update`, `initiative.addProject`, `initiative.removeProject`, `initiative.delete` |
 | document | `document.list`, `document.get` | `document.create`, `document.update`, `document.delete`, `document.restore` |
-| template | `template.list` | `template.create`, `template.update`, `template.delete` |
+| template | `template.list`, `template.get` | `template.create`, `template.update`, `template.delete` |
 | view | `view.list`, `view.get` | `view.create`, `view.update`, `view.delete`, `view.setDefaultDisplay` (SPEC-021 §6) |
 | personal | `notification.list`, `favorite.list` | `notification.markRead`, `notification.markAllRead`, `notification.snooze`, `notification.delete`, `notification.deleteRead`, `notification.updateSettings`, ⚙️ `notification.fanOut`, ⚙️ `notification.prune`, `subscription.set`, `favorite.add`, `favorite.remove`, `favorite.reorder`, `viewPreference.set`, `viewPreference.reset` (M2, SPEC-021), `recent.record`, `recent.remove` (M2, SPEC-023) |
 | platform | `apiKey.list`, `webhook.list`, `audit.list` | `apiKey.create`, `apiKey.revoke`, `webhook.create`, `webhook.update`, `webhook.delete`. *Changed 2026-11-30 (SPEC-060 §6.1, M6 gate; not built yet):* the platform domain also has `apiKey.listWorkspace` (Admin), `apiSettings.get` and `apiSettings.update` (Admin). |

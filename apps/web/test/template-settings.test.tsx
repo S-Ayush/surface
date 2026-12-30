@@ -42,21 +42,23 @@ afterEach(() => {
 async function mount(path: string, templates: readonly Record<string, unknown>[] = [BUG, STALE]) {
   const app = new ComposerApp({ templates });
   const root = createRootRoute();
-  const param = () => useParams({ strict: false }) as Record<string, string>;
+  function useParam(): Record<string, string> {
+    return useParams({ strict: false });
+  }
   const router = createRouter({
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
         path: 'settings/teams/$key/templates',
         component: function List() {
-          return <TeamTemplatesScreen params={param()} />;
+          return <TeamTemplatesScreen params={useParam()} />;
         },
       }),
       createRoute({
         getParentRoute: () => root,
         path: 'settings/teams/$key/templates/$templateId',
         component: function Edit() {
-          return <TeamTemplateScreen params={param()} />;
+          return <TeamTemplateScreen params={useParam()} />;
         },
       }),
     ]),
@@ -197,4 +199,3 @@ describe('team template settings', () => {
     });
   });
 });
-

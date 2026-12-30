@@ -358,8 +358,7 @@ export function IssuesHost() {
       const now = current.current;
       if (now !== null) {
         // E-6: a template of another team switches the composer to it; typed text stays.
-        const moved =
-          template.teamId === now.state.teamId ? now : toTeam(w, now, template.teamId);
+        const moved = template.teamId === now.state.teamId ? now : toTeam(w, now, template.teamId);
         const filled = withTemplate(w, moved, templateId);
         const note = [moved === now ? undefined : moved.note, filled.note]
           .filter((n) => n !== undefined)

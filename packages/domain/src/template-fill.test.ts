@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { DocNodeJSON } from './doc.js';
-import { clearTemplate, fillFromTemplate, touchedFields, type TemplateFields } from './template-fill.js';
+import {
+  clearTemplate,
+  fillFromTemplate,
+  touchedFields,
+  type TemplateFields,
+} from './template-fill.js';
 import {
   copyTemplateName,
   EMPTY_TEMPLATE_DATA,

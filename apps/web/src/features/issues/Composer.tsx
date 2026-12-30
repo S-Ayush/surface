@@ -45,11 +45,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CommentEditor as LazyEditor } from '../comments/editor-host.js';
-import {
-  composerDescription,
-  type ComposerState,
-  type ComposerWorld,
-} from './composer-model.js';
+import { composerDescription, type ComposerState, type ComposerWorld } from './composer-model.js';
 import styles from './composer.module.css';
 import {
   assigneeOptions,

@@ -1,16 +1,34 @@
 // PLAN-044 S2 leak test (SPEC-044 §5, AC-9, permissions.md §5, CLAUDE.md rule 4): a non-member
-// (Member or Admin) and a key narrowed to another team never get private team SEC's templates, by
-// list, id or name, and every answer matches the one for a template that never existed; SEC's rows
-// are logged to its group only. NOT RUN: the `templates` migration is pending.
+// (Member or Admin) and a SEC member's key narrowed to ENG never get private team SEC's templates,
+// by list, id or name, and every answer matches the one for a template that never existed; SEC's
+// rows are logged to its group only, and bootstrap, catch-up and live deltas carry them to SEC's
+// members alone. NOT RUN: the `templates` migration is pending.
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@surface/domain';
+import {
+  decodeBootstrapFrame,
+  decodeServerMessage,
+  encodeSocketConnectParams,
+  NdjsonDecoder,
+  SOCKET_PATH,
+  type BootstrapFrame,
+  type DeltasMessage,
+} from '@surface/sync-protocol';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import type { FastifyInstance } from 'fastify';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
 import { uuidv7 } from '../src/db/uuidv7.js';
 import type { Executor } from '../src/executor/execute.js';
+import { Lifecycle } from '../src/lifecycle.js';
+import { createLogger } from '../src/logger.js';
+import { pgSyncLogSource } from '../src/sync/hub-source.js';
+import { SyncHub } from '../src/sync/hub.js';
+import { syncRegistry } from '../src/sync/registry.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { executorHarness, testExecutor, type ExecutorHarness } from './executor.js';
-import { actorFor } from './helpers.js';
+import { actorFor, captureLogs, headerActor, testConfig } from './helpers.js';
 
 let h: ExecutorHarness;
 let executor: Executor;
@@ -19,6 +37,10 @@ const sam = randomUUID(); // the only member of private SEC
 const zoe = randomUUID(); // an Admin, member of ENG only
 let outsiders: Actor[] = [];
 let samActor: Actor;
+let app: FastifyInstance;
+let hub: SyncHub;
+let socketUrl: string;
+const registry = syncRegistry({ includeFixtures: true });
 const secTemplate = uuidv7();
 
 beforeAll(async () => {
@@ -60,6 +82,14 @@ beforeAll(async () => {
   outsiders = [
     actorFor({ id: ana, memberships: eng }),
     actorFor({ id: zoe, role: 'admin', memberships: eng }),
+    // A SEC member's key limited to ENG.
+    actorFor(
+      { id: sam, memberships: [{ teamId: h.teams.sec, private: true }] },
+      {
+        kind: 'api',
+        apiKey: { id: 'key-1', permissions: null, teamIds: [h.teams.eng], allowDestructive: true },
+      },
+    ),
   ];
   const made = await executor.execute(
     'template.create',
@@ -67,10 +97,96 @@ beforeAll(async () => {
     samActor,
   );
   expect(made).toMatchObject({ ok: true });
+
+  const config = testConfig();
+  const lifecycle = new Lifecycle();
+  const logger = createLogger(config, captureLogs().stream);
+  hub = new SyncHub({
+    source: pgSyncLogSource({
+      pool: h.pool,
+      listenClient: () => new pg.Client({ connectionString: h.db.url }),
+    }),
+    registry,
+    log: logger,
+  });
+  app = await buildApp({
+    config,
+    lifecycle,
+    logger,
+    sync: {
+      pool: h.pool,
+      registry,
+      resolveActor: headerActor({
+        outsider: actorFor({ id: ana, memberships: eng }),
+        member: samActor,
+      }),
+      hub,
+    },
+  });
+  await hub.start();
+  lifecycle.markReady();
+  socketUrl = (await app.listen({ port: 0, host: '127.0.0.1' })).replace(/^http/, 'ws');
 });
 afterAll(async () => {
+  await hub.stop();
+  await app.close();
   await h.close();
 });
+
+type Who = 'outsider' | 'member';
+const userOf = (who: Who) => (who === 'outsider' ? ana : sam);
+
+async function bootstrap(who: Who) {
+  const res = await app.inject({
+    url: `/sync/bootstrap?userId=${userOf(who)}`,
+    headers: { 'x-test-actor': who },
+  });
+  expect(res.statusCode).toBe(200);
+  const decoder = new NdjsonDecoder();
+  return [...decoder.push(new Uint8Array(res.rawPayload)), ...decoder.end()]
+    .map(decodeBootstrapFrame)
+    .filter((f): f is Extract<BootstrapFrame, { t: 'row' }> => f.t === 'row');
+}
+
+function connect(who: Who, since: number) {
+  const raw: string[] = [];
+  const deltas: DeltasMessage[] = [];
+  const query = encodeSocketConnectParams({
+    since,
+    clientId: randomUUID(),
+    userId: userOf(who),
+    schemaHash: registry.schemaHash,
+  });
+  const socket = new WebSocket(`${socketUrl}${SOCKET_PATH}?${query}`, {
+    headers: { 'x-test-actor': who },
+  });
+  socket.addEventListener('message', (event) => {
+    if (typeof event.data !== 'string') throw new Error('binary frame');
+    raw.push(event.data);
+    const message = decodeServerMessage(event.data);
+    if (message.t === 'deltas') deltas.push(message);
+  });
+  return {
+    text: () => raw.join('\n'),
+    reached: (id: number) => deltas.some((m) => m.packets.some((p) => p.id >= id)),
+    close: () => socket.close(),
+  };
+}
+
+async function eventually(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('condition not met in 5 s');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+async function head(): Promise<number> {
+  const { rows } = await h.pool.query<{ last: string }>(
+    'SELECT last_sync_id AS last FROM sync_state',
+  );
+  return Number(rows[0]?.last);
+}
 
 const answer = async (op: string, input: unknown, actor: Actor) => {
   const result = await executor.execute(op, input, actor);
@@ -82,7 +198,9 @@ describe('a private team’s templates', () => {
   it('are in no list for an outsider, a non-member Admin included', async () => {
     for (const actor of outsiders) {
       const result = await executor.execute('template.list', {}, actor);
+      expect(result.ok).toBe(true);
       expect(JSON.stringify(result)).not.toContain('Canary');
+      expect(JSON.stringify(result)).not.toContain(secTemplate);
     }
   });
 
@@ -93,8 +211,8 @@ describe('a private team’s templates', () => {
         expect(await answer(op, { template: secTemplate }, actor)).toBe(
           (await answer(op, { template: unknown }, actor)).replace(unknown, secTemplate),
         );
-        expect(await answer(op, { template: 'Incident', team: 'SEC' }, actor)).not.toContain(
-          'Canary',
+        expect(await answer(op, { template: 'Incident', team: 'SEC' }, actor)).toBe(
+          await answer(op, { template: 'Nobody', team: 'SEC' }, actor),
         );
       }
     }
@@ -107,5 +225,52 @@ describe('a private team’s templates', () => {
     );
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.groups).toEqual([`team:${h.teams.sec}`]);
+  });
+
+  it('are in the member’s bootstrap and not an outsider’s', async () => {
+    const outsider = JSON.stringify(await bootstrap('outsider'));
+    expect(outsider).not.toContain(secTemplate);
+    expect(outsider).not.toContain('Canary');
+    const member = await bootstrap('member');
+    expect(member.find((r) => r.m === 'Template' && r.d.id === secTemplate)).toBeDefined();
+  });
+
+  it('are not in an outsider’s catch-up or live deltas', async () => {
+    const joined = await h.pool.query<{ id: string }>(
+      `SELECT max(sync_id) AS id FROM sync_log WHERE model = 'TeamMembership'`,
+    );
+    // From the start for the outsider; the member from their membership, which is after 0.
+    const outsider = connect('outsider', 0);
+    const member = connect('member', Number(joined.rows[0]?.id));
+    try {
+      const caughtUp = await head();
+      await eventually(() => outsider.reached(caughtUp) && member.reached(caughtUp));
+      expect(member.text()).toContain(secTemplate);
+
+      const live = uuidv7();
+      for (const [op, input] of [
+        ['template.create', { id: live, team: 'SEC', name: 'Live', title: 'Canary-live' }],
+        ['template.update', { template: live, title: 'Canary-edited' }],
+        ['template.delete', { template: live }],
+      ] as const) {
+        expect(await executor.execute(op, input, samActor)).toMatchObject({ ok: true });
+      }
+      // Written last, in a public team: once it arrives, anything earlier would have arrived too.
+      const marker = uuidv7();
+      expect(
+        await executor.execute(
+          'template.create',
+          { id: marker, team: 'ENG', name: 'Marker' },
+          actorFor({ id: ana, memberships: [{ teamId: h.teams.eng, private: false }] }),
+        ),
+      ).toMatchObject({ ok: true });
+      await eventually(() => outsider.text().includes(marker) && member.text().includes(live));
+      for (const hidden of ['Canary', secTemplate, live]) {
+        expect(outsider.text()).not.toContain(hidden);
+      }
+    } finally {
+      outsider.close();
+      member.close();
+    }
   });
 });
