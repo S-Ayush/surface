@@ -1,0 +1,63 @@
+/* The profile header (SPEC-023 §3.7). Tokens only. */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-16);
+}
+
+.header:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.name {
+  color: var(--text-primary);
+  font-size: var(--text-md-size);
+  font-weight: var(--weight-medium);
+}
+
+.meta {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team {
+  display: inline-block;
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm-size);
+  text-decoration: none;
+}
+
+.team:hover {
+  color: var(--text-primary);
+}

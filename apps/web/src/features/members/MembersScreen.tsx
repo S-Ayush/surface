@@ -168,52 +168,61 @@ export function MembersScreen(_props: ScreenProps) {
             },
           });
           return (
-          <ContextMenuItem key={member.id} type="member" label={member.name} entries={entries}>
-            {(contextMenu) => (
-          <SettingsRow
-            {...contextMenu}
-            as="li"
-            key={member.id}
-            id={`setting-member-${member.id}`}
-            leading={
-              <Avatar name={member.name} {...(member.avatarUrl ? { src: member.avatarUrl } : {})} />
-            }
-            label={
-              <>
-                {member.name}
-                {member.self ? ' (you)' : ''}
-              </>
-            }
-            hint={
-              <>
-                <span className={styles.metaLine}>
-                  @{member.displayName} · {member.email}
-                </span>
-                <span className={styles.metaLine}>
-                  {member.teams.length === 0 ? 'No teams' : member.teams.join(', ')} ·{' '}
-                  {joinedText(member.joined)}
-                </span>
-              </>
-            }
-          >
-            <Badge variant={member.role === 'admin' ? 'accent' : 'neutral'}>
-              {ROLE_LABEL[member.role]}
-            </Badge>
-            <Menu
-              align="end"
-              trigger={
-                <IconButton
-                  aria-label={`More actions for ${member.name}`}
-                  aria-describedby={member.lastAdmin ? reasonId : undefined}
-                  icon={<Ellipsis size={16} />}
-                  size="sm"
-                />
-              }
-              items={entries}
-            />
-          </SettingsRow>
-            )}
-          </ContextMenuItem>
+            <ContextMenuItem
+              key={member.id}
+              type="member"
+              id={member.id}
+              label={member.name}
+              entries={entries}
+            >
+              {(contextMenu) => (
+                <SettingsRow
+                  {...contextMenu}
+                  as="li"
+                  key={member.id}
+                  id={`setting-member-${member.id}`}
+                  leading={
+                    <Avatar
+                      name={member.name}
+                      {...(member.avatarUrl ? { src: member.avatarUrl } : {})}
+                    />
+                  }
+                  label={
+                    <>
+                      {member.name}
+                      {member.self ? ' (you)' : ''}
+                    </>
+                  }
+                  hint={
+                    <>
+                      <span className={styles.metaLine}>
+                        @{member.displayName} · {member.email}
+                      </span>
+                      <span className={styles.metaLine}>
+                        {member.teams.length === 0 ? 'No teams' : member.teams.join(', ')} ·{' '}
+                        {joinedText(member.joined)}
+                      </span>
+                    </>
+                  }
+                >
+                  <Badge variant={member.role === 'admin' ? 'accent' : 'neutral'}>
+                    {ROLE_LABEL[member.role]}
+                  </Badge>
+                  <Menu
+                    align="end"
+                    trigger={
+                      <IconButton
+                        aria-label={`More actions for ${member.name}`}
+                        aria-describedby={member.lastAdmin ? reasonId : undefined}
+                        icon={<Ellipsis size={16} />}
+                        size="sm"
+                      />
+                    }
+                    items={entries}
+                  />
+                </SettingsRow>
+              )}
+            </ContextMenuItem>
           );
         })}
       </SettingsGroup>

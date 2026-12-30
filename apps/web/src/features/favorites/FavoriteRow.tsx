@@ -1,10 +1,12 @@
 // One favorite in the sidebar, draggable to reorder (SPEC-021 §3.7 item 4; PLAN-021 S19). There is
 // no menu or keyboard way to reorder, as in Linear (D9). A drop is one `favorite.reorder`.
-import { favoriteReorder } from '@surface/operations';
+import { favoriteRemove, favoriteReorder } from '@surface/operations';
 import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
+import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { favoriteItems } from './favorite-items.js';
 import styles from '../../shell/Shell.module.css';
 
 const DRAG_TYPE = 'application/x-surface-favorite';
@@ -42,8 +44,42 @@ export function FavoriteRow({ id, children }: { id: string; children: ReactNode 
     }
   };
 
+  // Copy URL and Remove favorite, and nothing else (SPEC-021 §3.7 item 4).
+  const item = () => {
+    const me = app.session?.userId;
+    return app.readyStore === null || me === undefined
+      ? undefined
+      : favoriteItems(app.readyStore.pool, me).find((favorite) => favorite.id === id);
+  };
+  const failed = (message: string) => () => {
+    toast({ tone: 'danger', message });
+  };
+  const contextMenu = useContextMenu('favorite', item()?.name ?? 'Favorite', [
+    {
+      type: 'item',
+      label: 'Copy URL',
+      onSelect: () => {
+        const href = item()?.href;
+        if (href === undefined) return;
+        const copied = failed("Couldn't copy. Allow clipboard access and try again.");
+        void navigator.clipboard.writeText(`${window.location.origin}${href}`).then(() => {
+          toast({ message: 'Copied link' });
+        }, copied);
+      },
+    },
+    {
+      type: 'item',
+      label: 'Remove favorite',
+      onSelect: () => {
+        const rejected = failed('Your favorites could not be changed. Try again.');
+        app.readyStore?.dispatch(favoriteRemove, { favorite: id }).then(undefined, rejected);
+      },
+    },
+  ]);
+
   return (
     <li
+      {...contextMenu}
       className={styles.team}
       draggable={!narrow}
       data-dragging={dragging || undefined}

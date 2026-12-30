@@ -71,11 +71,12 @@ export function ArchiveScreen({ teamKey, tab }: { teamKey: string; tab: ArchiveT
   const archive = useMemo<ArchiveListOptions>(
     () => ({
       subjectOf: (issueId) => byId.get(issueId),
+      hasMore: state.status === 'ready' && state.hasMore,
       onEndReached: () => {
         void source?.loadMore();
       },
     }),
-    [byId, source],
+    [byId, source, state],
   );
 
   if (!ready) return null;

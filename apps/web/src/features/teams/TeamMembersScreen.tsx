@@ -3,7 +3,16 @@
 // (optimistic); a refusal rolls back. The last member of a private team can't be removed
 // or leave (E12, D3). Leaving yourself works as everywhere else (useLeaveTeam).
 import { teamAddMember, teamRemoveMember } from '@surface/operations';
-import { Avatar, Button, Dialog, DialogClose, Menu, type MenuEntry, SettingsGroup, SettingsRow } from '@surface/ui';
+import {
+  Avatar,
+  Button,
+  Dialog,
+  DialogClose,
+  Menu,
+  type MenuEntry,
+  SettingsGroup,
+  SettingsRow,
+} from '@surface/ui';
 import { useId, useState } from 'react';
 import { useApp } from '../../app/context.js';
 import type { ScreenProps } from '../../app/screens.js';
@@ -99,34 +108,40 @@ function Members({ details }: { readonly details: TeamDetails }) {
               ? [{ type: 'item', label: self ? 'Leave team' : 'Remove member…', onSelect: end }]
               : [];
           return (
-            <ContextMenuItem key={user.id} type="member" label={user.name} entries={entries}>
-              {(contextMenu) => (
-            <SettingsRow
-              {...contextMenu}
-              as="li"
-              id={`setting-member-${user.id}`}
-              leading={<Avatar name={user.name} />}
-              label={
-                <>
-                  {user.name}
-                  {self ? ' (you)' : ''}
-                </>
-              }
-              hint={`@${user.displayName} · ${user.email}`}
+            <ContextMenuItem
+              key={user.id}
+              type="member"
+              id={user.id}
+              label={user.name}
+              entries={entries}
             >
-              {allowed && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!canEnd}
-                  loading={self && leaving.busy}
-                  aria-describedby={canEnd ? undefined : reasonId}
-                  onClick={end}
+              {(contextMenu) => (
+                <SettingsRow
+                  {...contextMenu}
+                  as="li"
+                  id={`setting-member-${user.id}`}
+                  leading={<Avatar name={user.name} />}
+                  label={
+                    <>
+                      {user.name}
+                      {self ? ' (you)' : ''}
+                    </>
+                  }
+                  hint={`@${user.displayName} · ${user.email}`}
                 >
-                  {self ? 'Leave' : 'Remove'}
-                </Button>
-              )}
-            </SettingsRow>
+                  {allowed && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!canEnd}
+                      loading={self && leaving.busy}
+                      aria-describedby={canEnd ? undefined : reasonId}
+                      onClick={end}
+                    >
+                      {self ? 'Leave' : 'Remove'}
+                    </Button>
+                  )}
+                </SettingsRow>
               )}
             </ContextMenuItem>
           );

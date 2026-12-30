@@ -178,7 +178,7 @@
 
 .current {
   flex: none;
-  inline-size: 14px;
-  block-size: 14px;
+  inline-size: var(--icon-sm);
+  block-size: var(--icon-sm);
   color: var(--text-secondary);
 }

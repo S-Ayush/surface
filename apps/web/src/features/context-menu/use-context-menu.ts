@@ -45,8 +45,15 @@ export function setContextMenu(
   return contextTargetProps(type, key);
 }
 
-export function useContextMenu(type: TargetContext, label: string, entries: readonly MenuEntry[]) {
-  const id = useId();
+export function useContextMenu(
+  type: TargetContext,
+  label: string,
+  entries: readonly MenuEntry[],
+  /** A row id, so the same data renders the same markup; a generated one otherwise. */
+  key?: string,
+) {
+  const generated = useId();
+  const id = key ?? generated;
   // Before paint, so a right-click never finds a row without its entries.
   useLayoutEffect(() => {
     ensureContextMenuType(type);
@@ -66,12 +73,14 @@ export function ContextMenuItem({
   type,
   label,
   entries,
+  id,
   children,
 }: {
+  id?: string;
   type: TargetContext;
   label: string;
   entries: readonly MenuEntry[];
   children: (attributes: ReturnType<typeof useContextMenu>) => ReactNode;
 }): ReactNode {
-  return children(useContextMenu(type, label, entries));
+  return children(useContextMenu(type, label, entries, id));
 }

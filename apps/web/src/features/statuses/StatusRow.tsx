@@ -2,7 +2,7 @@
 // name, a "Default" badge, "·" and the description, the issue count (the server's, from
 // `issue.groupBy`; "—" until it answers and offline, §5), and a "…" menu. It is an option of the page's listbox in the
 // `settings-row` scope: its keys are the registry's (rowKeys.ts), not handlers here.
-import { Badge, Menu, StatusIcon } from '@surface/ui';
+import { Badge, Menu, StatusIcon, type MenuEntry } from '@surface/ui';
 import { CircleCheck, GripVertical, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useContextMenu } from '../context-menu/use-context-menu.js';
 import styles from './statuses.module.css';
@@ -44,18 +44,18 @@ export function StatusRow({
   const menu: MenuEntry[] =
     canEdit && !system
       ? [
-            { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
-            ...(canMakeDefault(status, isDefault)
-              ? [
-                  {
-                    type: 'item' as const,
-                    label: 'Make default',
-                    icon: <CircleCheck size={16} />,
-                    onSelect: onMakeDefault,
-                  },
-                ]
-              : []),
-            { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
+          { type: 'item', label: 'Edit', icon: <Pencil size={16} />, onSelect: onEdit },
+          ...(canMakeDefault(status, isDefault)
+            ? [
+                {
+                  type: 'item' as const,
+                  label: 'Make default',
+                  icon: <CircleCheck size={16} />,
+                  onSelect: onMakeDefault,
+                },
+              ]
+            : []),
+          { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
         ]
       : [];
   const contextMenu = useContextMenu('status', status.name, menu);

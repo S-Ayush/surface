@@ -71,6 +71,9 @@ import { readIssueFacts, type PickerKind } from './issue-pickers.js';
 import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
 import styles from './IssueList.module.css';
+import { ArchiveBulkBar } from '../archive/ArchiveBulkBar.js';
+import { groupMenu } from '../context-menu/group-menu.js';
+import { ContextMenuItem } from '../context-menu/use-context-menu.js';
 import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import {
   allGroups,
@@ -103,6 +106,8 @@ export type IssueListProps = {
 export type ArchiveListOptions = {
   /** What the server said about a row: its lifecycle, and when it was deleted. */
   readonly subjectOf: (issueId: string) => LifecycleSubject | undefined;
+  /** The server holds more rows than the list has loaded. */
+  readonly hasMore?: boolean;
   /** The list scrolled near its last row: the next page (pages of 50, §3.3 item 4). */
   readonly onEndReached?: () => void;
 };
@@ -433,7 +438,8 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     focusedItem?.kind === 'row'
       ? { rowKey: focusedItem.id, issueId: focusedItem.row.issueId }
       : undefined;
-  const selectable = !flat;
+  // The archive pages select too, for Restore and Delete (SPEC-022 §3.7).
+  const selectable = true;
   useCommand(
     'list:select',
     () => {
@@ -651,36 +657,56 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
     const focused = item.id === focusedId;
     if (item.kind === 'header') {
       const { group } = item;
+      // The composer opens with the group's status (and the user, on Assigned).
+      const add =
+        addAvailable && group.noAdd !== true
+          ? () => {
+              openComposerWith({ kind: 'group', add: group.add }, (id) => commands.run(id));
+            }
+          : undefined;
+      const entries = groupMenu({
+        create: add,
+        selectAll: selectable
+          ? () => {
+              select(selectGroup(selected, allRows, rowsOf([group])));
+            }
+          : undefined,
+        collapsed: isCollapsed(collapse, group),
+        toggle: () => {
+          toggleGroup(group);
+        },
+        toggleAll: () => {
+          void commands.invoke('list:toggle-all-groups');
+        },
+      });
       return (
-        <GroupHeader
-          key={item.id}
-          name={group.name}
-          count={group.count ?? group.rows.length}
-          {...(item.level === undefined ? {} : { level: item.level })}
-          icon={
-            group.plain === true ? null : (
-              <StatusIcon category={group.category} color={group.color} />
-            )
-          }
-          collapsed={isCollapsed(collapse, group)}
-          onToggle={() => {
-            setFocus({ id: item.id, order: ids });
-            toggleGroup(group);
-          }}
-          {...(addAvailable && group.noAdd !== true
-            ? {
-                onAdd: () => {
-                  // The composer opens with the group's status (and the user, on Assigned).
-                  openComposerWith({ kind: 'group', add: group.add }, (id) => commands.run(id));
-                },
-              }
-            : {})}
-          rowIndex={index + 1}
-          tabIndex={tabIndex}
-          focused={focused}
-          showFocus={showFocus}
-          style={style}
-        />
+        <ContextMenuItem key={item.id} type="group" label={group.name} entries={entries}>
+          {(contextMenu) => (
+            <div role="none" style={style} {...contextMenu}>
+              <GroupHeader
+                name={group.name}
+                count={group.count ?? group.rows.length}
+                {...(item.level === undefined ? {} : { level: item.level })}
+                icon={
+                  group.plain === true ? null : (
+                    <StatusIcon category={group.category} color={group.color} />
+                  )
+                }
+                collapsed={isCollapsed(collapse, group)}
+                onToggle={() => {
+                  setFocus({ id: item.id, order: ids });
+                  toggleGroup(group);
+                }}
+                {...(add === undefined ? {} : { onAdd: add })}
+                rowIndex={index + 1}
+                tabIndex={tabIndex}
+                focused={focused}
+                showFocus={showFocus}
+                style={{ height: '100%' }}
+              />
+            </div>
+          )}
+        </ContextMenuItem>
       );
     }
     const { row } = item;
@@ -780,6 +806,19 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       onFocus={onFocus}
       onBlur={onBlur}
     >
+      {selected.ids.length > 0 && archive !== undefined && (
+        <ArchiveBulkBar
+          subjects={selected.ids.flatMap((id) => {
+            const subject = archive.subjectOf(id);
+            return subject === undefined ? [] : [subject];
+          })}
+          hasMore={archive.hasMore === true}
+          onClear={() => {
+            select(clearSelection());
+          }}
+          onOverlayClosed={refocusRow}
+        />
+      )}
       {selected.ids.length > 0 && <SelectionTarget ids={selected.ids} />}
       {archive !== undefined && (
         <ArchiveRowCommands

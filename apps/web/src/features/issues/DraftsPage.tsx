@@ -255,34 +255,34 @@ export function DraftsPage() {
                 },
               ];
               return (
-              <ContextMenuItem key={line.key} type="draft" label={line.title} entries={entries}>
-                {(contextMenu) => (
-              <li className={styles.row} {...contextMenu}>
-                <button
-                  type="button"
-                  className={styles.rowMain}
-                  aria-disabled={line.open === null || undefined}
-                  onClick={() => {
-                    openLine(line);
-                  }}
-                >
-                  <span className={styles.rowTitle}>{line.title}</span>
-                  <span className={styles.rowMeta}>{line.meta}</span>
-                </button>
-                <Menu
-                  align="end"
-                  trigger={
-                    <IconButton
-                      aria-label={`Actions for ${line.title}`}
-                      size="sm"
-                      icon={<MoreHorizontal />}
-                    />
-                  }
-                  items={entries}
-                />
-              </li>
-                )}
-              </ContextMenuItem>
+                <ContextMenuItem key={line.key} type="draft" label={line.title} entries={entries}>
+                  {(contextMenu) => (
+                    <li className={styles.row} {...contextMenu}>
+                      <button
+                        type="button"
+                        className={styles.rowMain}
+                        aria-disabled={line.open === null || undefined}
+                        onClick={() => {
+                          openLine(line);
+                        }}
+                      >
+                        <span className={styles.rowTitle}>{line.title}</span>
+                        <span className={styles.rowMeta}>{line.meta}</span>
+                      </button>
+                      <Menu
+                        align="end"
+                        trigger={
+                          <IconButton
+                            aria-label={`Actions for ${line.title}`}
+                            size="sm"
+                            icon={<MoreHorizontal />}
+                          />
+                        }
+                        items={entries}
+                      />
+                    </li>
+                  )}
+                </ContextMenuItem>
               );
             })}
           </ul>
