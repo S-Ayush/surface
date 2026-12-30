@@ -3,7 +3,7 @@
 // list operations asking for Triage answer exactly as for a team or issue that never existed, and
 // write nothing. A SEC member gets the data, so the answers come from visibility.
 //
-// NOT RUN: it needs the triage migration (pending) and the testing hold on integration tests.
+// Last run 2026-12-30 on a throwaway database, with migration 0032.
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@surface/domain';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -107,9 +107,11 @@ describe('private-team triage leaks (SPEC-042 AC-9)', () => {
   ])('%s answers for SEC as for an unknown team', async (operation, input) => {
     const before = await syncLogSize();
     for (const actor of outsiders) {
-      expect(await answer(operation, { ...input, team: 'SEC' }, actor)).toEqual(
-        await answer(operation, { ...input, team: 'ZZZ' }, actor),
-      );
+      // The message repeats the key the caller typed, and nothing else differs.
+      const hidden = JSON.stringify(await answer(operation, { ...input, team: 'SEC' }, actor));
+      const missing = JSON.stringify(await answer(operation, { ...input, team: 'ZZZ' }, actor));
+      expect(hidden).toContain('NOT_FOUND');
+      expect(hidden.replaceAll('SEC', '?')).toBe(missing.replaceAll('ZZZ', '?'));
     }
     expect(await syncLogSize()).toBe(before);
   });
