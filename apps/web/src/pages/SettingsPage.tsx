@@ -37,7 +37,10 @@ export function SettingsPage({ section, params = {} }: SettingsPageProps) {
     <>
       <PageHeader crumbs={['Settings', section.title]} title={section.title} heading={false} />
       <div className={styles.settings}>
-        <section className={styles.settingsColumn} aria-label={section.title}>
+        <section
+          className={section.wide ? styles.settingsColumnWide : styles.settingsColumn}
+          aria-label={section.title}
+        >
           <header className={styles.settingsHeader}>
             <h1 className={styles.settingsTitle}>{section.title}</h1>
             <p className={styles.settingsDescription}>{section.description}</p>

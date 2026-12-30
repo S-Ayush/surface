@@ -11,12 +11,13 @@ import type { Repo, RowChange } from '../../src/sync/repo.js';
 const NOW = new Date('2026-11-13T10:00:00Z');
 
 export interface LabelWrite {
-  readonly action: 'insert' | 'update' | 'purge' | 'archive' | 'unarchive' | 'updateWhere';
+  readonly action:
+    'insert' | 'update' | 'purge' | 'archive' | 'unarchive' | 'updateWhere' | 'deleteWhere';
   readonly id: string;
   readonly model: string;
   /** The fields a patch carried. */
   readonly fields?: readonly string[];
-  /** An `updateWhere`'s rows, in the order given. */
+  /** An `updateWhere`'s or `deleteWhere`'s rows. */
   readonly ids?: readonly string[];
   readonly touchUpdatedAt?: boolean;
 }
@@ -43,6 +44,11 @@ export interface MemoryLabels {
   readonly repo: Repo;
   /** Issues by id, for the delete cascade. */
   readonly issues: Map<string, MemoryIssue>;
+  /**
+   * Every user's rows that name a label and have no foreign key to it (SPEC-021 §4.5): row id to
+   * label id. `label.delete` removes them with the label.
+   */
+  readonly personal: Readonly<Record<'Favorite' | 'ViewPreference', Map<string, string>>>;
   add(fields: Partial<LabelRow> & { name: string }): LabelRow;
   /** An issue carrying `labelIds`; visible to the actor unless `visible: false`. */
   addIssue(labelIds: readonly string[], fields?: Partial<Omit<MemoryIssue, 'id'>>): MemoryIssue;
@@ -58,6 +64,7 @@ export function memoryLabels(): MemoryLabels {
   const calls: string[] = [];
   const writes: LabelWrite[] = [];
   const issues = new Map<string, MemoryIssue>();
+  const personal: MemoryLabels['personal'] = { Favorite: new Map(), ViewPreference: new Map() };
   const nameOf = (id: string) => rows.get(id)?.name ?? id;
 
   function add(fields: Partial<LabelRow> & { name: string }): LabelRow {
@@ -176,7 +183,17 @@ export function memoryLabels(): MemoryLabels {
     updateWhere: () => Promise.reject(new Error('labels are not bulk-updated here')),
     updateEach: () => Promise.reject(new Error('labels are not bulk-updated here')),
     moveIssue: () => Promise.reject(new Error('moveIssue is not used here')),
-    deleteWhere: () => Promise.reject(new Error('labels are not bulk-deleted here')),
+    deleteWhere(model, field, ids) {
+      if ((model !== 'Favorite' && model !== 'ViewPreference') || field !== 'labelId') {
+        return Promise.reject(new Error(`unexpected deleteWhere(${model}, ${field})`));
+      }
+      const table = model === 'Favorite' ? personal.Favorite : personal.ViewPreference;
+      const gone = [...table].filter(([, labelId]) => ids.includes(labelId)).map(([id]) => id);
+      for (const id of gone) table.delete(id);
+      // Recorded even when nothing matched: the call is part of the delete.
+      writes.push({ action: 'deleteWhere', id: ids.join(), model, ids: gone });
+      return Promise.resolve(gone);
+    },
     changes: (): readonly RowChange[] => [],
   };
 
@@ -189,6 +206,7 @@ export function memoryLabels(): MemoryLabels {
     access,
     repo,
     issues,
+    personal,
     add,
     addIssue(labelIds, fields = {}) {
       const issue: MemoryIssue = {

@@ -6,6 +6,9 @@
  * purpose; it goes to stdout, not the log.
  */
 import { normaliseEmail } from '@surface/domain';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type pg from 'pg';
+import { entryOfLine, insertAuditEntries, type AuditEntry } from '../audit/store.js';
 import type { Config } from '../config.js';
 import { createPool } from '../db/pool.js';
 import { transactionRunner, type WithTransaction } from '../executor/transaction.js';
@@ -19,6 +22,8 @@ export interface ResetPasswordStore {
   readonly withTransaction: WithTransaction;
   activeUserByEmail(db: LinkDb, email: string): Promise<{ id: string } | undefined>;
   issueLink: typeof issueLink;
+  /** The audit entry of the link, on the same transaction (SPEC-071 §4.2). */
+  recordLink(db: pg.PoolClient, entry: AuditEntry): Promise<void>;
 }
 
 export interface ResetPasswordOptions {
@@ -37,14 +42,38 @@ export async function resetPasswordCommand(
     : createPool(config.databaseUrl, createLogger(config), { max: 1 });
   const store: ResetPasswordStore | undefined =
     options.store ??
-    (pool && { withTransaction: transactionRunner(pool), activeUserByEmail, issueLink });
+    (pool && {
+      withTransaction: transactionRunner(pool),
+      activeUserByEmail,
+      issueLink,
+      recordLink: (client, entry) =>
+        insertAuditEntries(drizzle({ client, casing: 'snake_case' }), [entry]),
+    });
   if (!store) return EXIT.failure;
   const email = normaliseEmail(rawEmail); // E2
   const now = options.now?.() ?? new Date();
   try {
     const link = await store.withTransaction(async (client) => {
       const user = await store.activeUserByEmail(client, email);
-      return user && (await store.issueLink(client, 'passwordReset', user.id, { now }));
+      if (user === undefined) return undefined;
+      const issued = await store.issueLink(client, 'passwordReset', user.id, { now });
+      // With the link or not at all: a way into an account must not go unrecorded (D4).
+      const entry =
+        issued &&
+        entryOfLine(
+          {
+            event: 'auth.reset_link_created',
+            fields: { userId: user.id },
+            message: 'reset link created',
+          },
+          {
+            actorKind: 'system',
+            now,
+            log: { error: () => io.err('The audit entry was stored without its details.\n') },
+          },
+        );
+      if (entry !== undefined) await store.recordLink(client, entry);
+      return issued;
     });
     if (link === undefined) {
       io.err(

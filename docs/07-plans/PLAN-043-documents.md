@@ -30,6 +30,8 @@ Every operation of SPEC-043 §6 except `document.search`; `DocumentRef` and `Res
 Owns: `packages/operations/src/ops/document.ts`, `resource-link.ts`, `apps/server/src/handlers/documents/*`, `apps/server/src/jobs/document-expiry.ts`, `packages/domain/src/refs.ts`, `packages/sync-client/src/refs.ts`, `apps/server/src/executor/refs/*`, `executor/key-scope.ts`, and the project edits named above in `handlers/projects/index.ts`.
 For S6, export `documentSummaries(ctx, ids)` from `handlers/documents/access.ts`.
 
+**Open, from PLAN-071:** purging a document records `document.purged` (`ctx.audit` with `documentId` and the teams it touched). The event, its schema and its sentence exist; nothing calls it yet.
+
 ### S4: Document pages · L
 `/document/:id` with title, icon and body on `ContentSaver` (the document adapter), read-only and deleted states, ⋯ menu; `/documents` and `/documents/recently-deleted`; a shared `createDocument(scope)`. Presence components if PLAN-045 S6 is merged. Needs: S3, PLAN-045 S1 and S4.
 Owns: `apps/web/src/features/documents/*`, the document adapter in `features/content/`, its routes in `router.tsx`, the sidebar entry.

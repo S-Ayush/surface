@@ -36,7 +36,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ipKey, type AttemptStore } from '../../auth/attempts.js';
-import { audit } from '../../auth/audit.js';
+import { logOnlyRecorder, type AuditRecorder } from '../../audit/store.js';
 import { hashPassword } from '../../auth/password.js';
 import type { SessionAuth } from '../../auth/sessions.js';
 import type { WithTransaction } from '../../executor/transaction.js';
@@ -56,6 +56,8 @@ export const INVITE_PATH = '/api/invite/:token';
 export const ACCEPT_PATH = '/api/invite/:token/accept';
 
 export interface InviteRouteDeps {
+  /** Logs and stores audit lines (SPEC-071 §4.4). Default: log only. */
+  readonly record?: AuditRecorder;
   readonly auth: SessionAuth;
   readonly lifecycle: Lifecycle;
   readonly secureCookies: boolean;
@@ -113,6 +115,7 @@ export function registerInviteRoutes(app: FastifyInstance, deps: InviteRouteDeps
   const now = deps.now ?? (() => new Date());
   const store = deps.store ?? PG_INVITE_STORE;
   const hash = deps.hashPassword ?? hashPassword;
+  const record = deps.record ?? logOnlyRecorder;
 
   const gone = (request: FastifyRequest, reply: FastifyReply) =>
     reply
@@ -270,10 +273,11 @@ export function registerInviteRoutes(app: FastifyInstance, deps: InviteRouteDeps
     await deps.attempts.succeeded(reservation.attempt, keys[0] ?? '');
     closeAfterResponse(request, reply, joined.ended, deps.closeSessions);
     // SPEC-001 §10, after the commit: this route is outside the executor (no ctx.audit).
-    audit(
+    await record(
       request.log,
       'user.joined',
       {
+        via: 'invite',
         userId: joined.member.userId,
         actorId: joined.invite.invitedById,
         reason: 'invite',
@@ -282,6 +286,15 @@ export function registerInviteRoutes(app: FastifyInstance, deps: InviteRouteDeps
       },
       'joined by invite',
     );
+    // SPEC-071 §4.2: access to a private team, however it was given.
+    for (const teamId of joined.member.privateTeamIds) {
+      await record(
+        request.log,
+        'team.member_added',
+        { teamId, userId: joined.member.userId, byAdmin: false, ip: request.ip },
+        'member added',
+      );
+    }
     return signedIn(reply, deps, joined.session, joined.member.userId);
   });
 }

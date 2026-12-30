@@ -182,6 +182,16 @@ export const OPEN_FAVORITE: Command = {
   }),
 };
 
+/** SPEC-071 §7: Admins only, no chord. */
+export const OPEN_AUDIT_LOG: Command = {
+  id: 'nav:audit-log',
+  title: 'Open audit log',
+  section: 'navigation',
+  keywords: ['security', 'events', 'sign-ins', 'who did what'],
+  when: (ctx) => canNavigate(ctx) && ctx.actor?.role === 'admin',
+  run: (ctx) => ctx.navigate?.('/settings/workspace/audit-log'),
+};
+
 /** SPEC-021 §3.5: "Open view…", `O` `V`: every view the replica holds, so only visible ones. */
 export const OPEN_VIEW: Command = {
   id: 'nav:open-view',
@@ -302,6 +312,7 @@ export const navigationSource: CommandSource = (ctx) => [
       run: (c) => c.navigate?.(teamArchivePath(team.key, 'deleted')),
     },
   ]),
+  OPEN_AUDIT_LOG,
 ];
 
 /**

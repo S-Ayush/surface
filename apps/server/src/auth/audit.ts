@@ -6,26 +6,11 @@
  * in the log, and the log is not the place for credentials (CLAUDE.md rule 6). Users are named by
  * id; the request's own log line carries its id (`reqId`) for anything else.
  */
+import type { AuditAction } from '@surface/domain';
 import type { FastifyBaseLogger } from 'fastify';
 
-/** SPEC-001 §10, plus the failed reset that PLAN-001 S4 logs. */
-export type AuditEvent =
-  | 'auth.login'
-  | 'auth.login_failed'
-  | 'auth.password_changed'
-  | 'auth.password_reset'
-  | 'auth.password_reset_failed'
-  | 'user.invited'
-  | 'user.joined'
-  | 'user.role_changed'
-  // SPEC-015 §4.5 step 5: an issue purged for good, by an Admin or the `trash-purge` job.
-  | 'issue.purged'
-  // SPEC-060 §6.2: a key made by `apiKey.create`; PLAN-060 S3a: one line per key that a password
-  // reset or a password change revoked, S3b: a key `apiKey.revoke` revoked.
-  | 'api_key.created'
-  | 'api_key.revoked'
-  // SPEC-060 §6.2, PLAN-060 S3b: `apiSettings.update` changed a value (audit only, no event).
-  | 'api_settings.updated';
+/** Every event, stored and logged (SPEC-071 §4.2): the list is `AUDIT_ACTIONS` in the domain. */
+export type AuditEvent = AuditAction;
 
 export interface AuditFields {
   /** The user the event is about: who signed in or failed to, who joined, whose role changed. */
@@ -65,7 +50,23 @@ export interface AuditFields {
    * For `api_settings.updated` (SPEC-060 §6.2): each setting that changed, with its old and new
    * value. Settings are on/off switches, never text.
    */
-  readonly changes?: Readonly<Record<string, { readonly from: boolean; readonly to: boolean }>>;
+  readonly changes?:
+    | Readonly<Record<string, { readonly from: boolean; readonly to: boolean }>>
+    /** For `workspace.updated`: the names of the fields that changed, never their values. */
+    | readonly string[];
+  /** The ids and facts the stored entry takes (SPEC-071 §4.2, `audit/store.ts`). */
+  readonly inviteId?: string;
+  readonly role?: string;
+  readonly via?: 'invite' | 'signup' | 'setup';
+  readonly projectId?: string;
+  readonly documentId?: string;
+  readonly workspaceId?: string;
+  readonly teamIds?: readonly string[];
+  readonly private?: boolean;
+  readonly byAdmin?: boolean;
+  readonly kind?: string;
+  readonly count?: number;
+  readonly backupAt?: string;
 }
 
 /** One line, as an operation's handler records it for after the commit (`ctx.audit`). */
