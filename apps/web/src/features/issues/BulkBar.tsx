@@ -3,6 +3,8 @@
 // button; Delete runs the `issue:delete` command, which routes by the selection (S16).
 import { BulkActionBar, type BulkAction } from '@surface/ui';
 import { useApp, useObserved } from '../../app/context.js';
+import { openContextMenuAt } from '../../command-menu/context-targets.js';
+import { issueMenuProps } from '../context-menu/issue-menu.js';
 import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
 import { bulkPickerSpec, isBulkKind } from './bulk-pickers.js';
@@ -73,6 +75,20 @@ export function BulkBar({ issueIds, onClear, onOverlayClosed }: BulkBarProps) {
       destructive: id === 'delete',
       onAction: onAction(id),
     };
+  });
+  // "More…": the selection's full context menu (SPEC-022 §3.3), opened at the button.
+  actions.push({
+    id: 'more',
+    label: 'More…',
+    onAction: (button) => {
+      const first = issueIds[0];
+      if (first === undefined) return;
+      for (const [name, value] of Object.entries(issueMenuProps(first))) {
+        button.setAttribute(name, value);
+      }
+      const box = button.getBoundingClientRect();
+      openContextMenuAt(button, { x: box.left, y: box.top });
+    },
   });
   return (
     <BulkActionBar

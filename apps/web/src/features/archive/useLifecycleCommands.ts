@@ -8,6 +8,8 @@
 import { canRestore, issuePath, lifecycleRefusal, type IssueLifecycle } from '@surface/domain';
 import { useNavigate } from '@tanstack/react-router';
 import { useApp } from '../../app/context.js';
+import { targetedIds } from '../context-menu/command-target.js';
+import { menuSource } from '../context-menu/issue-menu.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askPurge } from './purge-flow.js';
 import { RESTORE_NEEDS_NETWORK, restoreIssue, type RestoreTarget } from './restore-flow.js';
@@ -44,10 +46,15 @@ export function restorable(subject: LifecycleSubject, now: Date = new Date()): b
  * the archive list, where a restore never queues (§3.3 item 7).
  */
 export function useLifecycleCommands(
-  subject: () => LifecycleSubject | undefined,
+  focused: () => LifecycleSubject | undefined,
   options: { readonly onOverlayClosed?: () => void; readonly needsNetwork?: boolean } = {},
 ): void {
   const app = useApp();
+  const subject = (): LifecycleSubject | undefined => {
+    const id = targetedIds('issue')?.[0];
+    const own = focused();
+    return id === undefined || own?.id === id ? own : menuSource().lifecycle?.(id);
+  };
   const offline = () => options.needsNetwork === true && app.readyStore?.connection !== 'online';
   const navigate = useNavigate();
   const open = (issue: RestoreTarget) => {

@@ -33,7 +33,7 @@ import { PageHeader } from '../../shell/PageHeader.js';
 import { isTypingTarget } from '../../shortcuts/engine.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { keyShowsFocus, resolveFocus } from '../issues/focus-model.js';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import { useFavorite } from '../favorites/FavoriteButton.js';
 import styles from './directory.module.css';
 import {
@@ -437,21 +437,21 @@ function DirectoryRowMenu({
 }: {
   member: DirectoryMember;
   onOpen?: () => void;
-  children: (attributes: ReturnType<typeof useContextMenu>) => ReactNode;
+  children: (attributes: ReturnType<typeof useRowTarget>) => ReactNode;
 }) {
   const favorite = useFavorite({ user: member.id });
   return children(
-    useContextMenu(
+    useRowTarget(
       'member',
       member.name,
       [
         ...(onOpen === undefined
           ? []
-          : [{ type: 'item' as const, label: 'Open profile', onSelect: onOpen }]),
+          : [{ id: 'member:open-profile', title: 'Open profile', run: onOpen }]),
         {
-          type: 'item',
-          label: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
-          onSelect: favorite.toggle,
+          id: 'member:favorite',
+          title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
+          run: favorite.toggle,
         },
       ],
       member.id,

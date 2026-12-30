@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import { useCommandRegistry } from '../../shortcuts/ShortcutProvider.js';
-import { ContextMenuItem } from '../context-menu/use-context-menu.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './composer.module.css';
 import { openComposerWith } from './composer-request.js';
 import { draftAdapterFor, type DraftEntry } from './draft-adapter.js';
@@ -248,14 +248,30 @@ export function DraftsPage() {
                     ]),
                 {
                   type: 'item',
-                  label: 'Delete draft',
+                  label: 'Discard draft',
                   onSelect: () => {
                     draftAdapterFor(store).discard(line.entry);
                   },
                 },
               ];
               return (
-                <ContextMenuItem key={line.key} type="draft" label={line.title} entries={entries}>
+                <RowTarget
+                  key={line.key}
+                  kind="draft"
+                  id={line.key}
+                  label={line.title}
+                  actions={[
+                    ...(line.open === null
+                      ? []
+                      : [{ id: 'draft:open', title: 'Open draft', run: () => openLine(line) }]),
+                    {
+                      id: 'draft:discard',
+                      title: 'Discard draft',
+                      destructive: true,
+                      run: () => draftAdapterFor(store).discard(line.entry),
+                    },
+                  ]}
+                >
                   {(contextMenu) => (
                     <li className={styles.row} {...contextMenu}>
                       <button
@@ -282,7 +298,7 @@ export function DraftsPage() {
                       />
                     </li>
                   )}
-                </ContextMenuItem>
+                </RowTarget>
               );
             })}
           </ul>

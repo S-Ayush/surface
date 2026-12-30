@@ -5,6 +5,7 @@ import {
   useId,
   useRef,
   type ComponentType,
+  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -31,6 +32,8 @@ export type MenuEntry =
       /** Shown as <Kbd> and exposed as aria-keyshortcuts; the binding itself lives in the registry. */
       shortcut?: Shortcut;
       disabled?: boolean;
+      /** A digit that chooses it while its submenu is open (SPEC-022 §3.5 item 4). */
+      quickKey?: string;
       /** The current value of a submenu of options: a check after the label. */
       checked?: boolean;
       onSelect: () => void;
@@ -74,6 +77,7 @@ type Parts = {
     textValue?: string;
     onSelect?: (event: Event) => void;
     'aria-keyshortcuts'?: string;
+    'data-quick-key'?: string;
     children?: ReactNode;
   }>;
   CheckboxItem: ComponentType<{
@@ -115,6 +119,7 @@ type Parts = {
     'data-point-menu'?: string;
     sideOffset?: number;
     collisionPadding?: number;
+    onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
     children?: ReactNode;
   }>;
   Portal: ComponentType<{ children?: ReactNode }>;
@@ -122,6 +127,16 @@ type Parts = {
 
 const DROPDOWN_PARTS: Parts = RadixDropdownMenu;
 const CONTEXT_PARTS: Parts = RadixContextMenu;
+
+/** A digit chooses the open submenu's item that shows it. */
+function chooseByNumber(event: KeyboardEvent<HTMLElement>): void {
+  if (event.metaKey || event.ctrlKey || event.altKey || !/^[0-9]$/.test(event.key)) return;
+  const item = event.currentTarget.querySelector<HTMLElement>(`[data-quick-key="${event.key}"]`);
+  if (item === null) return;
+  event.preventDefault();
+  event.stopPropagation();
+  item.click();
+}
 
 function Entries({
   parts,
@@ -150,7 +165,8 @@ function Entries({
             onSelect={entry.onSelect}
             // Type-ahead matches the label, not the visually hidden spoken shortcut.
             textValue={entry.label}
-            aria-keyshortcuts={hint(entry.shortcut)}
+            aria-keyshortcuts={hint(entry.shortcut) ?? entry.quickKey}
+            data-quick-key={entry.quickKey}
           >
             <span className={styles.icon} aria-hidden="true">
               {entry.icon}
@@ -162,7 +178,7 @@ function Entries({
                 <VisuallyHidden>, current</VisuallyHidden>
               </>
             )}
-            {kbd(entry.shortcut)}
+            {kbd(entry.shortcut ?? entry.quickKey)}
           </parts.Item>
         );
       case 'checkbox':
@@ -241,6 +257,7 @@ function Entries({
                 {...(marker === undefined ? {} : { 'data-point-menu': marker })}
                 sideOffset={OVERLAY_SIDE_OFFSET}
                 collisionPadding={OVERLAY_COLLISION_PADDING}
+                onKeyDown={chooseByNumber}
               >
                 <LayerMarker kind="menu" />
                 <Entries parts={parts} items={entry.items} marker={marker} />

@@ -5,15 +5,27 @@
 // comes from `contextMenuCommands`, and a choice runs through the same `execute` as `Mod+K`.
 import { PointMenu, toast, type MenuEntry } from '@surface/ui';
 import type { SyncStore } from '@surface/sync-client';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { TargetContext, type TargetHandle } from './context.js';
 import { COMMAND_ERROR, runSafely } from './command-run.js';
 import {
   countCommands,
+  optionsOf,
   contextMenuCommands,
   sameMenu,
   toMenuEntries,
   type ContextMenuCommands,
 } from './context-menu-model.js';
+import { withTarget } from '../features/context-menu/command-target.js';
 import {
   MENU_CONTENT_ATTRIBUTE,
   contextTargets,
@@ -56,26 +68,19 @@ type Live = {
   readonly header: string;
   readonly commands: ContextMenuCommands;
   readonly ctx: CommandContext;
-  /** The item's own entries, when its type has `menu`. */
-  readonly entries?: readonly MenuEntry[];
+  /** The submenus' choices, drawn with the commands. */
+  readonly drawn: readonly MenuEntry[];
 };
 
-const NO_COMMANDS: ContextMenuCommands = { regular: [], destructive: [] };
-
-/** What a menu shows of its own entries: everything but the handlers and icons. */
-const shown = (entries: readonly MenuEntry[] | undefined): string =>
-  JSON.stringify(entries ?? [], (key, value: unknown) => (key === 'icon' ? undefined : value));
+/** What a menu shows: everything but the handlers and icons. */
+const shown = (entries: readonly MenuEntry[]): string =>
+  JSON.stringify(entries, (key, value: unknown) => (key === 'icon' ? undefined : value));
 
 const sameLive = (a: Live | null, b: Live | null): boolean =>
-  a === b || (a !== null && b !== null && sameMenu(a, b) && shown(a.entries) === shown(b.entries));
+  a === b || (a !== null && b !== null && sameMenu(a, b) && shown(a.drawn) === shown(b.drawn));
 
-/** The entry at `path` (one index per level). */
-function entryAt(entries: readonly MenuEntry[], path: readonly number[]): MenuEntry | undefined {
-  const [index, ...rest] = path;
-  const entry = index === undefined ? undefined : entries[index];
-  if (rest.length === 0) return entry;
-  return entry?.type === 'submenu' ? entryAt(entry.items, rest) : undefined;
-}
+/** Item types whose component sets the command target itself. */
+const OWN_TARGET: ReadonlySet<string> = new Set(['issue', 'comment', 'attachment']);
 
 /** Events one host has taken, so a second mounted host (or a repeat) never opens a second menu. */
 const taken = new WeakSet<Event>();
@@ -189,6 +194,35 @@ export function ContextMenuHost({
     latest.current = { sources, context };
   });
 
+  // A focused row (draft, status, member, …) is the command target, so `Mod+K` lists what its
+  // menu lists (AC-31). Issues, comments and attachments set their own.
+  const targetStore = use(TargetContext);
+  useEffect(() => {
+    if (targetStore === null) return undefined;
+    let handle: TargetHandle | null = null;
+    const onFocusIn = (event: FocusEvent) => {
+      const element = eventElement(event.target);
+      if (element === null) return;
+      // The command menu, a menu or a dialog opened for the row: it stays the target.
+      if (element.closest('[role="dialog"], [role="menu"]') !== null) return;
+      const located = targets.locate(element);
+      const id =
+        located === null || OWN_TARGET.has(located.entry.type) ? null : targets.idOf(located);
+      const target =
+        located === null || id === null ? null : describeTarget(located.entry, id, env);
+      if (target === null) {
+        handle?.remove();
+        handle = null;
+      } else if (handle === null) handle = targetStore.push(target, 'focus');
+      else handle.update(target);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      handle?.remove();
+    };
+  }, [targetStore, targets, env]);
+
   /** The menu's live state: the target as the replica holds it now, and its commands now. */
   const read = useCallback(
     (request: Omit<OpenRequest, 'target'>): Live | null => {
@@ -196,22 +230,19 @@ export function ContextMenuHost({
       if (entry === undefined) return null;
       const target = describeTarget(entry, request.id, env);
       if (target === null) return null;
-      if (entry.menu !== undefined) {
-        try {
-          const entries = entry.menu(target, env);
-          if (entries.length === 0) return null;
-          const ctx = context(target);
-          return { target, header: target.label, commands: NO_COMMANDS, ctx, entries };
-        } catch {
-          return null;
-        }
-      }
       // A source or `context()` that throws means no menu, never a broken page.
       try {
         const ctx = context(target);
         const commands = contextMenuCommands(sources, ctx, entry.order);
         if (countCommands(commands) === 0) return null;
-        return { target, header: target.label, commands, ctx };
+        const drawn = toMenuEntries(
+          target.label,
+          commands,
+          () => undefined,
+          (command) => entry.present?.(command, target, env),
+          ctx,
+        );
+        return { target, header: target.label, commands, ctx, drawn };
       } catch {
         return null;
       }
@@ -297,7 +328,6 @@ export function ContextMenuHost({
         env,
         hasCommands: (target, entry) => {
           try {
-            if (entry.menu !== undefined) return entry.menu(target, env).length > 0;
             return (
               countCommands(
                 contextMenuCommands(
@@ -399,29 +429,41 @@ export function ContextMenuHost({
     [open, read, closeMenu, onOpenPage],
   );
 
+  const presentIn = (current: OpenMenu, target: CommandTarget) => (command: Command) =>
+    target.kind === 'global'
+      ? undefined
+      : targets.get(current.request.type)?.present?.(command, target, env);
+
   /**
-   * Own entries: the menu closes and focus returns first, then the action runs, read again from the
-   * item as it is now (so a picker or dialog it opens keeps focus).
+   * A choice in a submenu: the menu closes and focus returns first, then the choice runs, found
+   * again in the item as it is now (so a picker or dialog it opens keeps focus).
    */
-  const bind = (
-    current: OpenMenu,
-    entries: readonly MenuEntry[],
-    path: readonly number[],
-  ): MenuEntry[] =>
-    entries.map((entry, index): MenuEntry => {
-      const at = [...path, index];
-      if (entry.type === 'submenu') return { ...entry, items: bind(current, entry.items, at) };
-      if (entry.type !== 'item') return entry;
-      return {
-        ...entry,
-        onSelect: () => {
-          const fresh = read(current.request);
-          closeMenu(current);
-          const again = fresh?.entries === undefined ? undefined : entryAt(fresh.entries, at);
-          if (again?.type === 'item' && again.label === entry.label) again.onSelect();
-        },
-      };
-    });
+  const bindOptions =
+    (current: OpenMenu) =>
+    (command: Command, options: readonly MenuEntry[]): MenuEntry[] =>
+      options.map((option): MenuEntry => {
+        if (option.type !== 'item') return option;
+        return {
+          ...option,
+          onSelect: () => {
+            const fresh = read(current.request);
+            closeMenu(current);
+            if (fresh === null) return;
+            const again = [...fresh.commands.regular, ...fresh.commands.destructive].find(
+              (candidate) => candidate.id === command.id,
+            );
+            if (again === undefined) return;
+            withTarget(fresh.target, () => {
+              const found = optionsOf(
+                again,
+                presentIn(current, fresh.target)(again),
+                fresh.ctx,
+              )?.find((entry) => entry.type === 'item' && entry.label === option.label);
+              if (found?.type === 'item') found.onSelect();
+            });
+          },
+        };
+      });
 
   if (open === null || live === null) return null;
   return (
@@ -431,11 +473,14 @@ export function ContextMenuHost({
       menuId={menuId}
       anchor={open.request.anchor}
       label={live.header}
-      items={
-        live.entries === undefined
-          ? toMenuEntries(live.header, live.commands, choose)
-          : [{ type: 'label', label: live.header }, ...bind(open, live.entries, [])]
-      }
+      items={toMenuEntries(
+        live.header,
+        live.commands,
+        choose,
+        presentIn(open, live.target),
+        live.ctx,
+        bindOptions(open),
+      )}
       focusFirst={open.request.keyboard}
       onOpenChange={(next) => {
         if (!next) closeMenu(open);

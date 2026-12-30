@@ -8,6 +8,8 @@ import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
 import { Team, User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
+import { targetedIds } from '../context-menu/command-target.js';
+import { menuSource } from '../context-menu/issue-menu.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 import { askDelete } from './delete-flow.js';
 import { planCopy, runCopy, type CopyKind } from './copy-actions.js';
@@ -73,10 +75,23 @@ export interface IssueCommandOptions {
 }
 
 export function useIssueCommands(
-  subject: () => IssueSubject | undefined,
+  focused: () => IssueSubject | undefined,
   options: IssueCommandOptions,
 ): void {
   const app = useApp();
+  /** The issue the listed target names (a right-clicked row need not be the focused one). */
+  const subject = (): IssueSubject | undefined => {
+    const ids = targetedIds('issue', 'issues');
+    const own = focused();
+    const id = ids?.[0];
+    return id === undefined || own?.id === id ? own : menuSource().subject?.(id);
+  };
+  const anchorFor = (kind: PickerKind): Element | null => {
+    const id = targetedIds('issue', 'issues')?.[0];
+    return id === undefined || focused()?.id === id
+      ? options.anchor(kind)
+      : (menuSource().anchor?.(id) ?? null);
+  };
   const editable = () => subject()?.editable === true;
   const deletable = () => editable() || subject()?.lifecycle === 'archived';
   const reason = () => {
@@ -85,7 +100,11 @@ export function useIssueCommands(
       ? undefined
       : lifecycleReason(current.identifier ?? 'This issue', current.lifecycle);
   };
-  const selected = (): readonly string[] => options.selection?.() ?? [];
+  const selected = (): readonly string[] => {
+    const ids = targetedIds('issue', 'issues');
+    if (ids === undefined) return options.selection?.() ?? [];
+    return ids.length > 1 ? ids : [];
+  };
   /** The selection as the replica holds it; undefined when one of its issues can't be edited. */
   const selectionFacts = () => {
     const store = app.readyStore;
@@ -133,7 +152,7 @@ export function useIssueCommands(
         kind,
         issueId: first,
         issueIds: chosen,
-        anchor: options.anchor(kind),
+        anchor: anchorFor(kind),
         ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
         ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
       });
@@ -169,7 +188,7 @@ export function useIssueCommands(
     openPicker({
       kind,
       issueId: current.id,
-      anchor: options.anchor(kind),
+      anchor: anchorFor(kind),
       // A property key opens the picker in the command menu's frame; the calendar stays anchored.
       ...(kind === 'dueDate' ? {} : { frame: 'menu' as const }),
       ...(options.onOverlayClosed === undefined ? {} : { onClosed: options.onOverlayClosed }),
@@ -254,7 +273,11 @@ export function useIssueCommands(
     () => {
       // Rename works on one issue (SPEC-022 §3.2): with a selection it says so and opens nothing.
       if (selected().length > 1) toast({ message: RENAME_ONE_AT_A_TIME });
-      else options.rename();
+      else {
+        const id = targetedIds('issue')?.[0];
+        if (id === undefined || focused()?.id === id) options.rename();
+        else menuSource().rename?.(id);
+      }
     },
     editing,
   );
@@ -307,6 +330,12 @@ export function useIssueCommands(
   useCommand('issue:copy-title-link', copy('title-link'), anyIssue);
   useCommand('issue:copy-markdown', copy('markdown'), anyIssue);
   useCommand('issue:copy-branch', copy('branch'), anyIssue);
+  // The seventh copy of a selection (SPEC-022 §3.5 item 6).
+  useCommand(
+    'issue:copy-everything',
+    () => void runCopy(planSelectionCopy('everything'), clipboard()),
+    { when: () => selected().length > 0 },
+  );
   // SPEC-023 §3.9 item 6: the link that opens a composer with this issue's values.
   useCommand(
     'issue:copy-create-url',

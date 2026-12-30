@@ -6,8 +6,10 @@ import { favoriteAdd, favoriteRemove } from '@surface/operations';
 import { useSyncStore } from '@surface/sync-react';
 import { IconButton, Tooltip, toast } from '@surface/ui';
 import { Star } from 'lucide-react';
+import type { SyncStore } from '@surface/sync-client';
 import { useCallback } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { targetedIds, targetsAnother } from '../context-menu/command-target.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
 
 export type FavoritePageTarget =
@@ -21,11 +23,47 @@ export type FavoritePageTarget =
   | { readonly team: string; readonly cycle: string }
   | { readonly teamView: { readonly team: string; readonly tab: BuiltInTab } };
 
-/** `Alt+F` on the focused row of an issue list: the command alone, without a star. */
-export function IssueFavoriteCommand({ issueId }: { issueId: string }) {
-  const { toggle } = useFavorite({ issue: issueId });
-  useCommand('issue:favorite', toggle);
+/**
+ * `Alt+F` on the focused row of an issue list or board, and the same command for a right-clicked
+ * row (`issueId` is the focused one): the command alone, without a star.
+ */
+export function IssueFavoriteCommand({ issueId }: { issueId: string | undefined }) {
+  const app = useApp();
+  const target = () => targetedIds('issue')?.[0] ?? issueId;
+  useCommand(
+    'issue:favorite',
+    () => {
+      const id = target();
+      const store = app.readyStore;
+      if (id !== undefined && store !== null)
+        toggleFavorite(store, favoriteIdOf(id), { issue: id });
+    },
+    { when: () => target() !== undefined && app.readyStore !== null },
+  );
+  const favoriteIdOf = (id: string) =>
+    app.readyStore?.pool
+      .all(Favorite)
+      .find((f) => f.userId === app.session?.userId && f.target === 'issue' && f.issueId === id)
+      ?.id ?? null;
   return null;
+}
+
+/** Adds `target` to the favorites, or removes the favorite `id`. */
+function toggleFavorite(store: SyncStore, id: string | null, target: FavoritePageTarget): void {
+  const failed = () => {
+    toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
+  };
+  try {
+    const sent =
+      id === null
+        ? store.dispatch(favoriteAdd, { id: uuidv7(), target })
+        : store.dispatch(favoriteRemove, { favorite: id });
+    sent.then(undefined, failed);
+  } catch (error) {
+    // The cap is refused before anything is sent, with the server's own message.
+    if (error instanceof Error) toast({ message: error.message });
+    else failed();
+  }
 }
 
 export function useFavorite(target: FavoritePageTarget) {
@@ -70,28 +108,18 @@ export function useFavorite(target: FavoritePageTarget) {
     }, [app, viewId, labelId, userId, issueId, projectId, cycleId, wholeTeamId, teamId, tab]),
   );
   const toggle = () => {
-    const failed = () => {
-      toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
-    };
-    try {
-      const sent =
-        id === null
-          ? store.dispatch(favoriteAdd, { id: uuidv7(), target })
-          : store.dispatch(favoriteRemove, { favorite: id });
-      sent.then(undefined, failed);
-    } catch (error) {
-      // The cap is refused before anything is sent, with the server's own message.
-      if (error instanceof Error) toast({ message: error.message });
-      else failed();
-    }
+    toggleFavorite(store, id, target);
   };
   return { id, toggle };
 }
 
 export function FavoriteButton({ target }: { target: FavoritePageTarget }) {
   const { id, toggle } = useFavorite(target);
-  // `Alt+F` and Mod+K act on one issue, so no other kind of star registers the command.
-  useCommand('issue:favorite', toggle, { when: () => 'issue' in target });
+  // `Alt+F` and Mod+K act on one issue, so no other kind of star registers the command; another
+  // issue's row menu is answered by its list.
+  useCommand('issue:favorite', toggle, {
+    when: () => 'issue' in target && !targetsAnother('issue', target.issue),
+  });
   const label = id === null ? 'Add to favorites' : 'Remove favorite';
   return (
     <Tooltip content={label}>

@@ -1,14 +1,13 @@
-// The right-click menu of an issue and of a selection (SPEC-022 §3.5, PLAN-022 S29), in Linear's
-// layout: property submenus, Create related, Copy, favorite, move and delete. Every item acts on
-// the ids of the menu's target, never on the focused row. The list and the board say what only
-// they know through `useIssueMenuSource`; the rest is read from the replica.
-import { PRIORITIES, uuidv7 } from '@surface/domain';
-import { Favorite, Team, User } from '@surface/domain/model';
-import { favoriteAdd, favoriteRemove } from '@surface/operations';
+// How the right-click menu of an issue and of a selection is drawn (SPEC-022 §3.5, PLAN-022 S29),
+// in Linear's layout: property submenus, Create related and Copy. The items themselves are the
+// commands `Mod+K` lists for the target (§3.11, AC-31); this file only says which of them open a
+// submenu, what it offers, and their order. The list and the board say what only they know through
+// `useIssueMenuSource`; the rest is read from the replica.
+import { PRIORITIES } from '@surface/domain';
+import { Favorite, Team } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
-import { PriorityIcon, StatusIcon, toast, type MenuEntry } from '@surface/ui';
+import { PriorityIcon, StatusIcon, type MenuEntry } from '@surface/ui';
 import {
-  ArchiveRestore,
   Box,
   Calendar,
   CircleDot,
@@ -29,37 +28,30 @@ import {
   contextTargetProps,
   contextTargets,
   type ItemTarget,
+  type Presentation,
 } from '../../command-menu/context-targets.js';
 import { useApp } from '../../app/context.js';
-import { shortcutsFor } from '../../command-menu/sources/shortcuts.js';
-import type { CommandId } from '../../commands/catalog.js';
 import {
-  bulkAssignToMe,
   bulkDueDate,
   bulkLabelChoice,
   bulkPickerSpec,
   bulkSingleChoice,
+  isBulkKind,
 } from '../issues/bulk-pickers.js';
 import { sendBulk } from '../issues/bulk-send.js';
 import { readComposerWorld } from '../issues/composer-world.js';
-import { planCopy, runCopy, type CopyKind } from '../issues/copy-actions.js';
-import { planCopyMany, type CopyManyTarget } from '../issues/copy-selection.js';
-import { askDelete } from '../issues/delete-flow.js';
 import {
-  assignToMeInput,
   labelsInput,
   pickerSpec,
   readIssueFacts,
   singleInput,
   type IssueFacts,
-  type MenuPageKind,
-  type PickerKind,
 } from '../issues/issue-pickers.js';
 import { openPicker } from '../issues/pickers/picker-request.js';
 import { sendIssueUpdate } from '../issues/pickers/send.js';
 import { readPlanningChoices } from '../issues/planning-choices.js';
-import { copyDescription } from '../issues/prefill.js';
-import { planningRequests } from '../planning/planning-request.js';
+import type { IssueSubject } from '../issues/useIssueCommands.js';
+import type { LifecycleSubject } from '../archive/useLifecycleCommands.js';
 
 /** An issue as a row knows it, for one the replica doesn't hold (an archive or search row). */
 export interface MenuIssue {
@@ -76,13 +68,16 @@ export interface IssueMenuSource {
   /** After a picker or dialog closes: focus goes back to the row. */
   readonly refocus?: () => void;
   readonly rename?: (issueId: string) => void;
-  /** For an archived or deleted row that can be restored. */
-  readonly restore?: (issueId: string) => (() => void) | undefined;
+  /** The row as the issue commands act on it. */
+  readonly subject?: (issueId: string) => IssueSubject | undefined;
+  /** For an archived or deleted row, for Restore. */
+  readonly lifecycle?: (issueId: string) => LifecycleSubject | undefined;
 }
 
 const sources: { current: IssueMenuSource }[] = [];
 
-const source = (): IssueMenuSource => sources.at(-1)?.current ?? {};
+/** What the newest list or board says about its rows. */
+export const menuSource = (): IssueMenuSource => sources.at(-1)?.current ?? {};
 
 /** The signed-in user, from the newest surface that draws issues. */
 let signedIn: () => string | undefined = () => undefined;
@@ -106,13 +101,6 @@ export function useIssueMenuSource(value: IssueMenuSource): void {
 /** For the focusable element of an issue row or card, or the element around it. */
 export const issueMenuProps = (issueId: string) => contextTargetProps('issue', issueId);
 
-const icon = (Icon: typeof Tag): ReactNode => createElement(Icon, { 'aria-hidden': true });
-
-const hint = (command: CommandId) => {
-  const keys = shortcutsFor(command)[0];
-  return keys === undefined ? {} : { shortcut: keys };
-};
-
 type Item = Extract<MenuEntry, { type: 'item' }>;
 
 const item = (label: string, onSelect: () => void, extra: Partial<Item> = {}): Item => ({
@@ -121,26 +109,6 @@ const item = (label: string, onSelect: () => void, extra: Partial<Item> = {}): I
   onSelect,
   ...extra,
 });
-
-const submenu = (
-  label: string,
-  iconOf: typeof Tag,
-  items: readonly MenuEntry[],
-  command?: CommandId,
-): MenuEntry[] =>
-  items.length === 0
-    ? []
-    : [
-        {
-          type: 'submenu',
-          label,
-          icon: icon(iconOf),
-          items,
-          ...(command === undefined ? {} : hint(command)),
-        },
-      ];
-
-const clipboard = () => (typeof navigator === 'undefined' ? undefined : navigator.clipboard);
 
 function isoDay(date: Date): string {
   const two = (n: number) => String(n).padStart(2, '0');
@@ -168,82 +136,27 @@ const identifierOf = (store: SyncStore, facts: IssueFacts): string | null => {
 function describeIssue(store: SyncStore, id: string): MenuIssue | undefined {
   const facts = readIssueFacts(store.pool, id);
   return facts === undefined
-    ? source().row?.(id)
+    ? menuSource().row?.(id)
     : { identifier: identifierOf(store, facts), title: facts.title };
 }
 
-function copyMenu(store: SyncStore, me: string, ids: readonly string[]): MenuEntry[] {
-  const single = ids.length === 1;
-  const name = () => store.pool.get(User, me)?.displayName ?? '';
-  const copy = (kind: CopyKind) => () => {
-    const targets = ids.flatMap((id): (CopyManyTarget & { id: string })[] => {
-      const found = describeIssue(store, id);
-      return found === undefined ? [] : [{ ...found, id }];
-    });
-    const [first] = targets;
-    if (first === undefined) return;
-    const origin = window.location.origin;
-    void runCopy(
-      single
-        ? planCopy(kind, first, origin, name())
-        : planCopyMany(
-            kind,
-            targets.map((t) => ({
-              ...t,
-              ...(kind === 'markdown'
-                ? { markdownBody: copyDescription(store.content, t.id, undefined, origin) }
-                : {}),
-            })),
-            origin,
-            name(),
-          ),
-      clipboard(),
-    );
-  };
-  const entry = (kind: CopyKind, one: string, many: string, command: CommandId) =>
-    item(single ? one : many, copy(kind), hint(command));
-  return submenu('Copy', Copy, [
-    entry('id', 'Copy ID', 'Copy IDs', 'issue:copy-id'),
-    entry('url', 'Copy URL', 'Copy URLs', 'issue:copy-url'),
-    entry('title', 'Copy title', 'Copy titles', 'issue:copy-title'),
-    entry('title-link', 'Copy title as link', 'Copy titles as links', 'issue:copy-title-link'),
-    entry('markdown', 'Copy issue as Markdown', 'Copy issues as Markdown', 'issue:copy-markdown'),
-    entry('branch', 'Copy git branch name', 'Copy git branch names', 'issue:copy-branch'),
-  ]);
-}
+type Property =
+  'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle' | 'labels' | 'dueDate';
 
-function favoriteItem(store: SyncStore, me: string, issueId: string): MenuEntry {
-  const row = store.pool
-    .all(Favorite)
-    .find((f) => f.userId === me && f.target === 'issue' && f.issueId === issueId);
-  return item(
-    row === undefined ? 'Add to favorites' : 'Remove favorite',
-    () => {
-      const failed = () => {
-        toast({ tone: 'danger', message: 'Your favorites could not be changed. Try again.' });
-      };
-      try {
-        const sent =
-          row === undefined
-            ? store.dispatch(favoriteAdd, { id: uuidv7(), target: { issue: issueId } })
-            : store.dispatch(favoriteRemove, { favorite: row.id });
-        sent.then(undefined, failed);
-      } catch (error) {
-        // The cap is refused before anything is sent, with the server's own message.
-        if (error instanceof Error) toast({ message: error.message });
-        else failed();
-      }
-    },
-    { icon: icon(Star), ...hint('issue:favorite') },
-  );
-}
-
-/** The property submenus for live issues the replica holds. */
-function propertyEntries(store: SyncStore, me: string, facts: readonly IssueFacts[]): MenuEntry[] {
+/** The choices of a property's submenu, for the target's live issues. */
+export function propertyOptions(
+  store: SyncStore,
+  me: string,
+  ids: readonly string[],
+  kind: Property,
+): MenuEntry[] {
+  const facts = ids.flatMap((id) => {
+    const found = readIssueFacts(store.pool, id);
+    return found === undefined ? [] : [found];
+  });
   const [first] = facts;
-  if (first === undefined) return [];
+  if (first === undefined || facts.length !== ids.length) return [];
   const world = readComposerWorld(store.pool, me, null, []);
-  const planning = readPlanningChoices(store.pool);
   const one = facts.length === 1 ? first : undefined;
   // Read again when chosen: another client may have changed the issues since the menu opened.
   const fresh = () =>
@@ -251,56 +164,8 @@ function propertyEntries(store: SyncStore, me: string, facts: readonly IssueFact
       const now = readIssueFacts(store.pool, f.id);
       return now === undefined ? [] : [now];
     });
-  const single = (
-    kind: 'status' | 'priority' | 'assignee' | 'estimate' | 'project' | 'cycle',
-    iconOf: (id: string) => ReactNode = () => undefined,
-  ): MenuEntry[] => {
-    const spec =
-      one !== undefined
-        ? pickerSpec(kind, world, one, planning)
-        : kind === 'project' || kind === 'cycle'
-          ? undefined
-          : bulkPickerSpec(kind, world, facts);
-    if (spec === undefined || spec.kind === 'unavailable' || spec.mode !== 'single') return [];
-    return spec.options.map((option) =>
-      item(
-        option.label,
-        () => {
-          const now = fresh();
-          const [issue] = now;
-          if (one !== undefined) {
-            if (issue !== undefined) {
-              void sendIssueUpdate(store, singleInput(kind, issue, option.id));
-            }
-          } else if (kind !== 'project' && kind !== 'cycle') {
-            const byName = kind === 'status' && new Set(now.map((f) => f.teamId)).size > 1;
-            sendBulk(store, bulkSingleChoice(kind, now, option.id, { byName }));
-          }
-        },
-        {
-          ...(iconOf(option.id) === undefined ? {} : { icon: iconOf(option.id) }),
-          checked: spec.value === option.id,
-        },
-      ),
-    );
-  };
 
-  const statusIcon = (id: string) => {
-    const status =
-      world.statuses.find((s) => s.id === id) ??
-      world.statuses.find((s) => s.name === id && s.teamId === first.teamId);
-    return status === undefined
-      ? undefined
-      : createElement(StatusIcon, { category: status.category, color: status.color });
-  };
-  const priorityIcon = (id: string) => {
-    const priority = PRIORITIES.find((p) => String(p.value) === id);
-    return priority === undefined
-      ? undefined
-      : createElement(PriorityIcon, { priority: priority.value });
-  };
-
-  const labels = (): MenuEntry[] => {
+  if (kind === 'labels') {
     const spec =
       one !== undefined ? pickerSpec('labels', world, one) : bulkPickerSpec('labels', world, facts);
     if (spec === undefined || spec.kind !== 'labels') return [];
@@ -320,149 +185,175 @@ function propertyEntries(store: SyncStore, me: string, facts: readonly IssueFact
         else sendBulk(store, bulkLabelChoice(now, opened, chosen));
       },
     }));
-  };
+  }
 
-  const setDue = (dueDate: string | null) => () => {
-    const now = fresh();
-    const [issue] = now;
-    if (one === undefined) sendBulk(store, bulkDueDate(now, dueDate));
-    else if (issue !== undefined && issue.dueDate !== dueDate) {
-      void sendIssueUpdate(store, { issue: issue.id, dueDate });
+  if (kind === 'dueDate') {
+    const setDue = (dueDate: string) => () => {
+      const now = fresh();
+      const [issue] = now;
+      if (one === undefined) sendBulk(store, bulkDueDate(now, dueDate));
+      else if (issue !== undefined && issue.dueDate !== dueDate) {
+        void sendIssueUpdate(store, { issue: issue.id, dueDate });
+      }
+    };
+    const custom = () => {
+      const refocus = menuSource().refocus;
+      openPicker({
+        kind: 'dueDate',
+        issueId: first.id,
+        ...(one === undefined ? { issueIds: ids } : {}),
+        anchor: menuSource().anchor?.(first.id) ?? null,
+        ...(refocus === undefined ? {} : { onClosed: refocus }),
+      });
+    };
+    return [
+      ...duePresets(new Date()).map((preset) => item(preset.label, setDue(preset.value))),
+      item('Custom date…', custom),
+    ];
+  }
+
+  // Project and cycle on a selection light up when the bulk pickers take them.
+  const spec =
+    one !== undefined
+      ? pickerSpec(kind, world, one, readPlanningChoices(store.pool))
+      : isBulkKind(kind)
+        ? bulkPickerSpec(kind, world, facts)
+        : undefined;
+  if (spec === undefined || spec.kind === 'unavailable' || spec.mode !== 'single') return [];
+  const icon = (id: string): ReactNode => {
+    if (kind === 'status') {
+      const status =
+        world.statuses.find((s) => s.id === id) ??
+        world.statuses.find((s) => s.name === id && s.teamId === first.teamId);
+      return status === undefined
+        ? undefined
+        : createElement(StatusIcon, { category: status.category, color: status.color });
     }
+    const priority = kind === 'priority' && PRIORITIES.find((p) => String(p.value) === id);
+    return priority ? createElement(PriorityIcon, { priority: priority.value }) : undefined;
   };
-  const picker = (kind: PickerKind | MenuPageKind, frame?: 'menu') => () => {
-    const refocus = source().refocus;
-    openPicker({
-      kind,
-      issueId: first.id,
-      ...(one === undefined ? { issueIds: facts.map((f) => f.id) } : {}),
-      anchor: source().anchor?.(first.id) ?? null,
-      ...(frame === undefined ? {} : { frame }),
-      ...(refocus === undefined ? {} : { onClosed: refocus }),
-    });
-  };
-  const hasDue = facts.some((f) => f.dueDate !== null);
-  const due: MenuEntry[] = [
-    ...duePresets(new Date()).map((preset) => item(preset.label, setDue(preset.value))),
-    item('Custom date…', picker('dueDate'), hint('issue:due-date')),
-    ...(hasDue ? [item('Remove due date', setDue(null), hint('issue:remove-due-date'))] : []),
-  ];
-
-  const assignToMe = () => {
-    const now = fresh();
-    const [issue] = now;
-    if (one === undefined) sendBulk(store, bulkAssignToMe(world, now));
-    else if (issue !== undefined) void sendIssueUpdate(store, assignToMeInput(world, issue));
-  };
-  const rename = source().rename;
-  const related: MenuEntry[] =
-    one === undefined
-      ? []
-      : [
-          item(
-            'Add sub-issue…',
-            () => {
-              planningRequests.open({ kind: 'subIssue', issueId: one.id });
-            },
-            hint('issue:add-sub-issue'),
-          ),
-          item('Set parent…', picker('parent', 'menu'), hint('issue:set-parent')),
-          item('Mark as blocking…', picker('blocking', 'menu'), hint('issue:mark-blocking')),
-          item('Mark as related…', picker('related', 'menu'), hint('issue:mark-related')),
-          item('Mark as duplicate…', picker('duplicate', 'menu'), hint('issue:mark-duplicate')),
-        ];
-  return [
-    ...submenu('Status', CircleDot, single('status', statusIcon), 'issue:status'),
-    ...submenu(
-      'Assignee',
-      UserIcon,
-      [item('Assign to me', assignToMe, hint('issue:assign-to-me')), ...single('assignee')],
-      'issue:assignee',
-    ),
-    ...submenu('Priority', SignalHigh, single('priority', priorityIcon), 'issue:priority'),
-    ...submenu('Labels', Tag, labels(), 'issue:labels'),
-    ...submenu('Estimate', Gauge, single('estimate'), 'issue:estimate'),
-    ...submenu('Due date', Calendar, due, 'issue:due-date'),
-    ...submenu('Project', Box, single('project'), 'issue:project'),
-    ...submenu('Cycle', RefreshCcw, single('cycle'), 'issue:cycle'),
-    { type: 'separator' },
-    ...(one === undefined || rename === undefined
-      ? []
-      : [
-          item(
-            'Rename…',
-            () => {
-              rename(one.id);
-            },
-            { icon: icon(Pencil), ...hint('issue:rename') },
-          ),
-        ]),
-    ...submenu('Create related', Spline, related),
-    ...(one === undefined
-      ? []
-      : [
-          item('Move to team…', picker('moveTeam', 'menu'), {
-            icon: icon(Users),
-            ...hint('issue:move-team'),
-          }),
-        ]),
-  ];
+  // Number keys as in the pickers: priority's own values (0 to 4), else positions (1 to 9).
+  const quickKey = (id: string, index: number) =>
+    kind === 'priority'
+      ? { quickKey: id }
+      : (kind === 'status' || kind === 'assignee') && index < 9
+        ? { quickKey: String(index + 1) }
+        : {};
+  return spec.options.map((option, index) => {
+    const drawn = icon(option.id);
+    return item(
+      option.label,
+      () => {
+        const now = fresh();
+        const [issue] = now;
+        if (one !== undefined) {
+          if (issue !== undefined) void sendIssueUpdate(store, singleInput(kind, issue, option.id));
+        } else if (isBulkKind(kind)) {
+          const byName = kind === 'status' && new Set(now.map((f) => f.teamId)).size > 1;
+          sendBulk(store, bulkSingleChoice(kind, now, option.id, { byName }));
+        }
+      },
+      {
+        ...(drawn === undefined ? {} : { icon: drawn }),
+        ...quickKey(option.id, index),
+        checked: spec.value === option.id,
+      },
+    );
+  });
 }
 
-export function issueMenu(store: SyncStore, me: string, ids: readonly string[]): MenuEntry[] {
-  const [first] = ids;
-  if (first === undefined) return [];
-  const facts = ids.flatMap((id) => {
-    const found = readIssueFacts(store.pool, id);
-    return found === undefined ? [] : [found];
-  });
-  const live = facts.length === ids.length && facts.every((f) => f.lifecycle === 'live');
-  const copy = copyMenu(store, me, ids);
-  if (!live) {
-    const restore = ids.length === 1 ? source().restore?.(first) : undefined;
-    return restore === undefined
-      ? copy
-      : [
-          ...copy,
-          { type: 'separator' },
-          item('Restore', restore, { icon: icon(ArchiveRestore), ...hint('issue:restore') }),
-        ];
+const PROPERTIES: Readonly<Record<string, readonly [string, typeof Tag, Property]>> = {
+  'prop:issue.status': ['Status', CircleDot, 'status'],
+  'prop:issue.priority': ['Priority', SignalHigh, 'priority'],
+  'prop:issue.assignee': ['Assignee', UserIcon, 'assignee'],
+  'prop:issue.due-date': ['Due date', Calendar, 'dueDate'],
+  'prop:issue.labels': ['Labels', Tag, 'labels'],
+  'prop:issue.estimate': ['Estimate', Gauge, 'estimate'],
+  'prop:issue.project': ['Project', Box, 'project'],
+  'prop:issue.cycle': ['Cycle', RefreshCcw, 'cycle'],
+};
+
+const RELATED = [
+  'issue:add-sub-issue',
+  'issue:set-parent',
+  'issue:mark-blocking',
+  'issue:mark-related',
+  'issue:mark-duplicate',
+];
+
+const COPIES: Readonly<Record<string, string>> = {
+  'issue:copy-id': 'Copy IDs',
+  'issue:copy-url': 'Copy URLs',
+  'issue:copy-create-url': 'Copy pre-filled create issue URL',
+  'issue:copy-title': 'Copy titles',
+  'issue:copy-title-link': 'Copy titles as links',
+  'issue:copy-markdown': 'Copy issues as Markdown',
+  'issue:copy-everything': 'Copy everything as Markdown',
+  'issue:copy-branch': 'Copy git branch names',
+};
+
+/** SPEC-022 §3.5 item 3. */
+export const ISSUE_MENU_ORDER: readonly string[] = [
+  ...Object.keys(PROPERTIES),
+  'prop:issue.assign-to-me',
+  'prop:issue.remove-due-date',
+  'issue:rename',
+  ...RELATED,
+  'issue:move-team',
+  'issue:favorite',
+  'op:issue.restore',
+  ...Object.keys(COPIES),
+];
+
+const icon = (Icon: typeof Tag): ReactNode => createElement(Icon, { 'aria-hidden': true });
+
+/** Whether the signed-in user has this issue among the favorites. */
+const isFavorite = (store: SyncStore, me: string, issueId: string): boolean =>
+  store.pool
+    .all(Favorite)
+    .some((f) => f.userId === me && f.target === 'issue' && f.issueId === issueId);
+
+export function presentIssue(
+  command: { readonly id: string; readonly title: string },
+  ids: readonly string[],
+  store: SyncStore,
+  me: string,
+): Presentation | undefined {
+  const property = PROPERTIES[command.id];
+  if (property !== undefined) {
+    const [label, Icon, kind] = property;
+    const options = propertyOptions(store, me, ids, kind);
+    // Nothing to offer: the command stays an item, and runs as it does in `Mod+K`.
+    return options.length === 0 ? { icon: icon(Icon) } : { label, icon: icon(Icon), options };
   }
-  // A pending issue has no number for the dialog to name.
-  const named = facts.flatMap((f) => {
-    const identifier = identifierOf(store, f);
-    return identifier === null ? [] : [{ issueId: f.id, identifier, title: f.title }];
-  });
-  const [head] = named;
-  const remove =
-    head === undefined || named.length !== facts.length
-      ? []
-      : [
-          { type: 'separator' } satisfies MenuEntry,
-          item(
-            ids.length === 1 ? 'Delete…' : `Delete ${String(ids.length)} issues…`,
-            () => {
-              const refocus = source().refocus;
-              askDelete({
-                ...head,
-                ...(ids.length === 1 ? {} : { issues: named }),
-                ...(refocus === undefined ? {} : { onClosed: refocus }),
-              });
-            },
-            { icon: icon(Trash2), ...hint('issue:delete') },
-          ),
-        ];
-  return [
-    ...propertyEntries(store, me, facts),
-    ...(ids.length === 1 ? [favoriteItem(store, me, first)] : []),
-    ...copy,
-    ...remove,
-  ];
+  if (RELATED.includes(command.id)) {
+    return { group: { label: 'Create related', icon: icon(Spline) } };
+  }
+  const copy = COPIES[command.id];
+  if (copy !== undefined) {
+    return {
+      group: { label: 'Copy', icon: icon(Copy), atEnd: true },
+      ...(ids.length > 1 ? { label: copy } : {}),
+    };
+  }
+  if (command.id === 'issue:rename') return { label: 'Rename…', icon: icon(Pencil) };
+  if (command.id === 'issue:move-team') return { icon: icon(Users) };
+  if (command.id === 'issue:favorite') {
+    const [first = ''] = ids;
+    return {
+      label: isFavorite(store, me, first) ? 'Remove favorite' : 'Add to favorites',
+      icon: icon(Star),
+    };
+  }
+  if (command.id === 'op:issue.delete') {
+    return { icon: icon(Trash2), ...(ids.length > 1 ? {} : { label: 'Delete…' }) };
+  }
+  return undefined;
 }
 
 /** A row in the selection opens the selection's menu; any other row, its own (D8). */
 export function issueTargetIds(id: string): readonly string[] {
-  const selected = source().selection?.() ?? [];
+  const selected = menuSource().selection?.() ?? [];
   return selected.includes(id) ? selected : [id];
 }
 
@@ -473,6 +364,7 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
     contexts: ['issue', 'issues'],
     // The row is one item even where a part of it is a link.
     keepLinkMenu: true,
+    order: ISSUE_MENU_ORDER,
     describe: (id, { store }) => {
       if (store === null) return null;
       const ids = issueTargetIds(id);
@@ -483,12 +375,14 @@ export function registerIssueMenu(me: () => string | undefined): () => void {
       if (found === undefined) return null;
       return { ids, label: found.identifier ?? found.title };
     },
-    menu: (target: ItemTarget, { store }) => {
+    present: (command, target: ItemTarget, { store }) => {
       const user = me();
-      return store === null || user === undefined ? [] : issueMenu(store, user, target.ids);
+      return store === null || user === undefined
+        ? undefined
+        : presentIssue(command, target.ids, store, user);
     },
     focusTarget: (element) =>
-      element.matches('[role="row"], [role="option"]')
+      element.matches('[role="row"], [role="option"], button')
         ? element
         : element.querySelector<HTMLElement>('[role="row"], [role="option"]'),
   });

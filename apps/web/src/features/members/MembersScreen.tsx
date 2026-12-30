@@ -32,7 +32,7 @@ import { PENDING_LOADING, PendingInvites, type PendingView } from '../invites/pe
 import { INVITE_REQUESTS } from '../invites/requests.js';
 import { toastIfFailed } from '../teams/submit.js';
 import { changeRole, demoteSelf, roleChoice } from './actions.js';
-import { ContextMenuItem } from '../context-menu/use-context-menu.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './members.module.css';
 import {
   joinedText,
@@ -167,13 +167,34 @@ export function MembersScreen(_props: ScreenProps) {
               setResetOpen(true);
             },
           });
+          const commands = [
+            {
+              id: 'member:change-role',
+              title: 'Change role…',
+              choices: (['admin', 'member'] as const)
+                .filter((role) => role !== member.role && !(role === 'member' && member.lastAdmin))
+                .map((role) => ({
+                  id: role,
+                  title: ROLE_LABEL[role],
+                  run: () => void setRole(member, role),
+                })),
+            },
+            {
+              id: 'member:reset-link',
+              title: 'Generate reset link…',
+              run: () => {
+                setResetTarget({ id: member.id, name: member.name, self: member.self });
+                setResetOpen(true);
+              },
+            },
+          ].filter((action) => action.choices === undefined || action.choices.length > 0);
           return (
-            <ContextMenuItem
+            <RowTarget
               key={member.id}
-              type="member"
+              kind="member"
               id={member.id}
               label={member.name}
-              entries={entries}
+              actions={commands}
             >
               {(contextMenu) => (
                 <SettingsRow
@@ -222,7 +243,7 @@ export function MembersScreen(_props: ScreenProps) {
                   />
                 </SettingsRow>
               )}
-            </ContextMenuItem>
+            </RowTarget>
           );
         })}
       </SettingsGroup>

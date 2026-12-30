@@ -11,7 +11,8 @@ import { useApp, useObserved } from '../../app/context.js';
 import { NotFoundPage } from '../../pages/NotFoundPage.js';
 import { PageHeader } from '../../shell/PageHeader.js';
 import type { FilterPasses } from '../filters/filter-eval.js';
-import { FavoriteButton } from '../favorites/FavoriteButton.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
+import { FavoriteButton, useFavorite } from '../favorites/FavoriteButton.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import { IssueList } from '../issues/IssueList.js';
 import styles from '../issues/IssueList.module.css';
@@ -125,7 +126,7 @@ function LabeledIssues({
   return (
     <>
       <PageHeader
-        crumbs={[team.name, name]}
+        crumbs={[team.name, <LabelTitle key="name" id={id} name={name} />]}
         title={name}
         actions={
           <>
@@ -183,5 +184,27 @@ function LabeledIssues({
         </div>
       )}
     </>
+  );
+}
+
+/** The label page's title: its right-click menu (SPEC-022 §3.11, "Label page header"). */
+function LabelTitle({ id, name }: { id: string; name: string }) {
+  const favorite = useFavorite({ label: id });
+  const target = useRowTarget(
+    'label',
+    name,
+    [
+      {
+        id: 'label:favorite',
+        title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
+        run: favorite.toggle,
+      },
+    ],
+    id,
+  );
+  return (
+    <span tabIndex={0} {...target}>
+      {name}
+    </span>
   );
 }

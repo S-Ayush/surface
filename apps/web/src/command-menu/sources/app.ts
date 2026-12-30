@@ -12,6 +12,10 @@ const MENU_COMMANDS: readonly {
   keywords: readonly string[];
   /** Acts on the focused or open issue: offered only with an issue as the target (SPEC-012 §3.8). */
   issue?: true;
+  /** Also works on a selection (SPEC-022 §3.5 item 6). */
+  selection?: true;
+  /** Works on a selection only. */
+  selectionOnly?: true;
   /** Acts on the focused comment (SPEC-013 §7): offered only with a comment as the target. */
   comment?: true;
   /** Acts on the focused attachment row (SPEC-014 §7): only with an attachment as the target. */
@@ -32,28 +36,67 @@ const MENU_COMMANDS: readonly {
   // The issue commands of PLAN-012 S6. Their handlers come from the issue list or the issue page.
   { id: 'issue:rename', section: 'settings', keywords: ['title', 'edit title'], issue: true },
   { id: 'issue:favorite', section: 'settings', keywords: ['star', 'unfavorite'], issue: true },
-  { id: 'issue:copy-id', section: 'settings', keywords: ['identifier', 'clipboard'], issue: true },
-  { id: 'issue:copy-url', section: 'settings', keywords: ['link', 'clipboard'], issue: true },
+  {
+    id: 'issue:copy-id',
+    section: 'settings',
+    keywords: ['identifier', 'clipboard'],
+    issue: true,
+    selection: true,
+  },
+  {
+    id: 'issue:copy-url',
+    section: 'settings',
+    keywords: ['link', 'clipboard'],
+    issue: true,
+    selection: true,
+  },
   {
     id: 'issue:copy-create-url',
     section: 'settings',
     keywords: ['link', 'new issue', 'template', 'clipboard'],
     issue: true,
   },
-  { id: 'issue:copy-title', section: 'settings', keywords: ['name', 'clipboard'], issue: true },
-  { id: 'issue:copy-title-link', section: 'settings', keywords: ['markdown link'], issue: true },
+  {
+    id: 'issue:copy-title',
+    section: 'settings',
+    keywords: ['name', 'clipboard'],
+    issue: true,
+    selection: true,
+  },
+  {
+    id: 'issue:copy-title-link',
+    section: 'settings',
+    keywords: ['markdown link'],
+    issue: true,
+    selection: true,
+  },
   {
     id: 'issue:copy-markdown',
     section: 'settings',
     keywords: ['clipboard', 'description'],
     issue: true,
+    selection: true,
   },
   {
     id: 'issue:copy-branch',
     section: 'settings',
     keywords: ['git', 'branch name', 'clipboard'],
     issue: true,
+    selection: true,
   },
+  {
+    id: 'issue:copy-everything',
+    section: 'settings',
+    keywords: ['clipboard', 'description'],
+    selectionOnly: true,
+  },
+  // Relations and moving, one issue at a time (SPEC-022 §3.11 "Gaps in the command sources").
+  { id: 'issue:add-sub-issue', section: 'settings', keywords: ['child'], issue: true },
+  { id: 'issue:set-parent', section: 'settings', keywords: ['sub-issue of'], issue: true },
+  { id: 'issue:mark-blocking', section: 'settings', keywords: ['relation'], issue: true },
+  { id: 'issue:mark-related', section: 'settings', keywords: ['relation'], issue: true },
+  { id: 'issue:mark-duplicate', section: 'settings', keywords: ['relation'], issue: true },
+  { id: 'issue:move-team', section: 'settings', keywords: ['team'], issue: true },
   // The comment context (SPEC-013 §7, PLAN-013 S5). Their handlers come from the comment timeline.
   { id: 'comment:copy-link', section: 'settings', keywords: ['url', 'clipboard'], comment: true },
   {
@@ -86,27 +129,26 @@ const MENU_COMMANDS: readonly {
 
 export function appSource(commands: CommandRegistry): CommandSource {
   return () =>
-    MENU_COMMANDS.map(({ id, section, keywords, issue, comment, attachment }) => {
-      const kind =
-        issue === true
-          ? 'issue'
-          : comment === true
-            ? 'comment'
-            : attachment === true
-              ? 'attachment'
-              : undefined;
-      return {
-        id,
-        title: commandTitle(id),
-        section,
-        keywords,
-        shortcuts: shortcutsFor(id),
-        when: (ctx: CommandContext) =>
-          commands.isAvailable(id) && (kind === undefined || ctx.target.kind === kind),
-        ...(kind === undefined
-          ? {}
-          : { appliesTo: (ctx: CommandContext) => ctx.target.kind === kind }),
-        run: () => commands.invoke(id),
-      };
-    });
+    MENU_COMMANDS.map(
+      ({ id, section, keywords, issue, selection, selectionOnly, comment, attachment }) => {
+        const kinds: readonly CommandContext['target']['kind'][] = [
+          ...(issue === true ? (['issue'] as const) : []),
+          ...(selection === true || selectionOnly === true ? (['issues'] as const) : []),
+          ...(comment === true ? (['comment'] as const) : []),
+          ...(attachment === true ? (['attachment'] as const) : []),
+        ];
+        const applies = (ctx: CommandContext) =>
+          kinds.length === 0 || kinds.includes(ctx.target.kind);
+        return {
+          id,
+          title: commandTitle(id),
+          section,
+          keywords,
+          shortcuts: shortcutsFor(id),
+          when: (ctx: CommandContext) => commands.isAvailable(id) && applies(ctx),
+          ...(kinds.length === 0 ? {} : { appliesTo: applies }),
+          run: () => commands.invoke(id),
+        };
+      },
+    );
 }

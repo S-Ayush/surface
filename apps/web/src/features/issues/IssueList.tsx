@@ -72,8 +72,8 @@ import { openPicker } from './pickers/picker-request.js';
 import { useIssueCommands, type IssueSubject } from './useIssueCommands.js';
 import styles from './IssueList.module.css';
 import { ArchiveBulkBar } from '../archive/ArchiveBulkBar.js';
-import { groupMenu } from '../context-menu/group-menu.js';
-import { ContextMenuItem } from '../context-menu/use-context-menu.js';
+import { groupActions } from '../context-menu/group-menu.js';
+import { RowTarget as ContextRow } from '../context-menu/row-commands.js';
 import { issueMenuProps, useIssueMenuSource } from '../context-menu/issue-menu.js';
 import {
   allGroups,
@@ -616,14 +616,11 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
       const found = rowFor(issueId);
       if (found !== undefined) open(found, true);
     },
-    restore: (issueId) => {
-      const server = archive?.subjectOf(issueId);
-      return server !== undefined && restorable(server)
-        ? () => {
-            void restoreFromRow(server);
-          }
-        : undefined;
+    subject: (issueId) => {
+      const found = rowFor(issueId);
+      return found === undefined ? undefined : subjectOf(found);
     },
+    lifecycle: (issueId) => archive?.subjectOf(issueId),
   });
 
   const restoreFromRow = (server: LifecycleSubject) => {
@@ -664,7 +661,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
               openComposerWith({ kind: 'group', add: group.add }, (id) => commands.run(id));
             }
           : undefined;
-      const entries = groupMenu({
+      const actions = groupActions({
         create: add,
         selectAll: selectable
           ? () => {
@@ -675,12 +672,13 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
         toggle: () => {
           toggleGroup(group);
         },
+        anyOpen: allGroups(groups).some((other) => !isCollapsed(collapse, other)),
         toggleAll: () => {
           void commands.invoke('list:toggle-all-groups');
         },
       });
       return (
-        <ContextMenuItem key={item.id} type="group" label={group.name} entries={entries}>
+        <ContextRow key={item.id} kind="group" id={item.id} label={group.name} actions={actions}>
           {(contextMenu) => (
             <div role="none" style={style} {...contextMenu}>
               <GroupHeader
@@ -706,7 +704,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
               />
             </div>
           )}
-        </ContextMenuItem>
+        </ContextRow>
       );
     }
     const { row } = item;
@@ -846,9 +844,7 @@ export function IssueList({ ariaLabel, listKey, href, groups, columns, archive }
           }
         />
       )}
-      {archive === undefined && focusedRow !== undefined && (
-        <IssueFavoriteCommand issueId={focusedRow.issueId} />
-      )}
+      {archive === undefined && <IssueFavoriteCommand issueId={focusedRow?.issueId} />}
       {focusedRow !== undefined && (
         <RowTarget id={focusedRow.issueId} label={focusedRow.identifier} />
       )}

@@ -18,7 +18,7 @@ import { agoText } from '../issues/issue-view.js';
 import { CommentDoc } from './editor-host.js';
 import { absoluteTime, agoLong, commentDomId } from './model.js';
 import { ProfileLink } from '../directory/ProfileLink.js';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './comments.module.css';
 
 export interface CommentCardProps {
@@ -87,12 +87,8 @@ export function CommentCard({
   // With no reactions the add button lives in the hover actions, so the card keeps no empty row at
   // the bottom (SPEC-013 comments; Linear shows it beside the other actions).
   const inlineReactions = showActions && !deleted && chips.length === 0;
-  // Right-click and the `⋯` button offer the same entries (SPEC-022 §3.11); none while editing.
-  const contextMenu = useContextMenu(
-    'comment',
-    `Comment by ${authorName}`,
-    showActions ? menu : [],
-  );
+  // The right-click menu lists the `comment` commands (SPEC-022 §3.11); none while editing.
+  const target = useRowTarget('comment', `Comment by ${authorName}`, [], id);
   const reactionBar = (
     <ReactionBar
       reactions={chips}
@@ -112,7 +108,7 @@ export function CommentCard({
       data-shortcut-scope="comment"
       data-highlight={highlighted}
       data-pending={pending}
-      {...contextMenu}
+      {...(showActions ? target : {})}
     >
       <div className={styles.header}>
         <Avatar name={authorName} size={20} />

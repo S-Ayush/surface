@@ -19,7 +19,7 @@ import type { ScreenProps } from '../../app/screens.js';
 import { LAST_PRIVATE_MEMBER, memberCountText, type MemberItem } from './model.js';
 import { submitMutation, toastIfFailed } from './submit.js';
 import { TeamSettingsLayout } from './TeamSettingsLayout.js';
-import { ContextMenuItem } from '../context-menu/use-context-menu.js';
+import { RowTarget } from '../context-menu/row-commands.js';
 import styles from './teams.module.css';
 import { useLeaveTeam } from './useLeaveTeam.js';
 import type { TeamDetails } from './useTeams.js';
@@ -103,18 +103,19 @@ function Members({ details }: { readonly details: TeamDetails }) {
               setAsking(true);
             }
           };
-          const entries: MenuEntry[] =
+          const actions =
             allowed && canEnd
-              ? [{ type: 'item', label: self ? 'Leave team' : 'Remove member…', onSelect: end }]
+              ? [
+                  {
+                    id: 'member:remove',
+                    title: self ? 'Leave team' : 'Remove member…',
+                    destructive: true,
+                    run: end,
+                  },
+                ]
               : [];
           return (
-            <ContextMenuItem
-              key={user.id}
-              type="member"
-              id={user.id}
-              label={user.name}
-              entries={entries}
-            >
+            <RowTarget key={user.id} kind="member" id={user.id} label={user.name} actions={actions}>
               {(contextMenu) => (
                 <SettingsRow
                   {...contextMenu}
@@ -143,7 +144,7 @@ function Members({ details }: { readonly details: TeamDetails }) {
                   )}
                 </SettingsRow>
               )}
-            </ContextMenuItem>
+            </RowTarget>
           );
         })}
       </SettingsGroup>

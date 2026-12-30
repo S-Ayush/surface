@@ -6,7 +6,8 @@
 import { isUiContext, type UiContext } from '@surface/operations';
 import type { SyncStore } from '@surface/sync-client';
 import type { MenuEntry } from '@surface/ui';
-import type { CommandTarget } from './model.js';
+import type { ReactNode } from 'react';
+import type { Command, CommandTarget } from './model.js';
 
 /** The contexts an item can map to: every one but `global`, which has no item (§3.11). */
 export type TargetContext = Exclude<UiContext, 'global'>;
@@ -25,6 +26,16 @@ export type DescribedTarget = {
   readonly kind?: TargetContext;
   /** The ids the commands act on, when not just the element's own id (a selection). */
   readonly ids?: readonly string[];
+};
+
+export type Presentation = {
+  /** The submenu trigger's short name (SPEC-022 §3.5 item 3: "Status ›"). */
+  readonly label?: string;
+  readonly icon?: ReactNode;
+  /** A submenu the command sits in with others ("Copy ›"); `atEnd` puts it after the rest. */
+  readonly group?: { readonly label: string; readonly icon?: ReactNode; readonly atEnd?: boolean };
+  /** The picker's choices; the command is then a submenu. */
+  readonly options?: readonly MenuEntry[];
 };
 
 export type ContextTargetType = {
@@ -49,10 +60,14 @@ export type ContextTargetType = {
   /** Command ids in the order SPEC-022 §3.11's table lists them; the rest follow, destructive last. */
   readonly order?: readonly string[];
   /**
-   * The item's own menu entries (with submenus), acting on `target` and never on the focused row.
-   * Without it the menu lists the commands of the target's context.
+   * How a command of this item is drawn: its submenu (a picker's options), icon or group. It
+   * never adds a command; what the menu lists is what `Mod+K` lists for the context.
    */
-  readonly menu?: (target: ItemTarget, env: ContextTargetEnv) => readonly MenuEntry[];
+  readonly present?: (
+    command: Command,
+    target: ItemTarget,
+    env: ContextTargetEnv,
+  ) => Presentation | undefined;
   /**
    * A link inside the item keeps the browser's own menu (open in a new tab, copy link). On unless
    * `false`. The item element itself never counts.
@@ -258,6 +273,16 @@ export function anchorAtItem(element: Element): Point {
   return { x: Math.max(0, rect.left), y: Math.max(0, rect.bottom) };
 }
 
+/** Where to open the menu of a `contextmenu` event a button sent (the bulk bar's More). */
+const anchors = new WeakMap<Event, Point>();
+
+/** Opens `element`'s menu at `point`, as a right-click there would. */
+export function openContextMenuAt(element: Element, point: Point): void {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  anchors.set(event, point);
+  element.dispatchEvent(event);
+}
+
 /** What `handleContextMenu` asks the host to open. */
 export type OpenRequest = {
   readonly type: string;
@@ -320,7 +345,9 @@ export function handleContextMenu(event: MouseEvent, deps: ContextMenuDeps): Ope
     id,
     target,
     keyboard,
-    anchor: keyboard ? anchorAtItem(element) : { x: event.clientX, y: event.clientY },
+    anchor:
+      anchors.get(event) ??
+      (keyboard ? anchorAtItem(element) : { x: event.clientX, y: event.clientY }),
     element,
   };
   // The host may refuse (focus could not move to the item): the browser's menu then opens.

@@ -18,8 +18,17 @@ import {
 import { useState, type KeyboardEvent } from 'react';
 import { LABEL_ROW_ATTRIBUTE } from './rowKeys.js';
 import { dayText, fullDayText, UNKNOWN_USAGE, type LabelItem, type UsageColumns } from './model.js';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './labels.module.css';
+
+const LABEL_COMMANDS: Readonly<Record<string, string>> = {
+  'View labeled issues': 'label:view-issues',
+  'Edit label name': 'label:rename',
+  'Move to workspace…': 'label:move-to-workspace',
+  'Archive…': 'label:archive',
+  Unarchive: 'label:archive',
+  'Delete…': 'label:delete',
+};
 
 export type LabelRowProps = {
   readonly label: LabelItem;
@@ -143,7 +152,20 @@ export function LabelRow({
         ]),
     { type: 'item' as const, label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
   ];
-  const contextMenu = useContextMenu('label', label.name, canEdit ? items : []);
+  // The row's commands (SPEC-022 §3.11), the `⋯` button's items under stable ids.
+  const contextMenu = useRowTarget(
+    'label',
+    label.name,
+    canEdit
+      ? items.map((item) => ({
+          id: LABEL_COMMANDS[item.label] ?? 'label:add-to-group',
+          title: item.label === 'Edit label name' ? 'Edit label name…' : item.label,
+          destructive: item.label === 'Delete…',
+          run: item.onSelect,
+        }))
+      : [],
+    label.id,
+  );
   return (
     <div
       role="option"

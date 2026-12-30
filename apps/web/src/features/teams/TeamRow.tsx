@@ -6,6 +6,7 @@ import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
 import styles from '../../shell/Shell.module.css';
+import { rowTargetProps } from '../context-menu/row-commands.js';
 import { teamOrderAfterDrop } from './team-order.js';
 
 const DRAG_TYPE = 'application/x-surface-team';
@@ -50,6 +51,8 @@ export function TeamRow({
 
   return (
     <div
+      // Right-click: the team's commands (SPEC-022 §3.11).
+      {...rowTargetProps('team', teamId)}
       className={styles.team}
       draggable={draggable}
       data-dragging={dragging || undefined}

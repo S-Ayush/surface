@@ -1,9 +1,9 @@
 // The header of a member's profile (SPEC-023 §3.7 item 3; PLAN-023 S22): avatar, name, handle and
 // email, role and account state, and their teams. Right-click offers the directory row's menu
 // without Open profile (SPEC-022 §3.11).
-import { Avatar, Badge, type MenuEntry } from '@surface/ui';
+import { Avatar, Badge } from '@surface/ui';
 import { Link } from '@tanstack/react-router';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import { useFavorite } from '../favorites/FavoriteButton.js';
 import { teamTabPath } from '../views/team-tab-paths.js';
 import type { DirectoryMember } from './model.js';
@@ -11,14 +11,18 @@ import styles from './ProfileHeader.module.css';
 
 export function ProfileHeader({ member }: { member: DirectoryMember }) {
   const favorite = useFavorite({ user: member.id });
-  const entries: MenuEntry[] = [
-    {
-      type: 'item',
-      label: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
-      onSelect: favorite.toggle,
-    },
-  ];
-  const contextMenu = useContextMenu('member', member.name, entries, member.id);
+  const contextMenu = useRowTarget(
+    'member',
+    member.name,
+    [
+      {
+        id: 'member:favorite',
+        title: favorite.id === null ? 'Add to favorites' : 'Remove favorite',
+        run: favorite.toggle,
+      },
+    ],
+    member.id,
+  );
   return (
     <header className={styles.header} tabIndex={0} aria-label={member.name} {...contextMenu}>
       <Avatar

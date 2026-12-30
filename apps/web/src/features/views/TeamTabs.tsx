@@ -5,6 +5,7 @@ import { CustomView } from '@surface/domain/model';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { useApp, useObserved } from '../../app/context.js';
+import { rowTargetProps, teamTabId } from '../context-menu/row-commands.js';
 import { teamTabPath, viewPath } from './team-tab-paths.js';
 import styles from '../issues/IssueList.module.css';
 
@@ -50,6 +51,7 @@ export function TeamTabs({
           activeOptions={{ exact: true }}
           className={styles.tab}
           aria-current={viewId === null && value === tab ? 'page' : undefined}
+          {...rowTargetProps('teamTab', teamTabId(teamId, value))}
         >
           {label}
         </Link>
@@ -61,6 +63,7 @@ export function TeamTabs({
           activeOptions={{ exact: true }}
           className={styles.tab}
           aria-current={view.id === viewId ? 'page' : undefined}
+          {...rowTargetProps('view', view.id)}
         >
           {view.name}
         </Link>

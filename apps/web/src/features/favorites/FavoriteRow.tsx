@@ -5,7 +5,7 @@ import { toast } from '@surface/ui';
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { useApp } from '../../app/context.js';
 import { useNarrow } from '../filters/use-narrow.js';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import { favoriteItems } from './favorite-items.js';
 import styles from '../../shell/Shell.module.css';
 
@@ -44,38 +44,8 @@ export function FavoriteRow({ id, children }: { id: string; children: ReactNode 
     }
   };
 
-  // Copy URL and Remove favorite, and nothing else (SPEC-021 §3.7 item 4).
-  const item = () => {
-    const me = app.session?.userId;
-    return app.readyStore === null || me === undefined
-      ? undefined
-      : favoriteItems(app.readyStore.pool, me).find((favorite) => favorite.id === id);
-  };
-  const failed = (message: string) => () => {
-    toast({ tone: 'danger', message });
-  };
-  const contextMenu = useContextMenu('favorite', item()?.name ?? 'Favorite', [
-    {
-      type: 'item',
-      label: 'Copy URL',
-      onSelect: () => {
-        const href = item()?.href;
-        if (href === undefined) return;
-        const copied = failed("Couldn't copy. Allow clipboard access and try again.");
-        void navigator.clipboard.writeText(`${window.location.origin}${href}`).then(() => {
-          toast({ message: 'Copied link' });
-        }, copied);
-      },
-    },
-    {
-      type: 'item',
-      label: 'Remove favorite',
-      onSelect: () => {
-        const rejected = failed('Your favorites could not be changed. Try again.');
-        app.readyStore?.dispatch(favoriteRemove, { favorite: id }).then(undefined, rejected);
-      },
-    },
-  ]);
+  // Copy URL and Remove favorite, and nothing else (SPEC-021 §3.7 item 4): the `favorite` commands.
+  const contextMenu = useRowTarget('favorite', 'Favorite', [], id);
 
   return (
     <li

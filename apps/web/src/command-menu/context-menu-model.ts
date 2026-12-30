@@ -4,6 +4,7 @@
 // from a source, checked with the same `when` (context, `ui.available`, permission pre-check) that
 // `Mod+K` uses (`isOffered`), and run through the same `execute`.
 import type { MenuEntry } from '@surface/ui';
+import type { Presentation } from './context-targets.js';
 import type { Command, CommandContext, CommandSource } from './model.js';
 import { SECTIONS } from './model.js';
 import { collect, isOffered } from './ranking.js';
@@ -75,30 +76,103 @@ export const countCommands = (commands: ContextMenuCommands): number =>
 /** The first shortcut, shown as the item's key hint. */
 const hintOf = (command: Command): string | readonly string[] | undefined => command.shortcuts?.[0];
 
-/** The menu's entries: the header, the commands, a separator, then the destructive commands. */
+const hint = (command: Command) => {
+  const shortcut = hintOf(command);
+  return shortcut === undefined ? {} : { shortcut };
+};
+
+/** The choices of a command that opens a list page ("Leave team…", "Change role…"). */
+function pageOptions(command: Command, ctx: CommandContext | undefined): MenuEntry[] | undefined {
+  if (command.page === undefined || ctx === undefined) return undefined;
+  const page = command.page(ctx);
+  if (page.body !== undefined) return undefined;
+  const items = page.items();
+  if (items.length === 0) return undefined;
+  return items.map((choice) => ({
+    type: 'item',
+    label: choice.title,
+    onSelect: () => {
+      void choice.run();
+    },
+  }));
+}
+
+/** What a command's submenu offers, if it is one. */
+export const optionsOf = (
+  command: Command,
+  shown: Presentation | undefined,
+  ctx: CommandContext | undefined,
+): readonly MenuEntry[] | undefined => shown?.options ?? pageOptions(command, ctx);
+
+/**
+ * The menu's entries: the header, the commands, a separator, then the destructive commands. A
+ * command with choices is a submenu; commands of one group share a submenu.
+ */
 export function toMenuEntries(
   header: string,
   commands: ContextMenuCommands,
   choose: (command: Command) => void,
+  present: (command: Command) => Presentation | undefined = () => undefined,
+  ctx?: CommandContext,
+  /** The submenu's choices as the host runs them. */
+  bind: (command: Command, options: readonly MenuEntry[]) => readonly MenuEntry[] = (_, o) => o,
 ): MenuEntry[] {
-  const item = (command: Command): MenuEntry => {
-    const shortcut = hintOf(command);
-    return {
-      type: 'item',
-      label: command.title,
-      ...(shortcut === undefined ? {} : { shortcut }),
-      onSelect: () => {
-        choose(command);
-      },
-    };
+  const groups = new Map<string, MenuEntry[]>();
+  const build = (list: readonly Command[]): MenuEntry[] => {
+    const entries: MenuEntry[] = [];
+    const last: MenuEntry[] = [];
+    for (const command of list) {
+      const shown = present(command);
+      const icon = shown?.icon === undefined ? {} : { icon: shown.icon };
+      const options = optionsOf(command, shown, ctx);
+      const entry: MenuEntry =
+        options === undefined || options.length === 0
+          ? {
+              type: 'item',
+              label: shown?.label ?? command.title,
+              ...icon,
+              ...hint(command),
+              onSelect: () => {
+                choose(command);
+              },
+            }
+          : {
+              type: 'submenu',
+              label: shown?.label ?? command.title,
+              ...icon,
+              ...hint(command),
+              items: bind(command, options),
+            };
+      const group = shown?.group;
+      if (group === undefined) {
+        entries.push(entry);
+        continue;
+      }
+      const known = groups.get(group.label);
+      if (known !== undefined) {
+        known.push(entry);
+        continue;
+      }
+      const members = [entry];
+      groups.set(group.label, members);
+      (group.atEnd === true ? last : entries).push({
+        type: 'submenu',
+        label: group.label,
+        ...(group.icon === undefined ? {} : { icon: group.icon }),
+        items: members,
+      });
+    }
+    return [...entries, ...last];
   };
+  const regular = build(commands.regular);
+  const destructive = build(commands.destructive);
   return [
     { type: 'label', label: header },
-    ...commands.regular.map(item),
-    ...(commands.regular.length > 0 && commands.destructive.length > 0
+    ...regular,
+    ...(regular.length > 0 && destructive.length > 0
       ? [{ type: 'separator' } satisfies MenuEntry]
       : []),
-    ...commands.destructive.map(item),
+    ...destructive,
   ];
 }
 

@@ -26,6 +26,8 @@ import type {
   CommandTarget,
   TeamSummary,
 } from './model.js';
+import { targeted } from '../features/context-menu/command-target.js';
+import { rowSource } from '../features/context-menu/row-commands.js';
 import { appSource } from './sources/app.js';
 import { projectsSource } from './sources/projects.js';
 import { displaySource } from './sources/display.js';
@@ -142,15 +144,17 @@ function MenuHost({
   const [adoptions, setAdoptions] = useState(0);
 
   const sources = useMemo<readonly CommandSource[]>(
-    () => [
-      operationSource(registry, commands, implementations),
-      propertySource(registry, properties),
-      navigationSource,
-      projectsSource,
-      appSource(commands),
-      displaySource,
-      teamFavoriteSource,
-    ],
+    () =>
+      [
+        operationSource(registry, commands, implementations),
+        propertySource(registry, properties),
+        navigationSource,
+        projectsSource,
+        appSource(commands),
+        displaySource,
+        teamFavoriteSource,
+        rowSource,
+      ].map(targeted),
     [registry, commands, implementations, properties],
   );
   const context = useCallback(

@@ -4,7 +4,7 @@
 // `settings-row` scope: its keys are the registry's (rowKeys.ts), not handlers here.
 import { Badge, Menu, StatusIcon, type MenuEntry } from '@surface/ui';
 import { CircleCheck, GripVertical, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
-import { useContextMenu } from '../context-menu/use-context-menu.js';
+import { useRowTarget } from '../context-menu/row-commands.js';
 import styles from './statuses.module.css';
 import { STATUS_ROW_ATTRIBUTE } from './rowKeys.js';
 import { canMakeDefault, descriptionText, isSystemStatus, type StatusItem } from './model.js';
@@ -24,6 +24,12 @@ export type StatusRowProps = {
   readonly onMakeDefault: () => void;
   readonly onDelete: () => void;
   readonly onDragStart: (pointerId: number) => void;
+};
+
+const STATUS_COMMANDS: Readonly<Record<string, string>> = {
+  Edit: 'status:edit',
+  'Make default': 'status:make-default',
+  'Delete…': 'status:delete',
 };
 
 export function StatusRow({
@@ -58,7 +64,27 @@ export function StatusRow({
           { type: 'item', label: 'Delete…', icon: <Trash2 size={16} />, onSelect: onDelete },
         ]
       : [];
-  const contextMenu = useContextMenu('status', status.name, menu);
+  // The row's commands (SPEC-022 §3.11), the `⋯` button's items under stable ids.
+  const contextMenu = useRowTarget(
+    'status',
+    status.name,
+    menu.flatMap((item) =>
+      item.type === 'item'
+        ? [
+            {
+              id: STATUS_COMMANDS[item.label] ?? 'status:edit',
+              title:
+                item.label === 'Make default'
+                  ? item.label
+                  : `${item.label.replace('…', '')} status…`,
+              destructive: item.label === 'Delete…',
+              run: item.onSelect,
+            },
+          ]
+        : [],
+    ),
+    status.id,
+  );
   return (
     <div
       role="option"
