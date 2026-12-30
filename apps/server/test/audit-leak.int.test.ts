@@ -1,6 +1,6 @@
 // SPEC-071 AC-6, AC-7, E-6, leak rules L1–L4, against Postgres.
 import { randomUUID } from 'node:crypto';
-import { userActor, type Actor } from '@surface/domain';
+import { systemActor, userActor, type Actor } from '@surface/domain';
 import { registry, type AuditEntryOutput } from '@surface/operations';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { pino } from 'pino';
@@ -11,6 +11,7 @@ import { createExecutor, type Executor } from '../src/executor/execute.js';
 import { HANDLERS } from '../src/handlers/index.js';
 import { syncRepo } from '../src/sync/repo.js';
 import { executorHarness, type ExecutorHarness } from './executor.js';
+import { actorFor } from './helpers.js';
 
 let h: ExecutorHarness;
 let executor: Executor;
@@ -117,7 +118,7 @@ describe('private teams in the audit log', () => {
     expect(await list(insider, filter(issueId))).toHaveLength(1);
   });
 
-  it.each(['issue', 'project'] as const)(
+  it.each(['issue', 'project', 'document'] as const)(
     'hides a %s entry with no team once the record is gone',
     async (type) => {
       const id = randomUUID();
@@ -244,5 +245,81 @@ describe('private teams in the audit log', () => {
     if (!page.ok) throw new Error(page.error.code);
     const { nextCursor } = page.result as { nextCursor: string };
     expect(await ids({ cursor: nextCursor })).toEqual([first]);
+  });
+});
+
+describe('a private team’s documents and links in the audit log (PLAN-043)', () => {
+  it('are hidden from an outside Admin while they live and after their purge', async () => {
+    // An earlier case leaves ENG private; this one needs a public team.
+    await h.pool.query('UPDATE teams SET private = false WHERE id = $1', [h.teams.eng]);
+    const userId = await newUser('dana', h.teams.sec);
+    const api = actorFor(
+      { id: userId, memberships: [{ teamId: h.teams.sec, private: true }] },
+      {
+        kind: 'api',
+        apiKey: { id: randomUUID(), permissions: null, teamIds: null, allowDestructive: true },
+      },
+    );
+    const run = async (operation: string, input: object, as: Actor = api) => {
+      const answer = await executor.execute(operation, input, as);
+      if (!answer.ok) throw new Error(`${operation}: ${answer.error.message}`);
+    };
+    const [doc, inProject, link, projectLink] = [uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+    const url = 'https://example.com/private';
+    await run('project.create', { name: 'Audit vault', team: 'SEC' });
+    await run('document.create', { id: doc, team: 'SEC', title: 'Hidden plan' });
+    await run('document.create', { id: inProject, project: 'Audit vault', title: 'Hidden too' });
+    await run('resourceLink.create', { id: link, team: 'SEC', url });
+    await run('resourceLink.create', { id: projectLink, project: 'Audit vault', url });
+    await run('document.updateBody', { document: inProject, baseVersion: 1, body: 'x' });
+    await run('resourceLink.update', { link, title: 'y' });
+
+    const secret = [doc, inProject, link, projectLink, 'Hidden plan', 'Hidden too', h.teams.sec];
+    const nothingShown = async () => {
+      const mine = await list(admin, { actor: userId, limit: 100 });
+      expect(mine.length).toBeGreaterThanOrEqual(7);
+      for (const entry of mine) expect(entry).toMatchObject(bare);
+      const all = JSON.stringify(await list(admin, { limit: 100 }));
+      for (const value of secret) expect(all).not.toContain(value);
+      for (const id of [doc, inProject]) {
+        expect(await list(admin, { target: { type: 'document', id } })).toEqual([]);
+        expect(await list(insider, { target: { type: 'document', id } })).not.toEqual([]);
+      }
+    };
+    // An entry that stored only a public team: what the record is in now still decides.
+    for (const id of [doc, inProject]) {
+      await put({
+        action: 'operation.executed',
+        targetType: 'document',
+        targetId: id,
+        teamIds: [h.teams.eng],
+      });
+    }
+    await nothingShown();
+    const entries = await list(insider, { target: { type: 'document', id: doc } });
+    const live = entries.find((e) => e.action === 'operation.executed');
+    expect(live).toMatchObject({ detailHidden: false, target: { label: 'Hidden plan' } });
+
+    await run('document.delete', { document: doc });
+    await run('project.delete', { project: 'Audit vault' });
+    // A write to the document row alone is recorded against it too.
+    const onDoc = await list(insider, { target: { type: 'document', id: doc } });
+    expect(onDoc.map((entry) => entry.data['operation'])).toContain('document.delete');
+    for (const table of ['documents', 'projects']) {
+      await h.pool.query(
+        `UPDATE ${table} SET deleted_at = now() - interval '40 days' WHERE deleted_at IS NOT NULL`,
+      );
+    }
+    await run('document.expire', { document: doc }, systemActor());
+    const { rows } = await h.pool.query<{ id: string }>(
+      `SELECT id FROM projects WHERE name = 'Audit vault'`,
+    );
+    await run('project.expire', { project: rows[0]?.id ?? '' }, systemActor());
+    await nothingShown();
+    const purged = await list(insider, { actions: ['document.purged'] });
+    expect(purged.map((e) => e.target?.id).sort()).toEqual([doc, inProject].sort());
+    for (const entry of await list(admin, { actions: ['document.purged'] })) {
+      expect(entry).toMatchObject(bare);
+    }
   });
 });

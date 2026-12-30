@@ -7,6 +7,7 @@ import {
   documentSearchText,
   files,
   projects,
+  projectTeams,
   resourceLinks,
   teams,
 } from '../../db/schema/index.js';
@@ -15,6 +16,8 @@ import type { HandlerContext } from '../../executor/context.js';
 import { visibleTo } from '../../executor/list.js';
 import { claimInlineFiles, claimStore } from '../../files/claim.js';
 import { deleteFiles } from '../../files/bytes.js';
+import { userNames } from '../../mentions/lookups.js';
+import { overwriteGuard } from '../overwrite-guard.js';
 import { documentOutput, linkOutput, type DocumentEnv, type DocumentStore } from './core.js';
 
 export function documentStore(ctx: Pick<HandlerContext, 'tx'>): DocumentStore {
@@ -105,6 +108,13 @@ export function documentStore(ctx: Pick<HandlerContext, 'tx'>): DocumentStore {
           .where(eq(resourceLinks.projectId, projectId))
           .orderBy(asc(resourceLinks.id)),
       ),
+    projectTeamIds: async (projectId) =>
+      (
+        await tx
+          .select({ teamId: projectTeams.teamId })
+          .from(projectTeams)
+          .where(eq(projectTeams.projectId, projectId))
+      ).map((row) => row.teamId),
     projectFileIds: async (projectId) =>
       ids(
         await tx
@@ -127,6 +137,10 @@ export function documentEnv(ctx: HandlerContext): DocumentEnv {
     },
     emit: (event) => ctx.emit(event),
     now: () => ctx.now(),
+    userNames: (ids) => userNames(ctx, ids),
+    assertOverwrite: overwriteGuard(ctx),
+    auditPurge: (documentId, teamIds) =>
+      ctx.audit('document.purged', { documentId, teamIds }, 'document purged'),
   };
 }
 

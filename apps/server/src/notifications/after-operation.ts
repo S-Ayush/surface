@@ -273,6 +273,16 @@ async function removeLost(state: State): Promise<void> {
     }
   }
   const gone = [
+    // SPEC-040 §5.1: a deleted project hides its documents with it.
+    deletedProjects.length > 0
+      ? inArray(
+          notifications.documentId,
+          tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(inArray(documents.projectId, deletedProjects)),
+        )
+      : undefined,
     deletedIssues.length > 0 ? inArray(notifications.issueId, deletedIssues) : undefined,
     deletedProjects.length > 0 ? inArray(notifications.projectId, deletedProjects) : undefined,
     deletedDocuments.length > 0 ? inArray(notifications.documentId, deletedDocuments) : undefined,

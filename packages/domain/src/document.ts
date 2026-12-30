@@ -55,6 +55,21 @@ export function resourceLinkTitle(typed: string | undefined, url: string): strin
 }
 
 /**
+ * A link's title after a change of title or address: the one typed; else, where it only showed
+ * the old address, the new one; else the title it had.
+ */
+export function retitledLink(
+  before: { readonly url: string; readonly title: string },
+  url: string,
+  typed: string | undefined,
+): string {
+  if (typed !== undefined) return resourceLinkTitle(typed, url);
+  return before.title === resourceLinkTitle(undefined, before.url)
+    ? resourceLinkTitle(undefined, url)
+    : before.title;
+}
+
+/**
  * Where a document or link lives. `team` and `leadTeam` carry the privacy its sync groups
  * follow; a workspace scope is only for documents.
  */

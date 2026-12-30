@@ -219,7 +219,7 @@ export function removeProjectTeam(
 export const PROJECT_MESSAGES = {
   privateProject: (teamName: string): string => `This project is private to ${teamName}`,
   confirmPublic:
-    "Adding a public team makes the project's name, overview and milestones visible to everyone. Confirm to continue",
+    "Adding a public team makes the project's name, overview, milestones, documents and links visible to everyone. Confirm to continue",
   lastPublicTeam: 'A public project keeps at least one public team. Add another public team first',
   lastTeam: 'A project needs at least one team. Add another team first',
   hasIssues: (visible: number): string =>

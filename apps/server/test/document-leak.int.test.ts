@@ -24,6 +24,13 @@ const CANARY = 'canary-7f3a';
 const inTeam = { document: uuidv7(), link: uuidv7() };
 const inProject = { document: uuidv7(), link: uuidv7() };
 const fileId = uuidv7();
+/** The private project's files: one a document of it claims, one its overview owns. */
+const projectFile = uuidv7();
+const overviewFile = uuidv7();
+/** Rows of the public team, for a key limited to another one. */
+const inPublic = { document: uuidv7(), link: uuidv7(), file: uuidv7() };
+/** A second private project, which the last test makes public. */
+const goingPublic = { document: uuidv7(), link: uuidv7(), file: uuidv7() };
 const ownerId = randomUUID();
 const outsiderId = randomUUID();
 
@@ -33,6 +40,7 @@ let owner: Actor;
 let outsider: Actor;
 let outsideAdmin: Actor;
 let key: Actor;
+let otherKey: Actor;
 
 async function ok(operation: string, input: object, actor: Actor): Promise<unknown> {
   const result = await executor.execute(operation, input, actor);
@@ -89,16 +97,37 @@ beforeAll(async () => {
       } satisfies ApiKeyScope,
     },
   );
-  // An image of a private document: claimed by the team document below.
-  await h.pool.query(
-    `INSERT INTO files (id, storage_key, purpose, name, mime_type, size, uploader_id)
-     VALUES ($1, $2, 'inline', $3, 'image/png', 1, $4)`,
-    [fileId, `sha256/aa/bb/aabb${'0'.repeat(60)}`, `${CANARY}.png`, ownerId],
+  otherKey = actorFor(
+    { id: ownerId, memberships, publicTeams: [h.teams.eng] },
+    {
+      kind: 'api',
+      apiKey: {
+        id: randomUUID(),
+        permissions: null,
+        teamIds: [h.teams.sec],
+        allowDestructive: true,
+      } satisfies ApiKeyScope,
+    },
   );
+  // Uploads nobody owns yet: the documents below claim them.
+  const files = [fileId, projectFile, overviewFile, inPublic.file, goingPublic.file];
+  for (const [n, id] of files.entries()) {
+    await h.pool.query(
+      `INSERT INTO files (id, storage_key, purpose, name, mime_type, size, uploader_id)
+       VALUES ($1, $2, 'inline', $3, 'image/png', 1, $4)`,
+      [id, `sha256/aa/bb/aabb${String(n).repeat(60)}`, `${CANARY}.png`, ownerId],
+    );
+  }
+  const image = (id: string) => `![x](/files/${id})`;
   await ok('project.create', { name: `${CANARY} project`, team: 'SEC' }, owner);
-  for (const [at, scope] of [
-    [inTeam, { team: 'SEC' }],
-    [inProject, { project: `${CANARY} project` }],
+  // No operation claims a file for an overview yet (PLAN-045 S5).
+  await h.pool.query(
+    `UPDATE files SET project_id = (SELECT id FROM projects WHERE name = $2) WHERE id = $1`,
+    [overviewFile, `${CANARY} project`],
+  );
+  for (const [at, scope, file] of [
+    [inTeam, { team: 'SEC' }, fileId],
+    [inProject, { project: `${CANARY} project` }, projectFile],
   ] as const) {
     await ok(
       'document.create',
@@ -106,13 +135,29 @@ beforeAll(async () => {
         id: at.document,
         ...scope,
         title: `${CANARY} title`,
-        body: at === inTeam ? `${CANARY} body ![x](/files/${fileId})` : `${CANARY} body`,
+        body: `${CANARY} body ${image(file)}`,
       },
       owner,
     );
     await ok(
       'resourceLink.create',
       { id: at.link, ...scope, url: `https://example.com/${CANARY}` },
+      owner,
+    );
+  }
+  await ok('project.create', { name: 'Opening later', team: 'SEC' }, owner);
+  for (const [at, scope] of [
+    [inPublic, { team: 'ENG' }],
+    [goingPublic, { project: 'Opening later' }],
+  ] as const) {
+    await ok(
+      'document.create',
+      { id: at.document, ...scope, title: `Notes ${at.document}`, body: image(at.file) },
+      owner,
+    );
+    await ok(
+      'resourceLink.create',
+      { id: at.link, ...scope, url: 'https://example.com/open' },
       owner,
     );
   }
@@ -157,6 +202,11 @@ async function logged(actor: Actor): Promise<string> {
   return JSON.stringify(rows);
 }
 
+async function served(actor: Actor, file: string): Promise<boolean> {
+  const reader = fileReaderOf(actor);
+  return reader !== undefined && (await visibleFile(h.pool, file, reader)) !== undefined;
+}
+
 const secretIds = [inTeam.document, inTeam.link, inProject.document, inProject.link];
 
 it('shows the member everything, so the absences below mean something', async () => {
@@ -165,11 +215,13 @@ it('shows the member everything, so the absences below mean something', async ()
       CANARY,
     );
   }
-  const streamed = (await bootstrapped(owner)) + (await logged(owner));
-  for (const id of secretIds) expect(streamed).toContain(id);
+  for (const streamed of [await bootstrapped(owner), await logged(owner)]) {
+    for (const id of secretIds) expect(streamed).toContain(id);
+  }
   expect(await content(owner)).toContain(`${CANARY} body`);
-  const reader = fileReaderOf(owner);
-  expect(reader && (await visibleFile(h.pool, fileId, reader))).toBeDefined();
+  for (const file of [fileId, projectFile, overviewFile]) {
+    expect(await served(owner, file)).toBe(true);
+  }
   const access = presenceAccess(h.pool, syncRegistry({ includeFixtures: false }));
   for (const subject of parents()) expect(await access([ownerId], subject)).toEqual([ownerId]);
 });
@@ -178,9 +230,12 @@ describe.each([
   ['a non-member', () => outsider],
   ['an Admin who is not a member', () => outsideAdmin],
 ])('sync, presence and files for %s (SPEC-043 §5.4 items 1 and 4)', (_who, actor) => {
-  it('streams no row, body or log entry of theirs', async () => {
-    const streamed =
-      (await bootstrapped(actor())) + (await content(actor())) + (await logged(actor()));
+  it.each([
+    ['bootstrap', bootstrapped],
+    ['content', content],
+    ['sync_log', logged],
+  ])('streams nothing of theirs in %s', async (_path, read) => {
+    const streamed = await read(actor());
     expect(streamed).not.toContain(CANARY);
     for (const id of secretIds) expect(streamed).not.toContain(id);
   });
@@ -190,12 +245,15 @@ describe.each([
     for (const subject of parents()) expect(await access([outsiderId], subject)).toEqual([]);
   });
 
-  it('serves no file of theirs, and lets no document name it', async () => {
-    const reader = fileReaderOf(actor());
-    expect(reader && (await visibleFile(h.pool, fileId, reader))).toBeUndefined();
+  it.each([
+    ['team document', fileId],
+    ['project document', projectFile],
+    ['project overview', overviewFile],
+  ])('serves no file of a %s, and lets no document name it', async (_owner, file) => {
+    expect(await served(actor(), file)).toBe(false);
     const result = await executor.execute(
       'document.create',
-      { title: 'mine', body: `![x](/files/${fileId})` },
+      { title: 'mine', body: `![x](/files/${file})` },
       actor(),
     );
     expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
@@ -231,6 +289,27 @@ describe.each([
     for (const [operation, input] of cases()) {
       const result = await executor.execute(operation, input, actor());
       expect(result, operation).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    }
+  });
+
+  it('words the refusal as it does for an id that doesn’t exist', async () => {
+    const refusal = async (operation: string, input: Record<string, unknown>) => {
+      const result = await executor.execute(operation, input, actor());
+      if (result.ok) throw new Error(`${operation} was let through`);
+      const id = String(input['document'] ?? input['link']);
+      const { correlationId: _each, ...error } = result.error as unknown as Record<string, unknown>;
+      return JSON.stringify(error).replaceAll(id, '<id>');
+    };
+    for (const [operation, input] of [
+      ['document.get', { document: inTeam.document }],
+      ['document.update', { document: inProject.document, title: 'x' }],
+      ['resourceLink.update', { link: inTeam.link, title: 'x' }],
+      ['resourceLink.delete', { link: inProject.link }],
+    ] as const) {
+      const field = 'document' in input ? 'document' : 'link';
+      expect(await refusal(operation, input), operation).toBe(
+        await refusal(operation, { ...input, [field]: uuidv7() }),
+      );
     }
   });
 
@@ -323,5 +402,72 @@ describe('the inbox and a private document (SPEC-043 §6.1, SPEC-040)', () => {
     });
     await ok('team.removeMember', { team: 'SEC', user: 'cat@example.com' }, admin);
     expect(await rowsOf(formerId)).toBe(0);
+  });
+});
+
+describe('a key limited to another team, against a public team’s rows (SPEC-043 §5.3)', () => {
+  it('finds, changes, lists and is served none of them', async () => {
+    for (const [operation, input] of [
+      ['document.get', { document: inPublic.document }],
+      ['document.get', { document: `Notes ${inPublic.document}` }],
+      ['document.update', { document: inPublic.document, title: 'x' }],
+      ['document.delete', { document: inPublic.document }],
+      ['resourceLink.update', { link: inPublic.link, title: 'x' }],
+      ['resourceLink.delete', { link: inPublic.link }],
+    ] as const) {
+      const result = await executor.execute(operation, input, otherKey);
+      expect(result, operation).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    }
+    expect(JSON.stringify(await ok('document.list', {}, otherKey))).not.toContain(
+      inPublic.document,
+    );
+    expect(await served(otherKey, inPublic.file)).toBe(false);
+    // The same rows are the workspace's for the person whose key it is.
+    expect(JSON.stringify(await ok('document.list', {}, owner))).toContain(inPublic.document);
+    expect(await served(owner, inPublic.file)).toBe(true);
+  });
+});
+
+describe('making a private project public (SPEC-043 §5.1, AC-4)', () => {
+  it('shows its documents, links and files to everyone, none of them marked as edited', async () => {
+    const stamps = async () =>
+      (
+        await h.pool.query<{ at: string }>(
+          `SELECT updated_at::text AS at FROM documents WHERE id = $1
+           UNION ALL SELECT updated_at::text FROM document_content WHERE id = $1
+           UNION ALL SELECT updated_at::text FROM resource_links WHERE id = $2`,
+          [goingPublic.document, goingPublic.link],
+        )
+      ).rows.map((row) => row.at);
+    const ids = [goingPublic.document, goingPublic.link];
+    const hidden = async (read: (actor: Actor) => Promise<string>) => {
+      const streamed = await read(outsider);
+      return ids.every((id) => !streamed.includes(id));
+    };
+    expect(await hidden(bootstrapped)).toBe(true);
+    expect(await hidden(logged)).toBe(true);
+    expect(await served(outsider, goingPublic.file)).toBe(false);
+    const before = await stamps();
+    expect(before).toHaveLength(3);
+
+    const admin = actorFor({
+      id: ownerId,
+      role: 'admin',
+      memberships: [{ teamId: h.teams.sec, private: true }],
+      publicTeams: [h.teams.eng],
+    });
+    await ok(
+      'project.addTeam',
+      { project: 'Opening later', team: 'ENG', confirmPublic: true },
+      admin,
+    );
+
+    for (const read of [bootstrapped, logged]) {
+      const streamed = await read(outsider);
+      for (const id of ids) expect(streamed).toContain(id);
+    }
+    await ok('document.get', { document: goingPublic.document }, outsider);
+    expect(await served(outsider, goingPublic.file)).toBe(true);
+    expect(await stamps()).toEqual(before);
   });
 });

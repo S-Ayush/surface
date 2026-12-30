@@ -23,6 +23,7 @@ import {
   type DocumentRow,
   type ResourceLinkRow,
 } from '../src/handlers/documents/core.js';
+import { SurfaceError } from '../src/executor/errors.js';
 import { SYNCED_MODELS } from '../src/sync/models.js';
 
 const NOW = new Date('2026-12-30T12:00:00.000Z');
@@ -30,7 +31,8 @@ const DAY = 86_400_000;
 const PROJECT = 'project-1';
 const TEAM = 'team-1';
 
-function world(options: { deletedProject?: boolean; links?: number } = {}) {
+function world(options: { deletedProject?: boolean; links?: number; outdated?: boolean } = {}) {
+  const audited: { id: string; teamIds: readonly string[] }[] = [];
   const calls: string[] = [];
   const events: unknown[] = [];
   const documents = new Map<string, Record<string, unknown>>();
@@ -68,6 +70,7 @@ function world(options: { deletedProject?: boolean; links?: number } = {}) {
       projectLinkIds: async (id) =>
         [...links.values()].filter((l) => l['projectId'] === id).map((l) => String(l['id'])),
       projectFileIds: async () => files.project,
+      projectTeamIds: async () => [TEAM],
     },
     repo: {
       insert: (async (model: string, row: Record<string, unknown>) => {
@@ -104,6 +107,11 @@ function world(options: { deletedProject?: boolean; links?: number } = {}) {
     },
     emit: (event) => events.push(event),
     now: () => NOW,
+    userNames: async (ids) => new Map(ids.map((id) => [id, 'Ada'])),
+    assertOverwrite: (stored) => {
+      if (options.outdated) throw new SurfaceError('CONFLICT', `outdated ${typeof stored}`);
+    },
+    auditPurge: (id, teamIds) => audited.push({ id, teamIds }),
   };
   const add = (id: string, fields: Record<string, unknown> = {}) => {
     documents.set(id, {
@@ -121,7 +129,7 @@ function world(options: { deletedProject?: boolean; links?: number } = {}) {
     });
     contents.set(id, { body: EMPTY_DOC, version: 1 });
   };
-  return { env, calls, events, documents, contents, links, search, files, add };
+  return { env, calls, events, audited, documents, contents, links, search, files, add };
 }
 
 const writes = (calls: readonly string[]) =>
@@ -356,5 +364,65 @@ describe('links (SPEC-043 §4.1, §6)', () => {
       code: 'CONFLICT',
       message: RESOURCE_LINK_MESSAGES.gone,
     });
+  });
+});
+
+describe('what a body and a purge carry along (SPEC-041 §4.5, SPEC-071 §5)', () => {
+  const mention = {
+    type: 'doc' as const,
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'mention', attrs: { kind: 'user', id: '0192f0c1-7e5a-7b3c-9d4e-0000000000ad' } },
+        ],
+      },
+    ],
+  };
+
+  it('names mentioned people in the search text of a new and a saved document', async () => {
+    const w = world();
+    await createDocument(w.env, { ...newDocument, body: mention });
+    expect(w.search.get('doc-1')).toContain('@Ada');
+    w.search.clear();
+    await updateDocumentBody(w.env, 'doc-1', 1, mention, 'bo');
+    expect(w.search.get('doc-1')).toContain('@Ada');
+  });
+
+  it('refuses a save from an app that can’t show the stored body, and writes nothing', async () => {
+    const w = world({ outdated: true });
+    w.add('a');
+    await expect(updateDocumentBody(w.env, 'a', 1, bodyDoc('x'), 'bo')).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'outdated object',
+    });
+    expect(writes(w.calls)).toEqual([]);
+  });
+
+  it.each([
+    ['a team’s', { teamId: TEAM }, [TEAM]],
+    ['a project’s', { projectId: PROJECT }, [TEAM]],
+    ['a workspace', {}, []],
+  ])('records the purge of %s document with its teams', async (_whose, at, teamIds) => {
+    const w = world();
+    w.add('a', { ...at, deletedAt: new Date(NOW.getTime() - 31 * DAY) });
+    await expireDocument(w.env, 'a');
+    expect(w.audited).toEqual([{ id: 'a', teamIds }]);
+  });
+
+  it('gives a link that showed its address the new one, and leaves a typed title alone', async () => {
+    const w = world();
+    const link = { teamId: TEAM, projectId: null, creatorId: 'ada' };
+    const plain = await createLink(w.env, { id: 'l1', ...link, url: 'https://example.com/a' });
+    const named = await createLink(w.env, {
+      id: 'l2',
+      ...link,
+      url: 'https://example.com/a',
+      title: 'Guide',
+    });
+    expect(plain.title).toBe('example.com/a');
+    const url = 'https://example.com/b';
+    expect((await updateLink(w.env, plain.id, { url })).title).toBe('example.com/b');
+    expect((await updateLink(w.env, named.id, { url })).title).toBe('Guide');
   });
 });

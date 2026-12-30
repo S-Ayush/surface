@@ -12,6 +12,7 @@ import {
   DOCUMENT_MESSAGES,
   docJsonBytes,
   EMPTY_DOC,
+  retitledLink,
   RESOURCE_LINK_LIMIT,
   RESOURCE_LINK_MESSAGES,
   RETENTION_HOURS,
@@ -20,9 +21,11 @@ import {
   type ColorHue,
   type DocNodeJSON,
 } from '@surface/domain';
-import { docToText, markdownToDoc, validateDoc } from '@surface/editor/schema';
+import { markdownToDoc, validateDoc } from '@surface/editor/schema';
 import type { DomainEvent } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
+import { mentionFacts, type UserNames } from '../../mentions/text.js';
+import type { OverwriteGuard } from '../overwrite-guard.js';
 import type { Repo } from '../../sync/repo.js';
 import type { ModelRow } from '../../sync/models.js';
 
@@ -56,9 +59,11 @@ export interface DocumentStore {
   projectLinkIds(projectId: string): Promise<readonly string[]>;
   /** The overview's files (SPEC-043 §4.2). */
   projectFileIds(projectId: string): Promise<readonly string[]>;
+  /** The teams taking part in the project, its lead team among them. */
+  projectTeamIds(projectId: string): Promise<readonly string[]>;
 }
 
-export interface DocumentEnv {
+export interface DocumentEnv extends UserNames {
   readonly store: DocumentStore;
   readonly repo: Pick<Repo, 'insert' | 'update' | 'deleteWhere'>;
   /** `claimInlineFiles` for the document: the body to store (SPEC-014 §4.3). */
@@ -67,6 +72,10 @@ export interface DocumentEnv {
   deleteFiles(ids: readonly string[]): Promise<void>;
   emit(event: DomainEvent): void;
   now(): Date;
+  /** SPEC-041 §4.5: an outdated app must not write over what it couldn't show. */
+  assertOverwrite: OverwriteGuard;
+  /** The `document.purged` audit line; its teams decide who may see it (SPEC-071 §5). */
+  auditPurge(documentId: string, teamIds: readonly string[]): void;
 }
 
 function invalid(field: string, message: string): SurfaceError {
@@ -164,7 +173,7 @@ export async function createDocument(env: DocumentEnv, input: NewDocument): Prom
     body,
     version: 1,
   });
-  await env.store.setSearchText(row.id, docToText(body));
+  await env.store.setSearchText(row.id, (await mentionFacts(env, body)).searchText);
   emit(env, 'document.created', row.id);
   return row;
 }
@@ -211,13 +220,15 @@ export async function updateDocumentBody(
   const row = await lockForWrite(env, id);
   if (row.deletedAt !== null) throw conflict('document', DOCUMENT_MESSAGES.deleted);
   const content = await env.store.content(id);
+  // Before the version check: a reload is what helps, and the message says so (SPEC-041 §4.5).
+  env.assertOverwrite(content?.body);
   if (content?.version !== baseVersion) {
     throw conflict('baseVersion', DOCUMENT_MESSAGES.stale);
   }
   const body = await env.claim(input, id);
   const version = baseVersion + 1;
   await env.repo.update('DocumentContent', id, { body, version });
-  await env.store.setSearchText(id, docToText(body));
+  await env.store.setSearchText(id, (await mentionFacts(env, body)).searchText);
   // Every save writes the Document row too, so lists say who edited it and when (§4.1).
   const document = await env.repo.update('Document', id, { updatedById: userId });
   emit(env, 'document.updated', id, { body: true, version });
@@ -262,6 +273,14 @@ export async function restoreDocument(
  * key cascades), its files, its content, then the row. Synced deletes are logged.
  */
 export async function purgeDocument(env: DocumentEnv, id: string): Promise<void> {
+  const row = await env.store.readDocument(id);
+  // Read before the rows go.
+  const teamIds =
+    row?.teamId != null
+      ? [row.teamId]
+      : row?.projectId != null
+        ? await env.store.projectTeamIds(row.projectId)
+        : [];
   // A project's purge takes documents that were never deleted on their own, so their
   // notifications may still be there (SPEC-043 §6.1).
   await env.repo.deleteWhere('Notification', 'documentId', [id]);
@@ -271,6 +290,7 @@ export async function purgeDocument(env: DocumentEnv, id: string): Promise<void>
   await env.repo.deleteWhere('DocumentContent', 'documentId', [id]);
   await env.repo.deleteWhere('Document', 'id', [id]);
   emit(env, 'document.purged', id);
+  env.auditPurge(id, teamIds);
 }
 
 /** `document.expire`: due is decided again under the lock. */
@@ -299,14 +319,15 @@ export async function purgeProjectDocuments(env: DocumentEnv, projectId: string)
 /**
  * Logs every document, body and link of a project again, so their sync groups are recomputed from
  * its new lead team (§5.1). `project.addTeam` calls it when a private project becomes public.
+ * Nobody edited them, so `updatedAt` stays.
  */
 export async function rewriteProjectDocuments(env: DocumentEnv, projectId: string): Promise<void> {
   for (const id of await env.store.projectDocumentIds(projectId)) {
-    await env.repo.update('Document', id, {});
-    await env.repo.update('DocumentContent', id, {});
+    await env.repo.update('Document', id, {}, { touchUpdatedAt: false });
+    await env.repo.update('DocumentContent', id, {}, { touchUpdatedAt: false });
   }
   for (const id of await env.store.projectLinkIds(projectId)) {
-    await env.repo.update('ResourceLink', id, {});
+    await env.repo.update('ResourceLink', id, {}, { touchUpdatedAt: false });
   }
 }
 
@@ -358,7 +379,7 @@ export async function updateLink(
 ): Promise<ResourceLinkRow> {
   const row = await lockLinkForWrite(env, id);
   const url = input.url === undefined ? row.url : address(input.url);
-  const title = input.title === undefined ? row.title : resourceLinkTitle(input.title, url);
+  const title = retitledLink(row, url, input.title);
   if (url === row.url && title === row.title) return row;
   return env.repo.update('ResourceLink', id, { url, title });
 }

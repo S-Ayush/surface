@@ -10,6 +10,7 @@ import {
   ResourceLinkRef,
   resourceLinkTitle,
   resourceLinkTitleSchema,
+  retitledLink,
   TeamRef,
   ATTACHMENT_MESSAGES,
 } from '@surface/domain';
@@ -137,8 +138,7 @@ export const resourceLinkUpdate = defineOperation({
     const oldUrl = text(row, 'url');
     if (id === undefined || oldUrl === undefined) return;
     const url = input.url === undefined ? oldUrl : normalized(input.url);
-    const title =
-      input.title === undefined ? text(row, 'title') : resourceLinkTitle(input.title, url);
+    const title = retitledLink({ url: oldUrl, title: text(row, 'title') ?? '' }, url, input.title);
     if (url === oldUrl && title === row?.['title']) return;
     store.patch('ResourceLink', id, { url, title, updatedAt: store.now.toISOString() });
   },

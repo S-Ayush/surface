@@ -9,6 +9,8 @@ import { handler, type HandlerContext } from '../../executor/context.js';
 import { SurfaceError } from '../../executor/errors.js';
 import { defineFilterModel } from '../../executor/filter-sql.js';
 import { defineListModel, visibleTo } from '../../executor/list.js';
+import { linkMentions } from '../../mentions/link.js';
+import { linkLookup, mentionLabels } from '../../mentions/lookups.js';
 import { creatorOf, optionalId } from '../issues/shared.js';
 import { resolved } from '../teams/shared.js';
 import { documentEnv, inLiveProject, visibleDocuments } from './access.js';
@@ -33,6 +35,17 @@ const linkIdOf = (ctx: HandlerContext) => resolved(ctx.refs['link'], 'link').id;
 
 function isDoc(value: unknown): value is DocNodeJSON {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === 'doc';
+}
+
+/**
+ * `bodyDoc`, and for Markdown the plain `@handle` and `ENG-42` made mentions (SPEC-041 §4.3), with
+ * the size checked again on what will be stored.
+ */
+async function bodyInput(ctx: HandlerContext, input: string | object): Promise<DocNodeJSON> {
+  const doc = bodyDoc(input);
+  if (typeof input !== 'string') return doc;
+  const linked = await linkMentions(doc, linkLookup(ctx));
+  return linked === doc ? doc : bodyDoc(linked);
 }
 
 /** The workspace, team or project each listed document lives in, as the actor may see it. */
@@ -119,13 +132,16 @@ const get = handler(ops.documentGet, async (ctx) => {
   const body = content !== undefined && isDoc(content.body) ? content.body : EMPTY_DOC;
   return {
     document: documentOutput(row),
-    body: { markdown: docToMarkdown(body), json: { ...body } },
+    body: {
+      markdown: docToMarkdown(body, await mentionLabels(ctx, [body])),
+      json: { ...body },
+    },
     version: content?.version ?? 1,
   };
 });
 
 const create = handler(ops.documentCreate, async (ctx, input) => {
-  const body = input.body === undefined ? undefined : bodyDoc(input.body);
+  const body = input.body === undefined ? undefined : await bodyInput(ctx, input.body);
   const row = await createDocument(documentEnv(ctx), {
     id: input.id ?? uuidv7(),
     title: input.title ?? '',
@@ -145,7 +161,7 @@ const update = handler(ops.documentUpdate, async (ctx, input) => {
 });
 
 const updateBody = handler(ops.documentUpdateBody, async (ctx, input) => {
-  const body = bodyDoc(input.body);
+  const body = await bodyInput(ctx, input.body);
   const { document, version } = await updateDocumentBody(
     documentEnv(ctx),
     documentIdOf(ctx),
