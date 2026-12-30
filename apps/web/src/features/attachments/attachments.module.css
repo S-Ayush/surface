@@ -83,6 +83,9 @@
 }
 
 .title {
+  /* As wide as its text: the rest of the row is the row's, with its menu. */
+  align-self: flex-start;
+  max-width: 100%;
   overflow: hidden;
   padding: 0;
   border: 0;
