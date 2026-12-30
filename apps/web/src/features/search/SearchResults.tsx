@@ -279,7 +279,13 @@ export function SearchResults(props: SearchResultsProps) {
             </h2>
             <ul className={styles.list}>
               {searches.map((text) => (
-                <li key={text}>
+                <li
+                  key={text}
+                  onFocus={() => {
+                    holder.current = undefined;
+                    setFocusedId(undefined);
+                  }}
+                >
                   <button
                     type="button"
                     className={styles.row}
@@ -314,6 +320,11 @@ export function SearchResults(props: SearchResultsProps) {
                     data-checked={checked || undefined}
                     // The property keys are the `issue` scope's.
                     data-shortcut-scope={issue === undefined ? undefined : 'issue'}
+                    // On the item, so focus on its checkbox also makes this the keys' issue.
+                    onFocus={() => {
+                      holder.current = hit.id;
+                      setFocusedId(hit.id);
+                    }}
                   >
                     {issue !== undefined && hit.held && (
                       <Checkbox
@@ -330,10 +341,6 @@ export function SearchResults(props: SearchResultsProps) {
                       className={styles.row}
                       data-result
                       data-id={hit.id}
-                      onFocus={() => {
-                        holder.current = hit.id;
-                        setFocusedId(hit.id);
-                      }}
                       onClick={(event) => {
                         open(event, hit);
                       }}
@@ -347,7 +354,8 @@ export function SearchResults(props: SearchResultsProps) {
           </section>
         ))}
         {children}
-        <div data-peek>
+        {/* Focusable, so a click on the card's text keeps focus in the list and the card open. */}
+        <div data-peek tabIndex={-1}>
           <PeekHost
             subject={
               focused?.visual.type === 'issue'

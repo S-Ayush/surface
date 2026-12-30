@@ -287,6 +287,26 @@ describe('peek of a row the device does not hold', () => {
     expect(peek()).not.toContain('No description');
   });
 
+  it('stays open when a click on its text takes focus from the row', async () => {
+    answer = [FAR];
+    await mount();
+    await tick(200);
+    await focus(row(REMOTE));
+    await press(peekKey);
+    await tick();
+    // A browser focuses the nearest focusable ancestor of what was clicked, else the body.
+    const card = document.querySelector('aside[aria-label^="Peek"]');
+    const target = card?.closest<HTMLElement>('[tabindex]');
+    await act(async () => {
+      if (target == null) (document.activeElement as HTMLElement).blur();
+      else target.focus();
+      await Promise.resolve();
+    });
+    await tick();
+    expect(document.activeElement).not.toBe(row(REMOTE));
+    expect(peek()).toContain('Steps from the server');
+  });
+
   it('shows loading, then that it failed', async () => {
     let fail: (() => void) | undefined;
     described = () =>
@@ -370,6 +390,21 @@ describe('what Mod+K and the property keys act on', () => {
     await press({ key: 'i', code: 'KeyI' });
     await tick();
     expect(app.dispatched.map((d) => d.op)).toEqual(['issue.update']);
+  });
+
+  it('acts on the row whose checkbox has focus, not the one focused before', async () => {
+    answer = [ALPHA, BRAVO];
+    await mount();
+    await tick(200);
+    await focus(row(alpha.id));
+    const box = row(bravo.id).closest('li')?.querySelector<HTMLElement>('[role="checkbox"], input');
+    if (box == null) throw new Error('no checkbox');
+    await focus(box);
+    await tick();
+    expect(targets.current()).toMatchObject({ kind: 'issue', ids: [bravo.id] });
+    await press({ key: 'i', code: 'KeyI' });
+    await tick();
+    expect(app.dispatched).toMatchObject([{ op: 'issue.update', input: { issue: bravo.id } }]);
   });
 
   it('says why a key did nothing on a row the device does not hold, and offers no Delete', async () => {
