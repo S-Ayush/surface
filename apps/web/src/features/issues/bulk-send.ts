@@ -1,19 +1,100 @@
 // Sends the patches a selection's picker or command built, and tells the person what happened
-// (SPEC-022 §3.2; PLAN-022 S15). Shared by the pickers and the commands that act without one
-// (`I`, Remove due date).
-import { toast } from '@surface/ui';
+// (SPEC-022 §3.2, §7.2; PLAN-022 S14, S15). Shared by the pickers and the commands that act
+// without one (`I`, Remove due date).
+import { overlayManager, toast } from '@surface/ui';
+import type { ConnectionState } from '@surface/sync-client';
+import type { InverseRead } from '@surface/operations';
+import { undoController } from '../undo/runtime.js';
+import type { UndoSender } from '../undo/controller.js';
+import { AVAILABLE_WHEN_ONLINE, bulkAvailability } from './bulk-availability.js';
 import { dispatchBulk, type BulkPatch, type BulkStore } from './bulk-dispatch.js';
+import type { BulkOutcome } from './bulk-outcome.js';
+import { skippedList } from './bulk-skipped.js';
 import { showBulkOutcome } from './bulk-toast.js';
 
+/** How long an online change waits for its answer before the toast says it is still going. */
+export const UPDATING_AFTER_MS = 1000;
+const UPDATING_ID = 'bulk-updating';
+
+export const updatingMessage = (count: number) =>
+  `Updating ${String(count)} ${count === 1 ? 'issue' : 'issues'}…`;
+
+export type SendingStore = BulkStore &
+  Partial<UndoSender> & { readonly connection?: ConnectionState };
+
+/** `ENG-42` for a patch's issue, when this device holds it. */
+function issueName(read: InverseRead | undefined, ref: string): string {
+  const row = read?.get('Issue', ref);
+  const teamId = row?.['teamId'];
+  const key = typeof teamId === 'string' ? read?.get('Team', teamId)?.['key'] : undefined;
+  const number = row?.['number'];
+  return typeof key === 'string' && typeof number === 'number' ? `${key}-${String(number)}` : ref;
+}
+
+function report(store: SendingStore, outcome: BulkOutcome, entry: string | undefined): void {
+  const { dispatch } = store;
+  const onUndo =
+    entry === undefined || dispatch === undefined
+      ? undefined
+      : () => {
+          // The real store dispatches every operation; `BulkStore` only names the bulk one.
+          undoController.undoEntry(entry, store as UndoSender);
+        };
+  const read = store.readView?.();
+  const onShowAll = () => {
+    skippedList.show({
+      message: outcome.message,
+      rows: outcome.skipped.map((line) => ({
+        name: issueName(read, line.issue),
+        reason: line.message,
+      })),
+      onUndo: outcome.changed > 0 ? onUndo : undefined,
+    });
+  };
+  showBulkOutcome(outcome, {
+    onUndo: outcome.kind === 'updated' ? onUndo : undefined,
+    onShowAll,
+  });
+}
+
 /** A change the server refused whole (nothing skipped, nothing changed) already has the shell's toast. */
-export function sendBulk(store: BulkStore, patches: readonly BulkPatch[]): void {
+export function sendBulk(store: SendingStore, patches: readonly BulkPatch[]): void {
   // Nothing differs from what the issues already have: nothing to send, like a single issue (§3.6).
   if (patches.length === 0) return;
+  const online = store.connection === undefined || store.connection === 'online';
+  const read = store.readView?.();
+  if (read !== undefined) {
+    const { available, hint } = bulkAvailability(
+      patches.map((patch) => patch.issue),
+      { isHeld: (id) => read.get('Issue', id) !== undefined, online },
+    );
+    if (!available) {
+      toast({ tone: 'danger', message: hint ?? AVAILABLE_WHEN_ONLINE });
+      return;
+    }
+  }
+  const before = undoController.newestId();
+  let answered = false;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  let entry: string | undefined;
   const result = dispatchBulk(store, patches, {
     onOutcome: (outcome) => {
+      answered = true;
+      clearTimeout(waiting);
+      overlayManager.dismissToast(UPDATING_ID);
       if (outcome.kind === 'none' && outcome.skipped.length === 0) return;
-      showBulkOutcome(outcome);
+      report(store, outcome, entry);
     },
   });
-  if ('refused' in result) toast({ tone: 'danger', message: result.refused });
+  if ('refused' in result) {
+    toast({ tone: 'danger', message: result.refused });
+    return;
+  }
+  const newest = undoController.newestId();
+  entry = newest === before ? undefined : newest;
+  if (online && !answered) {
+    waiting = setTimeout(() => {
+      toast({ id: UPDATING_ID, message: updatingMessage(patches.length), duration: 60_000 });
+    }, UPDATING_AFTER_MS);
+  }
 }
