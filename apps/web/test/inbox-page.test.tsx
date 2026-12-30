@@ -27,11 +27,6 @@ import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider } from '../src/shortcuts/ShortcutProvider.js';
 
-// The bindings are M4's; the build's milestone is raised apart from this slice.
-vi.mock('../src/shortcuts/milestone.js', () => ({
-  BUILD_MILESTONE: 'M4',
-  isInBuild: () => true,
-}));
 vi.mock('../src/features/issues/IssuePage.js', () => ({
   IssuePage: ({ issueRef }: { issueRef: string }) => <p data-testid="detail">{issueRef}</p>,
 }));
