@@ -473,6 +473,8 @@ In-house on pointer events, no new dependency (D11), in both layouts.
 
 **Open (2026-12-30):** a board card has room for two rows of property chips. A card whose properties need more hides the rest (seen with six long values: the cycle and the created date were cut off). Not decided: a third row, a `+n` chip, or fewer properties.
 
+**Open (2026-12-30):** `textUnits` (`packages/ui/src/board-card-height.ts`) counts a CJK character like a lower-case letter, so a long CJK title can be clipped to one line. Search passes the peek no `onOpenPage`, so below 768 px `Space` shows the card instead of opening the page (SPEC-022 §3.8 item 5).
+
 ### S23: Accessibility, small screens, announcements, scale proxies · M
 - **Structure and names** (AC-21): the list treegrid levels and header names including the count ("In Progress, 12 issues, collapsed"); the board region, one `listbox` per column (per lane with swimlanes), `option` cards with the setsize and position, named cards ("ENG-42, Fix login, Todo, Urgent, assigned to Ada") and lanes. **Announcements** (`features/issues/announcer.ts`): "Moved ENG-42 to In Progress", "Moved ENG-42 to position 3 of 12", "ENG-42 can't move there: <reason>". **Narrow rows** below 768 px (SPEC-012 §7.3, renamed from "compact rows" so it doesn't clash with the 36 px compact density): priority, identifier, title, status and assignee whatever the display properties; Display options keeps Grouping, Ordering and the toggles. Every new component has stories in both themes that pass axe.
 - **Scale proxies**: a board of 10,000 issues in the unit harness mounts a bounded number of cards (AC-17's gate proxy, end to end through `BoardView`).
