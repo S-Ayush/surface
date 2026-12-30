@@ -1,6 +1,6 @@
 # SPEC-041: Mentions and references
 
-Status: **Draft** · Milestone: **M4** · Date: 2026-12-30 · Covers: FR-COL-03 · Plan: [PLAN-041](../07-plans/PLAN-041-mentions.md) · Related: [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md), [SPEC-013](SPEC-013-comments-reactions-editor.md)
+Status: **Review** · Milestone: **M4** · Date: 2026-12-30 · Covers: FR-COL-03 · Plan: [PLAN-041](../07-plans/PLAN-041-mentions.md) · Related: [SPEC-040](SPEC-040-subscriptions-inbox-notifications.md), [SPEC-013](SPEC-013-comments-reactions-editor.md)
 
 ## 1. Problem & goal
 

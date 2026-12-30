@@ -1,6 +1,6 @@
 # PLAN-041: Mentions and references
 
-Implements: [SPEC-041](../06-specs/SPEC-041-mentions.md) · Status: **Draft** · Date: 2026-12-30 · Milestone: **M4**
+Implements: [SPEC-041](../06-specs/SPEC-041-mentions.md) · Status: **In progress** (S1–S4 built, in review) · Date: 2026-12-30 · Milestone: **M4**
 
 Prerequisites on main: the editor (PLAN-013), `issue.lookup` (PLAN-040 S4) for S4, the fan-out (PLAN-040 S2, S3) for S6. The testing hold applies.
 
@@ -39,6 +39,15 @@ Owns: `packages/editor/src/mention/*` (new), `suggestion.ts`, `paste.ts`, `exten
 Owns: `apps/web/src/features/mentions/*` (new), `packages/editor/src/DocView.tsx` (a `renderMention` prop), `features/comments/editor-host.tsx`, the resolver argument in `Peek.tsx`, `CommentsSection.tsx`, `copy-actions.ts`.
 
 **As built (2026-12-30).** `apps/web/src/features/mentions/` holds `MentionResolver` (one per store; replica first, else one `issue.lookup` per 50 ms, up to 100 ids a call, asked again on window focus), `MentionChip`, the provider and the hooks. `DocView` takes `renderMention`; `MentionProvider` gained `render`, which fills the editor's chips through portals (`ChipStore`, `ChipPortals`). **Not TipTap's React node view:** it renders with `flushSync` inside the transaction, which in a real browser flushed the pending `value` and took a typed identifier's chip back out, losing the next key. jsdom doesn't reproduce it. `CommentEditor` takes `mentionScope`, so text in a private team offers only its members. Copy as Markdown names chips as they read; an issue address prefilled into a URL keeps the fallback labels, so no title goes into a link. Needs `issue.lookup` (PLAN-040 S4). **Looked at** in Chrome, both themes: editor, `@` list, comment, description, peek, a deleted issue, a made-up project, a deactivated person. Private teams can't be made yet, so "an issue you can't see" was a deleted one. Storybook and axe were not run. `mention-leak.int.test.ts` was **not run**.
+
+#### S4 review fixes (2026-12-30)
+
+- A chip copied from read mode pastes as the chip: `DocView`'s wrapper carries `data-type`, `data-kind` and `data-id`.
+- A chip in a description or overview opens on click (`Cmd`/`Ctrl` for a new tab) and by `Alt+Enter` (`MentionProvider.open`; SPEC-041 §7).
+- The resolver forgets looked-up issues when a team leaves the replica, and drops answers still on their way.
+- Linking keeps the formatting beside `\@ana`; `Enter`/`Tab` never picks from the earlier query's list.
+- ESLint refuses TipTap's React renderers and `flushSync` in `packages/editor/src`.
+- `mention-leak.int.test.ts` now runs (23 tests, run once on Testcontainers) and covers `issue.lookup` and `/sync/content`.
 
 ### S5: Documents · S
 Document chips and the Documents section of the list; `data.mentioned` from `document.create` and `document.updateBody`. Needs: S2, S3, S4, PLAN-043 S3 and S4.
