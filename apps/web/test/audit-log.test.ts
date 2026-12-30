@@ -4,11 +4,11 @@ import type { AuditEntryOutput } from '@surface/operations';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { AuditList } from '../src/features/audit/AuditLogScreen.js';
+import { AuditList, AuditProblem } from '../src/features/audit/AuditLogScreen.js';
 import { settingsNav, SETTINGS } from '../src/app/settings.js';
 import { OPEN_AUDIT_LOG } from '../src/command-menu/sources/navigation.js';
 import type { CommandContext } from '../src/command-menu/model.js';
-import type { AuditApi } from '../src/features/audit/api.js';
+import { httpAuditApi, type AuditApi } from '../src/features/audit/api.js';
 import {
   filterSearch,
   hasFilters,
@@ -181,6 +181,26 @@ describe('the list', () => {
     await more;
     expect(api.list).toHaveBeenLastCalledWith({ cursor: 'c1' });
     expect(views.at(-1)?.entries?.map((e) => e.id)).toEqual(['new', 'second']);
+  });
+});
+
+describe('a list that took too long', () => {
+  it('tells the Admin to narrow the filters, in the server’s words', async () => {
+    // What `audit.list` answers when its statement is cancelled (SPEC-071 §6).
+    const message =
+      'The audit log took too long to read. Filter by date, person or event, then try again.';
+    const body = { ok: false, error: { code: 'INVALID_INPUT', message, correlationId: 'c1' } };
+    const api = httpAuditApi(
+      () => Promise.resolve(new Response(JSON.stringify(body), { status: 400 })),
+      () => '',
+    );
+    const views: AuditView[] = [];
+    await new AuditLog(api, (view) => views.push(view)).load({});
+    const shown = views.at(-1)?.error ?? '';
+    const html = renderToString(
+      createElement(AuditProblem, { message: shown, onRetry: () => undefined }),
+    );
+    expect(html).toContain(message);
   });
 });
 

@@ -428,6 +428,18 @@ export function AuditList({
   );
 }
 
+/** Why the list couldn't be read, in the server's words when it has some. */
+export function AuditProblem({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className={styles.problem}>
+      <p role="alert">{message}</p>
+      <Button size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 export function AuditLogScreen(_props: ScreenProps) {
   const app = useApp();
   const api = useAuditApi();
@@ -453,12 +465,7 @@ export function AuditLogScreen(_props: ScreenProps) {
     <>
       <Filters filters={filters} onChange={setFilters} />
       {view.error !== null && (
-        <div className={styles.problem}>
-          <p role="alert">{view.error}</p>
-          <Button size="sm" onClick={() => void log.retry()}>
-            Try again
-          </Button>
-        </div>
+        <AuditProblem message={view.error} onRetry={() => void log.retry()} />
       )}
       {view.entries === null ? (
         view.loading && <Spinner />

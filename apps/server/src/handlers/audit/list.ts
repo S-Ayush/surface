@@ -72,12 +72,17 @@ export const AUDIT_TIMEOUT_MESSAGE =
 export const AUDIT_SETTINGS = sql`SELECT set_config('statement_timeout', ${sql.raw(`'${String(AUDIT_TIMEOUT_MS)}'`)}, true),
     set_config('jit', 'off', true)`;
 
-/** Postgres's `query_canceled` becomes that message; everything else stays generic. */
+/**
+ * Postgres's `query_canceled` becomes that message; everything else stays generic. It answers as
+ * `INVALID_INPUT`: the filters ask for too much, and a client shows a 4xx message as it is, while
+ * a 5xx reads as the server being unreachable (SPEC-003 §9).
+ */
 export async function withAuditTimeout<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (postgresCode(error) === '57014') throw new SurfaceError('INTERNAL', AUDIT_TIMEOUT_MESSAGE);
+    if (postgresCode(error) === '57014')
+      throw new SurfaceError('INVALID_INPUT', AUDIT_TIMEOUT_MESSAGE);
     throw error;
   }
 }
@@ -131,6 +136,7 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
   if (target !== undefined) {
     // A hidden entry never matches: the answer would say what it is about (§5). One record, so
     // what its other entries say is one question for the whole statement.
+    // Filtered before the page is cut, so the page is still full when many are hidden.
     const type = sql`${target.type}::text`;
     const id = sql`${target.id}::uuid`;
     where.push(
@@ -149,13 +155,15 @@ export function auditQuery(filters: AuditFilters, memberOf: readonly string[]): 
       SELECT coalesce(array_agg(t.id), '{}'::uuid[]) AS ids FROM teams t
        WHERE NOT t.private OR t.id = ANY(${mine}::uuid[])
     ),
-    page AS MATERIALIZED (
-      SELECT a.*, ${own} AS own_hidden
-        FROM audit_log a
+    picked AS MATERIALIZED (
+      -- The page's rows first, by the date index: what each one may show is then asked of
+      -- these alone. NULLS LAST is how the indexes are declared; neither column has nulls.
+      SELECT a.* FROM audit_log a
         ${where.length > 0 ? sql`WHERE ${sql.join(where, sql` AND `)}` : sql``}
-       ORDER BY a.occurred_at DESC, a.id DESC
+       ORDER BY a.occurred_at DESC NULLS LAST, a.id DESC NULLS LAST
        LIMIT ${filters.limit + 1}
     ),
+    page AS MATERIALIZED (SELECT a.*, ${own} AS own_hidden FROM picked a),
     shut AS MATERIALIZED (
       SELECT r.target_type, r.target_id
         FROM (SELECT DISTINCT a.target_type, a.target_id FROM page a
