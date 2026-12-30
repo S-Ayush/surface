@@ -5,6 +5,7 @@ import { IconButton, Skeleton } from '@surface/ui';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import { PagePresenceAvatars } from '../content/usePagePresence.js';
 import { useRemoteDescription } from './peek-remote.js';
 import styles from './Peek.module.css';
 import { descriptionOf, useIssueContentView } from './server-issue.js';
@@ -59,6 +60,7 @@ function PeekCard({ subject, onClose }: { subject: PeekSubject; onClose: () => v
     <aside className={styles.card} aria-label={`Peek: ${subject.identifier} ${subject.title}`}>
       <div className={styles.head}>
         <span className={styles.identifier}>{subject.identifier}</span>
+        <PagePresenceAvatars subject={`issue:${subject.issueId}`} />
         <IconButton size="sm" icon={<X />} aria-label="Close peek" onClick={onClose} />
       </div>
       <h2 className={styles.title}>{subject.title}</h2>

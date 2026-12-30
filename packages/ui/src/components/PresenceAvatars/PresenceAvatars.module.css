@@ -1,0 +1,37 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.root li {
+  display: inline-flex;
+}
+
+.viewing,
+.editing {
+  border-radius: var(--radius-full);
+}
+
+/* A ring a hairline off the picture, so it reads on any avatar colour. */
+.editing {
+  box-shadow:
+    0 0 0 var(--border-width) var(--bg-panel),
+    0 0 0 calc(var(--border-width) + var(--focus-ring-width)) var(--accent);
+}
+
+.viewing:focus-visible,
+.editing:focus-visible,
+.more:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-width);
+}
+
+.more {
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs-size);
+}

@@ -85,6 +85,11 @@ export type Dispatched = { readonly op: string; readonly input: unknown };
 /** The fake store's `clientId`: its mutations' keys are `tab-1:<seq>`. */
 export const FAKE_CLIENT_ID = 'tab-1';
 
+export const NO_PRESENCE = {
+  open: () => ({ changed: () => undefined, close: () => undefined }),
+  users: () => [],
+};
+
 export class FakeApp extends AppModel {
   readonly #store: SyncStore;
   /** The fake queue's last `seq`; tests pushing their own entries use 1000 and up. */
@@ -145,6 +150,8 @@ export class FakeApp extends AppModel {
     users?: readonly Row[];
     /** How a dispatch ends; confirmed by default. */
     answer?: (op: string, input: unknown) => Promise<MutationOutcome>;
+    /** The store's `presence`; nobody else by default. */
+    presence?: unknown;
     /** The signed-in user's role; Member by default. */
     role?: 'admin' | 'member';
   }) {
@@ -197,6 +204,7 @@ export class FakeApp extends AppModel {
       rejections: this.rejections,
       pending: this.pending,
       content: options.content ?? NO_CONTENT,
+      presence: options.presence ?? NO_PRESENCE,
       // Like the store's queue: a `(clientId, seq)` (`onQueued`), an unconfirmed entry in
       // `pending` until the answer, which settles the dispatch.
       dispatch: (

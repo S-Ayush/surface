@@ -98,23 +98,34 @@ export function storeDescriptionSource(
 }
 
 /** The live issue's description, from the replica, editable. `subject`: "ENG-42", for toasts. */
-export function LiveDescription({ issueId, subject }: { issueId: string; subject: string }) {
+export function LiveDescription({
+  issueId,
+  subject,
+  onEdit,
+}: {
+  issueId: string;
+  subject: string;
+  /** The person typed: others see them as editing (SPEC-045 §5.2). */
+  onEdit?: () => void;
+}) {
   const content = useIssueContentView(issueId);
   const saved = useMemo(() => descriptionOf(content.rows['IssueContent']), [content.rows]);
   if (content.state !== 'ready') return <DescriptionState state={content.state} />;
   // An issue created before IssueContent existed has no row: nothing to edit (PLAN-011 S6).
   if (saved === undefined) return <ReadOnlyDescription doc={undefined} state="ready" />;
-  return <EditableDescription issueId={issueId} subject={subject} saved={saved} />;
+  return <EditableDescription issueId={issueId} subject={subject} saved={saved} onEdit={onEdit} />;
 }
 
 function EditableDescription({
   issueId,
   subject,
   saved,
+  onEdit,
 }: {
   issueId: string;
   subject: string;
   saved: SavedContent;
+  onEdit: (() => void) | undefined;
 }) {
   const app = useApp();
   const router = useRouter();
@@ -304,6 +315,7 @@ function EditableDescription({
         value={state.doc}
         onChange={(doc) => {
           saver.edit(doc);
+          onEdit?.();
         }}
         onBlur={() => {
           saver.blur();

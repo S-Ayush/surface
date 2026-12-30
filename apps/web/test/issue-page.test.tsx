@@ -7,7 +7,7 @@ import { userActor, type Actor } from '@surface/domain';
 import { Issue, Team, TeamMembership, User, WorkflowStatus } from '@surface/domain/model';
 import type { SyncStore } from '@surface/sync-client';
 import { NO_CONTENT } from './content-stub.js';
-import { AppProviders } from './issue-fixtures.js';
+import { AppProviders, NO_PRESENCE } from './issue-fixtures.js';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -91,6 +91,7 @@ class FakeApp extends AppModel {
       rejections: rows.rejections ?? [],
       pending: [],
       content: NO_CONTENT,
+      presence: NO_PRESENCE,
       pool: {
         all: (model: unknown) => byModel.get(model) ?? [],
         get: (model: unknown, id: string) =>

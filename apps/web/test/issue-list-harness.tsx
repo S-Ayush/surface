@@ -47,6 +47,7 @@ import { ShellContext } from '../src/shell/ShellContext.js';
 import { ShellStore } from '../src/shell/ShellStore.js';
 import { ShortcutProvider, useCommandRegistry } from '../src/shortcuts/ShortcutProvider.js';
 import type { CommandRegistry } from '../src/commands/registry.js';
+import { NO_PRESENCE } from './issue-fixtures.js';
 import { FakeIssueApi } from './archive-fixtures.js';
 import { recordingContent } from './content-stub.js';
 import { DES, DES_DONE, DES_TODO, ENG, ME, STATUSES, issue, uuid } from './issue-list-fixtures.js';
@@ -205,6 +206,7 @@ export class IssueApp extends AppModel {
           error === undefined ? { status: 'confirmed' } : { status: 'rejected', error },
         );
       },
+      presence: NO_PRESENCE,
       pool: {
         all: (model: unknown) => byModel.get(model)?.() ?? [],
         get: (model: unknown, id: string) =>

@@ -14,6 +14,8 @@ import {
   StatusIcon,
   usePlatform,
   type MenuEntry,
+  EditingNotice,
+  PresenceAvatars,
 } from '@surface/ui';
 import { issueUpdate } from '@surface/operations';
 import { Link, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
@@ -49,6 +51,7 @@ import { ancestorLinks } from '../planning/planning-data.js';
 import { FavoriteButton } from '../favorites/FavoriteButton.js';
 import { useRecordOpened } from '../recents/use-record-opened.js';
 import { useApp, useObserved } from '../../app/context.js';
+import { usePagePresence } from '../content/usePagePresence.js';
 import { useCommandContext } from '../../command-menu/context.js';
 import { askDelete } from './delete-flow.js';
 import { lifecycleEvents } from '../archive/lifecycle-events.js';
@@ -560,6 +563,7 @@ function IssueBody({
     deletedAt: view.deletedAt ?? null,
   };
   useLifecycleCommands(() => lifecycle);
+  const presence = usePagePresence(view.lifecycle === 'live' ? `issue:${view.id}` : '');
   const commands = useCommandRegistry();
   const isAdmin = useObserved(useCallback(() => app.isAdmin() === true, [app]));
   const deleteKeys = shortcutsFor('issue:delete')[0];
@@ -832,6 +836,7 @@ function IssueBody({
                 />
               </span>
             )}
+            <PresenceAvatars people={presence.people} />
             {view.lifecycle === 'live' && view.number !== null && (
               <FavoriteButton target={{ issue: view.id }} />
             )}
@@ -913,7 +918,7 @@ function IssueBody({
           {mode === 'stacked' && panel}
           {editable ? (
             <StoreProvided>
-              <LiveDescription issueId={view.id} subject={label} />
+              <LiveDescription issueId={view.id} subject={label} onEdit={presence.changed} />
             </StoreProvided>
           ) : (
             <ReadOnlyDescription
@@ -921,6 +926,7 @@ function IssueBody({
               state={server?.state ?? 'loading'}
             />
           )}
+          <EditingNotice names={presence.editing} />
           {readOnly
             ? server !== undefined && <ServerSlots view={view} server={server} />
             : view.teamId !== null && (
