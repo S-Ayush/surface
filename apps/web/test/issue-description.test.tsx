@@ -199,6 +199,39 @@ describe('typed text that can’t be saved (SPEC-045 E-6)', () => {
     expect(document.body.textContent).toContain('Login page flickers');
   });
 
+  // After a resync the store is `ready` before a public team the person isn't in is loaded again.
+  it.each([
+    ['sends the text once the team is loaded with the issue', true],
+    ['says it wasn’t saved once the team is loaded without it', false],
+  ])('waits for the team after a resync: %s', async (_name, back) => {
+    const content = contentWorld();
+    const app = new FakeApp({ issues: [issueRow(ISSUE_A, 42)], content: content.api });
+    const get = () => new Promise(() => undefined);
+    page = await mountIssuePage({ app, ref: 'ENG-42', api: { get: get as never } });
+    await type('My version');
+    await inAct(() => {
+      app.status.set('loading');
+      app.removeIssue(ISSUE_A);
+    });
+    await settle();
+    await inAct(() => {
+      app.teamState.set('loading');
+      app.status.set('ready');
+    });
+    await settle();
+    expect(kept()).toEqual([]);
+    expect(saves(app)).toEqual([]);
+    await inAct(() => {
+      if (back) {
+        app.issues.push(observable(issueRow(ISSUE_A, 42)));
+      }
+      app.teamState.set('ready');
+    });
+    await settle();
+    expect(saves(app)).toHaveLength(back ? 1 : 0);
+    expect(kept().map((t) => t.message)).toEqual(back ? [] : [descriptionLostMessage('ENG-42')]);
+  });
+
   // First in the file: a saver an earlier test left holding text would answer for it.
   it('is still guarded under StrictMode, which detaches and attaches again', async () => {
     const content = contentWorld();

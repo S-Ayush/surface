@@ -123,6 +123,10 @@ export class FakeApp extends AppModel {
     teamId?: string;
     appliedAt: number;
   }>([], { deep: false });
+  /** `store.status`, observable: `loading` while a resync replaces the replica. */
+  readonly status = observable.box<string>('ready');
+  /** `store.teamLoadState` of every team, observable. */
+  readonly teamState = observable.box<string>('ready');
   /** `store.connection`, observable. */
   readonly connection = observable.box<string>('online');
   /** The actor's role (`app.isAdmin`). */
@@ -195,10 +199,15 @@ export class FakeApp extends AppModel {
     ]);
     const queueLost = this.queueLost;
     const connection = this.connection;
+    const status = this.status;
+    const teamState = this.teamState;
     this.#store = {
       recentPackets: this.packets,
       followedTeams: new Set(teams.map((t) => t['id'])),
-      status: 'ready',
+      get status() {
+        return status.get();
+      },
+      teamLoadState: () => teamState.get(),
       get queueLost() {
         return queueLost.get();
       },

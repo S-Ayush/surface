@@ -77,16 +77,35 @@ export function storeDescriptionSource(
   owner: SyncStore,
   issueId: string,
 ): ContentSource {
+  // The team the row was last in. After a resync the store is `ready` before a public team the
+  // person isn't in has its rows back, so only a loaded team can say the issue left it.
+  let teamId: string | undefined;
+  let asked = false;
   const read = (): ContentSnapshot => {
     const store = app.store;
     if (store !== owner || store.queueLost) return GONE;
     const issue = store.pool.get(Issue, issueId);
+    if (issue !== undefined) teamId = issue.teamId;
+    const loading =
+      store.status === 'ready' &&
+      issue === undefined &&
+      teamId !== undefined &&
+      store.teamLoadState(teamId) !== 'ready';
+    // The page may be closed by now, with the team dropped from those opened: ask for it again.
+    if (loading && !asked && teamId !== undefined) {
+      const wanted = teamId;
+      queueMicrotask(() => {
+        store.openTeam(wanted);
+      });
+    }
+    asked = loading;
+    const unready = store.status !== 'ready' || loading;
     return {
       saved: descriptionOf(store.content.rows(issueId)['IssueContent']),
-      unready: store.status !== 'ready',
+      unready,
       // Only a ready replica can say the issue left: while it reloads, rows are missing.
       gone:
-        store.status === 'ready' &&
+        !unready &&
         (issue === undefined || issue.archivedAt !== null || issue.deletedAt !== null),
       changes: store.pending
         .filter(({ op, input }) => changesDescription(op, input, issueId))
