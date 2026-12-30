@@ -2,7 +2,7 @@
 // for, what a team change or a restored draft drops (and the note naming it), what it creates
 // (`issue.create`) and what it keeps as a draft (`draft.save`). The component and the draft
 // adapter call these; the tests drive them directly.
-import type { TemplateItem } from '../templates/model.js';
+import type { TemplateItem } from '../templates/item.js';
 import {
   formatEstimate,
   isValidEstimate,

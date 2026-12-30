@@ -4,14 +4,9 @@ import { readTemplateData, type TemplateData } from '@surface/domain';
 import { Project, Template } from '@surface/domain/model';
 import type { ReadonlyPool } from '@surface/sync-client';
 import { fitToTeam, type ComposerTeam, type ComposerWorld } from '../issues/composer-model.js';
+import type { TemplateItem } from './item.js';
 
-export interface TemplateItem {
-  readonly id: string;
-  readonly teamId: string;
-  readonly name: string;
-  readonly note: string;
-  readonly data: TemplateData;
-}
+export type { TemplateItem };
 
 /** By name, ignoring case. */
 export function readTemplates(pool: ReadonlyPool): TemplateItem[] {
