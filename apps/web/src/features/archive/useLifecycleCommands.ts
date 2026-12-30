@@ -5,25 +5,18 @@
 // replica doesn't hold to the server; these handlers' `when` refine it with what the page or the
 // row knows, so the menu offers Restore only on an archived issue, or a deleted one before its
 // `purgeAfter`.
-import { canRestore, issuePath, lifecycleRefusal, type IssueLifecycle } from '@surface/domain';
+import { canRestore, issuePath, lifecycleRefusal } from '@surface/domain';
 import { useNavigate } from '@tanstack/react-router';
 import { useApp } from '../../app/context.js';
 import { targetedIds } from '../context-menu/command-target.js';
 import { menuSource } from '../context-menu/issue-menu.js';
 import { useCommand } from '../../shortcuts/ShortcutProvider.js';
+import type { LifecycleSubject } from '../issues/subjects.js';
 import { askPurge } from './purge-flow.js';
 import { RESTORE_NEEDS_NETWORK, restoreIssue, type RestoreTarget } from './restore-flow.js';
 import { restoreSelection } from './restore-selection.js';
 
-export interface LifecycleSubject {
-  readonly id: string;
-  /** `ENG-42`; null while the number is pending (a pending issue is live). */
-  readonly identifier: string | null;
-  readonly title: string;
-  readonly lifecycle: IssueLifecycle;
-  /** When it was deleted, if known: Restore stops at its `purgeAfter` (D6). */
-  readonly deletedAt?: string | null;
-}
+export type { LifecycleSubject };
 
 /** Whether `subject` can be restored at `now`: archived, or deleted before its purgeAfter. */
 export function restorable(subject: LifecycleSubject, now: Date = new Date()): boolean {

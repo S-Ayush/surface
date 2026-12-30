@@ -50,8 +50,7 @@ import {
 import { openPicker } from '../issues/pickers/picker-request.js';
 import { sendIssueUpdate } from '../issues/pickers/send.js';
 import { readPlanningChoices } from '../issues/planning-choices.js';
-import type { IssueSubject } from '../issues/useIssueCommands.js';
-import type { LifecycleSubject } from '../archive/useLifecycleCommands.js';
+import type { IssueSubject, LifecycleSubject } from '../issues/subjects.js';
 
 /** An issue as a row knows it, for one the replica doesn't hold (an archive or search row). */
 export interface MenuIssue {

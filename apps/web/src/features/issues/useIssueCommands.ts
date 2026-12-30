@@ -4,7 +4,6 @@
 // issue, each with the `subject` it acts on; the keys, the row and header menus and `Mod+K` then
 // run the same handlers. A command whose subject isn't editable is unavailable, and its key shows
 // the reason ("ENG-42 is archived. Restore it to edit it.").
-import { type DocNodeJSON, type IssueLifecycle } from '@surface/domain';
 import { Team, User } from '@surface/domain/model';
 import { toast } from '@surface/ui';
 import { useApp } from '../../app/context.js';
@@ -37,30 +36,9 @@ import {
 import { sendBulk } from './bulk-send.js';
 import { openPicker } from './pickers/picker-request.js';
 import { sendIssueUpdate } from './pickers/send.js';
+import type { IssueSubject } from './subjects.js';
 
-/** The issue a command acts on: the focused row, or the open page. */
-export interface IssueSubject {
-  readonly id: string;
-  /** `ENG-42`; null while the number is pending. */
-  readonly identifier: string | null;
-  readonly title: string;
-  readonly teamKey: string;
-  readonly lifecycle: IssueLifecycle;
-  /** The replica holds it, live, and the viewer may change it (the page isn't read-only). */
-  readonly editable: boolean;
-  /** Why it can't be edited here, when its lifecycle doesn't say. */
-  readonly blocked?: string;
-  /** For "Copy issue as Markdown": the page has it once PLAN-012 S4b mounts the description. */
-  readonly description?: DocNodeJSON | null;
-  /**
-   * For "Copy pre-filled create issue URL": a reader of what the page itself holds of the
-   * description, apart from the replica. It is called only when that command runs, inside its
-   * `try`, never while the subject is built (every command builds it, so it must not parse a row).
-   * It gives undefined for no answer yet, null for loaded and empty, else the document. A live page
-   * and a list row leave it out: their content is read from the replica, and only when ready.
-   */
-  readonly pageDescription?: () => DocNodeJSON | null | undefined;
-}
+export type { IssueSubject };
 
 export interface IssueCommandOptions {
   /** What a picker opened by key or menu anchors to: the focused row, or the panel's pill. */
